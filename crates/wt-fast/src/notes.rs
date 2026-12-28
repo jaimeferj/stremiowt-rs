@@ -36,6 +36,11 @@ pub struct Numbered {
     pub ago: u32,
 }
 
+/// Whether the header says that the other side is one of our apps.
+pub fn is_ours(note: &str) -> bool {
+    Fields::read(note).is_some()
+}
+
 struct Fields<'a>(&'a str);
 
 impl<'a> Fields<'a> {
@@ -164,6 +169,7 @@ mod tests {
     #[test]
     fn a_newer_version_is_understood_and_nonsense_is_not() {
         assert!(Place::read("2; turn=4; shoe=43").is_some());
+        assert!(is_ours("1") && is_ours("2; hat") && !is_ours("0") && !is_ours(""));
         for nonsense in ["", "0; turn=1", "x; turn=1", "1", "1; turn=-1", "1; turn"] {
             assert_eq!(Place::read(nonsense), None, "{nonsense}");
         }

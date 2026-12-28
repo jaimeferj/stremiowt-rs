@@ -1870,8 +1870,10 @@ dependencies = [
 name = "wt-relay"
 version = "0.1.0"
 dependencies = [
+ "rand 0.9.5",
  "tokio",
  "tracing",
+ "wt-fast",
  "wt-ports",
  "wt-protocol",
 ]

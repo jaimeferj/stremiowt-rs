@@ -1,5 +1,7 @@
-//! The room server a host runs: long polling over HTTP/1.1, byte for byte what `Relay.cs` answers.
+//! The room server a host runs: long polling over HTTP/1.1, byte for byte what `Relay.cs` answers, and the fast
+//! protocol for whoever asks for it.
 
+mod fast;
 mod http;
 mod rooms;
 
@@ -12,10 +14,12 @@ use std::time::{Duration, SystemTime};
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
-use wt_ports::RelayControl;
+use wt_fast::clock::Clock;
+use wt_ports::{BoxStream, RelayControl};
 
-use rooms::Rooms;
+use rooms::{Now, Rooms};
 
 #[derive(Clone, Debug)]
 pub struct RelayConfig {
@@ -64,16 +68,30 @@ pub struct Relay {
     shared: Arc<Shared>,
     /// Stopped when dropped, held polls included.
     _tasks: JoinSet<()>,
+    /// Those handed to [`Relay::serve`]. Stopped when dropped too.
+    streams: Mutex<JoinSet<()>>,
 }
 
 struct Shared {
     timings: Timings,
     rooms: Mutex<Rooms>,
+    clock: Clock,
+    /// Streams that may be open without having said who they are.
+    strangers: Semaphore,
+    /// Streams that may be open after that.
+    seats: Semaphore,
 }
 
 impl Shared {
     fn rooms(&self) -> MutexGuard<'_, Rooms> {
         self.rooms.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn now(&self) -> Now {
+        Now {
+            wall: SystemTime::now(),
+            clock: self.clock.now(),
+        }
     }
 }
 
@@ -118,6 +136,9 @@ impl Relay {
         let shared = Arc::new(Shared {
             timings: config.timings,
             rooms: Mutex::default(),
+            clock: Clock::start(),
+            strangers: Semaphore::new(fast::MAX_STRANGERS),
+            seats: Semaphore::new(fast::MAX_STREAMS),
         });
         let mut tasks = JoinSet::new();
         tasks.spawn(accept(door.clone(), shared.clone()));
@@ -127,7 +148,17 @@ impl Relay {
             door,
             shared,
             _tasks: tasks,
+            streams: Mutex::default(),
         })
+    }
+
+    /// Speaks the fast protocol with a guest over a stream that did not come through our port. Returns at once; the
+    /// stream is closed when either side ends it or the relay is dropped. Call it from within the runtime.
+    pub fn serve(&self, stream: BoxStream) {
+        let shared = self.shared.clone();
+        let mut streams = self.streams.lock().unwrap_or_else(PoisonError::into_inner);
+        while streams.try_join_next().is_some() {}
+        streams.spawn(async move { fast::serve(stream, &shared).await });
     }
 
     /// The port really in use.
@@ -176,7 +207,8 @@ async fn accept(door: Arc<Door>, shared: Arc<Shared>) {
 async fn reap(shared: Arc<Shared>) {
     loop {
         tokio::time::sleep(shared.timings.reap).await;
-        shared.rooms().reap(shared.timings.gone, SystemTime::now());
+        let now = shared.now();
+        shared.rooms().reap(shared.timings.gone, now);
     }
 }
 

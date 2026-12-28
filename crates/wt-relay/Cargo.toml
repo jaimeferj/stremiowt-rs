@@ -12,7 +12,12 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+wt-fast.workspace = true
 wt-protocol.workspace = true
 wt-ports.workspace = true
+rand.workspace = true
 tokio.workspace = true
 tracing.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
