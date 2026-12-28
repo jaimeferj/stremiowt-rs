@@ -13,7 +13,33 @@ Watch Stremio together on Linux, in your normal Stremio app. This is a Rust vers
 - [docs/APP.md](docs/APP.md): the program itself
 - [docs/WINDOWS.md](docs/WINDOWS.md): building and testing for Windows, from Linux
 
-It has no telemetry, no updater, and contacts none of the original author's servers unless you set one up.
+## What it contacts
+
+No telemetry, no install id, no bug reports, no updater. Nothing is sent to the original author's servers: their addresses
+are not in the code, and tests fail if one appears.
+
+These are all the outside services. Each of them sees your IP address, as any server does.
+
+| Service | When | What it gets |
+|---|---|---|
+| `github.com`, which redirects to `release-assets.githubusercontent.com` | the first time you host a room over the Internet, if `cloudflared` is not in the data folder | a request for Cloudflare's tunnel program |
+| `*.trycloudflare.com` | while you host over the Internet, or are in such a room | everything in the room passes through Cloudflare: names, chat, ratings, what you watch and where you are in it, stream addresses |
+| `*.argotunnel.com` | while you host over the Internet; `cloudflared` contacts it | the same, from the host's side |
+| `sentry.io` | when `cloudflared` fails; it has no option against it | Cloudflare's own error report about `cloudflared` |
+| `v3-cinemeta.strem.io` | when the roulette is used | which genres, years and films it asks for. It is Stremio's catalogue |
+| `*.giphy.com`, `*.tenor.com` | when a GIF is shown in the chat; Stremio's page loads it | which GIF |
+| `www.youtube.com` | when you ask for a trailer; it opens in your browser | which trailer |
+| `*.stremio.com` | never by itself: a message names its download page | |
+
+- **Film posters** in the roulette and the room's list are loaded from the address that comes with the film. In a room, that
+  address can come from someone else in it.
+- **On a local network** there is no tunnel: guests talk to the host directly.
+- **Short codes and GIF search are off.** Both need a server, none is built in, and without one they send nothing. If you set
+  one, short codes send it the room's address and code, and GIF search what you type.
+- What Stremio and its add-ons contact is up to them.
+
+`crates/wt-privacy` checks this with `cargo test`: it reads the code we ship, and runs a host and a guest without a network
+to see whom they try to reach. That part needs Linux, `bwrap` and `strace`.
 
 ## Build
 

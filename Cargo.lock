@@ -2075,6 +2075,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "wt-privacy"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "proc-macro2",
+ "regex",
+ "reqwest",
+ "tempfile",
+ "tokio",
+ "wt-i18n",
+ "wt-invite",
+ "wt-ports",
+ "wt-protocol",
+ "wt-relay",
+ "wt-roulette",
+ "wt-session",
+]
+
+[[package]]
 name = "wt-protocol"
 version = "0.1.0"
 dependencies = [

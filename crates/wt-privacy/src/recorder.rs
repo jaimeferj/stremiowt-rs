@@ -1,0 +1,178 @@
+//! Runs a test in a sandbox without a network and lists every outside address it tried to reach.
+//!
+//! `strace` sees each connection and each datagram as the kernel does, so it does not matter which library, thread or
+//! child process makes them. Without a network nothing answers: a name is seen when it is looked up, an address when
+//! it is connected to.
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::net::IpAddr;
+use std::path::Path;
+use std::process::Command;
+use std::sync::LazyLock;
+
+use regex::Regex;
+
+const INSIDE: &str = "WT_PRIVACY_INSIDE";
+
+/// Whether the loopback interface is the only one.
+pub fn is_sealed() -> bool {
+    fs::read_to_string("/proc/net/dev").is_ok_and(|devices| {
+        let mut names = devices
+            .lines()
+            .skip(2)
+            .filter_map(|line| line.split(':').next())
+            .map(str::trim);
+        names.next() == Some("lo") && names.next().is_none()
+    })
+}
+
+/// Call it first in the test called `test`, which it runs a second time in the sandbox, `scenario` only. There it
+/// returns `None`, and the test has nothing left to do. Outside, it returns names, and `address:port` for what was
+/// reached without one. This machine itself is left out.
+///
+/// Panics if the scenario fails or cannot be watched: a check that did not run must not look like one that passed.
+pub fn record(test: &str, scenario: impl FnOnce()) -> Option<BTreeSet<String>> {
+    if std::env::var(INSIDE).is_ok_and(|inside| inside == test) {
+        assert!(is_sealed(), "refusing: there is a network");
+        scenario();
+        return None;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let (home, traces) = (dir.path().join("home"), dir.path().join("traces"));
+    fs::create_dir(&home).unwrap();
+    fs::create_dir(&traces).unwrap();
+
+    let mut command = if is_sealed() {
+        // Someone already runs all the tests in the sandbox, and one does not start inside another.
+        Command::new("strace")
+    } else {
+        let mut bwrap = Command::new("bwrap");
+        bwrap
+            .args(["--dev-bind", "/", "/", "--unshare-net", "--unshare-pid"])
+            .args(["--proc", "/proc", "--die-with-parent"])
+            // Services of the system listen on sockets here, and some would look up a name outside for us.
+            .args(["--tmpfs", "/run", "strace"]);
+        bwrap
+    };
+    let output = command
+        // A file for each thread, so that no line is cut by another.
+        .args(["-ff", "-yy", "-xx", "-s", "4096", "-e", "signal=none"])
+        .args(["-e", "trace=connect,sendto,sendmsg,sendmmsg", "-o"])
+        .arg(traces.join("t"))
+        .arg(std::env::current_exe().unwrap())
+        .args(["--exact", test, "--nocapture"])
+        .env(INSIDE, test)
+        .env("HOME", &home)
+        .env("XDG_DATA_HOME", home.join("data"))
+        .env("XDG_CONFIG_HOME", home.join("config"))
+        .env("XDG_CACHE_HOME", home.join("cache"))
+        .env_remove("XDG_RUNTIME_DIR")
+        .env_remove("DBUS_SESSION_BUS_ADDRESS")
+        // Names are looked up as they are, not also below the local domain.
+        .env("LOCALDOMAIN", "")
+        .output()
+        .expect("this test needs bwrap (bubblewrap) and strace");
+    let said = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        output.status.success() && said.contains("1 passed"),
+        "{test} did not work in the sandbox (needs bwrap and strace):\n{said}"
+    );
+    Some(read_traces(&traces, dir.path()))
+}
+
+fn read_traces(traces: &Path, ours: &Path) -> BTreeSet<String> {
+    let mut seen = BTreeSet::new();
+    let mut calls = 0;
+    for file in fs::read_dir(traces).unwrap() {
+        let trace = fs::read_to_string(file.unwrap().path()).unwrap();
+        calls += trace.lines().count();
+        seen.extend(trace.lines().flat_map(|line| contacts(line, ours)));
+    }
+    assert!(calls > 0, "strace saw nothing at all");
+    seen
+}
+
+/// What one line of `strace` tried to reach.
+fn contacts(line: &str, ours: &Path) -> Vec<String> {
+    static V4: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r#"sin_port=htons\((\d+)\), sin_addr=inet_addr\("([^"]*)"\)"#).unwrap()
+    });
+    static V6: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r#"sin6_port=htons\((\d+)\).*?inet_pton\(AF_INET6, "([^"]*)""#).unwrap()
+    });
+    static FILE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"sun_path=@?"([^"]*)""#).unwrap());
+    static TO_DNS: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"->[^>]*:53\]>|htons\(53\)").unwrap());
+    static TEXT: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r#""((?:\\x[0-9a-f]{2})*)""#).unwrap());
+
+    let mut found = Vec::new();
+    for to in V4.captures_iter(line).chain(V6.captures_iter(line)) {
+        let address = String::from_utf8(bytes(&to[2])).unwrap();
+        let ip: IpAddr = address.parse().unwrap();
+        let local = ip.to_canonical().is_loopback() || ip.is_unspecified();
+        if !local && !(&to[1] == "53" && is_resolver(&address)) {
+            found.push(format!("{address}:{}", &to[1]));
+        }
+    }
+    if let Some(to) = FILE.captures(line) {
+        let path = String::from_utf8_lossy(&bytes(&to[1])).into_owned();
+        // glibc always tries the name cache first. Where there is one, the names it is asked for are not seen.
+        let cache = path.ends_with("/run/nscd/socket") && !Path::new(&path).exists();
+        if !cache && !Path::new(&path).starts_with(ours) {
+            found.push(format!("socket {path}"));
+        }
+    }
+    if TO_DNS.is_match(line) {
+        for text in TEXT.captures_iter(line) {
+            let packet = bytes(&text[1]);
+            // Over TCP, the length comes first.
+            let name = question(&packet).or_else(|| question(packet.get(2..)?));
+            found.extend(name);
+        }
+    }
+    found
+}
+
+fn is_resolver(address: &str) -> bool {
+    let config = fs::read_to_string("/etc/resolv.conf").unwrap_or_default();
+    config
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("nameserver"))
+        .any(|server| server.trim() == address)
+}
+
+/// `\x41\x42`, as `strace -xx` writes everything.
+fn bytes(hex: &str) -> Vec<u8> {
+    hex.split("\\x")
+        .skip(1)
+        .map(|byte| u8::from_str_radix(byte, 16).unwrap())
+        .collect()
+}
+
+/// The name a DNS query asks for.
+fn question(packet: &[u8]) -> Option<String> {
+    // Not an answer, and one question.
+    if packet.get(2)? & 0x80 != 0 || packet.get(4..6)? != [0, 1] {
+        return None;
+    }
+    let mut labels = Vec::new();
+    let mut at = 12;
+    loop {
+        let length = usize::from(*packet.get(at)?);
+        if length == 0 {
+            break;
+        }
+        labels.push(std::str::from_utf8(packet.get(at + 1..at + 1 + length)?).ok()?);
+        at += 1 + length;
+    }
+    // Internet, after the kind of record.
+    let name = labels.join(".").to_lowercase();
+    (packet.get(at + 3..at + 5)? == [0, 1] && !name.is_empty() && name != "localhost")
+        .then_some(name)
+}
