@@ -1,4 +1,6 @@
 // Outside the sandbox: a file socket that leads to web.stremio.com and nowhere else.
+// The address alone is not enough: it is Cloudflare's, which would lead to any of its sites, so the name in the TLS greeting has to match.
 import net from 'node:net'; import { rmSync } from 'node:fs';
-const path = process.env.T + '/web.sock'; rmSync(path, { force: true });
-net.createServer(a => { const b = net.connect(443, 'web.stremio.com'); a.pipe(b).pipe(a); a.on('error', () => b.destroy()); b.on('error', () => a.destroy()); }).listen(path);
+const path = process.env.T + '/web.sock', name = Buffer.from('\0\0\x0fweb.stremio.com', 'latin1'); rmSync(path, { force: true });
+net.createServer(a => { a.on('error', () => {}); a.once('data', hello => { if (!hello.includes(name)) return a.destroy();
+  const b = net.connect(443, 'web.stremio.com'); b.write(hello); a.pipe(b).pipe(a); a.on('error', () => b.destroy()); b.on('error', () => a.destroy()); }); }).listen(path);
