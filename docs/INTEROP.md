@@ -5,6 +5,7 @@
 ```
 interop/fetch-upstream.sh      # the original's source, at the pinned commit, in interop/upstream/
 interop/golden.sh              # vectors from its JSON code → crates/wt-protocol/tests/golden/
+interop/relay.sh               # both relays side by side, 2 min; --record → crates/wt-relay/tests/golden/
 ```
 
 ## Rules
