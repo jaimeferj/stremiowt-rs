@@ -16,6 +16,10 @@ pub async fn all(port: u16, pace: Pace) -> Vec<(String, String)> {
     batch.finish().await
 }
 
+/// The cases above that shorter times can show too.
+#[allow(dead_code)]
+pub const TIMED: &str = "slow: ";
+
 /// The cases above that need the real times.
 #[allow(dead_code)]
 pub const REAL_TIME: &str = "real time: ";
