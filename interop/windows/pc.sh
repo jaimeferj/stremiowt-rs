@@ -4,13 +4,15 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 
+refuse() { echo "refusing: $1. Use interop/windows/room.sh." >&2; exit 3; }
+# First of all, because outside its container the page would take port 9333, where somebody's room may be open.
+if awk 'NR > 1 && ($2 == "00000000" || $3 != "00000000")' /proc/net/route | grep -q .; then refuse "there is a router"; fi
+
 python3 -I "$here/page.py" &
 until curl --silent --output /dev/null http://127.0.0.1:9333/json; do sleep 0.2; done
 
 # It reports to its author's servers, so they and the Internet have to be out of reach. The names are only looked up:
 # where there is a way out, this check must not be what contacts them. The page answered, so curl works.
-refuse() { echo "refusing: $1. Use interop/windows/room.sh." >&2; exit 3; }
-if awk 'NR > 1 && ($2 == "00000000" || $3 != "00000000")' /proc/net/route | grep -q .; then refuse "there is a router"; fi
 for address in https://1.1.1.1 https://github.com; do
   why=0
   curl --silent --insecure --max-time 5 --output /dev/null "$address" || why=$?

@@ -96,6 +96,9 @@ fn its_windows_program_runs_without_a_network() {
         assert!(before.contains(check), "pc.sh starts it before {check}");
     }
     assert!(before.contains(r#"echo '{"telemetry":false}' >"#));
+    // Started by hand outside, it stops before its page takes a port that somebody's room may be using.
+    let (first, _) = before.split_once("page.py").expect("pc.sh has a page");
+    assert!(first.contains("/proc/net/route"));
 
     let room = read(Path::new("interop/windows/room.sh"));
     // "isolated" also leaves this machine out, where somebody's room may be open.
