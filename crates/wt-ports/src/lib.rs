@@ -1,0 +1,138 @@
+//! Traits and events between the parts of stremiowt-rs. Nothing here does any work.
+//!
+//! ```text
+//!  link to Stremio ──Page, PageEvent──► session ──RoomPort──► roulette
+//!                                        │  ▲                    │
+//!                          RelayControl  │  └────RoulettePort────┘
+//!                              ▼         ▼
+//!                            relay   SessionEvent ──► app
+//! ```
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use wt_protocol::{Msg, Value};
+
+#[derive(Clone, Debug, PartialEq, thiserror::Error)]
+pub enum PageError {
+    #[error("not connected to Stremio")]
+    Detached,
+    #[error("the page's script failed: {0}")]
+    Script(String),
+    #[error("Stremio did not answer in time")]
+    Timeout,
+}
+
+/// Stremio's page, for as long as the app runs. Finding it, connecting again after a reload and restarting
+/// Stremio is the implementation's business; it says what happened through [`PageEvent`].
+#[async_trait]
+pub trait Page: Send + Sync {
+    /// Runs an expression in the page and returns its value. Fails at once while detached.
+    async fn eval(&self, js: &str) -> Result<Value, PageError>;
+}
+
+/// Sent in order on one channel by whoever implements [`Page`].
+#[derive(Clone, Debug, PartialEq)]
+pub enum PageEvent {
+    /// The page runs our script and answers [`Page::eval`]: the first time, and after every reconnection.
+    Attached,
+    /// Something the script sent with `__wtSend`, already read as JSON.
+    Message(Msg),
+    /// The link is gone. `closed`: Stremio itself is, not only its page.
+    Detached { closed: bool },
+}
+
+/// What the roulette needs from the session. Nothing here waits, except [`RoomPort::eval`].
+#[async_trait]
+pub trait RoomPort: Send + Sync {
+    fn is_host(&self) -> bool;
+    fn my_name(&self) -> String;
+    /// Names in the room, ours included, as the relay last announced them.
+    fn members(&self) -> Vec<String>;
+    /// Queues a message for the room. Order is kept; a failure is logged and the message is lost.
+    fn post(&self, msg: Msg);
+    /// Hands a message to our own page. Lost while detached.
+    fn to_page(&self, msg: Msg);
+    async fn eval(&self, js: &str) -> Result<Value, PageError>;
+}
+
+/// What the session hands to the roulette. Called from the session's loop: slow work goes in a task.
+pub trait RoulettePort: Send + Sync {
+    /// Every `roulette-*` message from the room, `from` included.
+    fn on_room(&self, kind: &str, msg: Msg);
+    /// Every page message whose type starts with `roulette`.
+    fn on_page(&self, kind: &str, msg: Msg);
+    /// We watched a film to the end.
+    fn on_watched(&self, imdb: &str);
+}
+
+/// The session makes the [`RoomPort`], so it also calls this to get the roulette.
+pub type RouletteFactory = Box<dyn FnOnce(Arc<dyn RoomPort>) -> Arc<dyn RoulettePort> + Send>;
+
+/// The host's session steers its own relay directly, not over HTTP.
+pub trait RelayControl: Send + Sync {
+    /// Whose messages count as the host's.
+    fn set_host_id(&self, id: &str);
+    /// "Host controls": while on, only the host can open, play, pause and seek. Off until called.
+    fn set_admin(&self, on: bool);
+}
+
+/// What the session tells the app.
+#[derive(Clone, Debug, PartialEq)]
+pub enum SessionEvent {
+    Chat(ChatLine),
+    /// Something in [`RoomState`] changed; read it again.
+    State,
+    /// Someone rated a film, us included. `average` is the room's, to the nearest half, once there are two.
+    Rating {
+        who: String,
+        title: String,
+        rating: f64,
+        average: Option<f64>,
+    },
+    /// We finished a film; the app may ask for a rating.
+    FilmFinished {
+        imdb: String,
+    },
+    /// The session is over and will not retry.
+    Fatal(Fatal),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ChatLine {
+    /// `StremioWT` for our own notices.
+    pub from: String,
+    pub text: String,
+    pub gif: Option<String>,
+    pub mine: bool,
+    pub system: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Fatal {
+    /// The host runs another protocol version.
+    Version {
+        host: String,
+    },
+    RoomFull,
+}
+
+/// A snapshot for the app's window and for the panel inside Stremio.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RoomState {
+    pub room: String,
+    pub name: String,
+    pub is_host: bool,
+    pub connected: bool,
+    /// "Host controls". Off by default; only the host can change it.
+    pub admin: bool,
+    pub stremio_down: bool,
+    pub members: Vec<String>,
+    /// Name → `4`, `5` or `web`, for those who said so.
+    pub shells: BTreeMap<String, String>,
+    /// Who the room is waiting for.
+    pub loading: Vec<String>,
+    /// Who the host chose not to wait for.
+    pub not_waited: Vec<String>,
+}

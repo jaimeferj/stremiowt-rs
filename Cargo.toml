@@ -1,0 +1,41 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+license = "MIT"
+repository = "https://github.com/jaimeferj/stremiowt-rs"
+publish = false
+
+# Every version lives here, so two branches never disagree about one.
+[workspace.dependencies]
+wt-protocol = { path = "crates/wt-protocol" }
+wt-ports = { path = "crates/wt-ports" }
+wt-relay = { path = "crates/wt-relay" }
+wt-session = { path = "crates/wt-session" }
+wt-roulette = { path = "crates/wt-roulette" }
+wt-invite = { path = "crates/wt-invite" }
+wt-i18n = { path = "crates/wt-i18n" }
+
+async-trait = "0.1"
+base64 = "0.22"
+futures-util = { version = "0.3", default-features = false, features = ["std", "sink"] }
+icu_collator = { version = "2", features = ["compiled_data"] }
+rand = "0.9"
+regex = "1"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "http2", "charset"] }
+tempfile = "3"
+thiserror = "2"
+tokio = { version = "1", features = ["full"] }
+tokio-tungstenite = "0.28"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[profile.dev]
+debug = "line-tables-only"

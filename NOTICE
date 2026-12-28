@@ -1,0 +1,6 @@
+stremiowt-rs is a Rust version of Stremio Watch Together (StremioWT)
+https://github.com/ilysay/stremio-watch-together
+Copyright (c) 2026 ilyasb2, MIT licence (see LICENSE)
+
+Ported from its source at commit c29683a0f59e3093c366e18e7eb4a428c68357a9: the room protocol, the relay, the
+session, the roulette, invites, the texts in 15 languages, and the script that runs in Stremio's page.

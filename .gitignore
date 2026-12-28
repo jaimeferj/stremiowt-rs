@@ -1,0 +1,6 @@
+/target/
+/interop/upstream/
+/interop/out/
+bin/
+obj/
+*.part

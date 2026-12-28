@@ -1,0 +1,22 @@
+[package]
+name = "wt-session"
+description = "One person in one room: relay client, waiting, chat, shells, slow source"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+wt-protocol.workspace = true
+wt-ports.workspace = true
+wt-i18n.workspace = true
+async-trait.workspace = true
+regex.workspace = true
+reqwest.workspace = true
+tokio.workspace = true
+tracing.workspace = true

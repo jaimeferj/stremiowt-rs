@@ -1,0 +1,22 @@
+[package]
+name = "wt-interop"
+description = "Tests against the original StremioWT"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+wt-protocol.workspace = true
+wt-ports.workspace = true
+wt-relay.workspace = true
+wt-session.workspace = true
+wt-roulette.workspace = true
+wt-i18n.workspace = true
+async-trait.workspace = true
+tokio.workspace = true
