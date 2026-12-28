@@ -11,6 +11,7 @@ use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 use tokio::time::{sleep, timeout};
 use wt_ports::BoxStream;
 
+use crate::door::nearest;
 use crate::endpoint::open;
 use crate::ticket::Ticket;
 use crate::{ALPN, Door, MeetingServer, Settings, reach};
@@ -20,6 +21,7 @@ const HERE_V6: IpAddr = IpAddr::V6(Ipv6Addr::LOCALHOST);
 
 fn on(ip: IpAddr) -> Settings {
     Settings {
+        meeting_servers: Vec::new(),
         listen_on: Some(ip),
         ..Settings::default()
     }
@@ -125,6 +127,58 @@ async fn a_meeting_server_is_enough() {
     hear(&mut guest, "welcome").await;
 }
 
+/// The ticket names one of the servers, and the door stays there.
+#[tokio::test]
+async fn of_several_meeting_servers_the_ticket_names_one_that_answers() {
+    let (one, other) = (meeting().await, meeting().await);
+    let silent = MeetingServer::new("https://127.0.0.1:1").unwrap();
+    let settings = Settings {
+        meeting_servers: vec![silent, one.server.clone(), other.server.clone()],
+        ..on(HERE)
+    };
+    let (door, mut guests) = door(&settings).await;
+    let named = Ticket::read(&door.ticket(), &settings).unwrap().meeting;
+    let left = match named.unwrap() {
+        server if server == one.server => other,
+        server if server == other.server => one,
+        server => panic!("{server:?} does not answer"),
+    };
+    drop(left);
+    let mut ways = reach(&door.ticket(), &settings).unwrap();
+    let mut guest = soon("the guest is connected", ways.recv()).await.unwrap();
+    say(&mut guest, "hello").await;
+    let mut host = soon("the host sees them", guests.recv()).await.unwrap();
+    hear(&mut host, "hello").await;
+}
+
+/// Otherwise iroh would change to another one when that is faster, and the ticket would lead nowhere.
+#[tokio::test]
+async fn a_door_forgets_the_other_meeting_servers() {
+    let (one, other) = (meeting().await, meeting().await);
+    let servers = [one.server.clone(), other.server.clone()];
+    let endpoint = open(&on(HERE), &servers, SecretKey::generate(), &[HERE])
+        .await
+        .unwrap();
+    let chosen = nearest(&endpoint, &servers).await.unwrap();
+    for server in servers {
+        let known = endpoint.remove_relay(&server.url).await.is_some();
+        assert_eq!(known, server == chosen);
+    }
+    endpoint.close().await;
+}
+
+#[tokio::test]
+async fn silent_meeting_servers_do_not_hold_the_room_up() {
+    let silent = |port| MeetingServer::new(&format!("https://127.0.0.1:{port}")).unwrap();
+    let settings = Settings {
+        meeting_servers: vec![silent(1), silent(2)],
+        ..on(HERE)
+    };
+    let (door, _guests) = door(&settings).await;
+    let named = Ticket::read(&door.ticket(), &settings).unwrap().meeting;
+    assert_eq!(named, Some(silent(1)));
+}
+
 /// One has only IPv4 and the other only IPv6, so they can meet but never connect directly.
 #[tokio::test]
 async fn what_goes_through_the_meeting_server_does_not_count() {
@@ -139,10 +193,10 @@ async fn what_goes_through_the_meeting_server_does_not_count() {
     // Someone who does not care whether it is direct does get through to the host's computer.
     let host = Ticket::read(&door.ticket(), &settings(HERE_V6))
         .unwrap()
-        .host;
+        .door;
     let endpoint = open(
         &settings(HERE_V6),
-        Some(&meeting.server),
+        std::slice::from_ref(&meeting.server),
         SecretKey::generate(),
         &[HERE_V6],
     )

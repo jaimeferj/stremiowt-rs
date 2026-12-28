@@ -17,6 +17,9 @@ use crate::{DirectError, MeetingServer, PATIENCE, Settings};
 /// A room has 20 people, and someone may come back before their old connection is given up.
 const MAX_CONNECTIONS: usize = 40;
 
+/// How long the meeting servers have to show which one is the nearest.
+const NEAREST: Duration = Duration::from_secs(4);
+
 /// How long the home router may take to open a port.
 const ROUTER: Duration = Duration::from_secs(3);
 
@@ -27,14 +30,14 @@ type Serve = Arc<dyn Fn(BoxStream) + Send + Sync>;
 /// This computer's addresses as they are now.
 type Look = Box<dyn Fn() -> Vec<IpAddr> + Send + Sync>;
 
-/// Where guests come in directly. Dropping it closes it and every connection that came through it.
+/// Where people come in directly. Dropping it closes it and every connection that came through it.
 pub struct Door {
     ticket: Msg,
     _open: oneshot::Sender<()>,
 }
 
 impl Door {
-    /// `serve` gets the stream of each guest. Whoever reads it must check who it is: this only says that they came
+    /// `serve` gets the stream of each one who comes in. Whoever reads it must check who it is: this only says that they came
     /// directly.
     pub async fn open(
         settings: &Settings,
@@ -54,25 +57,17 @@ impl Door {
         look: Look,
         serve: Serve,
     ) -> Result<Door, DirectError> {
-        // The list has every server a guest may use. A host needs one.
-        let meeting = settings.meeting_servers.first().cloned();
+        let (key, listening) = (SecretKey::generate(), look());
+        let endpoint = open(settings, &settings.meeting_servers, key.clone(), &listening).await?;
         let door = Hinge {
             settings: settings.clone(),
-            meeting,
-            key: SecretKey::generate(),
+            meeting: nearest(&endpoint, &settings.meeting_servers).await,
+            key,
             look,
             serve,
         };
-        let listening = (door.look)();
-        let endpoint = open(
-            &door.settings,
-            door.meeting.as_ref(),
-            door.key.clone(),
-            &listening,
-        )
-        .await?;
         let ticket = Ticket {
-            host: endpoint.id(),
+            door: endpoint.id(),
             meeting: door.meeting.as_ref().map(|server| server.url.clone()),
             // Someone at the meeting server gets them from us, and nobody else needs to see them in the invite.
             addresses: match door.meeting {
@@ -88,16 +83,17 @@ impl Door {
         })
     }
 
-    /// What a guest needs to find this door. It goes in the invite and stays the same when the host changes network;
-    /// without a meeting server it only leads to where the host was.
+    /// What it takes to find this door. It goes in the invite and stays the same when this computer changes network;
+    /// without a meeting server it only leads to where this computer was.
     pub fn ticket(&self) -> Msg {
         self.ticket.clone()
     }
 }
 
-/// What the door hangs on: the same room, on whatever network the host is.
+/// What the door hangs on: the same ticket leads to it on whatever network this computer is.
 struct Hinge {
     settings: Settings,
+    /// The one in the ticket.
     meeting: Option<MeetingServer>,
     key: SecretKey,
     look: Look,
@@ -113,7 +109,7 @@ impl Hinge {
     ) {
         loop {
             let now = tokio::select! {
-                () = serve_guests(&endpoint, &self.serve) => None,
+                () = let_in(&endpoint, &self.serve) => None,
                 now = another_network(&self.look, &listening) => Some(now),
                 _ = &mut closed => {
                     endpoint.close().await;
@@ -126,7 +122,7 @@ impl Hinge {
             endpoint = loop {
                 match open(
                     &self.settings,
-                    self.meeting.as_ref(),
+                    self.meeting.as_slice(),
                     self.key.clone(),
                     &listening,
                 )
@@ -144,6 +140,37 @@ impl Hinge {
     }
 }
 
+/// Stays with the server that answers first and leaves the others. iroh would change to another when that one is faster,
+/// and then the ticket would lead nowhere.
+pub(crate) async fn nearest(
+    endpoint: &Endpoint,
+    servers: &[MeetingServer],
+) -> Option<MeetingServer> {
+    let (first, others) = servers.split_first()?;
+    if others.is_empty() {
+        return Some(first.clone());
+    }
+    let mut watch = endpoint.home_relay_status();
+    let chosen = async {
+        loop {
+            if let Some(server) = watch.get().first() {
+                return Some(server.url().clone());
+            }
+            watch.updated().await.ok()?;
+        }
+    };
+    let chosen = timeout(NEAREST, chosen).await.ok().flatten();
+    // If none answers, one of them may still do it later.
+    let nearest = servers
+        .iter()
+        .find(|server| Some(&server.url) == chosen.as_ref())
+        .unwrap_or(first);
+    for other in servers.iter().filter(|other| other.url != nearest.url) {
+        endpoint.remove_relay(&other.url).await;
+    }
+    Some(nearest.clone())
+}
+
 async fn another_network(look: &Look, old: &[IpAddr]) -> Vec<IpAddr> {
     loop {
         sleep(LOOK_AGAIN).await;
@@ -155,7 +182,7 @@ async fn another_network(look: &Look, old: &[IpAddr]) -> Vec<IpAddr> {
 }
 
 /// Returns when the endpoint is closed.
-async fn serve_guests(endpoint: &Endpoint, serve: &Serve) {
+async fn let_in(endpoint: &Endpoint, serve: &Serve) {
     let places = Arc::new(Semaphore::new(MAX_CONNECTIONS));
     while let Some(incoming) = endpoint.accept().await {
         let Ok(place) = places.clone().try_acquire_owned() else {
@@ -169,7 +196,7 @@ async fn serve_guests(endpoint: &Endpoint, serve: &Serve) {
                 return;
             };
             let connection = stream.connection().clone();
-            tracing::info!("a guest came in directly");
+            tracing::info!("someone came in directly");
             serve(Box::new(stream));
             while_direct(&connection).await;
             drop(place);
@@ -186,7 +213,7 @@ async fn first_stream(incoming: Incoming) -> Option<DirectStream> {
         .then(|| DirectStream::new(connection, streams))
 }
 
-/// The addresses where a guest without a meeting server could reach us.
+/// The addresses where someone could reach us without a meeting server.
 async fn own_addresses(endpoint: &Endpoint, ask_the_router: bool) -> Vec<SocketAddr> {
     let here = endpoint.bound_sockets();
     let mut watch = endpoint.watch_addr();

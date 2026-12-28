@@ -34,9 +34,10 @@ fn run(scenario: impl Future<Output = ()>) {
 #[test]
 fn a_host_and_a_guest_reach_only_known_services() {
     let test = "a_host_and_a_guest_reach_only_known_services";
-    let Some(reached) = record(test, || run(an_evening())) else {
+    let Some(mut reached) = record(test, || run(an_evening())) else {
         return;
     };
+    reached.retain(|name| !NOT_SENT.contains(&name.as_str()));
     let expected = || SERVICES.iter().filter(|service| service.by == By::App);
     let strangers: Vec<_> = reached
         .iter()
@@ -108,7 +109,7 @@ fn direct_connections_ask_nobody() {
     assert_eq!(reached, BTreeSet::from(NOT_SENT.map(str::to_owned)));
 }
 
-/// Not iroh's own servers.
+/// Not iroh's free servers, which are only there until someone sets others.
 #[test]
 fn direct_connections_ask_only_the_meeting_server_that_was_set() {
     let test = "direct_connections_ask_only_the_meeting_server_that_was_set";
@@ -121,7 +122,7 @@ fn direct_connections_ask_only_the_meeting_server_that_was_set() {
     assert_eq!(reached, BTreeSet::from(["192.0.2.7:443".to_owned()]));
 }
 
-/// iroh would ask public ones when the computer's own do not answer, which is the case here.
+/// iroh would read the list of name servers itself, and ask public ones when none answers, which is the case here.
 #[test]
 fn direct_connections_ask_no_other_name_servers() {
     let test = "direct_connections_ask_no_other_name_servers";
@@ -130,9 +131,8 @@ fn direct_connections_ask_no_other_name_servers() {
     let Some(mut reached) = record(test, || run(directly(Some(meeting)))) else {
         return;
     };
-    // Whether the name is looked up at all depends on the name servers that are set here.
-    reached.retain(|to| !NOT_SENT.contains(&to.as_str()) && to != name);
-    assert_eq!(reached, BTreeSet::new());
+    reached.retain(|to| !NOT_SENT.contains(&to.as_str()));
+    assert_eq!(reached, BTreeSet::from([name.to_owned()]));
 }
 
 async fn directly(meeting: Option<&str>) {
@@ -167,9 +167,17 @@ async fn directly(meeting: Option<&str>) {
     sleep(Duration::from_secs(15)).await;
 }
 
-/// As the app would set them up, GIF search and short codes included: off.
+/// As the app would set them up: direct connections on, GIF search and short codes off.
 async fn an_evening() {
     let data = tempfile::tempdir().unwrap();
+    // It looks for a meeting server the whole evening. Without a network there is no other address to listen on.
+    let direct = wt_direct::Settings {
+        listen_on: Some(Ipv4Addr::LOCALHOST.into()),
+        ..Default::default()
+    };
+    let door = Door::open(&direct, |_| ()).await.unwrap();
+    let _direct = wt_direct::reach(&door.ticket(), &direct).unwrap();
+
     let options = |dir: &str, lan| HostOptions {
         lan,
         port: 0,

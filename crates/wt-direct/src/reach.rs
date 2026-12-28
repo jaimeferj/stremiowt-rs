@@ -17,7 +17,7 @@ const LONGEST_WAIT: Duration = Duration::from_secs(5 * 60);
 /// A connection that lasted this long was a good one.
 const GOOD: Duration = Duration::from_secs(60);
 
-/// Tries to reach the host with the ticket of its [`Door`](crate::Door). Each stream that comes out is direct and
+/// Tries to reach a [`Door`](crate::Door) with its ticket. Each stream that comes out is direct and
 /// open. When it ends, or when there was none, it tries again after a while, until the receiver is dropped.
 ///
 /// `None` when the settings do not allow what the ticket asks for. Call it from within the runtime.
@@ -51,7 +51,7 @@ async fn attempt(
     let here = addresses(settings);
     let endpoint = open(
         settings,
-        target.meeting.as_ref(),
+        target.meeting.as_slice(),
         SecretKey::generate(),
         &here,
     )
@@ -59,7 +59,7 @@ async fn attempt(
     .inspect_err(|error| tracing::debug!("{error}"))
     .ok()?;
     let connect = async {
-        let connection = endpoint.connect(target.host.clone(), ALPN).await.ok()?;
+        let connection = endpoint.connect(target.door.clone(), ALPN).await.ok()?;
         if !becomes_direct(&connection).await {
             return None;
         }
@@ -73,14 +73,14 @@ async fn attempt(
     let lasted = match connected {
         Some((connection, streams)) => {
             let started = Instant::now();
-            tracing::info!("connected directly to the host");
+            tracing::info!("connected directly");
             // If nobody wants it any more it is dropped here, and that closes it.
             let _ = found.send(Box::new(DirectStream::new(connection.clone(), streams)));
             while_direct(&connection).await;
             Some(started.elapsed())
         }
         None => {
-            tracing::info!("no direct connection to the host");
+            tracing::info!("no direct connection");
             None
         }
     };

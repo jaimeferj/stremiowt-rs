@@ -4590,6 +4590,7 @@ dependencies = [
  "base64 0.22.1",
  "iroh",
  "iroh-relay",
+ "n0-error",
  "rcgen",
  "rustls",
  "rustls-pki-types",

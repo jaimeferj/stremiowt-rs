@@ -26,10 +26,11 @@ Asked which meeting server to use: iroh's free ones (its makers say they are for
 - **Only really direct connections.** iroh can also pass the room's messages through its meeting server. We don't use that: without a direct path they go through the tunnel.
 - **The host's server stays the centre of the room**, with the same rules. Only the way to reach it changes.
 - **The long invite carries what is needed**, in a field that the original ignores. Short codes have no room for it. The key in it is new for every room, so nobody can follow a person from one room to another.
-- **The program says that a direct connection shows host and guest each other's IP address**, and offers "always use the tunnel".
+- **The program says that a direct connection shows host and guest each other's IP address**, and offers "always use the tunnel". The settings can also name other meeting servers instead of iroh's.
+- **An invite without the tunnel's address only exists when the tunnel failed.** Friends with the original can't use it, and the program says so next to it. A guest who has one and can't connect for a minute gets a clear message, not an endless wait.
 - **It needs [the fast protocol](fast-protocol.md).** 3.6 stays on the tunnel.
-- **iroh's free servers are where two computers find each other.** Behind home routers they need a server that both can reach. It learns both IP addresses and when they connect, but not what is said. If those servers are down, the room still works through the tunnel.
-- **An invite can't make the guest's program contact a server it doesn't know.** Only the ones in the guest's own settings count.
+- **iroh's free servers are where two computers find each other.** Behind home routers they need a server that both can reach. It learns both IP addresses and when they connect, but not what is said. The nearest of the four is used. If those servers are down, the room still works through the tunnel.
+- **An invite can't make the guest's program contact a server it doesn't know.** Only iroh's free ones, or the ones in the guest's own settings, count.
 - **The host's router is not asked to open a port**, unless somebody turns that on. The user wants it "without open ports".
 
 ## Set aside

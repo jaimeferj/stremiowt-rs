@@ -1,7 +1,9 @@
-# Direct connections between our apps
+# Direct connections between our programs
 
-Issue #6. When host and guest both run stremiowt-rs, the guest reaches the host directly. When that doesn't work, it joins as the original
-does: through the host's Cloudflare tunnel to the host's relay. Candidate: [iroh](https://github.com/n0-computer/iroh) 1.7.0 (MIT or Apache-2.0).
+Issue #6. When host and guest both run stremiowt-rs, the guest reaches the host's relay directly. When that doesn't work, it joins as the original
+does: through the host's Cloudflare tunnel. The connection is made with [iroh](https://github.com/n0-computer/iroh) 1.7.0 (MIT or Apache-2.0).
+
+**Built:** the crate `wt-direct`, which makes the connection. **Not built:** everything that uses it, from the field in the invite to the settings.
 
 The first half of this page is what was measured, the second is the design.
 
@@ -57,38 +59,61 @@ Code. The long invite is `WT-` and base64url JSON with `s` and `r`. Nine invites
 2,751 characters, and refuse the two without one. A realistic one has 309 characters. Neither app limits the length of the box for the
 invite. Run it again with `interop/invite.sh` and `interop/android.sh`.
 
+### What it adds to the program
+
+Measured on this laptop with `experiments/cost`: a relay, a guest's session and the tunnel's code, with and without a door. Without debug
+information, on Linux.
+
+| | As we build today | Built for size (`opt-level = "s"`, one unit) |
+|---|---|---|
+| without iroh | 10.7 MB | 9.0 MB |
+| with iroh | 22.6 MB | 18.2 MB |
+| **iroh adds** | **11.9 MB** | **9.2 MB** |
+
+Memory and CPU: **not measured yet**, because the user's own app has been open.
+
 ### Outside servers
 
-Code: iroh 1.7.0's source. To be confirmed by watching a run.
+Code: iroh 1.7.0's source. `wt-privacy/tests/network.rs` also ran our crate without a network and recorded whom it tried to reach: the meeting
+server it was given and the computer's name server, nobody else. **Not seen yet:** a run with a network, with iroh's real servers.
 
 | Who | When | Sees |
 |---|---|---|
 | Meeting server | while the endpoint is open | our IP address, a public key, who we talk to through it, how much and when. Not what is said: that is encrypted between the two apps |
 | `dns.iroh.link` | only with iroh's usual settings | would see our key, and could tell anyone who has the key where we are. **Not needed**: the test program puts everything in the invite and never contacts it |
 | The computer's name server | with a meeting server | the meeting server's name |
-| Cloudflare's, Google's and Quad9's public name servers | when the computer's own one fails; on unless switched off | the meeting server's name. **We switch it off** |
+| Cloudflare's, Google's and Quad9's public name servers | when the computer's own one fails, with iroh's own lookup | the meeting server's name. **We use the system's lookup instead**, as in the rest of the program |
 | The home router (UPnP, NAT-PMP, PCP) | on unless switched off | a request to open a port |
 
 What the other person gets: iroh tells them **every address of this computer**, including those of VPNs and containers, unless it listens on one address
 only. We listen on the one that leads to the Internet.
 
-## Which meeting server: the user's decision
+### Windows
 
-Two apps behind ordinary routers can't find each other alone. Something both can reach has to tell each its public address and pass the
+Code. Programs we start there get our open sockets unless told otherwise (`docs/WINDOWS.md`). iroh's are all made so that they don't: UDP through
+`socket2`, the connection to the meeting server through `tokio`. It accepts no TCP connections, which are the ones that need care.
+
+## Which meeting server
+
+Two programs behind ordinary routers can't find each other alone. Something both can reach has to tell each its public address and pass the
 first messages. In our design it does only that: the room's messages never go through it.
+
+**iroh's free ones**, chosen by the user: "iroh's free ones seems ok". The others were:
 
 | | Cost | For | Against |
 |---|---|---|---|
-| **iroh's public ones** | free | nothing to run; Europe, America and Asia | "suitable for development and testing", rate limited, no uptime promised. A company we have no contract with sees who connects to whom |
-| **Our own** | a small server and a domain | under our control | someone has to look after it; whoever runs it sees the same |
-| **iroh's paid ones** | from $19 a month (December 2026) | made for this | the price, and an account whose key would be in the app |
-| **None** | free | nobody else involved | direct only when the home router opens a port by itself, or with a public address |
+| **iroh's free ones** | free | nothing to run; America, Europe and Asia | "suitable for development and testing", rate limited, no uptime promised. A company we have no contract with sees who connects to whom |
+| Our own | a small server and a domain | under our control | someone has to look after it; whoever runs it sees the same |
+| iroh's paid ones | from $19 a month (December 2026) | made for this | the price, and an account whose key would be in the program |
+| None | free | nobody else involved | direct only when the home router opens a port by itself, or with a public address |
 
-A fifth way was tried: a meeting server inside the host's app, reached through its own Cloudflare tunnel. A tunnel carries no UDP, so it can't tell anyone their public
+If a meeting server is slow or gone, a new guest uses the tunnel, and those already connected notice nothing. So the lack of a promise costs us little.
+
+There are four. The door asks all of them when it opens, stays with the first that answers, and names that one in the invite. iroh would change to
+another one when that is faster, and then the invite would lead nowhere.
+
+A fifth way was tried: a meeting server inside the host's program, reached through its own Cloudflare tunnel. A tunnel carries no UDP, so it can't tell anyone their public
 address and port. Simulated, it was direct only when both sides already knew theirs. It would also wait for Cloudflare, which is what we want to avoid.
-
-If a meeting server is slow or gone, a new guest uses the tunnel, and those already connected notice nothing. So the lack of a promise about
-iroh's public ones costs us little. **Until the user decides, none is on.**
 
 ## Design
 
@@ -98,44 +123,51 @@ A new crate, `wt-direct`. It owns the connection and knows nothing about message
 speaks over them.
 
 ```
- guest                                                            host
+ guest                                          the computer that runs the relay
  session ◄── streams ── wt-direct ════ QUIC, direct ════ wt-direct ── serve ──► relay
     └──────────── HTTP ──────────► Cloudflare tunnel ────────────────────────────┘
 ```
 
 **The relay stays the centre.** `Relay::serve(stream)` puts a direct guest in the same rooms with the same rules: 20 people, message size, flood
-limit, host-only messages, host controls. `wt-direct` has no rules of its own about the room.
+limit, host-only messages, host controls. `wt-direct` has no rules of its own about the room, and doesn't know who is host: a door can open
+at any moment, on whatever computer has the relay (#7).
 
 **Both ways at once.** The guest starts on the tunnel and tries directly at the same time; the direct stream takes over when there is one. Nobody
 waits for one to fail, and a guest gets in by whichever works first.
 
-**Only direct counts.** iroh can carry traffic through the meeting server. We never hand over a stream before its path is direct, and close it when it has not been
-direct for 5 s. The session then goes on through the tunnel.
+**Only direct counts.** iroh can carry traffic through the meeting server. We never hand over a stream before its path is direct, and close it as soon as it stops being
+direct. The session then goes on through the tunnel.
 
-**Losing it.** A path without an answer for 4 s is given up. With another path iroh changes to it on the same stream, else the stream fails and the session changes to the tunnel.
+**Losing it.** A path without an answer for 4 s is given up. With another direct path iroh changes to it on the same stream, else the stream ends and the session changes to the tunnel.
 Messages that were not confirmed are sent again by the fast protocol, which also makes sure that nobody is seen leaving and joining. The guest tries again after 2 s, then
-less and less often up to every 5 min, and starts over once a stream has lasted a minute.
+less and less often up to every 5 min, and starts over once a stream has lasted a minute. Between two attempts it has nothing open.
 
 **The invite** gets one more field, `d`, only when direct connections are on:
 
 | Key | |
 |---|---|
-| `i` | the host's public key for this room, base64url. New for every room, so nobody can follow a person by it |
+| `i` | the public key of the door, base64url. New for every room, so nobody can follow a person by it |
 | `m` | the meeting server's address, if there is one |
-| `a` | the host's addresses, `["203.0.113.7:50000"]`, only without a meeting server |
+| `a` | the addresses of the computer with the door, `["203.0.113.7:50000"]`, only without a meeting server |
 
-With a meeting server the addresses are left out: they would show the host's IP address to anyone who sees the invite, and they go out of date. The server for short codes
+With a meeting server the addresses are left out: they would show an IP address to anyone who sees the invite, and they go out of date. The server for short codes
 keeps only `s` and `r`, so those guests use the tunnel.
 
 **An invite must not point the app at any other machine.** Today it can only name a Cloudflare tunnel or a home network. So:
 
-- `m` counts only if it is a meeting server the guest's own app already knows.
+- `m` counts only if it is a meeting server the guest's own program already knows.
 - `a`: at most 8, ports from 1024, and no address of this computer, multicast, broadcast or the like. What reaches a stranger is a few QUIC packets, never the room.
 
-**The tunnel can fail.** `wt_invite::host` gives up today when the tunnel does. With direct connections on, the room opens anyway. Its invite then has no `s`: our apps can join and the original's refuse it, and
-the host is told so. When only the new address is slow to work, the invite is complete and direct guests get in at once.
+**The tunnel can be slow.** `cloudflared` has the address after a few seconds; what can take minutes is that the address works. The invite is complete as soon as there is an
+address, so there is only one invite, and friends with this program get in at once.
 
-**Limits.** One stream per connection, 10 s to connect and to say the first thing, 40 connections. Streams are only for whoever has the room's key, that is, the invite.
+**The tunnel can fail.** `wt_invite::host` gives up today when `cloudflared` gets no address. With direct connections on, the room opens anyway, and only then there is an
+invite without `s`. The original refuses it, so the program says next to it that it only works for friends who have this program too. It never shows two at once.
+
+**A guest with an invite without `s`** has no second way. When the direct connection is lost, or never comes, the program goes on trying for a minute and then ends the session:
+it can't reach the room, and a new invite may help. The relay takes someone out after 45 s of silence, so by then the others have seen them leave.
+
+**Limits.** One stream per connection, 10 s to connect and to say the first thing, 40 connections. Whoever has the invite can connect; the relay then asks for the room's code, as it does over HTTP.
 
 **Where it listens.** Only on the address that leads to the Internet, one for IPv4 and one for IPv6, and again when that changes. No name servers other than the computer's own.
 
@@ -144,15 +176,16 @@ the host is told so. When only the new address is slow to work, the invite is co
 | Key | |
 |---|---|
 | `alwaysTunnel` | `true`: `d` is neither sent nor used, and nothing listens |
-| `meetingServers` | addresses of meeting servers. None until the user decides |
+| `meetingServers` | addresses of meeting servers, instead of iroh's free ones. An empty list: none |
 | `openPort` | `true`: ask the home router to open a port |
 
 The app says that a direct connection shows host and guest each other's IP address, next to "always use the tunnel".
 
-**Whom the app contacts.** The meeting server that the user chooses goes in `SERVICES` (`wt-privacy`) and in the README, like every other outside
-service. The README also gets a line for the direct connection itself. With no meeting server set, `wt-privacy/tests/network.rs` has to see that `wt-direct` contacts nobody.
+**Whom the program contacts.** iroh's free servers are in `SERVICES` (`wt-privacy`) and in the README. `wt-privacy/tests/network.rs` checks that by default nobody
+else is contacted, that `meetingServers` replaces them, and that without any there is nobody.
 
 ### Later
 
+- The relay could tell guests who came directly the address of the tunnel once there is one. Then losing the direct connection would never end their session.
 - A guest who came with a short code could get the `d` field from the relay and change to a direct connection.
 - Voice and camera (#1) can open streams of their own on the same connection.

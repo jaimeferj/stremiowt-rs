@@ -1,11 +1,13 @@
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket};
+use std::pin::Pin;
 use std::time::Duration;
 
-use iroh::dns::DnsResolver;
+use iroh::dns::{BoxIter, DnsError, DnsResolver, Resolver, TxtRecordData};
 use iroh::endpoint::{Endpoint, NetReportConfig, PortmapperConfig, QuicTransportConfig, presets};
 use iroh::tls::CaTlsConfig;
-use iroh::{RelayConfig, RelayMap, RelayMode, SecretKey};
+use iroh::{RelayConfig, RelayMode, SecretKey};
 use iroh_relay::RelayQuicConfig;
+use n0_error::AnyError;
 use rustls_pki_types::CertificateDer;
 
 use crate::{ALPN, DirectError, MeetingServer, Settings};
@@ -18,7 +20,7 @@ const WINDOW: u32 = 256 * 1024;
 
 pub(crate) async fn open(
     settings: &Settings,
-    meeting: Option<&MeetingServer>,
+    meeting: &[MeetingServer],
     key: SecretKey,
     addresses: &[IpAddr],
 ) -> Result<Endpoint, DirectError> {
@@ -33,17 +35,21 @@ pub(crate) async fn open(
         .datagram_receive_buffer_size(None)
         .receive_window(WINDOW.into())
         .stream_receive_window(WINDOW.into());
+    let servers = meeting.iter().map(|server| {
+        let quic = RelayQuicConfig::new(server.udp_port);
+        RelayConfig::new(server.url.clone(), Some(quic))
+    });
+    let certificates = meeting
+        .iter()
+        .filter_map(|server| server.certificate.clone());
     // `Minimal` publishes nothing and asks nobody where someone is: the invite says it.
     let mut builder = Endpoint::builder(presets::Minimal)
         .secret_key(key)
         .alpns(vec![ALPN.to_vec()])
         .transport_config(transport.build())
-        // Otherwise it asks public name servers when the computer's own don't answer.
-        .dns_resolver(
-            DnsResolver::builder()
-                .with_system_defaults()
-                .disable_fallback()
-                .build(),
+        .dns_resolver(DnsResolver::custom(SystemNames))
+        .ca_tls_config(
+            CaTlsConfig::default().with_extra_roots(certificates.map(CertificateDer::from)),
         )
         // They only help where no UDP gets out, and nothing is direct there.
         .net_report_config(NetReportConfig::minimal())
@@ -52,22 +58,11 @@ pub(crate) async fn open(
             false => PortmapperConfig::Disabled,
         })
         .relay_mode(match meeting {
-            Some(server) => {
-                let quic = RelayQuicConfig::new(server.udp_port);
-                RelayMode::Custom(RelayMap::from(RelayConfig::new(
-                    server.url.clone(),
-                    Some(quic),
-                )))
-            }
-            None => RelayMode::Disabled,
+            [] => RelayMode::Disabled,
+            _ => RelayMode::Custom(servers.collect()),
         })
         // iroh tells the other person every address it listens on. Those of VPNs and containers are not theirs to know.
         .clear_ip_transports();
-    if let Some(certificate) = meeting.and_then(|server| server.certificate.clone()) {
-        builder = builder.ca_tls_config(CaTlsConfig::custom_roots([CertificateDer::from(
-            certificate,
-        )]));
-    }
     let failed = |e: &dyn std::fmt::Display| DirectError::Listen(e.to_string());
     for ip in addresses {
         builder = builder
@@ -75,6 +70,53 @@ pub(crate) async fn open(
             .map_err(|e| failed(&e))?;
     }
     builder.bind().await.map_err(|e| failed(&e))
+}
+
+/// The computer's own way to look up names, as in the rest of the program. iroh's reads the list of name servers and asks
+/// them itself, and when they don't answer it asks Cloudflare's, Google's and Quad9's.
+#[derive(Debug)]
+struct SystemNames;
+
+type Found<T> = Pin<Box<dyn Future<Output = Result<BoxIter<T>, DnsError>> + Send>>;
+
+/// Those of one kind.
+fn look_up<T: Send + 'static>(name: String, kind: fn(IpAddr) -> Option<T>) -> Found<T> {
+    Box::pin(async move {
+        let all = tokio::net::lookup_host((name, 0)).await.map_err(no_name)?;
+        let some: Vec<T> = all.filter_map(|address| kind(address.ip())).collect();
+        Ok(Box::new(some.into_iter()) as BoxIter<T>)
+    })
+}
+
+fn no_name(error: std::io::Error) -> DnsError {
+    DnsError::from(AnyError::from(error))
+}
+
+impl Resolver for SystemNames {
+    fn lookup_ipv4(&self, name: String) -> Found<Ipv4Addr> {
+        look_up(name, |ip| match ip {
+            IpAddr::V4(ip) => Some(ip),
+            IpAddr::V6(_) => None,
+        })
+    }
+
+    fn lookup_ipv6(&self, name: String) -> Found<Ipv6Addr> {
+        look_up(name, |ip| match ip {
+            IpAddr::V6(ip) => Some(ip),
+            IpAddr::V4(_) => None,
+        })
+    }
+
+    /// Only for iroh's address lookup, which we don't use.
+    fn lookup_txt(&self, _: String) -> Found<TxtRecordData> {
+        Box::pin(async { Err(no_name(std::io::ErrorKind::Unsupported.into())) })
+    }
+
+    fn clear_cache(&self) {}
+
+    fn reset(&self) -> Box<dyn Resolver> {
+        Box::new(Self)
+    }
 }
 
 /// The addresses this computer uses towards the Internet, at most one of each kind.

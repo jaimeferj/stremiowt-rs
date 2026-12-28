@@ -5,30 +5,30 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use iroh::{EndpointAddr, EndpointId, RelayUrl, TransportAddr};
 use wt_protocol::{Msg, Value};
 
-use crate::{MeetingServer, Settings};
+use crate::{MeetingServer, Settings, server_url};
 
 /// More than any computer needs. An invite can't make us knock on more doors than this.
 const MAX_ADDRESSES: usize = 8;
 
-/// What a guest needs to find the host: the field `d` of the invite.
+/// What it takes to find a door: the field `d` of the invite.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Ticket {
     /// Drawn for each room, so that nobody can follow a person by it.
-    pub host: EndpointId,
+    pub door: EndpointId,
     pub meeting: Option<RelayUrl>,
-    /// Only for a host without a meeting server: they are the host's IP addresses, and they go out of date.
+    /// Only without a meeting server: they are the IP addresses of the computer with the door, and they go out of date.
     pub addresses: Vec<SocketAddr>,
 }
 
 /// A ticket that has been checked.
 pub(crate) struct Target {
-    pub host: EndpointAddr,
+    pub door: EndpointAddr,
     pub meeting: Option<MeetingServer>,
 }
 
 impl Ticket {
     pub fn write(&self) -> Msg {
-        let mut ticket = Msg::new().with("i", URL_SAFE_NO_PAD.encode(self.host.as_bytes()));
+        let mut ticket = Msg::new().with("i", URL_SAFE_NO_PAD.encode(self.door.as_bytes()));
         if let Some(url) = &self.meeting {
             ticket.set("m", url.as_str());
         }
@@ -46,16 +46,16 @@ impl Ticket {
             .ok()?
             .try_into()
             .ok()?;
-        let mut host = EndpointAddr::new(EndpointId::from_bytes(&key).ok()?);
+        let mut door = EndpointAddr::new(EndpointId::from_bytes(&key).ok()?);
 
-        let url = ticket.str("m").and_then(|url| url.parse::<RelayUrl>().ok());
+        let url = ticket.str("m").and_then(server_url);
         let meeting = settings
             .meeting_servers
             .iter()
             .find(|known| Some(&known.url) == url.as_ref())
             .cloned();
         if let Some(server) = &meeting {
-            host = host.with_relay_url(server.url.clone());
+            door = door.with_relay_url(server.url.clone());
         }
 
         let on_one_machine = settings.listen_on.is_some_and(|ip| ip.is_loopback());
@@ -64,13 +64,13 @@ impl Ticket {
             .unwrap_or_default()
             .iter()
             .take(MAX_ADDRESSES);
-        host = host.with_addrs(
+        door = door.with_addrs(
             addresses
                 .filter_map(|address| address.as_str()?.parse::<SocketAddr>().ok())
                 .filter(|address| is_allowed(address, on_one_machine))
                 .map(TransportAddr::Ip),
         );
-        (!host.addrs.is_empty()).then_some(Target { host, meeting })
+        (!door.addrs.is_empty()).then_some(Target { door, meeting })
     }
 }
 
@@ -101,7 +101,7 @@ mod tests {
 
     fn ticket() -> Ticket {
         Ticket {
-            host: SecretKey::generate().public(),
+            door: SecretKey::generate().public(),
             meeting: None,
             addresses: Vec::new(),
         }
@@ -122,8 +122,8 @@ mod tests {
         };
         let target = Ticket::read(&ticket.write(), &knowing(SERVER)).unwrap();
         assert_eq!(
-            target.host,
-            EndpointAddr::new(ticket.host).with_relay_url(SERVER.parse().unwrap())
+            target.door,
+            EndpointAddr::new(ticket.door).with_relay_url(SERVER.parse().unwrap())
         );
         assert_eq!(target.meeting, MeetingServer::new(SERVER));
 
@@ -137,7 +137,7 @@ mod tests {
         };
         let target = Ticket::read(&ticket.write(), &Settings::default()).unwrap();
         assert_eq!(
-            target.host.ip_addrs().copied().collect::<Vec<_>>(),
+            target.door.ip_addrs().copied().collect::<Vec<_>>(),
             addresses
         );
         assert_eq!(target.meeting, None);
@@ -158,7 +158,9 @@ mod tests {
         ] {
             assert!(Ticket::read(&ticket, &knowing(other)).is_none(), "{other}");
         }
-        assert!(Ticket::read(&ticket, &knowing("https://MEET.example.com/")).is_some());
+        for same in ["https://MEET.example.com/", "https://meet.example.com."] {
+            assert!(Ticket::read(&ticket, &knowing(same)).is_some(), "{same}");
+        }
     }
 
     #[test]
@@ -169,6 +171,8 @@ mod tests {
             "http://meet.example.com",
             "file:///x",
             "wss://meet.example.com",
+            "https://",
+            "https://.",
         ] {
             assert_eq!(MeetingServer::new(url), None, "{url}");
         }
@@ -236,6 +240,6 @@ mod tests {
             .collect();
         let ticket = ticket().write().with("a", Value::Arr(addresses));
         let target = Ticket::read(&ticket, &Settings::default()).unwrap();
-        assert_eq!(target.host.ip_addrs().count(), MAX_ADDRESSES);
+        assert_eq!(target.door.ip_addrs().count(), MAX_ADDRESSES);
     }
 }
