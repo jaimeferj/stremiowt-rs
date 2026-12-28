@@ -12,6 +12,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use tokio::io::{AsyncRead, AsyncWrite};
 use wt_protocol::{Msg, Value};
 
 #[derive(Clone, Debug, PartialEq, thiserror::Error)]
@@ -46,6 +47,7 @@ pub enum PageEvent {
 /// What the roulette needs from the session. Nothing here waits, except [`RoomPort::eval`].
 #[async_trait]
 pub trait RoomPort: Send + Sync {
+    /// Ask each time and keep no copy: the role will be able to change during a session (issue #7).
     fn is_host(&self) -> bool;
     fn my_name(&self) -> String;
     /// Names in the room, ours included, as the relay last announced them.
@@ -77,6 +79,13 @@ pub trait RelayControl: Send + Sync {
     /// "Host controls": while on, only the host can open, play, pause and seek. Off until called.
     fn set_admin(&self, on: bool);
 }
+
+/// An ordered, reliable stream of bytes between a guest and the host's relay, however it was opened.
+pub trait ByteStream: AsyncRead + AsyncWrite + Send + Unpin {}
+
+impl<T: AsyncRead + AsyncWrite + Send + Unpin> ByteStream for T {}
+
+pub type BoxStream = Box<dyn ByteStream>;
 
 /// What the session tells the app.
 #[derive(Clone, Debug, PartialEq)]
@@ -123,6 +132,7 @@ pub enum Fatal {
 pub struct RoomState {
     pub room: String,
     pub name: String,
+    /// The role, not the place: it does not say that the relay runs here. Like [`RoomPort::is_host`], keep no copy.
     pub is_host: bool,
     pub connected: bool,
     /// "Host controls". Off by default; only the host can change it.

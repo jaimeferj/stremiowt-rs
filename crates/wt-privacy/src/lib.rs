@@ -1,0 +1,120 @@
+//! Whom the app may contact, and what the tests need to prove that it contacts nobody else.
+//!
+//! - `tests/sources.rs` reads the code we ship: no address outside [`SERVICES`], nothing of the original author's.
+//! - `tests/network.rs` runs a host and a guest without a network and lists what they tried to reach.
+//! - `tests/original.rs` checks how we run the original's own code.
+
+mod recorder;
+pub mod source;
+
+use std::path::Path;
+
+pub use recorder::{is_sealed, record};
+
+/// Who makes the connection.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum By {
+    /// Our own process. The tests see every one of these happen.
+    App,
+    /// Our own process, sent there by an answer of another service. Nothing answers in the tests, so they never see it.
+    Redirect,
+    /// `cloudflared`, which we start. The tests run a stand-in, so its connections are only documented.
+    Cloudflared,
+    /// Stremio's page, when it shows an image.
+    Page,
+    /// The browser, when the user asks for it.
+    Browser,
+}
+
+pub struct Service {
+    /// `*.` stands for the name itself and everything below it.
+    pub host: &'static str,
+    /// What the path must start with.
+    pub path: &'static str,
+    pub by: By,
+    pub why: &'static str,
+}
+
+/// Every outside service. One that is not here fails the tests; one that is must also be in the README, which says
+/// when it is contacted and what it learns. The original author's servers have no place here, whatever the reason.
+pub const SERVICES: &[Service] = &[
+    Service {
+        host: "github.com",
+        path: "/cloudflare/cloudflared/releases/",
+        by: By::App,
+        why: "Cloudflare's own tunnel program, downloaded once by a host",
+    },
+    Service {
+        host: "release-assets.githubusercontent.com",
+        path: "",
+        by: By::Redirect,
+        why: "where GitHub keeps that download",
+    },
+    Service {
+        host: "*.trycloudflare.com",
+        path: "",
+        by: By::App,
+        why: "the room itself: the address of the host's tunnel",
+    },
+    Service {
+        host: "v3-cinemeta.strem.io",
+        path: "",
+        by: By::App,
+        why: "Stremio's film catalogue, for the roulette",
+    },
+    Service {
+        host: "*.argotunnel.com",
+        path: "",
+        by: By::Cloudflared,
+        why: "the other end of the tunnel",
+    },
+    Service {
+        host: "sentry.io",
+        path: "",
+        by: By::Cloudflared,
+        why: "cloudflared's own error reports to Cloudflare, which it cannot turn off",
+    },
+    Service {
+        host: "*.giphy.com",
+        path: "",
+        by: By::Page,
+        why: "GIFs in the chat",
+    },
+    Service {
+        host: "*.tenor.com",
+        path: "",
+        by: By::Page,
+        why: "GIFs in the chat",
+    },
+    Service {
+        host: "www.youtube.com",
+        path: "/watch",
+        by: By::Browser,
+        why: "a film's trailer",
+    },
+    Service {
+        host: "*.stremio.com",
+        path: "/downloads",
+        by: By::Browser,
+        why: "named in the message for people without Stremio",
+    },
+];
+
+/// Only the original author uses these. The updater of the original asks GitHub about the last one.
+pub const AUTHOR: &[&str] = &["workers.dev", "stremiowt-stats", "ilysay"];
+
+impl Service {
+    pub fn covers_host(&self, host: &str) -> bool {
+        match self.host.strip_prefix("*.") {
+            Some(domain) => host
+                .strip_suffix(domain)
+                .is_some_and(|below| below.is_empty() || below.ends_with('.')),
+            None => host == self.host,
+        }
+    }
+}
+
+/// The root of the repository.
+pub fn root() -> &'static Path {
+    Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
+}

@@ -51,6 +51,8 @@ Open Stremio again (when it is closed) / Leave the room / Quit. Only what makes 
 - Hosting: `wt_invite::host`, then a session on `local_server` with the relay as its `RelayControl`. The relay closes when its last `Arc` is dropped.
 - **"Host controls" start off**, in every room, and the host can switch them in the panel, in the tray and with the command. All three always
   show the same thing. Nothing sends `adminLocked` or calls `set_admin(true)` by itself.
+- Whether we are the host comes from `RoomState::is_host`, whether the room's relay runs here from holding the `HostedRoom`. They are the same people
+  today and will not be later (issue #7), so neither is worked out from the other, nor from how the room was started.
 - `Fatal` ends the room and goes back to the start, with the reason in the panel.
 
 ## What the panel is told
@@ -72,8 +74,9 @@ copies when `done` is missing or false.
 ## Settings
 
 A JSON file in the data folder: `name`, `language`, and three addresses that are absent by default and never filled in by the program:
-`shortCodeServer`, `gifServer`, `invitePage`. All three stand for services of the original's author. With none set, nothing is sent
-to them and the panel does not offer what depends on them.
+`shortCodeServer`, `gifServer`, `invitePage`. They are for somebody who runs a server of their own. The original's author has such a
+server, and it is [never to be used](adr/short-codes-and-gifs-off.md). With none set, nothing is sent and the panel does not offer
+what depends on them.
 
 ## Not in the first version
 
