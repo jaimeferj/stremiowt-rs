@@ -147,9 +147,10 @@ impl Stremio {
         if !shared.opening(self.system.ends_within).await {
             return Ok(());
         }
-        let mut app = self
+        let (mut app, proxy) = self
             .run(&shared.script_address)
             .inspect_err(|_| shared.did_not_open())?;
+        shared.opened(proxy);
         tokio::spawn(async move {
             // `flatpak run` ends with the app.
             match app.wait().await {
@@ -161,7 +162,8 @@ impl Stremio {
         Ok(())
     }
 
-    fn run(&self, script_address: &str) -> io::Result<Child> {
+    /// The app, and the port that its proxy will have.
+    fn run(&self, script_address: &str) -> io::Result<(Child, u16)> {
         // Free now, and nobody else is told about it, so it is still free when Stremio's server is there to take it.
         let port = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?
             .local_addr()?
@@ -192,7 +194,8 @@ impl Stremio {
         for name in script::PROXY_SETTINGS {
             app.env_remove(name);
         }
-        app.env("NODE_OPTIONS", node_options)
+        let app = app
+            .env("NODE_OPTIONS", node_options)
             .env("GIO_USE_PROXY_RESOLVER", "libproxy")
             .env("http_proxy", &proxy)
             .env("https_proxy", https_proxy)
@@ -201,6 +204,7 @@ impl Stremio {
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .process_group(0)
-            .spawn()
+            .spawn()?;
+        Ok((app, port))
     }
 }

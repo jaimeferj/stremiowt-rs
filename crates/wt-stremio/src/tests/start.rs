@@ -14,13 +14,13 @@ use crate::start::System;
 use crate::{Presence, Stremio, StremioError};
 
 /// Files in the folder say what state it is in.
-struct Computer {
+pub struct Computer {
     dir: TempDir,
     desktop: Desktop,
 }
 
 impl Computer {
-    fn new(state: &[&str]) -> Computer {
+    pub fn new(state: &[&str]) -> Computer {
         let dir = TempDir::new().unwrap();
         let fake = concat!(env!("CARGO_MANIFEST_DIR"), "/src/tests/fake.sh");
         std::os::unix::fs::symlink(fake, dir.path().join("flatpak")).unwrap();
@@ -49,12 +49,12 @@ impl Computer {
         }
     }
 
-    async fn stremio(&self) -> Stremio {
+    pub async fn stremio(&self) -> Stremio {
         Stremio::find_in(self.system()).await.unwrap()
     }
 
     /// The app starts a moment after `start` has returned.
-    async fn until_open(&self) {
+    pub async fn until_open(&self) {
         let open = async {
             while !self.path("open").exists() {
                 tokio::time::sleep(Duration::from_millis(10)).await;
@@ -64,13 +64,13 @@ impl Computer {
     }
 
     /// What the app was started with, by the name of the variable.
-    fn variable(&self, name: &str) -> Option<String> {
+    pub fn variable(&self, name: &str) -> Option<String> {
         let environment = self.read("environment");
         let mut lines = environment.lines();
         lines.find_map(|line| Some(line.strip_prefix(name)?.strip_prefix('=')?.to_owned()))
     }
 
-    fn close(&self) {
+    pub fn close(&self) {
         fs::remove_file(self.path("open")).unwrap();
     }
 }

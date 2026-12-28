@@ -14,10 +14,10 @@ use wt_protocol::Value;
 use super::*;
 use crate::server;
 
-struct FakePage(WebSocketStream<TcpStream>);
+pub struct FakePage(WebSocketStream<TcpStream>);
 
 impl FakePage {
-    async fn open(link: &Link) -> FakePage {
+    pub async fn open(link: &Link) -> FakePage {
         let address = script_address(link);
         let path = address.strip_prefix("http://").unwrap();
         let (host, _) = path.split_once('/').unwrap();
@@ -166,7 +166,7 @@ fn request(host: SocketAddr, path: &str) -> String {
 }
 
 /// Everything that comes back.
-async fn ask(host: SocketAddr, request: &str) -> String {
+pub async fn ask(host: SocketAddr, request: &str) -> String {
     let mut stream = TcpStream::connect(host).await.unwrap();
     stream.write_all(request.as_bytes()).await.unwrap();
     let mut answer = Vec::new();

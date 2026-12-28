@@ -26,9 +26,11 @@ const forms = {
     res.end(JSON.stringify([...await Promise.all(answers), out.trim(), { http_proxy, https_proxy, HTTP_PROXY, no_proxy, NO_HTTPS_SERVER }]));
   }),
 };
-globalThis.otherStremio = http.createServer((req, res) => res.end('the other Stremio')).listen(0, '127.0.0.1');
+let others = 0; // how often the other Stremio was asked
+globalThis.otherStremio = http.createServer((req, res) => { others++; res.end('the other Stremio'); }).listen(0, '127.0.0.1');
 const server = http.createServer((req, res) => {
   res.setHeader('x-seen', req.url + ' ' + (req.headers['accept-encoding'] || '-'));
+  res.setHeader('x-others', others);
   res.setHeader('x-from', [req.headers.host, req.headers['proxy-connection']].join());
   forms[form](res, req);
 });

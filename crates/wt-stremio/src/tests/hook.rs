@@ -12,7 +12,7 @@ use crate::script;
 const PATH: &str = "/proxy/d=https%3A%2F%2Fweb.stremio.com/";
 const PAGE: &str = "<!doctype html>\n<html><HEAD lang=\"fr\"><title>é 漢</title><script src=\"main.js\"></script></head></html>";
 
-struct App {
+pub struct App {
     node: Node,
     /// The one that Stremio's server really has.
     port: u16,
@@ -28,8 +28,12 @@ impl App {
 
     async fn start_with(form: &str, script_address: &str, proxy: u16, theirs: &Msg) -> App {
         let hook = script::hook(script_address, proxy, theirs);
+        Self::start_as(form, &hook.mark, &hook.option, proxy).await
+    }
+
+    pub async fn start_as(form: &str, mark: &str, option: &str, proxy: u16) -> App {
         let guard = concat!(env!("CARGO_MANIFEST_DIR"), "/src/tests/guard.cjs");
-        let options = format!("--require={guard} {} --no-deprecation", hook.option);
+        let options = format!("--require={guard} {option} --no-deprecation");
         let mut node = Node::start("server.mjs", form, &options);
         let line = node.line().await;
         // The programs that the server starts are not told anything.
@@ -40,7 +44,7 @@ impl App {
             port: port.parse().unwrap(),
             node,
             proxy,
-            marked: format!("{PATH}?wt={}", hook.mark),
+            marked: format!("{PATH}?wt={mark}"),
         }
     }
 
@@ -57,9 +61,12 @@ impl App {
     }
 
     async fn answer(&self, port: u16, address: &str, headers: &str) -> (String, String) {
-        let request = format!(
-            "GET {address} HTTP/1.1\r\nHost: 127.0.0.1:11470\r\n{headers}Connection: close\r\n\r\n"
-        );
+        let host = address
+            .strip_prefix("http://")
+            .and_then(|rest| rest.split(['/', '?']).next())
+            .unwrap_or("127.0.0.1:11470");
+        let request =
+            format!("GET {address} HTTP/1.1\r\nHost: {host}\r\n{headers}Connection: close\r\n\r\n");
         let answer = say(port, &request).await;
         let (head, body) = answer
             .split_once("\r\n\r\n")
@@ -275,7 +282,9 @@ async fn everything_else_is_passed_on() {
         .await;
     assert_eq!(
         asked.await.unwrap(),
-        "GET /?q HTTP/1.1\r\nHost: 127.0.0.1:11470\r\nX-Own: a  b\r\nAccept-Encoding: gzip\r\nConnection: close\r\n\r\n"
+        format!(
+            "GET /?q HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Own: a  b\r\nAccept-Encoding: gzip\r\nConnection: close\r\n\r\n"
+        )
     );
     let head = "http/1.1 206 some of it\r\nx-own: 1\r\nx-own: 2\r\ncontent-length: 2";
     assert!(answer.0.starts_with(head), "{}", answer.0);
@@ -305,8 +314,14 @@ async fn everything_else_is_passed_on() {
         let answer = app.get_through_proxy(address).await;
         assert_eq!(answer, (String::new(), "nothing".to_owned()), "{address}");
     }
-    let connect = say(app.proxy, "CONNECT 127.0.0.1 HTTP/1.1\r\n\r\n").await;
-    assert_eq!(connect, "");
+    for request in [
+        "CONNECT 127.0.0.1 HTTP/1.1\r\n\r\n",
+        "GET http://127.0.0.1:11470/ HTTP/1.1\r\nHost: evil.example\r\n\r\n",
+        "GET http://127.0.0.1:11470/ HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
+        "GET ws://127.0.0.1:11470/ HTTP/1.1\r\nHost: evil.example\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n",
+    ] {
+        assert_eq!(say(app.proxy, request).await, "", "{request}");
+    }
     assert!(app.node.child.try_wait().unwrap().is_none());
 }
 

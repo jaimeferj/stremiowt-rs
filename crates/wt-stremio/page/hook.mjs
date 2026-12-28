@@ -133,8 +133,9 @@ ChildProcess.prototype.spawn = function (options) {
 };
 
 // Only what a program says to its proxy: a whole address. A website open in a browser can only say a path, and gets nothing.
-function target(url) {
+function target({ url, headers }) {
   const [, host, port, path] = /^(?:http|ws):\/\/(\[[\da-f:.]+\]|[^/?#@:[\]]+)(?::(\d+))?([/?].*)?$/i.exec(url);
+  if (isStremio(host, port) && headers.host !== `${host}:${port}`) throw new Error('it is for somebody else');
   return { host: host.replace(/[[\]]/g, ''), port: +(port || 80), path: (path || '').replace(/^(?!\/)/, '/') };
 }
 
@@ -156,10 +157,9 @@ const lines = headers => headers.map((x, i) => x + (i % 2 ? '\r\n' : ': ')).join
 const passed = req => req.rawHeaders.filter((_, i, all) => !/^proxy-/i.test(all[i - (i % 2)]));
 
 function answer(req, res) {
-  const to = target(req.url);
+  const to = target(req);
   if (isStremio(to.host, to.port)) {
     req.url = to.path;
-    req.headers.host = `${to.host}:11470`;
     for (const name in req.headers) if (name.startsWith('proxy-')) delete req.headers[name];
     begun.then(() => main.emit('request', req, res));
     return;
@@ -202,7 +202,7 @@ function tunnel(req, socket, head) {
 }
 
 function upgrade(req, socket, head) {
-  const to = target(req.url), via = further(to.host);
+  const to = target(req), via = further(to.host);
   const open = () => {
     const other = join(socket, via || to, () => {
       other.write(`${req.method} ${via ? req.url : to.path} HTTP/1.1\r\n${lines([...passed(req), ...(via?.headers || [])])}\r\n`);
