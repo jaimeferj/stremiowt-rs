@@ -33,6 +33,7 @@ None at the moment.
 | [Everyone in the room can control playback, unless the host keeps it for themselves](guests-control-playback.md) | user and agent | partly: the room does it; the switch comes with the program, on another branch |
 | [The host can pass their role to someone else in the room](pass-the-host.md) | user and agent | no |
 | [Between our own programs, the same messages travel a faster way](fast-protocol.md) | user and agent | no: being built on the branch `fast-protocol` |
+| [One person's subtitle can be used for everyone, from each one's own list if it is there](share-the-subtitle.md) | user and agent | no: being built on the branch `subtitles` |
 
 ### How people connect
 
