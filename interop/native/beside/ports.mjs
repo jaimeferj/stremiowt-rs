@@ -1,5 +1,5 @@
 // Ours next to whatever has port 11470, with the real Stremio app. Ends with 1 if something is not as it should be.
-//   LIMIT=580 WT_NATIVE_DIR=/tmp/x interop/native/run.sh node $PWD/interop/native/beside/ports.mjs [case...]
+//   LIMIT=580 WT_NATIVE_DIR=/tmp/x interop/native/beside/run.sh ports.mjs [case...]
 import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
@@ -90,6 +90,18 @@ const cases = {
     check('the service goes on', !first.gone);
   },
 
+  async 'what the session asks about a torrent'() {
+    const first = await service();
+    forget();
+    const app = await ours();
+    const hash = 'ab'.repeat(20), before = asked().length;
+    const answers = [];
+    for (const path of [`/${hash}/-1/stats.json`, `/${hash}/remove`]) answers.push(await fetch(app.streaming + path).then(async r => `${r.status} ${await r.text()}`, String));
+    const who = asked().slice(before).filter(line => line.includes(hash)).map(line => line.split(' ').slice(0, 3).join(' '));
+    check('ours answers, and only ours is asked', who.join() === `ours GET /${hash}/-1/stats.json,ours GET /${hash}/remove` && answers.every(a => a.startsWith('200 ')), `${answers.join(' / ')} / ${who}`);
+    check('the service goes on', !first.gone);
+  },
+
   async 'another Stremio was there first'() {
     const first = await other();
     check('the other one has 11470', first.port === '11470');
@@ -128,9 +140,8 @@ const cases = {
         'content-length': film.length - start, 'content-range': `bytes ${start}-${film.length - 1}/${film.length}` });
       res.end(req.method === 'HEAD' ? undefined : film.subarray(start));
     }).listen(8444, '127.0.0.1');
-    const app = await ours({ WT_PROXY_LOG: '1' });
+    const app = await ours();
     await plays(app, 'https://127.0.0.1:8444/film.mp4');
-    say('through our proxy:', app.text.match(/CONNECT 127\.0\.0\.1:8444/g)?.length ?? 0, 'times');
   },
 
   // Any program, and any website open in a browser, can reach a port on 127.0.0.1.

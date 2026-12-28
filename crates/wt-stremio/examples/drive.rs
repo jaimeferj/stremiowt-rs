@@ -1,7 +1,7 @@
 //! The crate, driven by lines of text: `interop/native/film.mjs` tells it what to do and reads what happened.
 //! **Only for the sealed sandbox in `interop/native`**, where the Stremio it starts is not the user's.
 //!
-//! In: `presence`, `start`, `reload`, `release`, `eval <number> <expression on one line>`.
+//! In: `presence`, `start`, `streaming`, `reload`, `release`, `eval <number> <expression on one line>`.
 //! Out: `<command> <what came back>`, and `event <event>`.
 
 use tokio::io::{AsyncBufReadExt, BufReader};
@@ -40,6 +40,7 @@ async fn main() {
         match command {
             "presence" => println!("presence {:?}", stremio.presence().await),
             "start" => println!("start {:?}", stremio.start(&link).await),
+            "streaming" => println!("streaming {}", link.streaming_server()),
             "reload" => link.reload(),
             "release" => {
                 link.release().await;

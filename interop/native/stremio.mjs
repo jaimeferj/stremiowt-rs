@@ -58,8 +58,8 @@ export class Program {
   answers = {};
   lines = [];
   number = 0;
-  constructor() {
-    this.process = spawn(T + '/drive', { env: { ...process.env, PATH: `${HERE}/stand-in:${process.env.PATH}`, RUST_LOG: 'info' }, stdio: ['pipe', 'pipe', 'inherit'] });
+  constructor(env = {}) {
+    this.process = spawn(T + '/drive', { env: { ...process.env, PATH: `${HERE}/stand-in:${process.env.PATH}`, RUST_LOG: 'info', ...env }, stdio: ['pipe', 'pipe', 'inherit'] });
     readline.createInterface({ input: this.process.stdout }).on('line', line => {
       const [, kind, rest] = /^(\w+) ?(.*)$/.exec(line);
       if (kind === 'eval') { const [, n, answer] = /^(\d+) (.*)$/.exec(rest); this.answers[n](answer); }
