@@ -14,6 +14,7 @@ use base64::Engine;
 use base64::alphabet;
 use base64::engine::general_purpose::{GeneralPurpose, NO_PAD};
 use regex::Regex;
+use tokio::sync::watch;
 use wt_protocol::{Msg, json};
 use wt_relay::{Relay, RelayConfig};
 
@@ -122,6 +123,9 @@ pub struct HostedRoom {
     pub relay: Arc<Relay>,
     /// What friends use.
     pub invite: Invite,
+    /// Whether friends can get in: false until the invite's address has answered. With a tunnel that can take
+    /// minutes on a bad day, and the host should be told. It closes without a `true` if the tunnel ends first.
+    pub reachable: watch::Receiver<bool>,
     /// What the host's own session uses.
     pub local_server: String,
 }
@@ -135,12 +139,17 @@ async fn host_with(
     settings: &tunnel::Settings,
 ) -> Result<HostedRoom, InviteError> {
     let relay = open_relay(options.port, options.lan).await?;
-    let (server, tunnel) = if options.lan {
+    let (server, reachable, tunnel) = if options.lan {
         let ip = lan::address().ok_or(InviteError::NoNetwork)?;
-        (format!("http://{ip}:{}", relay.port()), None)
+        let server = format!("http://{ip}:{}", relay.port());
+        (server, watch::channel(true).1, None)
     } else {
         let tunnel = Tunnel::open(relay.port(), &options.data_dir, settings).await?;
-        (tunnel.address.clone(), Some(tunnel))
+        (
+            tunnel.address.clone(),
+            tunnel.reachable.clone(),
+            Some(tunnel),
+        )
     };
     Ok(HostedRoom {
         _tunnel: tunnel,
@@ -148,6 +157,7 @@ async fn host_with(
             server,
             room: new_room(),
         },
+        reachable,
         local_server: format!("http://127.0.0.1:{}", relay.port()),
         relay: Arc::new(relay),
     })
@@ -337,6 +347,7 @@ mod tests {
             format!("http://127.0.0.1:{}", room.relay.port())
         );
         assert_eq!(room.invite.server, testing::ADDRESS);
+        assert!(*room.reachable.borrow());
         assert_eq!(
             Invite::parse(&room.invite.code()).as_ref(),
             Some(&room.invite)

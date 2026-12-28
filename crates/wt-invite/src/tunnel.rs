@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use regex::Regex;
 use reqwest::Client;
-use tokio::sync::oneshot;
+use tokio::sync::{oneshot, watch};
 use tokio::time::{sleep, timeout};
 
 use crate::{InviteError, is_allowed};
@@ -28,8 +28,8 @@ pub struct Settings {
     pub setpriv: &'static str,
     /// How long `cloudflared` has to say its address.
     pub address_within: Duration,
-    /// It takes a few seconds before the address works.
-    pub tries: u32,
+    /// How long [`Tunnel::open`] waits for the address to work.
+    pub works_within: Duration,
     pub try_for: Duration,
     pub pause: Duration,
     /// Tried instead of the address.
@@ -49,7 +49,7 @@ impl Default for Settings {
             }),
             setpriv: "setpriv",
             address_within: Duration::from_secs(45),
-            tries: 30,
+            works_within: Duration::from_secs(30),
             try_for: Duration::from_secs(4),
             pause: Duration::from_secs(1),
             probe: None,
@@ -60,6 +60,9 @@ impl Default for Settings {
 /// An open tunnel. Dropping it closes it.
 pub struct Tunnel {
     pub address: String,
+    /// Becomes true once the address has answered. Usually it already is when the tunnel opens, but Cloudflare
+    /// can need minutes before a new name exists: <https://github.com/cloudflare/cloudflared/issues/1835>.
+    pub reachable: watch::Receiver<bool>,
     _process: Cloudflared,
 }
 
@@ -88,17 +91,25 @@ impl Tunnel {
                 .ok_or("no cloudflared for this processor")?;
             download(from, &program).await?;
         }
-        let mut process = Cloudflared::start(program, port, settings.setpriv).await?;
-        let address = match timeout(settings.address_within, &mut process.address).await {
+        let Started {
+            process,
+            mut address,
+            ended,
+        } = Cloudflared::start(program, port, settings.setpriv).await?;
+        let address = match timeout(settings.address_within, &mut address).await {
             Ok(address) => address.map_err(|_| STOPPED)?,
             Err(_) => return Err(SILENT.into()),
         };
-        tokio::select! {
-            reached = reach(&address, settings) => reached?,
-            _ = &mut process.ended => return Err(STOPPED.into()),
+        let mut reachable = watch_address(&address, ended, settings)?;
+        match timeout(settings.works_within, reachable.wait_for(|yes| *yes)).await {
+            Ok(Ok(_)) => {}
+            Ok(Err(_)) => return Err(STOPPED.into()),
+            // As in the original: friends keep trying, and get in when it starts to work.
+            Err(_) => tracing::warn!("the tunnel is open but its address does not answer yet"),
         }
         Ok(Tunnel {
             address,
+            reachable,
             _process: process,
         })
     }
@@ -138,25 +149,40 @@ async fn download(from: &str, program: &Path) -> Result<(), Box<dyn Error + Send
     Ok(())
 }
 
-/// Comes back once the address answers, or after enough tries: as in the original, it may still start to work.
-async fn reach(address: &str, settings: &Settings) -> reqwest::Result<()> {
+/// Tries the address until it answers. The channel closes without a `true` if `cloudflared` ends before that.
+fn watch_address(
+    address: &str,
+    ended: oneshot::Receiver<()>,
+    settings: &Settings,
+) -> reqwest::Result<watch::Receiver<bool>> {
     let client = Client::builder().timeout(settings.try_for).build()?;
-    let probe = settings.probe.as_deref().unwrap_or(address);
-    for _ in 0..settings.tries {
-        if let Ok(answer) = client.get(probe).send().await
-            && answer.status().is_success()
-        {
-            return Ok(());
+    let probe = settings.probe.as_deref().unwrap_or(address).to_owned();
+    let pause = settings.pause;
+    let (answered, reachable) = watch::channel(false);
+    tokio::spawn(async move {
+        let answers = async {
+            while !matches!(client.get(&probe).send().await, Ok(a) if a.status().is_success()) {
+                sleep(pause).await;
+            }
+        };
+        tokio::select! {
+            () = answers => {
+                tracing::info!("the address of the tunnel works");
+                answered.send_replace(true);
+            }
+            _ = ended => {}
         }
-        sleep(settings.pause).await;
-    }
-    tracing::warn!("the tunnel is open but its address does not answer yet");
-    Ok(())
+    });
+    Ok(reachable)
 }
 
 /// The process we started, and only that one. Dropping this kills it.
 struct Cloudflared {
     child: Arc<Mutex<Child>>,
+}
+
+struct Started {
+    process: Cloudflared,
     address: oneshot::Receiver<String>,
     /// Never gets a value: it closes when the process has ended.
     ended: oneshot::Receiver<()>,
@@ -165,7 +191,7 @@ struct Cloudflared {
 impl Cloudflared {
     /// If this app is killed, the kernel kills `cloudflared`. It does so when the *thread* that started it ends,
     /// so that thread is one of our own, which stays to read what `cloudflared` says until it stops.
-    async fn start(program: PathBuf, port: u16, setpriv: &'static str) -> io::Result<Self> {
+    async fn start(program: PathBuf, port: u16, setpriv: &'static str) -> io::Result<Started> {
         let (started, starting) = oneshot::channel();
         thread::Builder::new()
             .name("cloudflared".into())
@@ -180,8 +206,10 @@ impl Cloudflared {
                 let (found, address) = oneshot::channel();
                 let (_running, ended) = oneshot::channel();
                 // If nobody waits for it any more, this drops it, which kills it.
-                let _ = started.send(Ok(Cloudflared {
-                    child: child.clone(),
+                let _ = started.send(Ok(Started {
+                    process: Cloudflared {
+                        child: child.clone(),
+                    },
                     address,
                     ended,
                 }));
@@ -282,7 +310,7 @@ fn address_in(line: &str) -> Option<&str> {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
     use std::time::Instant;
 
     use super::*;
@@ -374,10 +402,7 @@ mod tests {
 
         // After giving its address, before anyone could use it.
         let site = Server::start(|_| reply(530, "")).await;
-        let settings = Settings {
-            tries: 10_000,
-            ..settings(&site.url)
-        };
+        let settings = settings(&site.url);
         let short = data_dir(&format!("echo {ADDRESS}; sleep 0.2; exit 0"));
         let result = Tunnel::open(1, short.path(), &settings).await;
         assert_eq!(reason(result), STOPPED);
@@ -397,7 +422,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn waits_for_the_address_to_work_but_not_forever() {
+    async fn waits_for_the_address_to_work() {
         let count = AtomicU32::new(0);
         let site = Server::start(move |_| {
             let ready = count.fetch_add(1, Ordering::Relaxed) >= 2;
@@ -405,15 +430,48 @@ mod tests {
         })
         .await;
         let data = data_dir(GOOD);
-        Tunnel::open(1, data.path(), &settings(&site.url))
+        let tunnel = Tunnel::open(1, data.path(), &settings(&site.url))
             .await
             .unwrap();
+        assert!(*tunnel.reachable.borrow());
         assert_eq!(site.requests().len(), 3);
+    }
 
-        let site = Server::start(|_| reply(530, "")).await;
-        let tunnel = Tunnel::open(1, data.path(), &settings(&site.url)).await;
-        assert_eq!(tunnel.unwrap().address, ADDRESS);
-        assert_eq!(site.requests().len(), 5);
+    #[tokio::test]
+    async fn opens_before_the_address_works_and_says_when_it_does() {
+        let ready = Arc::new(AtomicBool::new(false));
+        let site = Server::start({
+            let ready = ready.clone();
+            move |_| {
+                let status = if ready.load(Ordering::Relaxed) {
+                    200
+                } else {
+                    530
+                };
+                reply(status, "")
+            }
+        })
+        .await;
+        let settings = Settings {
+            works_within: Duration::from_millis(50),
+            ..settings(&site.url)
+        };
+        let data = data_dir(GOOD);
+        let mut tunnel = Tunnel::open(1, data.path(), &settings).await.unwrap();
+        assert_eq!(tunnel.address, ADDRESS);
+        assert!(!*tunnel.reachable.borrow());
+        ready.store(true, Ordering::Relaxed);
+        tunnel.reachable.wait_for(|yes| *yes).await.unwrap();
+
+        // Closed before it ever worked: nobody asks for it any more, and who still waits is told.
+        ready.store(false, Ordering::Relaxed);
+        let tunnel = Tunnel::open(1, data.path(), &settings).await.unwrap();
+        let mut reachable = tunnel.reachable.clone();
+        drop(tunnel);
+        assert!(reachable.wait_for(|yes| *yes).await.is_err());
+        let requests = site.requests().len();
+        sleep(Duration::from_millis(100)).await;
+        assert_eq!(site.requests().len(), requests);
     }
 
     #[tokio::test]
