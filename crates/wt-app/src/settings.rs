@@ -114,12 +114,18 @@ mod tests {
     #[test]
     fn nothing_is_configured_by_default() {
         let dir = tempfile::tempdir().unwrap();
-        let settings = Settings::load(&dir.path().join("settings.json"));
+        let file = dir.path().join("settings.json");
+        let mut settings = Settings::load(&file);
         assert_eq!(settings.name(), None);
-        assert_eq!(settings.short_code_server(), None);
-        assert_eq!(settings.gif_server(), None);
-        assert_eq!(settings.invite_page(), None);
-        assert!(!dir.path().join("settings.json").exists());
+        for _ in 0..2 {
+            assert_eq!(settings.short_code_server(), None);
+            assert_eq!(settings.gif_server(), None);
+            assert_eq!(settings.invite_page(), None);
+            // Nor is any of them written down along with the name.
+            settings.set_name("Ana");
+        }
+        let written = fs::read_to_string(&file).unwrap();
+        assert_eq!(written, "{\n  \"name\":\"Ana\"\n}\n");
     }
 
     #[test]

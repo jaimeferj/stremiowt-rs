@@ -326,6 +326,20 @@ impl App {
     }
 
     async fn close(&mut self) {
+        // Those who still wait for something will not get it.
+        if self.waiting.is_some() {
+            let was = match self.at {
+                At::Room(_) => LEFT,
+                _ => GAVE_UP,
+            };
+            self.answer(Err(self.t(was)));
+        }
+        if let Some(next) = self.next.take() {
+            next.talk.done(Err(self.t(GAVE_UP)));
+        }
+        if let Some(opener) = self.opener.take().filter(|talk| !talk.is_home()) {
+            opener.done(Err(self.t("Stremio n'a pas été relancé.")));
+        }
         self.visit += 1;
         match std::mem::replace(&mut self.at, At::Start(Start::default())) {
             At::Start(_) => {}
@@ -339,6 +353,11 @@ impl App {
         while self.news.try_recv().is_ok() {}
         self.offer = None;
         self.stremio.release().await;
+        while let Ok(Request { command, talk }) = self.requests.try_recv() {
+            if command == Command::Quit {
+                self.quitting.push(talk);
+            }
+        }
         for talk in self.quitting.drain(..) {
             talk.done(Ok(()));
         }
