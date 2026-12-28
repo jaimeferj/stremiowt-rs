@@ -1,0 +1,75 @@
+//! Neither Stremio, its ports nor the Internet. The two scripts run in Node, which these tests need.
+
+mod hook;
+mod link;
+mod page;
+mod start;
+
+use std::process::Stdio;
+use std::time::Duration;
+
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
+use tokio::process::{Child, ChildStdin, ChildStdout, Command};
+use tokio::sync::mpsc;
+use tokio::time::timeout;
+use wt_ports::PageEvent;
+
+use crate::Link;
+
+const SOON: Duration = Duration::from_secs(20);
+
+/// One of the `.mjs` files here. It ends with the test.
+struct Node {
+    child: Child,
+    input: ChildStdin,
+    lines: Lines<BufReader<ChildStdout>>,
+}
+
+impl Node {
+    fn start(file: &str, arg: &str, options: &str) -> Node {
+        let mut child = Command::new("node")
+            .arg(format!("{}/src/tests/{file}", env!("CARGO_MANIFEST_DIR")))
+            .arg(arg)
+            .env("NODE_OPTIONS", options)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .expect("these tests need `node`");
+        Node {
+            input: child.stdin.take().unwrap(),
+            lines: BufReader::new(child.stdout.take().unwrap()).lines(),
+            child,
+        }
+    }
+
+    async fn line(&mut self) -> String {
+        let line = timeout(SOON, self.lines.next_line()).await;
+        line.expect("no line in time").unwrap().expect("Node ended")
+    }
+
+    /// Runs one line in the page of `page.mjs`; its value as JSON.
+    async fn run(&mut self, js: &str) -> String {
+        self.input
+            .write_all(format!("{js}\n").as_bytes())
+            .await
+            .unwrap();
+        self.line().await
+    }
+}
+
+async fn next(events: &mut mpsc::UnboundedReceiver<PageEvent>) -> PageEvent {
+    let event = timeout(SOON, events.recv()).await;
+    event.expect("no event in time").expect("the link is gone")
+}
+
+const GONE: PageEvent = PageEvent::Detached { closed: false };
+const CLOSED: PageEvent = PageEvent::Detached { closed: true };
+
+/// What only Stremio's server is told.
+fn script_address(link: &Link) -> String {
+    let option = &link.shared().hook.option;
+    let (_, rest) = option.split_once("SCRIPT%20%3D%20%27").unwrap();
+    let (address, _) = rest.split_once("%27").unwrap();
+    address.replace("%3A", ":").replace("%2F", "/")
+}

@@ -1,0 +1,295 @@
+//! What goes over the WebSocket between the program and Stremio's page. `page/bridge.js` is the other end, and
+//! describes the few kinds of message.
+
+use std::collections::HashMap;
+use std::io;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+use async_trait::async_trait;
+use futures_util::{SinkExt, StreamExt};
+use tokio::net::TcpStream;
+use tokio::sync::{mpsc, oneshot, watch};
+use tokio::task::JoinHandle;
+use tokio::time::timeout;
+use tokio_tungstenite::WebSocketStream;
+use tokio_tungstenite::tungstenite::Message;
+use tracing::{info, warn};
+use wt_i18n::Texts;
+use wt_ports::{Page, PageError, PageEvent};
+use wt_protocol::{Value, json};
+
+use crate::script;
+use crate::server::Server;
+
+/// As long as the original waits for Chromium's answer.
+const EVAL_WITHIN: Duration = Duration::from_secs(15);
+const RELEASE_WITHIN: Duration = Duration::from_secs(2);
+
+/// Our end of the link: a small server on 127.0.0.1 that gives Stremio's page our script and talks with it.
+///
+/// It outlives Stremio, which can be closed and started again with the same `Link`. Clones are the same link.
+/// This is the [`Page`] of the session, `Arc::new(link.clone())`.
+#[derive(Clone)]
+pub struct Link(Arc<Open>);
+
+struct Open {
+    shared: Arc<Shared>,
+    server: JoinHandle<()>,
+}
+
+/// Closes the connection too. What the page does then is in `bridge.js`.
+impl Drop for Open {
+    fn drop(&mut self) {
+        self.server.abort();
+    }
+}
+
+impl Link {
+    /// The page speaks the language of `texts`.
+    ///
+    /// The events start with [`Stremio::start`](crate::Stremio::start). [`PageEvent::Attached`] comes the first time
+    /// and after every reload; the page then has an empty panel and has to be told the panel's state again. If Stremio
+    /// ends before it ever attached, there is only a `Detached { closed: true }`. A page that goes away often gives
+    /// `Detached { closed: false }` first, and `closed: true` a moment later if it was Stremio that ended.
+    pub async fn open(texts: &Texts) -> io::Result<(Link, mpsc::UnboundedReceiver<PageEvent>)> {
+        let server = Server::bind().await?;
+        let (events, receiver) = mpsc::unbounded_channel();
+        let shared = Arc::new(Shared {
+            hook: script::hook(&server.script_address()),
+            events,
+            page: Mutex::default(),
+            attached: watch::channel(false).0,
+            running: watch::channel(false).0,
+        });
+        let server = tokio::spawn(server.run(script::page(texts), shared.clone()));
+        Ok((Link(Arc::new(Open { shared, server })), receiver))
+    }
+
+    /// Loads Stremio's page again, with our script: for leaving a room. Nothing of the room stays in the page.
+    /// `Detached { closed: false }` and `Attached` follow. Does nothing while no page is attached.
+    ///
+    /// If a film is open, it is stopped first, so `Detached` comes about half a second later. Stremio then opens it again by
+    /// itself, about where it was, and the page says so with an `open`.
+    pub fn reload(&self) {
+        self.0.shared.order("reload".to_owned());
+    }
+
+    /// Loads Stremio's page again without our script, and never gives the script out again: for leaving the program.
+    /// Returns when the page is gone, or after two seconds. A film that is open is opened again, as with `reload`.
+    ///
+    /// If the program ends without this, a film is not disturbed: within a few seconds our script hides and stops
+    /// acting, and the page loads itself again once no film is open.
+    pub async fn release(&self) {
+        let shared = &self.0.shared;
+        shared.page().released = true;
+        shared.order("leave".to_owned());
+        let mut attached = shared.attached.subscribe();
+        if timeout(RELEASE_WITHIN, attached.wait_for(|yes| !yes))
+            .await
+            .is_err()
+        {
+            warn!("Stremio's page did not leave");
+        }
+    }
+
+    pub(crate) fn shared(&self) -> &Arc<Shared> {
+        &self.0.shared
+    }
+}
+
+#[async_trait]
+impl Page for Link {
+    /// Waits for a promise and gives what it becomes. `undefined`, and anything else JSON has no word for, is `Null`.
+    async fn eval(&self, js: &str) -> Result<Value, PageError> {
+        let shared = &self.0.shared;
+        let (number, answer) = shared.ask(js).ok_or(PageError::Detached)?;
+        match timeout(EVAL_WITHIN, answer).await {
+            Ok(Ok(answer)) => answer,
+            Ok(Err(_)) => Err(PageError::Detached),
+            Err(_) => {
+                shared.forget(number);
+                Err(PageError::Timeout)
+            }
+        }
+    }
+}
+
+type Answer = Result<Value, PageError>;
+
+pub(crate) struct Shared {
+    /// What Stremio's server is started with.
+    pub hook: script::Hook,
+    events: mpsc::UnboundedSender<PageEvent>,
+    page: Mutex<Current>,
+    attached: watch::Sender<bool>,
+    /// From the start of the app until `closed` was told.
+    running: watch::Sender<bool>,
+}
+
+#[derive(Default)]
+struct Current {
+    connection: Option<Connection>,
+    /// Counts connections and questions, so that a late word from an old page is never taken for one of the new.
+    last_number: u64,
+    released: bool,
+}
+
+struct Connection {
+    number: u64,
+    orders: mpsc::UnboundedSender<String>,
+    waiting: HashMap<u64, oneshot::Sender<Answer>>,
+}
+
+/// Events are sent with the lock held: their order is the order of what happened.
+impl Shared {
+    fn page(&self) -> MutexGuard<'_, Current> {
+        self.page.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn is_released(&self) -> bool {
+        self.page().released
+    }
+
+    fn emit(&self, event: PageEvent) {
+        // Nobody listens any more when the program is ending.
+        let _ = self.events.send(event);
+    }
+
+    fn order(&self, order: String) {
+        if let Some(connection) = &self.page().connection {
+            let _ = connection.orders.send(order);
+        }
+    }
+
+    fn ask(&self, js: &str) -> Option<(u64, oneshot::Receiver<Answer>)> {
+        let mut page = self.page();
+        page.last_number += 1;
+        let number = page.last_number;
+        let connection = page.connection.as_mut()?;
+        let (answer, answered) = oneshot::channel();
+        connection.waiting.insert(number, answer);
+        let _ = connection.orders.send(format!("eval {number} {js}"));
+        Some((number, answered))
+    }
+
+    fn forget(&self, number: u64) {
+        if let Some(connection) = &mut self.page().connection {
+            connection.waiting.remove(&number);
+        }
+    }
+
+    /// Talks with a page until it goes away or another one takes its place.
+    pub async fn talk(&self, socket: WebSocketStream<TcpStream>) {
+        let (mut to_page, mut from_page) = socket.split();
+        let Some((number, mut orders)) = self.attach() else {
+            return;
+        };
+        let write = async {
+            while let Some(order) = orders.recv().await {
+                if to_page.send(Message::text(order)).await.is_err() {
+                    break;
+                }
+            }
+        };
+        let read = async {
+            loop {
+                match from_page.next().await {
+                    Some(Ok(Message::Text(text))) => self.heard(number, text.as_str()),
+                    Some(Ok(_)) => {}
+                    Some(Err(e)) => break info!("the page's connection broke: {e}"),
+                    None => break,
+                }
+            }
+        };
+        tokio::select! {
+            () = write => {}
+            () = read => {}
+        }
+        self.detach(number);
+    }
+
+    fn attach(&self) -> Option<(u64, mpsc::UnboundedReceiver<String>)> {
+        let mut page = self.page();
+        if page.released {
+            return None;
+        }
+        // After a reload the new page can be here before the old one's end has been noticed.
+        if page.connection.take().is_some() {
+            self.emit(PageEvent::Detached { closed: false });
+        }
+        page.last_number += 1;
+        let number = page.last_number;
+        let (orders, receiver) = mpsc::unbounded_channel();
+        page.connection = Some(Connection {
+            number,
+            orders,
+            waiting: HashMap::new(),
+        });
+        info!("attached to Stremio's page");
+        self.attached.send_replace(true);
+        self.emit(PageEvent::Attached);
+        Some((number, receiver))
+    }
+
+    fn detach(&self, number: u64) {
+        let mut page = self.page();
+        if page.connection.as_ref().is_some_and(|c| c.number == number) {
+            page.connection = None;
+            self.attached.send_replace(false);
+            self.emit(PageEvent::Detached { closed: false });
+        }
+    }
+
+    /// Before Stremio is started. Waits for the end of the one before it, which may have closed its window a moment ago:
+    /// its `closed` must not come after this. False if it does not end.
+    pub async fn opening(&self, within: Duration) -> bool {
+        let mut running = self.running.subscribe();
+        let ended = timeout(within, running.wait_for(|running| !running)).await;
+        ended.is_ok_and(|ended| ended.is_ok())
+            && self
+                .running
+                .send_if_modified(|running| !std::mem::replace(running, true))
+    }
+
+    pub fn did_not_open(&self) {
+        self.running.send_replace(false);
+    }
+
+    /// Stremio has ended.
+    pub fn closed(&self) {
+        self.page().connection = None;
+        self.attached.send_replace(false);
+        self.emit(PageEvent::Detached { closed: true });
+        self.running.send_replace(false);
+    }
+
+    fn heard(&self, from: u64, text: &str) {
+        let (kind, rest) = text.split_once(' ').unwrap_or((text, ""));
+        if kind == "send" {
+            return match json::parse_msg(rest) {
+                Ok(Some(msg)) => {
+                    let page = self.page();
+                    if page.connection.as_ref().is_some_and(|c| c.number == from) {
+                        self.emit(PageEvent::Message(msg));
+                    }
+                }
+                _ => warn!("message from the page dropped: not a JSON object"),
+            };
+        }
+        let (number, rest) = rest.split_once(' ').unwrap_or((rest, ""));
+        let answer = match kind {
+            "value" => json::parse(rest)
+                .map_err(|e| PageError::Script(format!("the value cannot be read: {e}"))),
+            "error" => Err(PageError::Script(rest.to_owned())),
+            _ => return warn!("the page said something unknown"),
+        };
+        let Ok(number) = number.parse() else { return };
+        // Not there any more if it took too long.
+        if let Some(connection) = &mut self.page().connection
+            && let Some(waiting) = connection.waiting.remove(&number)
+        {
+            let _ = waiting.send(answer);
+        }
+    }
+}
