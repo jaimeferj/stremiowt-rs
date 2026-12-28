@@ -600,6 +600,11 @@ string	a\ud83db	"a\u005cuFFFDb"
 string	\udd25	"\u005cuFFFD"
 string	\ud83d	"\u005cuFFFD"
 string	\u00c9mile & <b>'x'</b> + "y" `z` \u005c /	"\u005cu00C9mile \u005cu0026 \u005cu003Cb\u005cu003E\u005cu0027x\u005cu0027\u005cu003C/b\u005cu003E \u005cu002B \u005cu0022y\u005cu0022 \u005cu0060z\u005cu0060 \u005c\u005c /"
+string	/Date(5)/	"/Date(5)/"
+string	\u005c/Date(5)\u005c/	"\u005c\u005c/Date(5)\u005c\u005c/"
+string	"\u005c/Date(5)\u005c/"	"\u005cu0022\u005c\u005c/Date(5)\u005c\u005c/\u005cu0022"
+string	C'est l'\u00e9pisode 3 : \u00ab \u00e7a va \u00bb ? \ud83d\udc68\u200d\ud83d\udc69\u200d\ud83d\udc67 \ud83c\uddea\ud83c\uddf8	"C\u005cu0027est l\u005cu0027\u005cu00E9pisode 3 : \u005cu00AB \u005cu00E7a va \u005cu00BB ? \u005cuD83D\u005cuDC68\u005cu200D\u005cuD83D\u005cuDC69\u005cu200D\u005cuD83D\u005cuDC67 \u005cuD83C\u005cuDDEA\u005cuD83C\u005cuDDF8"
+string	don't; <3 & </script>\u000d\u000a\u0009ok	"don\u005cu0027t; \u005cu003C3 \u005cu0026 \u005cu003C/script\u005cu003E\u005cr\u005cn\u005ctok"
 double	0000000000000000	{"d":0}
 double	8000000000000000	{"d":-0}
 double	3ff0000000000000	{"d":1}
@@ -3909,6 +3914,12 @@ roundtrip	{"a":nul}	BAD
 roundtrip	{"a":truex}	BAD
 roundtrip	{"a":true,"b":null,"c":[1,[2,{"x":"\u00e9"}]],"d":{},"e":[]}	{"a":true,"b":null,"c":[1,[2,{"x":"\u005cu00E9"}]],"d":{},"e":[]}
 roundtrip	{"a":"\ufffd"}	{"a":"\u005cuFFFD"}
+roundtrip	{"type":"chat","from":"a1b2c3d4e5f60718","name":"Zo\u00e9 d'Arc","text":"<3 & \u005cu00ab\u00e7a\u005cu00bb \u005cud83d\u005cudd25"}	{"type":"chat","from":"a1b2c3d4e5f60718","name":"Zo\u005cu00E9 d\u005cu0027Arc","text":"\u005cu003C3 \u005cu0026 \u005cu00AB\u005cu00E7a\u005cu00BB \u005cuD83D\u005cuDD25"}
+roundtrip	{"type":"status","time":1234.567891,"duration":7265.333333333333,"paused":false,"rate":1,"buffer":0.1,"seq":4294967296}	{"type":"status","time":1234.567891,"duration":7265.333333333333,"paused":false,"rate":1,"buffer":0.1,"seq":4294967296}
+roundtrip	{"type":"open","hash":"#/player/eAEBRgC5%2F%2F8/https%3A%2F%2Fv3-cinemeta.strem.io%2Fmanifest.json/series/tt0944947/tt0944947%3A1%3A2","time":null}	{"type":"open","hash":"#/player/eAEBRgC5%2F%2F8/https%3A%2F%2Fv3-cinemeta.strem.io%2Fmanifest.json/series/tt0944947/tt0944947%3A1%3A2","time":null}
+roundtrip	{"d":"\u005c/Date(5)\u005c/"}	{"d":"/Date(5)/"}
+roundtrip	{"d":"/Date(5)/"}	{"d":"/Date(5)/"}
+roundtrip	{"__type":"x","a":1}	{"__type":"x","a":1}
 roundtrip	{"a":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}	{"a":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}
 roundtrip	{"a":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[1]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}	{"a":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[1]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}
 roundtrip	{"a":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[null]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}	{"a":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[null]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}

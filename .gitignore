@@ -1,5 +1,6 @@
 /target/
 /interop/upstream/
+/interop/netfx/
 /interop/out/
 bin/
 obj/
