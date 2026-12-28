@@ -27,6 +27,9 @@ pub fn is_sealed() -> bool {
     })
 }
 
+/// Programs that must not run for real, before all others.
+const STAND_INS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/bin");
+
 /// Call it first in the test called `test`, which it runs a second time in the sandbox, `scenario` only. There it
 /// returns `None`, and the test has nothing left to do. Outside, it returns names, and `address:port` for what was
 /// reached without one. This machine itself is left out.
@@ -42,6 +45,8 @@ pub fn record(test: &str, scenario: impl FnOnce()) -> Option<BTreeSet<String>> {
     let (home, traces) = (dir.path().join("home"), dir.path().join("traces"));
     fs::create_dir(&home).unwrap();
     fs::create_dir(&traces).unwrap();
+
+    let path = std::env::var("PATH").unwrap_or_default();
 
     let mut command = if is_sealed() {
         // Someone already runs all the tests in the sandbox, and one does not start inside another.
@@ -63,6 +68,7 @@ pub fn record(test: &str, scenario: impl FnOnce()) -> Option<BTreeSet<String>> {
         .arg(std::env::current_exe().unwrap())
         .args(["--exact", test, "--nocapture"])
         .env(INSIDE, test)
+        .env("PATH", format!("{STAND_INS}:{path}"))
         .env("HOME", &home)
         .env("XDG_DATA_HOME", home.join("data"))
         .env("XDG_CONFIG_HOME", home.join("config"))

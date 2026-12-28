@@ -11,6 +11,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use tokio::time::{sleep, timeout};
+use wt_app::{Answer, App, Command, Desktop, Line, Options, Settings, Talk};
 use wt_i18n::Texts;
 use wt_invite::{HostOptions, Invite, InviteError, ShortCodes};
 use wt_ports::{Page, PageError, PageEvent, RelayControl};
@@ -163,6 +164,8 @@ async fn an_evening() {
     sleep(Duration::from_secs(7)).await;
     drop((far, host, guest));
 
+    the_program(&next).await;
+
     // Nothing that could tell one install from another is kept.
     let mut kept = Vec::new();
     list(data.path(), &mut kept);
@@ -171,6 +174,7 @@ async fn an_evening() {
         "genres.json",
         "roulette.json",
         "roulette-list.json",
+        "settings.json",
     ];
     kept.retain(|file| !known.contains(&file.file_name().unwrap().to_str().unwrap()));
     assert!(kept.is_empty(), "unknown files: {kept:?}");
@@ -180,6 +184,80 @@ async fn an_evening() {
         elsewhere.is_empty(),
         "files outside the data directory: {elsewhere:?}"
     );
+}
+
+/// All of it, with nothing set: `wt_stremio::Link` and the commands too. Only the terminal, the tray and the
+/// notifications are missing, which stay on this computer.
+async fn the_program(data: &Path) {
+    let texts = Texts::new("en");
+    let (stremio, events) = wt_app::linux::connect(texts.clone()).await.unwrap();
+    let options = Options {
+        settings: Settings::load(&data.join("settings.json")),
+        texts,
+        user_name: Some("Ana".to_owned()),
+        data_dir: data.to_owned(),
+        port: 0,
+        streaming_server: STREAMING_SERVER.to_owned(),
+        catalog: CATALOG.to_owned(),
+        open_url: Arc::new(|url| panic!("nobody asked for {url}")),
+        open_room: Arc::new(|options, on_step| Box::pin(wt_invite::host_early(options, on_step))),
+        reach: |invite| invite.server.clone(),
+        patience: Duration::from_secs(1),
+    };
+    let (app, remote) = App::new(options, stremio, events, Arc::new(Nobody), Talk::nobody());
+    let program = tokio::spawn(app.run(Command::Open));
+    let types = async |command| {
+        let (talk, mut lines) = Talk::client();
+        remote.ask(command, talk);
+        let end = async {
+            loop {
+                match lines.recv().await {
+                    Some(Line::Say(_)) => {}
+                    Some(Line::Done(result)) => break result,
+                    None => panic!("no answer"),
+                }
+            }
+        };
+        timeout(Duration::from_secs(20), end).await.unwrap()
+    };
+    let join = |text: &str| Command::Join {
+        text: text.to_owned(),
+        name: Some("Ana B".to_owned()),
+    };
+    let host = |lan| Command::Host { name: None, lan };
+
+    types(host(false)).await.unwrap();
+    remote.tell(Command::CopyInvite);
+    types(Command::Controls(true)).await.unwrap();
+    types(Command::Status { json: false }).await.unwrap();
+    // Time to see whether friends can get in.
+    sleep(Duration::from_secs(3)).await;
+    types(Command::Leave).await.unwrap();
+    types(host(true)).await.unwrap_err();
+    types(join("WT-K7MQ-2X9F")).await.unwrap_err();
+    let invite = Invite {
+        server: TUNNEL.to_owned(),
+        room: ROOM.to_owned(),
+    };
+    types(join(&invite.code())).await.unwrap();
+    types(Command::Quit).await.unwrap();
+    program.await.unwrap().unwrap();
+}
+
+/// A desktop where nobody sees or answers anything.
+struct Nobody;
+
+#[async_trait]
+impl Desktop for Nobody {
+    async fn notify(&self, _: &str) {}
+
+    async fn ask(&self, _: &str, _: &[&str]) -> Answer {
+        Answer::Nobody
+    }
+
+    async fn copy(&self, _: &str) -> bool {
+        false
+    }
 }
 
 fn list(dir: &Path, files: &mut Vec<PathBuf>) {

@@ -20,6 +20,7 @@ enum Role {
 use Role::*;
 
 const CRATES: &[(&str, Role)] = &[
+    ("wt-app", Recorded),
     ("wt-i18n", Quiet),
     ("wt-interop", NotShipped),
     ("wt-invite", Recorded),
@@ -29,6 +30,7 @@ const CRATES: &[(&str, Role)] = &[
     ("wt-relay", Recorded),
     ("wt-roulette", Recorded),
     ("wt-session", Recorded),
+    ("wt-stremio", Recorded),
 ];
 
 fn none(what: &str, found: Vec<String>) {

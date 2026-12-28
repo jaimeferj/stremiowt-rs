@@ -20,6 +20,7 @@ wt-stremio = { path = "crates/wt-stremio" }
 wt-roulette = { path = "crates/wt-roulette" }
 wt-invite = { path = "crates/wt-invite" }
 wt-i18n = { path = "crates/wt-i18n" }
+wt-app = { path = "crates/wt-app" }
 
 arboard = { version = "3.7", default-features = false, features = ["wayland-data-control"] }
 async-trait = "0.1"
