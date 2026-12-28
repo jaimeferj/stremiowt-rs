@@ -29,6 +29,7 @@ goes in a crate of its own; nothing in the table above may depend on it.
 - Build messages with `wt_protocol::room` and `::page`. Look fields up with `Msg`, never with serde.
 - Versions go in the root `Cargo.toml`. Prefer what is there to a new dependency.
 - `cargo fmt`, `cargo clippy --workspace --all-targets` without warnings, `cargo test --workspace` before a commit is ready.
+- `windows/cargo.sh` runs the same tests for Windows (see `WINDOWS.md`). Run it when you touch files, processes, sockets or dependencies.
 - Comments and commits in English, short; a comment says why, not what. User-facing texts go through `wt-i18n`, keyed by the
   original French.
 - Host controls are off by default. See section 4 of `PROTOCOL.md`.
