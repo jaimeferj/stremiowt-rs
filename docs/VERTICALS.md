@@ -14,8 +14,10 @@ is up to whoever builds it.
 | `wt-invite` | invites, short codes, LAN address, tunnel, opening a room | `src/Invite.cs`, `src/Rooms.cs`, `src/Network/Tunnel.cs` |
 | `wt-i18n` | the texts, 15 languages | `src/Localization/L.cs` |
 | `wt-interop` | fake page, scenarios, C# programs in `interop/dotnet/` | |
+| `wt-stremio` | starts the Stremio app, puts the script in its page | `src/Stremio/`; see `STREMIO.md` |
+| `wt-app` | the program, `stremiowt-rs` | `src/UI/MainForm*.cs`, `src/Program.cs`; see `APP.md` |
 
-Stage 2 adds the link to Stremio and the app. Code taken from Stremio's own Linux app is GPL-3.0-only and
+Code taken from Stremio's own Linux app is GPL-3.0-only and
 goes in a crate of its own; nothing in the table above may depend on it.
 
 ## Rules
