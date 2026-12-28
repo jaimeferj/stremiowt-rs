@@ -15,7 +15,10 @@ use tokio::sync::mpsc;
 use tokio::time::timeout;
 use wt_ports::PageEvent;
 
+use wt_i18n::Texts;
+
 use crate::Link;
+use crate::desktop::{Bus, Desktop};
 
 const SOON: Duration = Duration::from_secs(20);
 
@@ -64,13 +67,23 @@ async fn next(events: &mut mpsc::UnboundedReceiver<PageEvent>) -> PageEvent {
     event.expect("no event in time").expect("the link is gone")
 }
 
+/// The tests must not reach the desktop of whoever runs them.
+fn no_desktop() -> Desktop {
+    Desktop {
+        bus: Bus(Some("unix:path=/dev/null".into())),
+        opener: "false".into(),
+        on_after: Duration::from_secs(60),
+    }
+}
+
+async fn link_on(desktop: Desktop) -> (Link, mpsc::UnboundedReceiver<PageEvent>) {
+    Link::open_on(desktop, &Texts::new("en")).await.unwrap()
+}
+
 const GONE: PageEvent = PageEvent::Detached { closed: false };
 const CLOSED: PageEvent = PageEvent::Detached { closed: true };
 
 /// What only Stremio's server is told.
 fn script_address(link: &Link) -> String {
-    let option = &link.shared().hook.option;
-    let (_, rest) = option.split_once("SCRIPT%20%3D%20%27").unwrap();
-    let (address, _) = rest.split_once("%27").unwrap();
-    address.replace("%3A", ":").replace("%2F", "/")
+    link.shared().script_address.clone()
 }

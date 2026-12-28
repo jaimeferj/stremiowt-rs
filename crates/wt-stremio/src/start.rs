@@ -1,18 +1,22 @@
 //! Finding the Stremio app, and starting one of our own, next to whatever is open already.
 
+use std::collections::HashMap;
 use std::env;
 use std::ffi::OsString;
 use std::io;
+use std::net::{Ipv4Addr, TcpListener};
 use std::process::Stdio;
 use std::time::Duration;
 
-use tokio::process::Command;
+use tokio::process::{Child, Command};
 use tokio::time::timeout;
 use tracing::{info, warn};
+use wt_protocol::Msg;
 use zbus::fdo::DBusProxy;
 
 use crate::Link;
 use crate::desktop::Bus;
+use crate::script;
 
 /// Its name for Flatpak and on the session bus.
 const APP: &str = "com.stremio.Stremio";
@@ -31,6 +35,8 @@ pub(crate) struct System {
     pub flatpak: OsString,
     pub bus: Bus,
     pub ends_within: Duration,
+    /// The variables that matter here; `None` for the real ones.
+    pub vars: Option<HashMap<&'static str, String>>,
 }
 
 impl Default for System {
@@ -39,6 +45,16 @@ impl Default for System {
             flatpak: "flatpak".into(),
             bus: Bus::default(),
             ends_within: Duration::from_secs(10),
+            vars: None,
+        }
+    }
+}
+
+impl System {
+    fn var(&self, name: &str) -> Option<String> {
+        match &self.vars {
+            Some(vars) => vars.get(name).cloned(),
+            None => env::var(name).ok(),
         }
     }
 }
@@ -131,20 +147,8 @@ impl Stremio {
         if !shared.opening(self.system.ends_within).await {
             return Ok(());
         }
-        // Not on the command line, which other users of the computer can read.
-        let mut node_options = env::var_os("NODE_OPTIONS").unwrap_or_default();
-        node_options.push(" ");
-        node_options.push(&shared.hook.option);
-        let mut app = Command::new(&self.system.flatpak)
-            .args(["run", APP, "--url"])
-            .arg(format!("{PAGE}?wt={}", shared.hook.mark))
-            .env("NODE_OPTIONS", node_options)
-            // Stremio has to go on without us: no pipe that could break, and Ctrl+C in our terminal is not for it.
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .process_group(0)
-            .spawn()
+        let mut app = self
+            .run(&shared.script_address)
             .inspect_err(|_| shared.did_not_open())?;
         tokio::spawn(async move {
             // `flatpak run` ends with the app.
@@ -155,5 +159,48 @@ impl Stremio {
             shared.closed();
         });
         Ok(())
+    }
+
+    fn run(&self, script_address: &str) -> io::Result<Child> {
+        // Free now, and nobody else is told about it, so it is still free when Stremio's server is there to take it.
+        let port = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?
+            .local_addr()?
+            .port();
+        let proxy = format!("http://127.0.0.1:{port}");
+        let mut theirs = Msg::new();
+        for name in script::PROXY_SETTINGS {
+            if let Some(value) = self.system.var(name) {
+                theirs.set(name, value);
+            }
+        }
+        let https_proxy = if theirs.is_empty() {
+            "direct://"
+        } else {
+            &proxy
+        };
+        let hook = script::hook(script_address, port, &theirs);
+        // In the environment and not on the command line, which other users of the computer can read.
+        let mut node_options = self.system.var("NODE_OPTIONS").unwrap_or_default();
+        node_options.push(' ');
+        node_options.push_str(&hook.option);
+
+        let mut app = Command::new(&self.system.flatpak);
+        // On the session bus there can only be one Stremio: a second one would bring the first to the front and end.
+        app.args(["run", "--no-session-bus"])
+            .args(["--env=DBUS_SESSION_BUS_ADDRESS=disabled:", APP])
+            .args(["--url", &format!("{PAGE}?wt={}", hook.mark)]);
+        for name in script::PROXY_SETTINGS {
+            app.env_remove(name);
+        }
+        app.env("NODE_OPTIONS", node_options)
+            .env("GIO_USE_PROXY_RESOLVER", "libproxy")
+            .env("http_proxy", &proxy)
+            .env("https_proxy", https_proxy)
+            // Stremio has to go on without us: no pipe that could break, and Ctrl+C in our terminal is not for it.
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .process_group(0)
+            .spawn()
     }
 }

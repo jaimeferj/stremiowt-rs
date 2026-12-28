@@ -1,5 +1,6 @@
 //! The launcher, with `fake.sh` in the place of `flatpak`.
 
+use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
 
@@ -44,6 +45,7 @@ impl Computer {
             flatpak: self.path("flatpak").into(),
             bus: self.desktop.bus(),
             ends_within: Duration::from_millis(500),
+            vars: Some(HashMap::new()),
         }
     }
 
@@ -59,6 +61,13 @@ impl Computer {
             }
         };
         timeout(SOON, open).await.unwrap();
+    }
+
+    /// What the app was started with, by the name of the variable.
+    fn variable(&self, name: &str) -> Option<String> {
+        let environment = self.read("environment");
+        let mut lines = environment.lines();
+        lines.find_map(|line| Some(line.strip_prefix(name)?.strip_prefix('=')?.to_owned()))
     }
 
     fn close(&self) {
@@ -100,26 +109,24 @@ async fn is_another_one_open() {
 async fn from_start_to_start_again() {
     let computer = Computer::new(&["installed"]);
     let stremio = computer.stremio().await;
-    let (link, mut events) = Link::open(&Texts::new("en")).await.unwrap();
+    let (link, mut events) = link_on(no_desktop()).await;
 
     stremio.start(&link).await.unwrap();
     computer.until_open().await;
-    let hook = &link.shared().hook;
     let calls = computer.read("calls");
+    let (run, mark) = calls.lines().last().unwrap().split_once("?wt=").unwrap();
     assert_eq!(
-        calls.lines().last().unwrap(),
-        format!(
-            "run com.stremio.Stremio --url \
-             http://127.0.0.1:11470/proxy/d=https%3A%2F%2Fweb.stremio.com/?wt={}",
-            hook.mark
-        )
+        run,
+        "run --no-session-bus --env=DBUS_SESSION_BUS_ADDRESS=disabled: com.stremio.Stremio \
+         --url http://127.0.0.1:11470/proxy/d=https%3A%2F%2Fweb.stremio.com/"
     );
-    assert!(computer.read("environment").contains(&hook.option));
     // Everybody can read a command line.
     let address = script_address(&link);
     let secret = address.split('/').nth(3).unwrap();
-    assert_eq!((hook.mark.len(), secret.len()), (32, 32));
-    assert_ne!(hook.mark, secret);
+    assert_eq!((mark.len(), secret.len()), (32, 32));
+    assert_ne!(mark, secret);
+    let options = computer.variable("NODE_OPTIONS").unwrap();
+    assert!(options.contains(mark) && options.contains(secret));
     assert_eq!(link.eval("1").await, Err(PageError::Detached));
 
     // One is enough.
@@ -138,10 +145,49 @@ async fn from_start_to_start_again() {
 }
 
 #[tokio::test]
+async fn the_proxy_settings() {
+    let computer = Computer::new(&["installed"]);
+    for theirs in ["", "https_proxy", "ALL_PROXY"] {
+        let mut system = computer.system();
+        let vars = system.vars.as_mut().unwrap();
+        vars.insert("NODE_OPTIONS", "--no-warnings".to_owned());
+        if !theirs.is_empty() {
+            vars.insert(theirs, "http://proxy.example:3128".to_owned());
+        }
+        let stremio = Stremio::find_in(system).await.unwrap();
+        let (link, _events) = link_on(no_desktop()).await;
+        stremio.start(&link).await.unwrap();
+        computer.until_open().await;
+        let ours = computer.variable("http_proxy").unwrap();
+        let port = ours.strip_prefix("http://127.0.0.1:").unwrap();
+        let options = computer.variable("NODE_OPTIONS").unwrap();
+        assert!(options.starts_with("--no-warnings --import="));
+        assert!(options.contains(&format!("PROXY%20%3D%20{port}%3B")));
+        assert_eq!(options.contains("proxy.example"), !theirs.is_empty());
+        // Ours decides who goes through the person's own, except where there is nothing to decide.
+        let https = computer.variable("https_proxy").unwrap();
+        assert_eq!(
+            https,
+            if theirs.is_empty() {
+                "direct://"
+            } else {
+                &ours
+            }
+        );
+        let resolver = computer.variable("GIO_USE_PROXY_RESOLVER");
+        assert_eq!(resolver.as_deref(), Some("libproxy"));
+        for name in ["no_proxy", "all_proxy", "HTTP_PROXY", "ALL_PROXY"] {
+            assert_eq!(computer.variable(name), None, "{name}");
+        }
+        computer.close();
+    }
+}
+
+#[tokio::test]
 async fn a_start_that_fails_can_be_tried_again() {
     let computer = Computer::new(&["installed"]);
     let stremio = computer.stremio().await;
-    let (link, mut events) = Link::open(&Texts::new("en")).await.unwrap();
+    let (link, mut events) = link_on(no_desktop()).await;
     let hidden = computer.path("hidden");
     fs::rename(computer.path("flatpak"), &hidden).unwrap();
     for _ in 0..2 {

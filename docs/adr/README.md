@@ -12,7 +12,7 @@ What this project has decided, one line each. The page behind a line says what, 
 
 Questions that only the user can answer.
 
-- Does "no browser" also rule out a web engine inside our own window, such as the WebView2 that Windows 11 includes? The agent would rule it out. ([page](voice-without-a-browser.md))
+None at the moment.
 
 ## What holds today
 
@@ -48,6 +48,8 @@ Questions that only the user can answer.
 | --- | --- | --- |
 | [No window: a panel inside Stremio, a tray icon and commands](no-window.md) | agent | no: being built on the branch `app` |
 | [It installs and runs next to the original StremioWT](next-to-the-original.md) | user and agent | no: being worked on in the branch `side-by-side` |
+| [Our script gets into Stremio's own page through one added script tag](script-in-stremio-page.md) | agent | no: being built on the branch `stremio` |
+| [Our program opens a Stremio of its own, next to any other](own-stremio-next-to-others.md) | agent | no: tried with the real Stremio app in a sandbox, being built on the branch `stremio` |
 | [Voice and camera run in our own program, without a browser](voice-without-a-browser.md) | user and agent | no |
 
 ### Privacy
@@ -76,9 +78,7 @@ Questions that only the user can answer.
 
 Waiting for an answer or for a test.
 
-| Decision | Who decided | Built |
-| --- | --- | --- |
-| [Our script gets into Stremio's own page through one added script tag](script-in-stremio-page.md) | agent | no: being built on the branch `stremio` |
+None at the moment.
 
 ## Replaced
 
