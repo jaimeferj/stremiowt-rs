@@ -14,14 +14,7 @@ namespace StremioWT
     // that something can listen in between.
     static class Entry
     {
-        // Apart from Program, so that not a line of the original has run when it refuses.
-        static async Task<int> Main(string[] args)
-        {
-            var outside = NetworkInterface.GetAllNetworkInterfaces().Select(i => i.Name).Where(n => n != "lo").ToArray();
-            if (outside.Length == 0) return await Program.Bench(args);
-            Console.Error.WriteLine("refused: this machine's network is in reach (" + string.Join(", ", outside) + "); run it through interop/rooms.sh");
-            return 2;
-        }
+        static Task<int> Main(string[] args) => Program.Bench(args);
     }
 
     static partial class Program

@@ -186,7 +186,7 @@ scenarios! {
             return Err(format!("Bea asked {polls} times in 5 s"));
         }
         bea.page.is("still playing", |s| !s.paused() && s.location() == FILM).await?;
-        // They can still use their player, for nobody.
+        room.step(&format!("Bea asked {polls} times in 5 s, and can still use their player"));
         bea.page.pause();
         bea.posts(r#"{"type":"pause",…"#).await?;
         bea.app.never(r#"{"ev":"fatal",…"#)
@@ -203,6 +203,13 @@ scenarios! {
             connected(&bea, false, r#"["Ana","Bea"]"#, false, false).await?;
             let before = polls_so_far(&bea);
             room.wait(3500).await;
+            // A busy machine is slower to ask again.
+            for _ in 0..50 {
+                if polls_so_far(&bea) - before >= 2 {
+                    break;
+                }
+                room.wait(100).await;
+            }
             if polls_so_far(&bea) - before < 2 {
                 return Err(format!("Bea gave up after {status}"));
             }

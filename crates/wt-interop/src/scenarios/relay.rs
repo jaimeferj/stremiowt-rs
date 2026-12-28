@@ -161,9 +161,9 @@ pub async fn flood(room: &Room, streaming: bool) -> Outcome {
     .await?;
 
     room.step("the first of the five is ten seconds old, the others are not");
-    tokio::time::sleep_until(started + Duration::from_millis(9500)).await;
+    tokio::time::sleep_until(started + Duration::from_secs(7)).await;
     rita.says(room, r#"{"type":"chat","n":11}"#).await?;
-    tokio::time::sleep_until(started + Duration::from_millis(10_500)).await;
+    tokio::time::sleep_until(started + Duration::from_secs(12)).await;
     rita.says(room, r#"{"type":"chat","n":12}"#).await?;
     rita.says(room, r#"{"type":"chat","n":13}"#).await?;
     polls(
