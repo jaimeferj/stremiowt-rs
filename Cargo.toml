@@ -24,6 +24,8 @@ async-trait = "0.1"
 base64 = "0.22"
 futures-util = { version = "0.3", default-features = false, features = ["std", "sink"] }
 icu_collator = { version = "2", features = ["compiled_data"] }
+jiff = "0.2"
+miniz_oxide = "0.9"
 nix = { version = "0.32", features = ["net"] }
 rand = "0.9"
 regex = "1"

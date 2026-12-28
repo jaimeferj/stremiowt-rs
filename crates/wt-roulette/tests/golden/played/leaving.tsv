@@ -1,0 +1,104 @@
+332	post	{"type":"roulette-ask","round":1,"by":"Ana"}
+332	page	{"type":"roulette-wait","by":"toi"}
+333	eval	history
+8696	post	{"type":"roulette-check","round":1,"ids":["tt9000103","tt9000110","tt9000111","tt9000059","tt9000230","tt9000061","tt9000238","tt9000058","tt9000233"]}
+13738	post	{"type":"roulette-spin","round":1,"by":"Ana","mode":"classic","battle":false,"mystery":false,"reels":[[5,2,7,6,2,4,1,5,0,8,3,3]],"picks":[0],"eliminated":[],"winner":0,"common":["Drama","Comedy","Thriller"],"source":"taste","compat":[{"a":"Ana","b":"Bob","pct":41},{"a":"Bob","b":"Dan","pct":32},{"a":"Ana","b":"Dan","pct":25}],"fits":"Dan","vetoUsed":[],"items":[{"id":"tt9000103","name":"Le Miroir 103","year":"1991","poster":"https://img.test/103.jpg","genres":["Drama"],"rating":8.6,"trailer":"vid00000103"},{"id":"tt9000110","name":"Faux Capitaine 110","year":"1968","poster":null,"genres":["Drama"],"rating":7.7,"trailer":"vid00000110"},{"id":"tt9000059","name":"Joyeux Dimanche 59","year":"1979","poster":"https://img.test/59.jpg","genres":["Comedy"],"rating":8.7,"trailer":"vid00000059"},{"id":"tt9000230","name":"Nouveau Phare 230","year":"1995","poster":"https://img.test/230.jpg","genres":["Thriller"],"rating":8.8,"trailer":"vid00000230"},{"id":"tt9000238","name":"Joyeux Voyage 238 tr\u00E8s long titre \uD83D\uDD25 tr\u00E8s long titre \uD83D\uDD25 tr\u00E8s","year":"1999","poster":"https://img.test/238.jpg","genres":["Thriller"],"rating":8.6,"trailer":"vid00000238"},{"id":"tt9000111","name":"Joyeux Fant\u00F4me 111","year":"2018","poster":"https://img.test/111.jpg","genres":["Drama"],"rating":6.3,"trailer":"vid00000111"},{"id":"tt9000233","name":"Autre Jardin 233","year":"1989","poster":"https://img.test/233.jpg","genres":["Thriller"],"rating":6.5,"trailer":"vid00000233"},{"id":"tt9000061","name":"Grand Jardin 61","year":"1963","poster":"https://img.test/61.jpg","genres":["Comedy","Action"],"rating":7,"trailer":"vid00000061"},{"id":"tt9000058","name":"Joyeux Fant\u00F4me 58","year":"2012","poster":"https://img.test/58.jpg","genres":["Comedy"],"rating":6.1,"trailer":"vid00000058"}]}
+13748	page	{"type":"roulette-spin","round":1,"by":"Ana","mode":"classic","battle":false,"mystery":false,"reels":[[5,2,7,6,2,4,1,5,0,8,3,3]],"picks":[0],"eliminated":[],"winner":0,"common":["Drama","Comedy","Thriller"],"source":"taste","compat":[{"a":"Ana","b":"Bob","pct":41},{"a":"Bob","b":"Dan","pct":32},{"a":"Ana","b":"Dan","pct":25}],"fits":"Dan","vetoUsed":[],"items":[{"id":"tt9000103","name":"Le Miroir 103","year":"1991","poster":"https://img.test/103.jpg","genres":["Drama"],"rating":8.6,"trailer":"vid00000103"},{"id":"tt9000110","name":"Faux Capitaine 110","year":"1968","poster":null,"genres":["Drama"],"rating":7.7,"trailer":"vid00000110"},{"id":"tt9000059","name":"Joyeux Dimanche 59","year":"1979","poster":"https://img.test/59.jpg","genres":["Comedy"],"rating":8.7,"trailer":"vid00000059"},{"id":"tt9000230","name":"Nouveau Phare 230","year":"1995","poster":"https://img.test/230.jpg","genres":["Thriller"],"rating":8.8,"trailer":"vid00000230"},{"id":"tt9000238","name":"Joyeux Voyage 238 tr\u00E8s long titre \uD83D\uDD25 tr\u00E8s long titre \uD83D\uDD25 tr\u00E8s","year":"1999","poster":"https://img.test/238.jpg","genres":["Thriller"],"rating":8.6,"trailer":"vid00000238"},{"id":"tt9000111","name":"Joyeux Fant\u00F4me 111","year":"2018","poster":"https://img.test/111.jpg","genres":["Drama"],"rating":6.3,"trailer":"vid00000111"},{"id":"tt9000233","name":"Autre Jardin 233","year":"1989","poster":"https://img.test/233.jpg","genres":["Thriller"],"rating":6.5,"trailer":"vid00000233"},{"id":"tt9000061","name":"Grand Jardin 61","year":"1963","poster":"https://img.test/61.jpg","genres":["Comedy","Action"],"rating":7,"trailer":"vid00000061"},{"id":"tt9000058","name":"Joyeux Fant\u00F4me 58","year":"2012","poster":"https://img.test/58.jpg","genres":["Comedy"],"rating":6.1,"trailer":"vid00000058"}],"host":true,"vetoLeft":true,"stats":{"picks":0,"good":0,"rated":0}}
+15001	post	{"type":"roulette-vote-open","round":1,"seconds":12}
+15001	page	{"type":"roulette-vote-open","round":1,"seconds":12}
+15301	post	{"type":"roulette-votes","round":1,"yes":1,"no":0,"result":null}
+15301	page	{"type":"roulette-votes","round":1,"yes":1,"no":0,"result":null}
+15701	post	{"type":"roulette-votes","round":1,"yes":1,"no":1,"result":null}
+15701	page	{"type":"roulette-votes","round":1,"yes":1,"no":1,"result":null}
+16501	post	{"type":"roulette-votes","round":1,"yes":1,"no":1,"result":"none"}
+16501	page	{"type":"roulette-votes","round":1,"yes":1,"no":1,"result":"none"}
+19000	post	{"type":"roulette-ask","round":2,"by":"Ana"}
+19000	page	{"type":"roulette-wait","by":"toi"}
+19802	post	{"type":"roulette-check","round":2,"ids":["tt9000103","tt9000110","tt9000111","tt9000099","tt9000020","tt9000069","tt9000070","tt9000021","tt9000058"]}
+20803	post	{"type":"roulette-spin","round":2,"by":"Ana","mode":"classic","battle":false,"mystery":false,"reels":[[7,4,6,3,6,4,1,0,1,8,2,5]],"picks":[3],"eliminated":[],"winner":3,"common":["Drama","Adventure","Comedy"],"source":"taste","compat":[{"a":"Ana","b":"Dan","pct":25}],"fits":"Dan","vetoUsed":[],"items":[{"id":"tt9000099","name":"Grand Boulanger 99","year":"1984","poster":null,"genres":["Drama","Thriller"],"rating":6.4,"trailer":"vid00000099"},{"id":"tt9000103","name":"Le Miroir 103","year":"1991","poster":"https://img.test/103.jpg","genres":["Drama"],"rating":8.6,"trailer":"vid00000103"},{"id":"tt9000070","name":"Dernier Dimanche 70","year":"2023","poster":"https://img.test/70.jpg","genres":["Comedy","Fantasy"],"rating":7.7,"trailer":"vid00000070"},{"id":"tt9000110","name":"Faux Capitaine 110","year":"1968","poster":null,"genres":["Drama"],"rating":7.7,"trailer":"vid00000110"},{"id":"tt9000021","name":"Joyeux D\u00E9sert 21","year":"1975","poster":"https://img.test/21.jpg","genres":["Adventure"],"rating":6.7,"trailer":"vid00000021"},{"id":"tt9000111","name":"Joyeux Fant\u00F4me 111","year":"2018","poster":"https://img.test/111.jpg","genres":["Drama"],"rating":6.3,"trailer":"vid00000111"},{"id":"tt9000069","name":"Petit Train 69","year":"1998","poster":"https://img.test/69.jpg","genres":["Comedy"],"rating":8.1,"trailer":"vid00000069"},{"id":"tt9000020","name":"Joyeux Voyage 20","year":"2024","poster":"https://img.test/20.jpg","genres":["Adventure","Mystery"],"rating":8,"trailer":null},{"id":"tt9000058","name":"Joyeux Fant\u00F4me 58","year":"2012","poster":"https://img.test/58.jpg","genres":["Comedy"],"rating":6.1,"trailer":"vid00000058"}]}
+20803	page	{"type":"roulette-spin","round":2,"by":"Ana","mode":"classic","battle":false,"mystery":false,"reels":[[7,4,6,3,6,4,1,0,1,8,2,5]],"picks":[3],"eliminated":[],"winner":3,"common":["Drama","Adventure","Comedy"],"source":"taste","compat":[{"a":"Ana","b":"Dan","pct":25}],"fits":"Dan","vetoUsed":[],"items":[{"id":"tt9000099","name":"Grand Boulanger 99","year":"1984","poster":null,"genres":["Drama","Thriller"],"rating":6.4,"trailer":"vid00000099"},{"id":"tt9000103","name":"Le Miroir 103","year":"1991","poster":"https://img.test/103.jpg","genres":["Drama"],"rating":8.6,"trailer":"vid00000103"},{"id":"tt9000070","name":"Dernier Dimanche 70","year":"2023","poster":"https://img.test/70.jpg","genres":["Comedy","Fantasy"],"rating":7.7,"trailer":"vid00000070"},{"id":"tt9000110","name":"Faux Capitaine 110","year":"1968","poster":null,"genres":["Drama"],"rating":7.7,"trailer":"vid00000110"},{"id":"tt9000021","name":"Joyeux D\u00E9sert 21","year":"1975","poster":"https://img.test/21.jpg","genres":["Adventure"],"rating":6.7,"trailer":"vid00000021"},{"id":"tt9000111","name":"Joyeux Fant\u00F4me 111","year":"2018","poster":"https://img.test/111.jpg","genres":["Drama"],"rating":6.3,"trailer":"vid00000111"},{"id":"tt9000069","name":"Petit Train 69","year":"1998","poster":"https://img.test/69.jpg","genres":["Comedy"],"rating":8.1,"trailer":"vid00000069"},{"id":"tt9000020","name":"Joyeux Voyage 20","year":"2024","poster":"https://img.test/20.jpg","genres":["Adventure","Mystery"],"rating":8,"trailer":null},{"id":"tt9000058","name":"Joyeux Fant\u00F4me 58","year":"2012","poster":"https://img.test/58.jpg","genres":["Comedy"],"rating":6.1,"trailer":"vid00000058"}],"host":true,"vetoLeft":true,"stats":{"picks":0,"good":0,"rated":0}}
+21600	post	{"type":"roulette-vetoed","by":"Dan"}
+21600	page	{"type":"roulette-vetoed","by":"Dan"}
+21901	post	{"type":"roulette-vetoed","by":"Ana"}
+21901	page	{"type":"roulette-vetoed","by":"toi"}
+22100	post	{"type":"roulette-open","id":"tt9000110","name":"Faux Capitaine 110"}
+22103	page	{"type":"roulette-open","id":"tt9000110","picks":1}
+23001	post	{"type":"roulette-ask","round":3,"by":"Ana"}
+23001	page	{"type":"roulette-wait","by":"toi"}
+23402	post	{"type":"roulette-check","round":3,"ids":["tt9000103","tt9000099","tt9000020","tt9000003","tt9000021"]}
+24404	post	{"type":"roulette-spin","round":3,"by":"Ana","mode":"classic","battle":false,"mystery":false,"reels":[[3,1,3,4,0,2,0,3,4,2,2,0]],"picks":[1],"eliminated":[],"winner":1,"common":["Drama","Adventure","Action"],"source":"taste","compat":[{"a":"Ana","b":"Dan","pct":25}],"fits":"Dan","vetoUsed":["Dan","Ana"],"items":[{"id":"tt9000020","name":"Joyeux Voyage 20","year":"2024","poster":"https://img.test/20.jpg","genres":["Adventure","Mystery"],"rating":8,"trailer":null},{"id":"tt9000103","name":"Le Miroir 103","year":"1991","poster":"https://img.test/103.jpg","genres":["Drama"],"rating":8.6,"trailer":"vid00000103"},{"id":"tt9000099","name":"Grand Boulanger 99","year":"1984","poster":null,"genres":["Drama","Thriller"],"rating":6.4,"trailer":"vid00000099"},{"id":"tt9000021","name":"Joyeux D\u00E9sert 21","year":"1975","poster":"https://img.test/21.jpg","genres":["Adventure"],"rating":6.7,"trailer":"vid00000021"},{"id":"tt9000003","name":"Dernier D\u00E9sert 3","year":"2000","poster":"https://img.test/3.jpg","genres":["Action"],"rating":8.3,"trailer":"vid00000003"}]}
+24407	page	{"type":"roulette-spin","round":3,"by":"Ana","mode":"classic","battle":false,"mystery":false,"reels":[[3,1,3,4,0,2,0,3,4,2,2,0]],"picks":[1],"eliminated":[],"winner":1,"common":["Drama","Adventure","Action"],"source":"taste","compat":[{"a":"Ana","b":"Dan","pct":25}],"fits":"Dan","vetoUsed":["Dan","Ana"],"items":[{"id":"tt9000020","name":"Joyeux Voyage 20","year":"2024","poster":"https://img.test/20.jpg","genres":["Adventure","Mystery"],"rating":8,"trailer":null},{"id":"tt9000103","name":"Le Miroir 103","year":"1991","poster":"https://img.test/103.jpg","genres":["Drama"],"rating":8.6,"trailer":"vid00000103"},{"id":"tt9000099","name":"Grand Boulanger 99","year":"1984","poster":null,"genres":["Drama","Thriller"],"rating":6.4,"trailer":"vid00000099"},{"id":"tt9000021","name":"Joyeux D\u00E9sert 21","year":"1975","poster":"https://img.test/21.jpg","genres":["Adventure"],"rating":6.7,"trailer":"vid00000021"},{"id":"tt9000003","name":"Dernier D\u00E9sert 3","year":"2000","poster":"https://img.test/3.jpg","genres":["Action"],"rating":8.3,"trailer":"vid00000003"}],"host":true,"vetoLeft":false,"stats":{"picks":1,"good":0,"rated":0}}
+25100	page	{"type":"roulette-wait","by":"Dan"}
+25106	post	{"type":"roulette-taste","round":9,"genres":{"Drama":0.167,"Crime":0.152,"Documentary":0.152,"Horror":0.191,"Thriller":0.236,"Sci-Fi":0.203,"Action":0.263,"Adventure":0.278,"Mystery":0.183,"Comedy":0.183,"Romance":0.183,"Family":0.03,"Fantasy":0.015,"War":0.045,"Sport":0.045,"History":0.015,"Animation":0.06},"titles":51}
+26001	file	genres.json	{"tt8000005":["Drama","Crime"],"tt8000014":["Documentary"],"tt8000023":["Horror","Thriller"],"tt8000102":["Sci-Fi","Action","Adventure"],"tt8000028":["Horror","Thriller","Mystery"],"tt8000027":["Sci-Fi","Action","Adventure"],"tt8000026":["Comedy","Romance"],"tt8000025":["Drama","Crime"],"tt8000024":["Documentary","Mystery"],"tt8000022":["Sci-Fi","Action","Adventure"],"tt8000021":["Comedy","Romance"],"tt8000020":["Drama","Crime","Mystery"],"tt8000018":["Horror","Thriller"],"tt8000017":["Sci-Fi","Action","Adventure"],"tt8000016":["Comedy","Romance","Mystery"],"tt8000015":["Drama","Crime"],"tt8000013":["Horror","Thriller"],"tt8000012":["Sci-Fi","Action","Adventure","Mystery"],"tt8000011":["Comedy","Romance"],"tt8000010":["Drama","Crime"],"tt8000009":["Documentary"],"tt8000008":["Horror","Thriller","Mystery"],"tt8000108":["Horror","Thriller","Mystery"],"tt8000007":["Sci-Fi","Action","Adventure"],"tt8000107":["Sci-Fi","Action","Adventure"],"tt8000006":["Comedy","Romance"],"tt8000106":["Comedy","Romance"],"tt8000105":["Drama","Crime"],"tt8000004":["Documentary","Mystery"],"tt8000104":["Documentary","Mystery"],"tt8000003":["Horror","Thriller"],"tt8000103":["Horror","Thriller"],"tt8000002":["Sci-Fi","Action","Adventure"],"tt8000030":["Drama","Crime"],"tt8000001":["Comedy","Romance"],"tt8000029":["Documentary"],"tt8000101":["Comedy","Romance"],"tt9000001":["Action","Comedy","Family","Sci-Fi"],"tt9000016":["Adventure","Crime","Sport","Drama"],"tt9000013":["Action","Drama","War"],"tt9000010":["Action","Thriller","Documentary"],"tt9000007":["Action"],"tt9000004":["Action","Thriller","Fantasy","Horror"],"tt9000019":["Adventure","Family","Romance"],"tt9000028":["Adventure"],"tt9000025":["Adventure","War","Documentary"],"tt9000022":["Adventure","Thriller","History"],"tt9000031":["Animation"],"tt9000034":["Animation","Adventure","Sport"],"tt9000037":["Animation","War","Sport","Thriller"],"tt9000040":["Animation"]}
+26001	file	roulette.json	{"Picks":1,"Good":0,"Bad":0,"Last":"tt9000110","LastName":"Faux Capitaine 110","Asked":false}
+26001	get	/catalog/movie/imdbRating/genre=Action&skip=150.json
+26001	get	/catalog/movie/imdbRating/genre=Adventure&skip=0.json
+26001	get	/catalog/movie/imdbRating/genre=Adventure&skip=0.json
+26001	get	/catalog/movie/imdbRating/genre=Comedy&skip=150.json
+26001	get	/catalog/movie/imdbRating/genre=Comedy&skip=50.json
+26001	get	/catalog/movie/imdbRating/genre=Drama&skip=100.json
+26001	get	/catalog/movie/imdbRating/genre=Drama&skip=150.json
+26001	get	/catalog/movie/imdbRating/genre=Drama&skip=50.json
+26001	get	/catalog/movie/imdbRating/genre=Thriller&skip=0.json
+26001	get	/catalog/movie/top/genre=Action&skip=50.json
+26001	get	/catalog/movie/top/genre=Adventure&skip=100.json
+26001	get	/catalog/movie/top/genre=Adventure&skip=150.json
+26001	get	/catalog/movie/top/genre=Comedy&skip=0.json
+26001	get	/catalog/movie/top/genre=Comedy&skip=150.json
+26001	get	/catalog/movie/top/genre=Drama&skip=0.json
+26001	get	/catalog/movie/top/genre=Drama&skip=100.json
+26001	get	/catalog/movie/top/genre=Drama&skip=50.json
+26001	get	/catalog/movie/top/genre=Thriller&skip=100.json
+26001	get	/meta/movie/tt8000001.json
+26001	get	/meta/movie/tt8000002.json
+26001	get	/meta/movie/tt8000003.json
+26001	get	/meta/movie/tt8000004.json
+26001	get	/meta/movie/tt8000005.json
+26001	get	/meta/movie/tt8000006.json
+26001	get	/meta/movie/tt8000007.json
+26001	get	/meta/movie/tt8000008.json
+26001	get	/meta/movie/tt8000009.json
+26001	get	/meta/movie/tt8000010.json
+26001	get	/meta/movie/tt8000011.json
+26001	get	/meta/movie/tt8000012.json
+26001	get	/meta/movie/tt8000013.json
+26001	get	/meta/movie/tt8000014.json
+26001	get	/meta/movie/tt8000015.json
+26001	get	/meta/movie/tt8000016.json
+26001	get	/meta/movie/tt8000017.json
+26001	get	/meta/movie/tt8000018.json
+26001	get	/meta/movie/tt8000019.json
+26001	get	/meta/movie/tt8000020.json
+26001	get	/meta/movie/tt8000021.json
+26001	get	/meta/movie/tt8000022.json
+26001	get	/meta/movie/tt8000023.json
+26001	get	/meta/movie/tt8000024.json
+26001	get	/meta/movie/tt8000025.json
+26001	get	/meta/movie/tt8000026.json
+26001	get	/meta/movie/tt8000027.json
+26001	get	/meta/movie/tt8000028.json
+26001	get	/meta/movie/tt8000029.json
+26001	get	/meta/movie/tt8000030.json
+26001	get	/meta/movie/tt9000001.json
+26001	get	/meta/movie/tt9000004.json
+26001	get	/meta/movie/tt9000007.json
+26001	get	/meta/movie/tt9000010.json
+26001	get	/meta/movie/tt9000013.json
+26001	get	/meta/movie/tt9000016.json
+26001	get	/meta/movie/tt9000019.json
+26001	get	/meta/movie/tt9000022.json
+26001	get	/meta/movie/tt9000025.json
+26001	get	/meta/movie/tt9000028.json
+26001	get	/meta/movie/tt9000031.json
+26001	get	/meta/movie/tt9000034.json
+26001	get	/meta/movie/tt9000037.json
+26001	get	/meta/movie/tt9000040.json
+26001	get	/meta/series/tt8000101.json
+26001	get	/meta/series/tt8000102.json
+26001	get	/meta/series/tt8000103.json
+26001	get	/meta/series/tt8000104.json
+26001	get	/meta/series/tt8000105.json
+26001	get	/meta/series/tt8000106.json
+26001	get	/meta/series/tt8000107.json
+26001	get	/meta/series/tt8000108.json

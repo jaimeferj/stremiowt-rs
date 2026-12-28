@@ -9,6 +9,7 @@ Watch Stremio together on Linux, in your normal Stremio app. This is a Rust vers
 - [docs/PROTOCOL.md](docs/PROTOCOL.md): what goes over the wire
 - [docs/VERTICALS.md](docs/VERTICALS.md): how the code is split
 - [docs/INTEROP.md](docs/INTEROP.md): how it is tested against the original
+- [docs/STREMIO.md](docs/STREMIO.md): how it reaches the Stremio app
 
 It has no telemetry, no updater, and contacts none of the original author's servers unless you set one up.
 

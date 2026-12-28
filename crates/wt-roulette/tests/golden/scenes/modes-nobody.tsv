@@ -1,0 +1,24 @@
+0	seed	5
+0	lang	fr
+0	me	Ana
+0	members	["Ana"]
+0	history	[]
+0	host	
+500	page	{"type":"roulette","mode":"horror"}
+1200	page	{"type":"roulette","mode":"nanar"}
+1900	page	{"type":"roulette","mode":"90s"}
+2600	page	{"type":"roulette","mode":"gem"}
+3300	page	{"type":"roulette","mode":"short"}
+4000	page	{"type":"roulette","mode":"classic"}
+4700	page	{"type":"roulette","mode":"disco"}
+5400	page	{"type":"roulette","source":"genres","genres":["Western","War"]}
+6100	page	{"type":"roulette","source":"genres","genres":["Horror"],"mode":"gem","battle":true}
+6800	page	{"type":"roulette","source":"genres","genres":["Drama","Comedy","Crime","Action","War"],"mode":"90s"}
+7500	page	{"type":"roulette","source":"genres","genres":["drama"]}
+8200	page	{"type":"roulette","source":"genres","genres":["Documentary","Sport"],"mode":"nanar","mystery":true}
+8900	page	{"type":"roulette","battle":true}
+9600	page	{"type":"roulette","source":"?"}
+10300	page	{"type":"roulette"}
+11000	page	{"type":"roulette"}
+11700	page	{"type":"roulette"}
+13500	end	

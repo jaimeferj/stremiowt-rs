@@ -130,7 +130,7 @@ pub fn settings(site: &str) -> Settings {
     Settings {
         download: None,
         address_within: Duration::from_secs(20),
-        tries: 5,
+        works_within: Duration::from_secs(20),
         pause: Duration::from_millis(5),
         probe: Some(site.to_owned()),
         ..Settings::default()
