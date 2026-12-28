@@ -2085,6 +2085,7 @@ dependencies = [
 name = "wt-relay"
 version = "0.1.0"
 dependencies = [
+ "socket2",
  "tokio",
  "tracing",
  "wt-ports",
