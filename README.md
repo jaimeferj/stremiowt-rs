@@ -11,6 +11,7 @@ Watch Stremio together on Linux, in your normal Stremio app. This is a Rust vers
 - [docs/INTEROP.md](docs/INTEROP.md): how it is tested against the original
 - [docs/STREMIO.md](docs/STREMIO.md): how it reaches the Stremio app
 - [docs/APP.md](docs/APP.md): the program itself
+- [docs/WINDOWS.md](docs/WINDOWS.md): building and testing for Windows, from Linux
 
 It has no telemetry, no updater, and contacts none of the original author's servers unless you set one up.
 
@@ -18,6 +19,7 @@ It has no telemetry, no updater, and contacts none of the original author's serv
 
 ```
 cargo test --workspace
+windows/cargo.sh            the same for Windows, in a container
 ```
 
 ## Licence
