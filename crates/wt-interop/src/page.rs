@@ -127,6 +127,10 @@ impl FakePage {
         self.state.with(|script, now| script.stall(now, stalled));
     }
 
+    pub fn drift(&self, ms: f64) {
+        self.state.with(|script, now| script.drift(now, ms));
+    }
+
     pub fn ahead(&self, ms: f64) {
         self.state.with(|script, now| script.ahead(now, ms));
     }

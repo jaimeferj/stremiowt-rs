@@ -23,6 +23,8 @@ pub struct Tap {
 struct Line {
     relay: u16,
     whole: AtomicBool,
+    /// Said to every request instead of the relay's answer.
+    stand_in: Mutex<Option<String>>,
     cut: watch::Sender<()>,
     posts: Log,
     told: Log,
@@ -45,6 +47,7 @@ impl Tap {
         let line = Arc::new(Line {
             relay,
             whole: AtomicBool::new(true),
+            stand_in: Mutex::default(),
             cut: watch::Sender::new(()),
             posts: Log::new(book, format!("{who} relay ->")),
             told: Log::new(book, format!("{who} relay <-")),
@@ -96,6 +99,14 @@ impl Tap {
         self.line.cut.send_replace(());
     }
 
+    /// From now on answers for the relay, such as one of another version.
+    pub fn answer_instead(&self, status: &str, body: &str) {
+        let length = body.len();
+        *self.line.stand_in.lock().unwrap() = Some(format!(
+            "HTTP/1.1 {status}\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n{body}"
+        ));
+    }
+
     pub fn mend(&self) {
         self.line.whole.store(true, Ordering::SeqCst);
     }
@@ -107,6 +118,11 @@ impl Line {
         self.heads.lock().unwrap().push(request.head());
         if request.method() == "POST" {
             self.note(&self.posts, &request.body());
+        }
+        let stand_in = self.stand_in.lock().unwrap().clone();
+        if let Some(answer) = stand_in {
+            self.note_answer(answer.as_bytes());
+            return person.write_all(answer.as_bytes()).await.ok();
         }
         let mut relay = TcpStream::connect(("127.0.0.1", self.relay)).await.ok()?;
         relay.write_all(&request.bytes).await.ok()?;

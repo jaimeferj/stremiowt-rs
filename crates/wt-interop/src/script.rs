@@ -358,6 +358,12 @@ impl Script {
         self.device.set(self.now, |d| d.stalled = stalled);
     }
 
+    /// The player gets out of step without telling, as real ones do.
+    pub fn drift(&mut self, now: i64, ms: f64) {
+        self.run(now);
+        self.device.set(self.now, |d| d.at += ms);
+    }
+
     pub fn ahead(&mut self, now: i64, ms: f64) {
         self.run(now);
         self.device.ahead = ms;
