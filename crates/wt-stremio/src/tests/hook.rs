@@ -4,7 +4,6 @@ use std::sync::atomic::{AtomicU16, Ordering};
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
-use wt_i18n::Texts;
 use wt_protocol::Msg;
 
 use super::*;
@@ -71,7 +70,9 @@ impl App {
 
 /// Everything that comes back until the connection ends.
 async fn say(port: u16, request: &str) -> String {
-    let mut stream = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    let Ok(mut stream) = TcpStream::connect(("127.0.0.1", port)).await else {
+        return "nobody is there".to_owned();
+    };
     stream.write_all(request.as_bytes()).await.unwrap();
     let mut answer = Vec::new();
     // One that is cut off is an answer too.
@@ -108,7 +109,7 @@ async fn until_taken(port: u16) {
 
 #[tokio::test]
 async fn only_the_marked_page_is_changed() {
-    let (link, _events) = Link::open(&Texts::new("en")).await.unwrap();
+    let (link, _events) = link_on(no_desktop()).await;
     let address = script_address(&link);
     let tag = format!("<script crossorigin src=\"{address}\"></script>");
     let changed = PAGE.replacen("lang=\"fr\">", &format!("lang=\"fr\">{tag}"), 1);
@@ -158,7 +159,7 @@ async fn only_the_marked_page_is_changed() {
 
 #[tokio::test]
 async fn what_is_not_a_whole_page_goes_through() {
-    let (link, _events) = Link::open(&Texts::new("en")).await.unwrap();
+    let (link, _events) = link_on(no_desktop()).await;
     for (form, status, body) in [
         ("no head", 200, "<p>é"),
         ("not a page", 200, "\"<head>\""),
@@ -183,7 +184,7 @@ async fn without_the_program_the_page_is_as_it_was() {
     // One that is stuck: it takes the connection and says nothing.
     let stuck = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = format!("http://{}/x/page.js", stuck.local_addr().unwrap());
-    let (link, _events) = Link::open(&Texts::new("en")).await.unwrap();
+    let (link, _events) = link_on(no_desktop()).await;
     let gone = script_address(&link);
     drop(link);
     for address in [address, gone] {
@@ -215,7 +216,7 @@ async fn site(answer: &'static str) -> (u16, tokio::task::JoinHandle<String>) {
 #[tokio::test]
 async fn stremio_keeps_its_address_without_its_port() {
     // `guard.cjs` would end the server if it took port 11470.
-    let (link, _events) = Link::open(&Texts::new("en")).await.unwrap();
+    let (link, _events) = link_on(no_desktop()).await;
     let app = App::start("writeHead", &script_address(&link)).await;
     for host in ["127.0.0.1", "localhost"] {
         let address = format!("http://{host}:11470");
@@ -311,7 +312,7 @@ async fn everything_else_is_passed_on() {
 
 #[tokio::test]
 async fn our_link_goes_through_it() {
-    let (link, mut events) = Link::open(&Texts::new("en")).await.unwrap();
+    let (link, mut events) = link_on(no_desktop()).await;
     let address = script_address(&link);
     let app = App::start("writeHead", &address).await;
     let link_address = address.replace("http:", "ws:").replace("/page.js", "/link");
@@ -369,7 +370,10 @@ async fn a_port_that_is_taken_for_a_moment() {
     let port = taken.local_addr().unwrap().port();
     let app = App::start_with("writeHead", NOWHERE, port, &Msg::new()).await;
     drop(taken);
-    until_taken(port).await;
-    let (_, body) = app.get_through_proxy("http://127.0.0.1:11470/").await;
-    assert_eq!(body, PAGE);
+    let answers = async {
+        while app.get_through_proxy("http://127.0.0.1:11470/").await.1 != PAGE {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    };
+    timeout(SOON, answers).await.unwrap();
 }

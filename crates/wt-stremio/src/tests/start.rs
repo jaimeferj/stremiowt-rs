@@ -109,7 +109,7 @@ async fn is_another_one_open() {
 async fn from_start_to_start_again() {
     let computer = Computer::new(&["installed"]);
     let stremio = computer.stremio().await;
-    let (link, mut events) = Link::open(&Texts::new("en")).await.unwrap();
+    let (link, mut events) = link_on(no_desktop()).await;
 
     stremio.start(&link).await.unwrap();
     computer.until_open().await;
@@ -155,7 +155,7 @@ async fn the_proxy_settings() {
             vars.insert(theirs, "http://proxy.example:3128".to_owned());
         }
         let stremio = Stremio::find_in(system).await.unwrap();
-        let (link, _events) = Link::open(&Texts::new("en")).await.unwrap();
+        let (link, _events) = link_on(no_desktop()).await;
         stremio.start(&link).await.unwrap();
         computer.until_open().await;
         let ours = computer.variable("http_proxy").unwrap();
@@ -187,7 +187,7 @@ async fn the_proxy_settings() {
 async fn a_start_that_fails_can_be_tried_again() {
     let computer = Computer::new(&["installed"]);
     let stremio = computer.stremio().await;
-    let (link, mut events) = Link::open(&Texts::new("en")).await.unwrap();
+    let (link, mut events) = link_on(no_desktop()).await;
     let hidden = computer.path("hidden");
     fs::rename(computer.path("flatpak"), &hidden).unwrap();
     for _ in 0..2 {

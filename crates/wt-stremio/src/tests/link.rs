@@ -8,7 +8,6 @@ use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::{WebSocketStream, client_async};
-use wt_i18n::Texts;
 use wt_ports::{Page, PageError};
 use wt_protocol::Value;
 
@@ -43,7 +42,7 @@ impl FakePage {
 }
 
 async fn attached() -> (Link, mpsc::UnboundedReceiver<PageEvent>, FakePage) {
-    let (link, mut events) = Link::open(&Texts::new("en")).await.unwrap();
+    let (link, mut events) = link_on(no_desktop()).await;
     let page = FakePage::open(&link).await;
     assert_eq!(next(&mut events).await, PageEvent::Attached);
     (link, events, page)
@@ -180,7 +179,7 @@ async fn ask(host: SocketAddr, request: &str) -> String {
 
 #[tokio::test]
 async fn strangers_get_nothing() {
-    let (link, mut events) = Link::open(&Texts::new("en")).await.unwrap();
+    let (link, mut events) = link_on(no_desktop()).await;
     let (host, path) = address(&link);
     let good = request(host, &path);
     let answer = ask(host, &good).await;
@@ -234,7 +233,7 @@ async fn strangers_get_nothing() {
 
 #[tokio::test]
 async fn a_stranger_does_not_wait_for_ever() {
-    let (link, _events) = Link::open(&Texts::new("en")).await.unwrap();
+    let (link, _events) = link_on(no_desktop()).await;
     let (host, path) = address(&link);
     let mut stream = TcpStream::connect(host).await.unwrap();
     stream.write_all(b"GET ").await.unwrap();
