@@ -1,0 +1,4 @@
+# iroh is also made as a .dll, which nobody uses, and in a debug build MinGW puts more names in it than a .dll can have:
+# "export ordinal too large". This leaves them out. Our programs export nothing.
+[target.x86_64-pc-windows-gnu]
+rustflags = ["-Clink-arg=-Wl,--exclude-all-symbols"]
