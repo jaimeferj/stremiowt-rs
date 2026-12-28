@@ -2,7 +2,7 @@
 
 use super::{FILM, scenarios, together, watch};
 use crate::log::Outcome;
-use crate::person::Person;
+use crate::person::{Person, Side};
 
 /// Their page and window say whether they are in the room.
 async fn connected(person: &Person, yes: bool, members: &str, admin: bool, host: bool) -> Outcome {
@@ -21,7 +21,7 @@ async fn connected(person: &Person, yes: bool, members: &str, admin: bool, host:
 
 fn polls_so_far(person: &Person) -> usize {
     let heads = person.tap.heads();
-    heads.iter().filter(|h| h.starts_with("GET ")).count()
+    heads.iter().filter(|h| h.starts_with("GET /r/")).count()
 }
 
 scenarios! {
@@ -32,10 +32,20 @@ scenarios! {
         zoe.chat("Salut", None);
         ana.hears(r#"{"type":"chat","text":"Salut","gif":null,"from":"Zoé & Cie+?"}"#).await?;
         for (person, name) in [(&ana, "Ana"), (&zoe, "Zo%C3%A9%20%26%20Cie%2B%3F")] {
-            let (mut ids, mut gets, mut posts) = (Vec::new(), 0, 0);
-            for head in person.tap.heads() {
+            let (mut ids, mut gets, mut posts, mut streams) = (Vec::new(), 0, 0, 0);
+            for (n, head) in person.tap.heads().into_iter().enumerate() {
                 let bad = || format!("{} asked {head:?}", person.name);
                 let line = head.lines().next().unwrap_or_default();
+                let note = head.lines().filter_map(|l| l.split_once(':')).find(|(key, _)| key.eq_ignore_ascii_case("X-WT-Fast"));
+                let note = note.map(|(_, value)| value.trim());
+                // The original never says so. We ask once, and go on if the relay is ours, too.
+                if note.is_some() != (person.fast || person.side != Side::Cs && n == 0) || n == 0 && note.is_some_and(|note| note != "1; turn=1") {
+                    return Err(bad());
+                }
+                if line == "GET /fast HTTP/1.1" && person.fast {
+                    streams += 1;
+                    continue;
+                }
                 let id = line.split("id=").nth(1).and_then(|l| l.get(..16)).ok_or_else(bad)?.to_owned();
                 if !id.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f')) {
                     return Err(bad());
@@ -59,14 +69,17 @@ scenarios! {
                 ids.push(id);
             }
             ids.dedup();
-            if ids.len() != 1 || gets < 2 || posts < 1 {
-                return Err(format!("{}: ids {ids:?}, {gets} polls, {posts} posts", person.name));
+            // On a stream there are no more polls, and little is left to post.
+            let streaming = person.fast && person.side != Side::Rp;
+            if ids.len() != 1 || (gets < 2 || posts < 1) && !streaming || (streams == 1) != streaming && person.side != Side::Rp {
+                return Err(format!("{}: ids {ids:?}, {gets} polls, {posts} posts, {streams} streams", person.name));
             }
         }
         Ok(())
     }
 
-    /// A guest's line breaks for a few seconds: the first message is lost with the poll that was open, the rest waits for them.
+    /// A guest's line breaks for a few seconds: the first message is lost with the poll that was open, the rest waits for
+    /// them. Between our own programs that one is not lost either, nor what the guest says in the meantime.
     async fn guest_loses_the_relay(room) {
         let [ana, bea, cleo] = room.gather(["Ana", "Bea", "Cleo"]).await?;
         let all = r#"["Ana","Bea","Cleo"]"#;
@@ -86,14 +99,24 @@ scenarios! {
         bea.tap.mend();
         connected(&bea, true, all, false, false).await?;
         bea.posts(r#"{"type":"info","shell":"4"}"#).await?;
+        if bea.fast {
+            bea.hears(r#"{"type":"chat","text":"un","gif":null,"from":"Ana"}"#).await?;
+            bea.sees(r#"{"type":"chat","from":"Ana","mine":false,"text":"un","gif":null}"#).await?;
+        }
         bea.hears(r#"{"type":"chat","text":"deux","gif":null,"from":"Cleo"}"#).await?;
         bea.sees(r#"{"type":"chat","from":"Cleo","mine":false,"text":"deux","gif":null}"#).await?;
         bea.posts(r#"{"type":"need-sync"}"#).await?;
         ana.hears(r#"{"type":"need-sync","from":"Bea"}"#).await?;
         room.wait(2000).await;
-        bea.tap.told().never(r#"{"type":"chat","text":"un",…"#)?;
+        let once = usize::from(bea.fast);
+        let on_page = |person: &Person, text: &str| person.page.heard().all(&format!(r#"{{"type":"chat","from":*,"mine":false,"text":"{text}","gif":null}}"#)).len();
+        if on_page(&bea, "un") != once {
+            return Err(format!("Bea read \"un\" {} times", on_page(&bea, "un")));
+        }
         for person in [&ana, &cleo] {
-            person.tap.told().never(r#"{"type":"chat","text":"trois",…"#)?;
+            if on_page(person, "trois") != once {
+                return Err(format!("{} read \"trois\" {} times", person.name, on_page(person, "trois")));
+            }
             // Nobody else noticed.
             person.tap.told().never(r#"{"type":"presence",…"#)?;
         }
@@ -187,8 +210,11 @@ scenarios! {
             room.step("the relay again");
             bea.tap.mend();
             room.wait(2000).await;
-            // A poll that is held does not count as connected yet, so silence hides that the relay is back.
-            bea.page.heard().never(r#"{"type":"status","room":*,"connected":true,…"#)?;
+            // A poll that is held does not count as connected yet, so silence hides that the relay is back. Between our
+            // own programs a stream may open, or "Allô ?" comes at last.
+            if !bea.fast {
+                bea.page.heard().never(r#"{"type":"status","room":*,"connected":true,…"#)?;
+            }
             ana.chat("Et là ?", None);
             connected(&bea, true, r#"["Ana","Bea"]"#, false, false).await?;
             // Out of the ten seconds in which five messages may be sent.

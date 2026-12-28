@@ -2176,6 +2176,7 @@ dependencies = [
  "futures-util",
  "tokio",
  "tokio-tungstenite",
+ "wt-fast",
  "wt-i18n",
  "wt-ports",
  "wt-protocol",
