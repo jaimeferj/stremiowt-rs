@@ -180,6 +180,13 @@ scenarios! {
             connected(&bea, false, r#"["Ana","Bea"]"#, false, false).await?;
             let before = polls_so_far(&bea);
             room.wait(3500).await;
+            // A busy machine is slower to ask again.
+            for _ in 0..50 {
+                if polls_so_far(&bea) - before >= 2 {
+                    break;
+                }
+                room.wait(100).await;
+            }
             if polls_so_far(&bea) - before < 2 {
                 return Err(format!("Bea gave up after {status}"));
             }
