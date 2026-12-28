@@ -49,25 +49,55 @@ scenarios! {
         Ok(())
     }
 
-    /// Several people at once, the host among them: everyone sees all the names, and it takes the last one to go on.
-    async fn several_run_out_of_data(room) {
+    /// Three connections, three speeds: nobody starts before the slowest, and the names go away one by one.
+    async fn several_load_at_their_own_speed(room) {
         let [ana, bea, cleo] = room.gather(["Ana", "Bea", "Cleo"]).await?;
-        watch(&room, &[&ana, &bea, &cleo], FILM).await?;
-        room.step("Cleo's and Ana's videos stop");
-        cleo.page.stall(true);
-        ana.page.stall(true);
-        ana.posts(r#"{"type":"wait","names":["Ana","Cleo"],"progress":{"Ana":0,"Cleo":0}}"#).await?;
-        ana.sees(r#"{"type":"wait","names":["toi","Cleo"],"mine":true,"progress":{"toi":0,"Cleo":0}}"#).await?;
-        bea.sees(r#"{"type":"wait","names":["Ana","Cleo"],"mine":false,"progress":{"Ana":0,"Cleo":0}}"#).await?;
+        bea.page.script(|s| s.load_ms += 1500);
+        cleo.page.script(|s| s.load_ms += 3500);
+        room.step("Ana opens a film");
+        ana.page.go(FILM);
+        ana.posts(r#"{"type":"wait","names":["Ana","Bea","Cleo"],"progress":{"Ana":0,"Bea":0,"Cleo":0}}"#).await?;
+        ana.sees(r#"{"type":"wait","names":["toi","Bea","Cleo"],"mine":true,"progress":{"toi":0,"Bea":0,"Cleo":0}}"#).await?;
+        bea.sees(r#"{"type":"wait","names":["Ana","toi","Cleo"],"mine":true,"progress":{"Ana":0,"toi":0,"Cleo":0}}"#).await?;
+
+        ana.posts(r#"{"type":"wait","names":["Bea","Cleo"],"progress":{"Bea":0,"Cleo":0}}"#).await?;
+        cleo.sees(r#"{"type":"wait","names":["Bea","toi"],"mine":true,"progress":{"Bea":0,"toi":0}}"#).await?;
+        ana.page.is("waiting", |s| s.is_playing_something() && s.paused()).await?;
+
+        ana.posts(r#"{"type":"wait","names":["Cleo"],"progress":{"Cleo":0}}"#).await?;
+        bea.sees(r#"{"type":"wait","names":["Cleo"],"mine":false,"progress":{"Cleo":0}}"#).await?;
+        for person in [&ana, &bea] {
+            person.page.is("waiting", |s| s.is_playing_something() && s.paused()).await?;
+        }
+        ana.tap.posts().never(r#"{"type":"go",…"#)?;
         // What the host loads is its own affair: nobody hears it as `buffer`.
         ana.tap.posts().never(r#"{"type":"buffer",…"#)?;
 
-        room.step("Ana's goes on");
-        ana.page.stall(false);
+        ana.posts(r#"{"type":"go",…"#).await?;
+        for person in [&ana, &bea, &cleo] {
+            person.page.is("playing", |s| s.is_playing_something() && !s.paused()).await?;
+        }
+        together(&[&ana, &bea, &cleo])
+    }
+
+    /// Whoever is already paused for someone else is not waited for, even if their own data stops too.
+    async fn out_of_data_while_waiting(room) {
+        let [ana, bea, cleo] = room.gather(["Ana", "Bea", "Cleo"]).await?;
+        watch(&room, &[&ana, &bea, &cleo], FILM).await?;
+        room.step("Cleo's video stops");
+        cleo.page.stall(true);
         ana.posts(r#"{"type":"wait","names":["Cleo"],"progress":{"Cleo":0}}"#).await?;
-        ana.page.is("waiting for Cleo", |s| s.paused()).await?;
-        room.wait(500).await;
-        ana.tap.posts().never(r#"{"type":"go",…"#)?;
+        for person in [&ana, &bea] {
+            person.page.is("waiting", |s| s.paused()).await?;
+        }
+        room.step("Ana's and Bea's too");
+        ana.page.stall(true);
+        bea.page.stall(true);
+        room.wait(2000).await;
+        bea.tap.posts().never(r#"{"type":"buffer",…"#)?;
+        ana.tap.posts().never(r#"{"type":"wait",…"#)?;
+        ana.page.stall(false);
+        bea.page.stall(false);
 
         room.step("Cleo's goes on");
         cleo.page.stall(false);

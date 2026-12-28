@@ -20,6 +20,8 @@ const FILL_MARGINS: [f64; 4] = [3000.0, 8000.0, 15_000.0, 30_000.0];
 const STALL_MEMORY_MS: i64 = 5 * 60_000;
 const WATCHED_RATIO: f64 = 0.85;
 const TICK_MS: i64 = 250;
+/// What a player has loaded beyond its position while nothing goes wrong.
+const LOADED_AHEAD: f64 = 30_000.0;
 /// Stremio Web tells of its own changes a little later; the script does not take those for the user's.
 const QUIET_MS: i64 = 900;
 const OURS_MS: i64 = 10_000;
@@ -554,7 +556,10 @@ impl Script {
     fn on_loadfile(&mut self) {
         let Some(source) = self.source() else { return };
         let key = video_key(&self.location);
-        self.device = Device::default();
+        self.device = Device {
+            ahead: LOADED_AHEAD,
+            ..Device::default()
+        };
         self.video = true;
         self.length_at = Some(self.now + self.load_ms);
         if self.version.is_none() {

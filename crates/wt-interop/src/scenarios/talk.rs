@@ -333,8 +333,10 @@ scenarios! {
         room.step("a download slower than slow, twice");
         send(r#"{"type":"slow","speed":1e20,"need":5,"peers":-4}"#).await?;
         send(r#"{"type":"slow","speed":1,"need":5,"peers":4}"#).await?;
-        noticed(&bea, "Zed télécharge trop lentement (953,7 Mo/s, il faut environ 0 Ko/s) · aucune source jointe. \
-                       Choisissez une source avec plus de seeds 👤 (ou Real-Debrid).").await?;
+        for person in [&ana, &bea] {
+            noticed(person, "Zed télécharge trop lentement (953,7 Mo/s, il faut environ 0 Ko/s) · aucune source jointe. \
+                             Choisissez une source avec plus de seeds 👤 (ou Real-Debrid).").await?;
+        }
         room.step("a Stremio nobody has");
         send(r#"{"type":"info","shell":"6"}"#).await?;
         send(r#"{"type":"info"}"#).await?;
