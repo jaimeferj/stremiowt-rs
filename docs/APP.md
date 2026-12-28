@@ -74,8 +74,9 @@ copies when `done` is missing or false.
 ## Settings
 
 A JSON file in the data folder: `name`, `language`, and three addresses that are absent by default and never filled in by the program:
-`shortCodeServer`, `gifServer`, `invitePage`. All three stand for services of the original's author. With none set, nothing is sent
-to them and the panel does not offer what depends on them.
+`shortCodeServer`, `gifServer`, `invitePage`. They are for somebody who runs a server of their own. The original's author has such a
+server, and it is [never to be used](adr/short-codes-and-gifs-off.md). With none set, nothing is sent and the panel does not offer
+what depends on them.
 
 ## Not in the first version
 

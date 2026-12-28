@@ -11,6 +11,10 @@
 
 > Probably using a whole VM is too much for me, isnt wine good-enough to test this app?
 
+Asked whether the test container may install WebView2, which comes with Microsoft's licence:
+
+> ok, in another issue to improve testing
+
 ## What the agent chose
 
 - **One command** builds the program for Windows and runs its tests under Wine, in a Docker container. Nothing else has to be installed.
@@ -23,12 +27,8 @@
 
 ## Not built or not tested
 
-- Stremio 5 under Wine. If it does not run, the tests will use a stand-in page.
+- Stremio 5 under Wine, with WebView2: [issue 11](https://github.com/jaimeferj/stremiowt-rs/issues/11). Until then, or if it does not run, the tests use a stand-in page.
 - The comparison with the original, and the checks of whom we contact, run on Linux only.
-
-## Open for the user
-
-- May the test container install WebView2, the browser part that Stremio 5 needs? It comes with Microsoft's licence.
 
 ## See also
 
