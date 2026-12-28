@@ -42,7 +42,7 @@ fn matches_dotnet() {
                 room: "A1B2C3".into(),
             }
             .code(),
-            "parse" => {
+            "parse" | "extra" => {
                 let found = Invite::parse(&input);
                 if want != "-" {
                     count("read");
@@ -63,9 +63,19 @@ fn matches_dotnet() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    assert!(seen["extra"] >= 9);
     assert!(seen["make"] > 1000 && seen["parse"] > 1500 && seen["typed"] > 1500);
     assert!(
         seen["anywhere"] > 1500 && seen["refused"] < seen["read"] / 2,
         "{seen:?}"
     );
+}
+
+/// The original's Android app (`interop/android.sh`) reads invites with our extra field exactly like the PC one.
+#[test]
+fn android_reads_the_extra_field_like_dotnet() {
+    let dotnet = include_str!("golden/dotnet.tsv").lines();
+    let dotnet: Vec<_> = dotnet.filter_map(|l| l.strip_prefix("extra\t")).collect();
+    let android: Vec<_> = include_str!("golden/android.tsv").lines().collect();
+    assert_eq!(android, dotnet);
 }
