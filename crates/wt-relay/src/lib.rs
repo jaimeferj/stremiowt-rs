@@ -1,9 +1,21 @@
 //! The room server a host runs: long polling over HTTP/1.1, byte for byte what `Relay.cs` answers.
 
-use std::io;
-use std::time::Duration;
+mod http;
+mod rooms;
 
+use std::future::poll_fn;
+use std::io;
+use std::net::Ipv4Addr;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::task::Poll;
+use std::time::{Duration, SystemTime};
+
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::task::JoinSet;
 use wt_ports::RelayControl;
+
+use rooms::Rooms;
 
 #[derive(Clone, Debug)]
 pub struct RelayConfig {
@@ -48,12 +60,74 @@ impl Default for RelayConfig {
 /// A running relay. Dropping it closes the rooms.
 pub struct Relay {
     port: u16,
+    door: Arc<Door>,
+    shared: Arc<Shared>,
+    /// Stopped when dropped, held polls included.
+    _tasks: JoinSet<()>,
+}
+
+struct Shared {
+    timings: Timings,
+    rooms: Mutex<Rooms>,
+}
+
+impl Shared {
+    fn rooms(&self) -> MutexGuard<'_, Rooms> {
+        self.rooms.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// The listener, where [`Relay::drop`] can reach it: a stopped task lets go of what it owns a little later, and the
+/// next relay may want the port at once.
+struct Door(Mutex<Option<TcpListener>>);
+
+impl Door {
+    fn listener(&self) -> MutexGuard<'_, Option<TcpListener>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// None once closed.
+    async fn accept(&self) -> Option<io::Result<TcpStream>> {
+        poll_fn(|cx| match &*self.listener() {
+            Some(listener) => listener
+                .poll_accept(cx)
+                .map_ok(|(stream, _)| stream)
+                .map(Some),
+            None => Poll::Ready(None),
+        })
+        .await
+    }
 }
 
 impl Relay {
     pub async fn start(config: RelayConfig) -> io::Result<Relay> {
-        let _ = config;
-        todo!()
+        let address = if config.lan {
+            Ipv4Addr::UNSPECIFIED
+        } else {
+            Ipv4Addr::LOCALHOST
+        };
+        let listener = match TcpListener::bind((address, config.port)).await {
+            Ok(listener) => listener,
+            Err(error) => {
+                tracing::warn!(port = config.port, %error, "port not available, taking a free one");
+                TcpListener::bind((address, 0)).await?
+            }
+        };
+        let port = listener.local_addr()?.port();
+        let door = Arc::new(Door(Mutex::new(Some(listener))));
+        let shared = Arc::new(Shared {
+            timings: config.timings,
+            rooms: Mutex::default(),
+        });
+        let mut tasks = JoinSet::new();
+        tasks.spawn(accept(door.clone(), shared.clone()));
+        tasks.spawn(reap(shared.clone()));
+        Ok(Relay {
+            port,
+            door,
+            shared,
+            _tasks: tasks,
+        })
     }
 
     /// The port really in use.
@@ -62,18 +136,63 @@ impl Relay {
     }
 }
 
+impl Drop for Relay {
+    fn drop(&mut self) {
+        self.door.listener().take();
+    }
+}
+
 impl RelayControl for Relay {
-    fn set_host_id(&self, _id: &str) {
-        todo!()
+    fn set_host_id(&self, id: &str) {
+        self.shared.rooms().host_id = Some(id.to_owned());
     }
 
-    fn set_admin(&self, _on: bool) {
-        todo!()
+    fn set_admin(&self, on: bool) {
+        self.shared.rooms().admin = on;
+    }
+}
+
+async fn accept(door: Arc<Door>, shared: Arc<Shared>) {
+    let mut connections = JoinSet::new();
+    loop {
+        tokio::select! {
+            accepted = door.accept() => match accepted {
+                Some(Ok(stream)) => {
+                    let shared = shared.clone();
+                    connections.spawn(async move { http::handle(stream, &shared).await });
+                }
+                // The original stops listening for good here, for instance when it runs out of file handles.
+                Some(Err(error)) => {
+                    tracing::warn!(%error, "connection not accepted");
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                }
+                None => return,
+            },
+            Some(_) = connections.join_next() => {}
+        }
+    }
+}
+
+async fn reap(shared: Arc<Shared>) {
+    loop {
+        tokio::time::sleep(shared.timings.reap).await;
+        shared.rooms().reap(shared.timings.gone, SystemTime::now());
     }
 }
 
 /// Whether a StremioWT relay answers on this port of this machine (3 s at most).
 pub async fn answers(port: u16) -> bool {
-    let _ = port;
-    todo!()
+    tokio::time::timeout(Duration::from_secs(3), greets(port))
+        .await
+        .is_ok_and(|asked| asked.unwrap_or(false))
+}
+
+async fn greets(port: u16) -> io::Result<bool> {
+    let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).await?;
+    let request = format!("GET / HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n");
+    stream.write_all(request.as_bytes()).await?;
+    let mut answer = Vec::new();
+    stream.take(65536).read_to_end(&mut answer).await?;
+    let answer = String::from_utf8_lossy(&answer);
+    Ok(answer.starts_with("HTTP/1.1 2") && answer.contains(http::GREETING))
 }

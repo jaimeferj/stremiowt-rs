@@ -26,7 +26,7 @@ The original uses .NET's `System.Text.Json` with its default escaping, over loos
   zeros it was written with (`1.50`). A number made by the program is a double, in its shortest form: `42000`,
   `1E-05`, `1.23E+17`.
 - **Objects** keep their key order. A repeated key takes the last value in the first position.
-- 64 levels of nesting at most.
+- 64 levels of nesting can be read, the message itself included, but only 63 written (a 64th if it is empty).
 - Lengths are counted in UTF-16 units.
 
 The Windows build uses another serializer, so its escaping differs. Never compare text from a client; read it.
@@ -38,9 +38,9 @@ HTTP/1.1, one request per connection. Listens on port 8787, or on a free one if 
 ### 3.1 Requests and answers
 
 A head is read up to 16,384 bytes. A longer or unfinished one, or a request line with fewer than two parts,
-closes the connection without an answer. Header names ignore case; the first of a repeated header wins. In the
-query, parts without `=` are ignored, the first of a repeated key wins, keys are not decoded, and in values
-`+` is a space before `%XX` is decoded (an invalid `%` sequence stays as it is).
+closes the connection without an answer. The HTTP version is not looked at. Header names ignore case; the first of a
+repeated header wins. In the query, parts without `=` are ignored, the first of a repeated key wins, keys are not
+decoded, and in values `+` is a space before `%XX` is decoded (an invalid `%` sequence stays as it is).
 
 Every answer has these headers in this order, 204 included:
 
@@ -61,6 +61,9 @@ Checks run in this order:
 | room (upper-cased) is not `[A-Z0-9]{3,16}`, or `id` is empty or over 64 | `400 Bad Request` | `bad room or id` |
 | not `GET …/poll` nor `POST …/send` | `405 Method Not Allowed` | empty |
 
+Path and room are matched by .NET patterns that end in `$`, which lets one line feed through at the end. A room with
+one is another room.
+
 ### 3.2 `GET /r/{room}/poll?id=&name=&v=3.6`
 
 | Case | Status | Body |
@@ -69,16 +72,20 @@ Checks run in this order:
 | a new id, and 20 people are in the room | `403 Forbidden` | `salon plein` |
 | otherwise | `200 OK` | a JSON array of messages, possibly `[]` |
 
-- `name`: blank becomes `Invité`; cut to 32.
+- `name`: blank becomes `Invité`; cut to 32. The one given on joining stays, whatever later polls say.
 - A new id joins: `presence` goes to everyone, the newcomer included, and this first poll answers at once.
 - A later poll answers at once if something is queued, else it is held for up to 25 s.
 - Two polls for one id: the older is let go and answers `[]`; the newer keeps the queue.
 - 200 messages are kept per person; later ones are lost until the next poll.
-- Whoever has no poll open and sent nothing for 45 s is removed, checked every 5 s, and `presence` says so.
+- Whoever has no poll open and gave no sign for more than 45 s is removed, checked every 5 s, and `presence` says so.
+  A sign is a poll beginning or ending, or a `send` whose body arrived whole, even one that is refused or dropped.
+  All who go in one check are removed before the first of them is announced.
+- The relay does not notice that a held poll's client is gone: the poll counts as open until it ends, and takes the
+  queue with it.
 
 ### 3.3 `POST /r/{room}/send?id=`
 
-The body is one JSON object with a string `type`.
+The body is one JSON object with a string `type`. One without it is delivered all the same. Checked in this order:
 
 | Case | Status | Body |
 |---|---|---|
@@ -87,7 +94,9 @@ The body is one JSON object with a string `type`.
 | `id` is not in the room | `403 Forbidden` | `not in room` |
 | not JSON | `400 Bad Request` | `bad json` |
 | not an object | `400 Bad Request` | `bad msg` |
-| dropped by a rule below, or delivered | `204 No Content` | empty |
+| dropped by a rule below | `204 No Content` | empty |
+| nested too deeply to be written again (section 2) | closed without an answer | |
+| delivered | `204 No Content` | empty |
 
 A sender is not told that a message was dropped. The rules:
 
@@ -96,7 +105,7 @@ A sender is not told that a message was dropped. The rules:
    `roulette-request`, `roulette-list`, `roulette-list-clear`.
 2. **Host controls**: while on, `open`, `play`, `pause` and `seek` from anyone but the host.
 3. **Flood**: `chat`, `roulette-react`, `roulette-list-add` and `roulette-list-remove` share 5 messages per 10 s
-   and person.
+   and person. One that is dropped does not count; one that cannot be written does.
 
 What is left gets `from` (the sender's name, replacing any `from` it had) and goes to everyone but the sender.
 
