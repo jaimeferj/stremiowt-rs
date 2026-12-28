@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-28
 - **Decided by:** user and agent
-- **Built:** partly: the earlier decisions are still being written down
+- **Built:** yes
 
 ## What the user asked
 
