@@ -11,6 +11,7 @@ Watch Stremio together on Linux, in your normal Stremio app. This is a Rust vers
 - [docs/INTEROP.md](docs/INTEROP.md): how it is tested against the original
 - [docs/STREMIO.md](docs/STREMIO.md): how it reaches the Stremio app
 - [docs/APP.md](docs/APP.md): the program itself
+- [docs/adr](docs/adr/README.md): what has been decided, why and by whom
 
 It has no telemetry, no updater, and contacts none of the original author's servers unless you set one up.
 
