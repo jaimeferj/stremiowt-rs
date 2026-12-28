@@ -11,6 +11,9 @@ interop/windows/room.sh        # its real Windows program in a room, under Wine;
 cargo test -p wt-privacy --test rooms -- --ignored   # our rooms again, and whom they try to reach: nobody, 3 min
 ```
 
+`interop/native/run.sh` is something else: it runs the real Stremio app for Linux, sealed off from this computer, to test
+[our link to it](STREMIO.md).
+
 ## Rules
 
 1. **Someone may be watching a film on this machine.** Never use ports 9333, 11470 or 8787 of the host, never stop
