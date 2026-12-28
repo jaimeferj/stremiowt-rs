@@ -1,3 +1,7 @@
+// Copyright (c) 2026 ilyasb2, MIT licence (see LICENSE): src/Stremio/inject.js of Stremio Watch Together,
+// https://github.com/ilysay/stremio-watch-together, at c29683a0f59e3093c366e18e7eb4a428c68357a9.
+// Changed for the Stremio app from Flathub. Every change has a comment that starts with "stremiowt-rs:".
+//
 // Script injecté dans l'interface de Stremio : Stremio 4 (app.strem.io, Qt) ou Stremio 5 (web.stremio.com, WebView2).
 // Il observe les commandes que l'interface envoie à mpv (qt.webChannelTransport sous Stremio 4,
 // chrome.webview.postMessage sous Stremio 5) pour détecter pause / lecture / déplacement, et applique ceux reçus des autres.
@@ -40,7 +44,9 @@
   // (par exemple après une erreur de décodage) ne doit pas être renvoyé aux autres comme une nouvelle ouverture.
   let loadedKey = null;
 
-  const V5 = /(^|\.)stremio\.com$/.test(location.hostname);
+  // stremiowt-rs: the app shows the same page, but through its own server on 127.0.0.1.
+  const FLATHUB = location.host === '127.0.0.1:11470' && location.pathname === '/proxy/d=https%3A%2F%2Fweb.stremio.com/';
+  const V5 = FLATHUB || /(^|\.)stremio\.com$/.test(location.hostname);
   // Stremio Web dans un navigateur (Mac) : même interface que Stremio 5, mais la vidéo est un <video> HTML.
   const WEB = V5 && !(window.chrome && window.chrome.webview);
   W.shell = WEB ? 'web' : V5 ? 5 : 4;
@@ -178,13 +184,16 @@
       if (a[0] === 'mpv-prop-change' && a[1]) props[a[1].name] = a[1].data;
       else if (a[0] === 'mpv-event-video-ready' && a[1]) ready = !!a[1].ready;
     };
+    // stremiowt-rs: this app never sends « mpv-event-video-ready », so a film that played counted as loading for ever and the
+    // room waited for it. It is ready once mpv knows its length and its position.
+    const isLoaded = () => ready || (FLATHUB && props.duration > 0 && typeof props['time-pos'] === 'number');
     const dev = {
       get time() { return (props['time-pos'] || 0) * 1000; },
       set time(ms) { props['time-pos'] = ms / 1000; send('mpv-set-prop', ['time-pos', ms / 1000]); },
       get paused() { return !!props.pause; },
       set paused(v) { props.pause = !!v; send('mpv-set-prop', ['pause', !!v]); },
       get length() { return (props.duration || 0) * 1000; },
-      get state() { return !ready ? 1 : props['paused-for-cache'] || props.seeking ? 2 : props.pause ? 4 : 3; },
+      get state() { return !isLoaded() ? 1 : props['paused-for-cache'] || props.seeking ? 2 : props.pause ? 4 : 3; },
     };
     return {
       device: () => dev,
