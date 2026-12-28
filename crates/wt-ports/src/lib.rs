@@ -12,6 +12,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use tokio::io::{AsyncRead, AsyncWrite};
 use wt_protocol::{Msg, Value};
 
 #[derive(Clone, Debug, PartialEq, thiserror::Error)]
@@ -77,6 +78,13 @@ pub trait RelayControl: Send + Sync {
     /// "Host controls": while on, only the host can open, play, pause and seek. Off until called.
     fn set_admin(&self, on: bool);
 }
+
+/// An ordered, reliable stream of bytes between a guest and the host's relay, however it was opened.
+pub trait ByteStream: AsyncRead + AsyncWrite + Send + Unpin {}
+
+impl<T: AsyncRead + AsyncWrite + Send + Unpin> ByteStream for T {}
+
+pub type BoxStream = Box<dyn ByteStream>;
 
 /// What the session tells the app.
 #[derive(Clone, Debug, PartialEq)]
