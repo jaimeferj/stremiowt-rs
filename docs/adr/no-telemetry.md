@@ -1,0 +1,27 @@
+# No telemetry, and nothing goes to the original author's servers
+
+- **Status:** accepted
+- **Date:** 2026-12-28
+- **Decided by:** user and agent
+- **Built:** yes, for what is on `main`
+
+## What the user asked
+
+> We should not report telemetry to the original server stremioWT server!
+
+## What the agent chose
+
+- **Wider than the request: no telemetry to anybody.** Also no install id, no bug reports, no updater, and not even the "opt out" message that the original sends.
+- **The author's addresses are not in the code.** Short codes and GIF search need a server and have none: see [that decision](short-codes-and-gifs-off.md).
+- **Every outside service is listed**, with its reason, in the README and in the checks. A new one has to be added there first.
+- **Tests watch over it.** They read the code, and run a host and a guest without a network to record whom they try to reach.
+
+## Not built or not tested
+
+- The link to Stremio and the program are not on `main` yet. Each has to be added to the checks when it gets there.
+- What our script contacts while it runs in Stremio's page is not recorded yet.
+- The recording works on Linux only. For Windows only the code is read.
+
+## See also
+
+- [What the program contacts](../../README.md), [issue 5](https://github.com/jaimeferj/stremiowt-rs/issues/5)
