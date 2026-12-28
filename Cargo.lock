@@ -1800,6 +1800,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "wt-fast"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "miniz_oxide",
+ "rand 0.9.5",
+ "tokio",
+ "tokio-tungstenite",
+ "wt-protocol",
+]
+
+[[package]]
 name = "wt-i18n"
 version = "0.1.0"
 
