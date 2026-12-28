@@ -210,7 +210,7 @@ fn is_our_user(peer: SocketAddr, ours: SocketAddr) -> io::Result<bool> {
 }
 
 /// The user in the line of the connection `from` → `to`.
-fn owner_in(connections: &str, from: SocketAddr, to: SocketAddr) -> Option<u32> {
+pub fn owner_in(connections: &str, from: SocketAddr, to: SocketAddr) -> Option<u32> {
     let hex = |address: SocketAddr| match address {
         // As the kernel prints it: the four bytes of the address as one number of this processor.
         SocketAddr::V4(a) => Some(format!(

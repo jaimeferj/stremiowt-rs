@@ -30,6 +30,8 @@ mod link;
 mod script;
 mod server;
 mod start;
+#[cfg(test)]
+mod tests;
 
 pub use link::Link;
 pub use start::{Presence, Stremio, StremioError};
