@@ -34,6 +34,7 @@ function makePlayer() {
     else if (args[0] === 'stop') webview.tell('message', { data: JSON.stringify({ id: 1, type: 1, args: ['mpv-event-ended', { error: null, reason: 'stop' }] }) });
     else if (args[0] === 'loadfile') setTimeout(() => { for (const p of [['pause', false], ['duration', 120], ['time-pos', 0]]) tell(...p); }, 20);
   };
+  player.tell = tell;
   return player;
 }
 
@@ -46,6 +47,7 @@ async function load(hash) {
   const timer = set => (...args) => { const t = set(...args); timers.add(t); return t; };
   const location = {
     host: '127.0.0.1:11470', hostname: '127.0.0.1', pathname: PATH,
+    href: ORIGIN + PATH, origin: ORIGIN,
     get hash() { return hash; },
     set hash(to) { hash = to; setTimeout(() => window.tell('hashchange')); },
     reload() { leave(); load(hash); },
@@ -53,10 +55,11 @@ async function load(hash) {
   };
   page.context = vm.createContext({
     document, location, player, console, URL, TextDecoder, clearTimeout, clearInterval: clearTimeout, setTimeout: timer(setTimeout), setInterval: timer(setInterval), cancelAnimationFrame() {},
-    chrome: { webview: player.webview }, addEventListener: window.addEventListener.bind(window),
+    chrome: { webview: player.webview }, open: address => 'the app opens ' + address, addEventListener: window.addEventListener.bind(window),
     WebSocket: class extends WebSocket { constructor(address) { super(address, { headers: { origin: ORIGIN } }); sockets.push(this); } },
     // What the person does goes the same way as in the app: Stremio's page tells the player, and our script sees it pass.
     person: (what, ...args) => player.webview.postMessage(JSON.stringify({ id: 0, type: 6, args: [what, args] })),
+    click: (href, download) => { let app = true; const link = { href, hasAttribute: () => !!download }; window.tell('click', { target: { closest: () => link }, preventDefault: () => (app = false) }); return app; },
     drop: () => sockets.at(-1).close(), page,
   });
   page.context.window = page.context;

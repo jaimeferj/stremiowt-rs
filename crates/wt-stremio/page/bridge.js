@@ -3,14 +3,16 @@
 //
 //   from the program   eval <number> <expression> | reload | leave
 //   from the page      value <number> <JSON> | error <number> <text> | send <what the script gave to __wtSend>
+//                      playing <1 or 0> | open <address>: what the app cannot ask the desktop for (see `desktop.rs`)
 (() => {
   const tag = document.currentScript;
   const address = tag.src.replace(/^http/, 'ws').replace(/page\.js$/, 'link');
   tag.remove(); // the address is a secret between the program and this function
 
   let socket = null, before = [], tries = 0;
+  const linked = () => !!socket && socket.readyState === WebSocket.OPEN;
   const say = text => {
-    if (socket && socket.readyState === WebSocket.OPEN) socket.send(text);
+    if (linked()) socket.send(text);
     else if (before) before.push(text); // the script speaks before the page is there to answer
   };
   window.__wtSend = text => say('send ' + text);
@@ -27,14 +29,14 @@
     say(answer);
   }
 
-  const playing = () => location.hash.startsWith('#/player/');
+  const inPlayer = () => location.hash.startsWith('#/player/');
   const wait = ms => new Promise(done => setTimeout(done, ms));
 
   // The part after # stays, so Stremio opens the film again, but not if its player still had the old one when the page went: the
   // new page waits for the player's first answers, and those get lost. So it is stopped first. Pausing makes Stremio write down
   // where the film was.
   async function stopped() {
-    if (!playing()) return;
+    if (!inPlayer()) return;
     window.__wt.quiet(); // none of this is for the room
     const app = window.chrome.webview, tell = (...args) => app.postMessage(JSON.stringify({ id: 1, type: 6, args }));
     tell('mpv-set-prop', ['pause', true]);
@@ -47,10 +49,35 @@
   // Without the mark in the address Stremio's server gives its page as it is.
   const leave = () => stopped().finally(() => location.replace(location.pathname + location.hash));
 
+  // A film plays if its clock moves. Told when it changes, and to every new connection.
+  let clock = null, told = null;
+  setInterval(() => {
+    const film = window.__wt && window.__wt.state(), time = film && !film.paused ? film.time : null;
+    const plays = time !== null && clock !== null && time !== clock;
+    clock = time;
+    if (plays !== told && linked()) { told = plays; say('playing ' + +plays); }
+  }, 1000);
+
+  // Other sites are for the browser. If the program is not there, the app may try what it can.
+  function outside(address) {
+    let url;
+    try { url = new URL(address, location.href); } catch { return false; }
+    if (!linked() || !/^https?:$/.test(url.protocol) || url.origin === location.origin) return false;
+    say('open ' + url.href);
+    return true;
+  }
+  const open = window.open;
+  window.open = function (address) { return outside(address) ? null : open.apply(this, arguments); };
+  window.addEventListener('click', e => {
+    const link = e.target.closest && e.target.closest('a[href]');
+    if (link && !e.defaultPrevented && !link.hasAttribute('download') && outside(link.href)) e.preventDefault();
+  });
+
   function connect() {
     socket = new WebSocket(address);
     socket.onopen = () => {
       tries = 0;
+      told = null;
       (before || []).forEach(text => socket.send(text));
       before = null;
     };
@@ -71,7 +98,7 @@
     let free = false;
     setInterval(() => {
       const was = free;
-      free = !playing();
+      free = !inPlayer();
       if (was && free) leave();
     }, 2000);
   }

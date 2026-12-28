@@ -19,6 +19,7 @@ use wt_i18n::Texts;
 use wt_ports::{Page, PageError, PageEvent};
 use wt_protocol::{Value, json};
 
+use crate::desktop::{Desktop, Film};
 use crate::script;
 use crate::server::Server;
 
@@ -36,12 +37,14 @@ pub struct Link(Arc<Open>);
 struct Open {
     shared: Arc<Shared>,
     server: JoinHandle<()>,
+    screen: JoinHandle<()>,
 }
 
 /// Closes the connection too. What the page does then is in `bridge.js`.
 impl Drop for Open {
     fn drop(&mut self) {
         self.server.abort();
+        self.screen.abort();
     }
 }
 
@@ -52,18 +55,50 @@ impl Link {
     /// and after every reload; the page then has an empty panel and has to be told the panel's state again. If Stremio
     /// ends before it ever attached, there is only a `Detached { closed: true }`. A page that goes away often gives
     /// `Detached { closed: false }` first, and `closed: true` a moment later if it was Stremio that ended.
+    ///
+    /// The link also does what the app cannot do for itself when we start it: it keeps the screen on while a film plays, and
+    /// opens links to other sites in the person's browser.
     pub async fn open(texts: &Texts) -> io::Result<(Link, mpsc::UnboundedReceiver<PageEvent>)> {
+        Self::open_on(Desktop::default(), texts).await
+    }
+
+    pub(crate) async fn open_on(
+        desktop: Desktop,
+        texts: &Texts,
+    ) -> io::Result<(Link, mpsc::UnboundedReceiver<PageEvent>)> {
         let server = Server::bind().await?;
         let (events, receiver) = mpsc::unbounded_channel();
         let shared = Arc::new(Shared {
-            hook: script::hook(&server.script_address()),
+            script_address: server.script_address(),
+            streaming_address: server.streaming_address(),
             events,
             page: Mutex::default(),
             attached: watch::channel(false).0,
             running: watch::channel(false).0,
+            film: watch::channel(Film::Stands).0,
+            desktop,
         });
         let server = tokio::spawn(server.run(script::page(texts), shared.clone()));
-        Ok((Link(Arc::new(Open { shared, server })), receiver))
+        let film = shared.film.subscribe();
+        let screen = {
+            let shared = shared.clone();
+            tokio::spawn(async move { shared.desktop.keep_screen_on(film).await })
+        };
+        let open = Open {
+            shared,
+            server,
+            screen,
+        };
+        Ok((Link(Arc::new(open)), receiver))
+    }
+
+    /// Where the session finds the streaming server of our Stremio, for `SessionConfig`: `http://127.0.0.1:11470` can be
+    /// another one's. It stays the same for as long as the link lives. While our Stremio is not there, and for anything
+    /// but `/{hash}/remove` and `/{hash}/{file}/stats.json`, the connection closes at once.
+    ///
+    /// There is a secret in it: it is for this program only.
+    pub fn streaming_server(&self) -> String {
+        self.0.shared.streaming_address.clone()
     }
 
     /// Loads Stremio's page again, with our script: for leaving a room. Nothing of the room stays in the page.
@@ -118,13 +153,16 @@ impl Page for Link {
 type Answer = Result<Value, PageError>;
 
 pub(crate) struct Shared {
-    /// What Stremio's server is started with.
-    pub hook: script::Hook,
+    /// With the secret in it, for the hook in Stremio's server.
+    pub script_address: String,
+    streaming_address: String,
     events: mpsc::UnboundedSender<PageEvent>,
     page: Mutex<Current>,
     attached: watch::Sender<bool>,
     /// From the start of the app until `closed` was told.
     running: watch::Sender<bool>,
+    film: watch::Sender<Film>,
+    desktop: Desktop,
 }
 
 #[derive(Default)]
@@ -133,6 +171,10 @@ struct Current {
     /// Counts connections and questions, so that a late word from an old page is never taken for one of the new.
     last_number: u64,
     released: bool,
+    /// The port of the proxy in the Stremio that is running, see `hook.mjs`.
+    proxy: Option<u16>,
+    /// Its page has been here. The page comes from its server, so that one answers from then on.
+    is_up: bool,
 }
 
 struct Connection {
@@ -226,6 +268,7 @@ impl Shared {
             orders,
             waiting: HashMap::new(),
         });
+        page.is_up = true;
         info!("attached to Stremio's page");
         self.attached.send_replace(true);
         self.emit(PageEvent::Attached);
@@ -237,6 +280,7 @@ impl Shared {
         if page.connection.as_ref().is_some_and(|c| c.number == number) {
             page.connection = None;
             self.attached.send_replace(false);
+            self.film.send_replace(Film::Stands);
             self.emit(PageEvent::Detached { closed: false });
         }
     }
@@ -252,44 +296,77 @@ impl Shared {
                 .send_if_modified(|running| !std::mem::replace(running, true))
     }
 
+    pub fn opened(&self, proxy: u16) {
+        let mut page = self.page();
+        page.proxy = Some(proxy);
+        page.is_up = false;
+    }
+
+    /// Where the streaming server of our Stremio can be asked now.
+    pub fn streaming_port(&self) -> Option<u16> {
+        let page = self.page();
+        page.proxy.filter(|_| page.is_up)
+    }
+
     pub fn did_not_open(&self) {
         self.running.send_replace(false);
     }
 
     /// Stremio has ended.
     pub fn closed(&self) {
-        self.page().connection = None;
+        {
+            let mut page = self.page();
+            page.connection = None;
+            page.proxy = None;
+        }
         self.attached.send_replace(false);
+        self.film.send_replace(Film::Closed);
         self.emit(PageEvent::Detached { closed: true });
         self.running.send_replace(false);
     }
 
+    /// The lock, if the page of this connection is still the one there is.
+    fn page_of(&self, connection: u64) -> Option<MutexGuard<'_, Current>> {
+        let page = self.page();
+        let number = page.connection.as_ref()?.number;
+        (number == connection).then_some(page)
+    }
+
     fn heard(&self, from: u64, text: &str) {
         let (kind, rest) = text.split_once(' ').unwrap_or((text, ""));
-        if kind == "send" {
-            return match json::parse_msg(rest) {
-                Ok(Some(msg)) => {
-                    let page = self.page();
-                    if page.connection.as_ref().is_some_and(|c| c.number == from) {
-                        self.emit(PageEvent::Message(msg));
-                    }
+        match kind {
+            "send" => {
+                let Ok(Some(msg)) = json::parse_msg(rest) else {
+                    return warn!("message from the page dropped: not a JSON object");
+                };
+                if let Some(_page) = self.page_of(from) {
+                    self.emit(PageEvent::Message(msg));
                 }
-                _ => warn!("message from the page dropped: not a JSON object"),
-            };
-        }
-        let (number, rest) = rest.split_once(' ').unwrap_or((rest, ""));
-        let answer = match kind {
-            "value" => json::parse(rest)
-                .map_err(|e| PageError::Script(format!("the value cannot be read: {e}"))),
-            "error" => Err(PageError::Script(rest.to_owned())),
-            _ => return warn!("the page said something unknown"),
-        };
-        let Ok(number) = number.parse() else { return };
-        // Not there any more if it took too long.
-        if let Some(connection) = &mut self.page().connection
-            && let Some(waiting) = connection.waiting.remove(&number)
-        {
-            let _ = waiting.send(answer);
+            }
+            "playing" => {
+                let now = [Film::Stands, Film::Plays][usize::from(rest == "1")];
+                if let Some(_page) = self.page_of(from) {
+                    self.film.send_replace(now);
+                }
+            }
+            "open" => self.desktop.open_in_browser(rest),
+            "value" | "error" => {
+                let (number, rest) = rest.split_once(' ').unwrap_or((rest, ""));
+                let answer = if kind == "value" {
+                    json::parse(rest)
+                        .map_err(|e| PageError::Script(format!("the value cannot be read: {e}")))
+                } else {
+                    Err(PageError::Script(rest.to_owned()))
+                };
+                let Ok(number) = number.parse() else { return };
+                // Not there any more if it took too long.
+                if let Some(connection) = &mut self.page().connection
+                    && let Some(waiting) = connection.waiting.remove(&number)
+                {
+                    let _ = waiting.send(answer);
+                }
+            }
+            _ => warn!("the page said something unknown"),
         }
     }
 }

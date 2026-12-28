@@ -5,7 +5,10 @@ use wt_ports::{Page, PageError};
 use wt_protocol::{Msg, json, page as to_page};
 
 use super::*;
+use crate::desktop::Desktop;
 use crate::script;
+
+type Awake = tokio::sync::watch::Receiver<Vec<(u32, String)>>;
 
 const FILM: &str = "#/player/source/addon/addon/series/tt0000009/tt0000009%3A1%3A1";
 
@@ -17,7 +20,11 @@ struct Room {
 
 impl Room {
     async fn new() -> Room {
-        let (link, events) = Link::open(&Texts::new("en")).await.unwrap();
+        Self::on(no_desktop()).await
+    }
+
+    async fn on(desktop: Desktop) -> Room {
+        let (link, events) = link_on(desktop).await;
         let page = Node::start("page.mjs", &script_address(&link), "");
         let mut room = Room { link, events, page };
         assert_eq!(room.event().await, "attached");
@@ -252,6 +259,121 @@ async fn a_lost_link_does_not_stop_the_film() {
     page.run("location.hash = '#/'").await;
     page.until("page.clean").await;
     assert_eq!(page.run("page.loads").await, "1");
+}
+
+#[tokio::test]
+async fn the_screen_stays_on_while_a_film_plays() {
+    let real = bus::Desktop::new();
+    let desktop = Desktop {
+        bus: real.bus(),
+        on_after: Duration::from_secs(5),
+        ..no_desktop()
+    };
+    let mut awake = real.awake.clone();
+    let lit = async |awake: &mut Awake, wanted: bool| {
+        let lit = awake.wait_for(|wishes| wishes.is_empty() != wanted);
+        timeout(SOON, lit).await.unwrap().unwrap().clone()
+    };
+    let mut room = Room::on(desktop).await;
+    room.play_film().await;
+    // As the app does while it plays.
+    let plays = "timer = setInterval(() => player.tell('time-pos', (player.props['time-pos'] || 0) + 0.1), 100); 0";
+    room.page.run(plays).await;
+    let wishes = lit(&mut awake, true).await;
+    assert_eq!(wishes.len(), 1);
+    assert!(wishes[0].1.starts_with("stremiowt-rs: "));
+
+    // Somebody pauses for a moment.
+    awake.mark_unchanged();
+    room.page.run("clearInterval(timer)").await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    room.page.run(plays).await;
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    assert!(!awake.has_changed().unwrap());
+
+    // The film stands: paused, at its end, or its page is gone.
+    room.page.run("clearInterval(timer)").await;
+    lit(&mut awake, false).await;
+    room.page.run(plays).await;
+    lit(&mut awake, true).await;
+    room.link.release().await;
+    lit(&mut awake, false).await;
+}
+
+#[tokio::test]
+async fn nobody_keeps_the_screen_on_any_more() {
+    let real = bus::Desktop::new();
+    let mut awake = real.awake.clone();
+    for our_end in [true, false] {
+        let desktop = Desktop {
+            bus: real.bus(),
+            ..no_desktop()
+        };
+        let mut room = Room::on(desktop).await;
+        room.play_film().await;
+        room.page.run("setInterval(() => player.tell('time-pos', (player.props['time-pos'] || 0) + 0.1), 100); 0").await;
+        let lit = awake.wait_for(|wishes| !wishes.is_empty());
+        timeout(SOON, lit).await.unwrap().unwrap();
+        if our_end {
+            drop(room.link);
+        } else {
+            room.link.shared().closed();
+        }
+        // Long before `on_after`.
+        let dark = awake.wait_for(Vec::is_empty);
+        timeout(SOON, dark).await.unwrap().unwrap();
+    }
+}
+
+#[tokio::test]
+async fn links_to_other_sites() {
+    let dir = tempfile::tempdir().unwrap();
+    let opener = dir.path().join("opener");
+    std::os::unix::fs::symlink(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/src/tests/fake.sh"),
+        &opener,
+    )
+    .unwrap();
+    let desktop = Desktop {
+        opener: opener.into(),
+        ..no_desktop()
+    };
+    // Whatever the page says.
+    for address in [
+        "file:///etc/passwd",
+        "--help",
+        "https://a b",
+        "https://a\nb",
+        "",
+    ] {
+        desktop.open_in_browser(address);
+    }
+    let mut room = Room::on(desktop).await;
+    let opened = "null";
+    for (js, answer) in [
+        ("open('https://example.org/a b?c=é')", opened),
+        ("click('http://example.org/$(x)')", "false"),
+        // For Stremio itself, or for nobody.
+        ("open('#/x')", "\"the app opens #/x\""),
+        ("click('http://127.0.0.1:11470/x')", "true"),
+        ("click('https://example.org/film.m3u', true)", "true"),
+        ("click('stremio:///board')", "true"),
+        ("click('file:///etc/passwd')", "true"),
+        ("click('javascript:0')", "true"),
+    ] {
+        assert_eq!(room.page.run(js).await, answer, "{js}");
+    }
+    let opened = "https://example.org/a%20b?c=%C3%A9\nhttp://example.org/$(x)\n";
+    let calls = || std::fs::read_to_string(dir.path().join("calls")).unwrap_or_default();
+    let all = async {
+        while calls().lines().count() < 2 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    timeout(SOON, all).await.unwrap();
+    let mut seen = calls().lines().map(str::to_owned).collect::<Vec<_>>();
+    seen.sort_by_key(|line| std::cmp::Reverse(line.len()));
+    assert_eq!(seen.join("\n") + "\n", opened);
 }
 
 #[test]
