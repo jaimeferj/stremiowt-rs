@@ -11,6 +11,10 @@
 
 > We can start working on the optimized protocol, because is a new vertical. […] we can also take ideas on the protocol and network optimizations of t3 code
 
+Asked whether two of our own programs should stay closer together than the original's 2.5 seconds:
+
+> thats okay for now, maybe we can have an issue to improve this in a future, low prio
+
 ## What the agent chose
 
 - **The way changes, not the messages.** One open connection instead of a new request for each message. The rules of the room are the same code for both, so it is no way around them.
@@ -19,6 +23,7 @@
 - **Guests know the host's clock**, so they no longer run behind by the network's delay.
 - **JSON, compressed as one stream.** 28 typical messages take 812 bytes that way, 7317 as they are.
 - **It does not depend on how the two connect**: the tunnel, the home network or [directly](direct-connections.md).
+- **Two of our programs may drift 2.5 seconds apart, as in the original.** Staying closer is [issue 10](https://github.com/jaimeferj/stremiowt-rs/issues/10), for later.
 - **Network use gets hard limits in the automatic checks**: bytes, messages and round trips. Times are only shown.
 
 ## Set aside
@@ -32,10 +37,6 @@
 
 - An open connection through a real Cloudflare tunnel for a whole film.
 - Whether the program shows which protocol is in use. The agent would show it only in the details.
-
-## Open for the user
-
-- Should two of our own programs stay closer together than the original's 2.5 seconds? The agent suggests under half a second; the price is a small jump in the picture now and then.
 
 ## See also
 

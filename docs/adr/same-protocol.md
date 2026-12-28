@@ -40,7 +40,7 @@ again every 1.5 seconds.
 - In those rooms Stremio is a stand-in, written from reading the original's script and not compared with the script itself.
 - Not played in a room: giving up a stuck message, the roulette's vote that opens by itself after 30 or 60 seconds, and a
   draw too big for the relay. Invites and tunnels are tested apart, without a room.
-- The comparison runs the original's code built for Linux. Its real Windows program writes its messages with other code; it now starts under Wine, but has not been compared yet.
+- The comparison runs the original's code built for Linux. Its Windows and Android programs write and read their messages with other code. That code was compared with ours, from the source Microsoft and Google publish, and both sides understand each other. Whole rooms with the real Windows program were not compared; it starts under Wine.
 - No room yet with the real Android or Mac app.
 
 ## See also

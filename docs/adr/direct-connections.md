@@ -15,6 +15,10 @@
 
 > start a thread for the iroh test program now
 
+Asked which meeting server to use: iroh's free ones (its makers say they are for development and testing), its paid ones, or one of our own:
+
+> iroh's free ones seems ok
+
 ## What the agent chose
 
 - **First a test program, then the feature, and only if the tests show that it works.** If not, the user gets the reasons and other ways.
@@ -23,16 +27,12 @@
 - **The long invite carries what is needed**, in a field that the original ignores. Short codes have no room for it.
 - **The program says that a direct connection shows host and guest each other's IP address**, and offers "always use the tunnel".
 - **It needs [the fast protocol](fast-protocol.md).** 3.6 stays on the tunnel.
-- **No meeting server is on until the user chooses one.** Two computers behind home routers need a server that both can reach to find each other.
+- **iroh's free servers are where two computers find each other.** Behind home routers they need a server that both can reach. If those servers are down, the room still works through the tunnel.
 
 ## Not built or not tested
 
 - The feature itself.
 - Two real home networks. So far only simulated routers on one computer; the real test needs the user.
-
-## Open for the user
-
-- Which meeting server may direct connections use: iroh's free ones (its makers say they are for development and testing), one of our own (somebody runs and pays it), or iroh's paid ones?
 
 ## See also
 

@@ -11,6 +11,10 @@
 
 > i wanna make sure that in the linux-linux, linux-windows and windows-linux host-clients we can pass the host to another user in the room
 
+Asked whether it has to work with Stremio 4 on Windows too, or Stremio 5 is enough:
+
+> 5 is enough
+
 ## What the agent chose
 
 - **One code for both systems.** Only what really differs is written twice, such as making `cloudflared` end together with our program.
@@ -20,10 +24,6 @@
 ## Not built or not tested
 
 - **How our script reaches Stremio's page on Windows is not decided.** The original uses a debugging port. The way used [on Linux](script-in-stremio-page.md) may work too; nobody has tried.
-
-## Open for the user
-
-- Does it have to work with Stremio 4 on Windows too, or is Stremio 5 enough?
 
 ## See also
 
