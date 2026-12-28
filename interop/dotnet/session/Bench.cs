@@ -5,11 +5,13 @@ namespace StremioWT
     // Stands in for the original's window: takes orders on stdin and tells what a user would see on stdout, one JSON
     // object per line each way. Everything between is the original's.
     //
-    //   session host|guest --name N --room R --page PORT --mocks PORT --data DIR [--server URL]
+    //   session host|guest --name N --room R --page PORT --mocks PORT --data DIR
     //
     // --page   where this person's fake page is; whatever the original asks of 127.0.0.1:9333 goes there
     // --mocks  the film catalogue, GIFs, short codes and Stremio's streaming server
-    // --server the relay; a host starts its own and says where on stdout, then waits for {"do":"join","server":…}
+    //
+    // A host starts its relay at once and says on which port. Nobody enters the room before {"do":"join","server":URL}, so
+    // that something can listen in between.
     static class Entry
     {
         // Apart from Program, so that not a line of the original has run when it refuses.
@@ -26,6 +28,7 @@ namespace StremioWT
     {
         static TextWriter report;
         static Session session;
+        static string me;
 
         internal static async Task<int> Bench(string[] args)
         {
@@ -49,7 +52,7 @@ namespace StremioWT
             if (await StremioApp.FindPageWsUrl() == null) return Refuse("no fake page on port " + Arg("page"));
 
             bool host = args[0] == "host";
-            string name = Arg("name"), room = Arg("room"), server = Arg("server");
+            string name = me = Arg("name"), room = Arg("room");
             Relay relay = null;
             if (host)
             {
@@ -109,7 +112,7 @@ namespace StremioWT
             var m = Regex.Match(line, @"^(?:Ta note|(?<who>.+) a noté) (?<title>.+) : (?<stars>★*½?)(?: · moyenne du salon (?<avg>★*½?) .*)?$");
             if (!m.Success) return;
             double Stars(string s) => s.Count(c => c == '★') + (s.EndsWith("½") ? 0.5 : 0);
-            Say("rating", ("who", m.Groups["who"].Success ? m.Groups["who"].Value : null), ("title", m.Groups["title"].Value),
+            Say("rating", ("who", m.Groups["who"].Success ? m.Groups["who"].Value : me), ("title", m.Groups["title"].Value),
                 ("rating", Stars(m.Groups["stars"].Value)), ("average", m.Groups["avg"].Success ? Stars(m.Groups["avg"].Value) : null));
         }
 

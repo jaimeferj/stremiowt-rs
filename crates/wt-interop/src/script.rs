@@ -1,0 +1,1089 @@
+//! What `inject.js` does in Stremio's page, as far as a session can tell, with a video player that only counts time.
+//!
+//! No clock and no I/O: every call says what time it is, and what the script sends with `__wtSend` waits in
+//! [`Script::take_said`]. The names of the original's variables are kept, so the two can be read side by side.
+//!
+//! The videos are made up. The source in a link says what the player loads: 40 hexadecimal digits are a torrent, read
+//! through Stremio's own server; anything else is a private link, such as a debrid service's.
+
+use wt_protocol::{Msg, Value, json};
+
+use crate::text::js;
+
+const LOAD_QUIET_MS: i64 = 1500;
+const SEEK_EPS_FORCED: f64 = 1000.0;
+const SEEK_EPS_SYNC: f64 = 2500.0;
+const SEEK_EPS_EXACT: f64 = 300.0;
+const REOPEN_GUARD_MS: i64 = 10_000;
+const BUFFER_REPORT_MS: i64 = 800;
+const FILL_MARGINS: [f64; 4] = [3000.0, 8000.0, 15_000.0, 30_000.0];
+const STALL_MEMORY_MS: i64 = 5 * 60_000;
+const WATCHED_RATIO: f64 = 0.85;
+const TICK_MS: i64 = 250;
+/// Stremio Web tells of its own changes a little later; the script does not take those for the user's.
+const QUIET_MS: i64 = 900;
+const OURS_MS: i64 = 10_000;
+const TYPES: [&str; 5] = ["movie", "series", "channel", "tv", "other"];
+
+/// From a link to the player asking for its video.
+const START_MS: i64 = 50;
+/// The roulette's wheel turns for several seconds in the original; only the host's page telling its end matters.
+const WHEEL_MS: i64 = 300;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shell {
+    /// Stremio 4: `app.strem.io` in Qt.
+    Four,
+    /// Stremio 5: `web.stremio.com` in WebView2.
+    Five,
+    /// The same page in an ordinary browser.
+    Web,
+}
+
+impl Shell {
+    fn new_ui(self) -> bool {
+        self != Shell::Four
+    }
+
+    /// Where the page says it is.
+    pub fn url(self) -> &'static str {
+        if self.new_ui() {
+            "https://web.stremio.com/"
+        } else {
+            "https://app.strem.io/shell-v4.4/"
+        }
+    }
+}
+
+/// Stremio's video player.
+#[derive(Clone, Debug, Default)]
+struct Device {
+    /// 0 until the video is known.
+    length: f64,
+    /// Where it was at `since`.
+    at: f64,
+    since: i64,
+    paused: bool,
+    /// Out of data in the middle of the video.
+    stalled: bool,
+    /// Loaded beyond the current position; only Stremio Web can tell.
+    ahead: f64,
+}
+
+impl Device {
+    fn time(&self, now: i64) -> f64 {
+        if self.length <= 0.0 || self.paused || self.stalled {
+            return self.at;
+        }
+        (self.at + (now - self.since) as f64).min(self.length)
+    }
+
+    fn set(&mut self, now: i64, change: impl FnOnce(&mut Self)) {
+        self.at = self.time(now);
+        self.since = now;
+        change(self);
+    }
+
+    fn state(&self) -> u8 {
+        match self {
+            d if d.length <= 0.0 => 1,
+            d if d.stalled => 2,
+            d if d.paused => 4,
+            _ => 3,
+        }
+    }
+}
+
+/// A playback message kept until the video is ready.
+#[derive(Clone, Debug)]
+struct Order {
+    kind: String,
+    force: bool,
+    exact: bool,
+    paused: bool,
+    time: Option<f64>,
+    received_at: f64,
+}
+
+impl Order {
+    fn of(msg: &Msg) -> Self {
+        Self {
+            kind: msg.kind().unwrap_or_default().to_owned(),
+            force: truthy(msg.get("force")),
+            exact: truthy(msg.get("exact")),
+            paused: truthy(msg.get("paused")),
+            time: number(msg.get("time")),
+            received_at: number(msg.get("receivedAt")).unwrap_or(0.0),
+        }
+    }
+}
+
+/// Stremio Web making a reserve of video while the others wait.
+#[derive(Clone, Debug)]
+struct Fill {
+    margin: f64,
+    best: f64,
+    grew_at: i64,
+    sent: i64,
+    sent_at: i64,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Opened {
+    No,
+    Player,
+    Detail,
+}
+
+/// An expression's value, as `Runtime.evaluate` tells it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Answer {
+    Undefined,
+    /// JSON text.
+    Value(String),
+}
+
+/// The page: Stremio's address and player, and the script once someone installed it.
+#[derive(Debug)]
+pub struct Script {
+    pub shell: Shell,
+    /// How long every video is, and how long it takes until the player knows.
+    pub length: f64,
+    pub load_ms: i64,
+    /// What Stremio remembers as watched: the JSON the original's history script would return.
+    pub history: String,
+    /// Expressions the page did not understand. A test should end with none.
+    pub unknown: Vec<String>,
+    version: Option<String>,
+    needs_reload: bool,
+    said: Vec<String>,
+
+    now: i64,
+    ticked_at: i64,
+    location: String,
+    device: Device,
+    /// Stremio Web: whether there is a `<video>` already.
+    video: bool,
+    load_at: Option<i64>,
+    length_at: Option<i64>,
+
+    loading: bool,
+    ready_at: i64,
+    pending: Option<Order>,
+    remote_open_key: Option<String>,
+    last_open: Option<(String, i64)>,
+    was_following: bool,
+    admin_lock: bool,
+    buf_since: i64,
+    buf_reported: bool,
+    buf_reported_at: i64,
+    buf_stall: bool,
+    no_video_since: i64,
+    waiting: bool,
+    stalls: Vec<i64>,
+    waited_for: bool,
+    fill: Option<Fill>,
+    room_size: i64,
+    watched_key: Option<String>,
+    loaded_key: Option<String>,
+    private: bool,
+    quiet_until: i64,
+    want_time: Option<(f64, i64)>,
+    want_paused: Option<(bool, i64)>,
+    /// `setTimeout`s.
+    navigate: Option<(i64, String, String)>,
+    resync_at: Option<i64>,
+    wheel_stops: Option<(i64, Value)>,
+}
+
+impl Script {
+    pub fn new(shell: Shell, now: i64) -> Self {
+        Self {
+            shell,
+            length: 7_200_000.0,
+            load_ms: 200,
+            history: "[]".to_owned(),
+            unknown: Vec::new(),
+            version: None,
+            needs_reload: false,
+            said: Vec::new(),
+            now,
+            ticked_at: now,
+            location: "#/".to_owned(),
+            device: Device::default(),
+            video: false,
+            load_at: None,
+            length_at: None,
+            loading: false,
+            ready_at: 0,
+            pending: None,
+            remote_open_key: None,
+            last_open: None,
+            was_following: false,
+            admin_lock: false,
+            buf_since: 0,
+            buf_reported: false,
+            buf_reported_at: 0,
+            buf_stall: false,
+            no_video_since: 0,
+            waiting: false,
+            stalls: Vec::new(),
+            waited_for: false,
+            fill: None,
+            room_size: -1,
+            watched_key: None,
+            loaded_key: None,
+            private: false,
+            quiet_until: 0,
+            want_time: None,
+            want_paused: None,
+            navigate: None,
+            resync_at: None,
+            wheel_stops: None,
+        }
+    }
+
+    /// A new page of the same Stremio. `script` is what it runs before anything else, if someone asked for that.
+    pub fn reload(&mut self, now: i64, script: Option<&str>) {
+        let old = std::mem::replace(self, Self::new(self.shell, now));
+        self.length = old.length;
+        self.load_ms = old.load_ms;
+        self.history = old.history;
+        self.unknown = old.unknown;
+        self.said = old.said;
+        if let Some(script) = script {
+            self.install(script, false);
+        }
+        // Back to where it was, and the player starts over.
+        self.go_to(&old.location);
+    }
+
+    /// The script in the page, as if whoever links to it had put it there from the start.
+    pub fn install_plain(&mut self, version: &str) {
+        self.version = Some(version.to_owned());
+    }
+
+    fn install(&mut self, source: &str, late: bool) {
+        // `if (window.__wt) return;`
+        if self.version.is_some() {
+            return;
+        }
+        let version = source
+            .split_once("const VERSION = '")
+            .and_then(|(_, rest)| rest.split_once('\''));
+        if let Some((version, _)) = version {
+            self.version = Some(version.to_owned());
+            self.needs_reload = late && self.shell == Shell::Five;
+        }
+    }
+
+    /// What `__wtSend` got since the last call.
+    pub fn take_said(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.said)
+    }
+
+    fn say(&mut self, msg: Msg) {
+        if self.version.is_some() {
+            self.said.push(js(&Value::Obj(msg)));
+        }
+    }
+
+    // What a test can look at.
+
+    pub fn location(&self) -> &str {
+        &self.location
+    }
+
+    pub fn in_player(&self) -> bool {
+        self.location.starts_with("#/player/")
+    }
+
+    /// The video can be paused and moved, and the script shares it.
+    pub fn is_playing_something(&self) -> bool {
+        self.in_player() && self.device.length > 0.0 && !self.loading
+    }
+
+    pub fn paused(&self) -> bool {
+        self.device.paused
+    }
+
+    pub fn time(&self) -> f64 {
+        self.device.time(self.now)
+    }
+
+    // What the user does.
+
+    /// Anything outside this page's own code: a click on a film, on "back", on a link.
+    pub fn go(&mut self, now: i64, hash: &str) {
+        self.run(now);
+        self.go_to(hash);
+    }
+
+    pub fn pause(&mut self, now: i64, paused: bool) {
+        self.run(now);
+        if !self.in_player() || self.device.length <= 0.0 || self.device.paused == paused {
+            return;
+        }
+        let ours = |(v, at): (bool, i64)| self.now - at < OURS_MS && v == paused;
+        let ignored = self.shell == Shell::Web
+            && (self.want_paused.is_some_and(ours) || self.now < self.quiet_until);
+        self.device.set(self.now, |d| d.paused = paused);
+        if ignored || !self.shares_changes() {
+            return;
+        }
+        let kind = if paused { "pause" } else { "play" };
+        let time = self.time();
+        self.say_with_ids(Msg::typed(kind).with("time", time));
+    }
+
+    pub fn seek(&mut self, now: i64, to: f64) {
+        self.run(now);
+        if !self.in_player() || self.device.length <= 0.0 {
+            return;
+        }
+        let ours = |(v, at): (f64, i64)| self.now - at < OURS_MS && (v - to).abs() < 1500.0;
+        let ignored = self.shell == Shell::Web
+            && (self.want_time.is_some_and(ours) || self.now < self.quiet_until);
+        self.device.set(self.now, |d| d.at = to);
+        if ignored || !self.shares_changes() {
+            return;
+        }
+        let paused = self.device.paused;
+        self.say_with_ids(Msg::typed("seek").with("time", to).with("paused", paused));
+    }
+
+    /// The video runs out of data, or has some again.
+    pub fn stall(&mut self, now: i64, stalled: bool) {
+        self.run(now);
+        self.device.set(self.now, |d| d.stalled = stalled);
+    }
+
+    pub fn ahead(&mut self, now: i64, ms: f64) {
+        self.run(now);
+        self.device.ahead = ms;
+    }
+
+    /// A button of the script's own: chat, GIFs, roulette.
+    pub fn send(&mut self, now: i64, msg: Msg) {
+        self.run(now);
+        self.say(msg);
+    }
+
+    // What a session does.
+
+    pub fn eval(&mut self, now: i64, js_text: &str) -> Answer {
+        self.run(now);
+        let value = |v: Value| Answer::Value(js(&v));
+        if js_text.contains("const VERSION = '") {
+            self.install(js_text, true);
+            return Answer::Undefined;
+        }
+        if js_text.contains("localStorage") {
+            return Answer::Value(self.history.clone());
+        }
+        if let Some(text) = message_in(js_text) {
+            match json::parse_msg(text) {
+                Ok(Some(msg)) if self.version.is_some() => self.on_node(&msg),
+                Ok(Some(_)) => {}
+                _ => self.unknown.push(js_text.to_owned()),
+            }
+            return Answer::Undefined;
+        }
+        let there = self.version.is_some();
+        if js_text.contains(".state()") {
+            return if there {
+                value(self.state())
+            } else {
+                Answer::Undefined
+            };
+        }
+        if js_text.contains(".duration") {
+            let known = if there { self.device.length } else { 0.0 };
+            return value(known.into());
+        }
+        if js_text.contains(".shell") {
+            return value(match self.shell {
+                _ if !there => Value::Null,
+                Shell::Four => "4".into(),
+                Shell::Five => "5".into(),
+                Shell::Web => "web".into(),
+            });
+        }
+        if js_text.contains(".needsReload") {
+            return value(self.needs_reload.into());
+        }
+        if js_text.contains(".version") {
+            return self
+                .version
+                .as_ref()
+                .map_or(Answer::Undefined, |v| value(v.into()));
+        }
+        self.unknown.push(js_text.to_owned());
+        Answer::Undefined
+    }
+
+    fn state(&self) -> Value {
+        if !self.is_playing_something() {
+            return Value::Null;
+        }
+        let mut msg = self.ids();
+        msg.set("paused", self.device.paused);
+        msg.set("time", self.time());
+        msg.set("length", self.device.length);
+        Value::Obj(msg)
+    }
+
+    // The script's clock.
+
+    /// Lives up to `now`. Late callers see the same as frequent ones.
+    pub fn run(&mut self, now: i64) {
+        while self.now < now {
+            self.now = (self.now + 10).min(now);
+            self.step();
+        }
+    }
+
+    fn due(&self, at: Option<i64>) -> bool {
+        at.is_some_and(|at| self.now >= at)
+    }
+
+    fn step(&mut self) {
+        if let Some((_, key, target)) = self.navigate.take_if(|(at, ..)| self.now >= *at)
+            && self.remote_open_key.as_ref() == Some(&key)
+        {
+            self.go_to(&target);
+        }
+        if self.due(self.load_at) {
+            self.load_at = None;
+            self.on_loadfile();
+        }
+        if self.due(self.length_at) {
+            self.length_at = None;
+            let length = self.length;
+            self.device.set(self.now, |d| d.length = length);
+        }
+        if self.due(self.resync_at) {
+            self.resync_at = None;
+            self.say(Msg::typed("need-sync"));
+        }
+        if let Some((_, round)) = self.wheel_stops.take_if(|(at, _)| self.now >= *at) {
+            self.say(Msg::typed("roulette-done").with("round", round));
+        }
+        if self.now - self.ticked_at >= TICK_MS {
+            self.ticked_at = self.now;
+            if self.version.is_some() {
+                self.tick();
+            }
+        }
+    }
+
+    fn tick(&mut self) {
+        self.report_buffering();
+        self.check_watched();
+        if !self.in_player() {
+            self.loading = false;
+            self.loaded_key = None;
+            return;
+        }
+        if !self.loading || self.device.length <= 0.0 {
+            return;
+        }
+        if self.ready_at == 0 {
+            self.ready_at = self.now;
+        }
+        if self.now - self.ready_at < LOAD_QUIET_MS {
+            return;
+        }
+        self.loading = false;
+        if let Some(order) = self.pending.take() {
+            self.apply_state(&order);
+        }
+        if self.was_following {
+            self.say(Msg::typed("need-sync"));
+        }
+        if self.waiting {
+            self.silent_pause();
+        }
+    }
+
+    // Stremio itself.
+
+    fn go_to(&mut self, hash: &str) {
+        if self.location == hash {
+            return;
+        }
+        self.location = hash.to_owned();
+        self.load_at = None;
+        self.length_at = None;
+        let source = self.source();
+        if self.in_player() {
+            if self.shell.new_ui() {
+                // The script reads the torrent from the compressed source in the link.
+                self.report_torrent(source.as_deref().unwrap_or_default());
+            }
+            self.load_at = source.map(|_| self.now + START_MS);
+        } else {
+            self.device = Device::default();
+            self.video = false;
+        }
+    }
+
+    /// What the player loads for the link it is on.
+    fn source(&self) -> Option<String> {
+        let parts: Vec<&str> = no_query(&self.location).split('/').collect();
+        if !self.in_player() {
+            return None;
+        }
+        let source = dec(parts.get(if self.shell.new_ui() { 2 } else { 5 })?);
+        if source.is_empty() {
+            return None;
+        }
+        Some(if is_torrent(&source) {
+            format!("http://127.0.0.1:11470/{source}/0")
+        } else {
+            format!("https://files.example/{source}.mkv")
+        })
+    }
+
+    fn on_loadfile(&mut self) {
+        let Some(source) = self.source() else { return };
+        let key = video_key(&self.location);
+        self.device = Device::default();
+        self.video = true;
+        self.length_at = Some(self.now + self.load_ms);
+        if self.version.is_none() {
+            return;
+        }
+        if self.shell == Shell::Web && self.loaded_key.as_ref() == Some(&key) {
+            self.loading = true;
+            self.ready_at = 0;
+            return;
+        }
+        self.loading = true;
+        self.ready_at = 0;
+        self.loaded_key = Some(key.clone());
+        self.private = !source.starts_with("http://127.0.0.1:");
+        self.report_torrent(&source);
+        self.was_following = self.remote_open_key.as_ref() == Some(&key);
+        let followed = if self.was_following {
+            " (lancé par un autre)"
+        } else {
+            ""
+        };
+        self.say(Msg::typed("debug").with("text", format!("chargement de {key}{followed}")));
+        self.remote_open_key = None;
+        self.watched_key = None;
+        if self.was_following {
+            return;
+        }
+        if self.admin_lock {
+            return self.blocked();
+        }
+        let private = self.private;
+        self.say_with_ids(Msg::typed("open").with("private", private));
+    }
+
+    // The script's functions, in its order.
+
+    /// Whether a change made by the user goes to the others.
+    fn shares_changes(&mut self) -> bool {
+        if self.version.is_none() || self.loading || !self.in_player() {
+            return false;
+        }
+        if self.admin_lock {
+            self.blocked();
+            return false;
+        }
+        true
+    }
+
+    fn shared_hash(&self) -> String {
+        let key = video_key(&self.location);
+        if !self.shell.new_ui() && !self.private {
+            self.location.clone()
+        } else if self.private && key.split('/').nth(2) == Some("other") {
+            "#/player/other/prive".to_owned()
+        } else {
+            key
+        }
+    }
+
+    fn ids(&self) -> Msg {
+        let ids = Msg::new().with("hash", self.shared_hash());
+        if self.shell.new_ui() && !self.private && self.in_player() {
+            return ids.with("v5", no_query(&self.location));
+        }
+        ids
+    }
+
+    fn say_with_ids(&mut self, mut msg: Msg) {
+        for (key, value) in self.ids().iter() {
+            msg.set(key, value.clone());
+        }
+        self.say(msg);
+    }
+
+    fn source_for(&self, msg: &Msg) -> Option<String> {
+        let source = if self.shell.new_ui() {
+            msg.str("v5")
+        } else {
+            msg.str("hash")
+                .filter(|h| h.split('/').nth(5).is_some_and(|s| !s.is_empty()))
+        };
+        source.filter(|s| !s.is_empty()).map(str::to_owned)
+    }
+
+    fn report_torrent(&mut self, url: &str) {
+        let torrent = url.split('/').find(|p| is_torrent(p));
+        self.say(
+            Msg::typed("torrent")
+                .with("hash", torrent.map(str::to_lowercase))
+                .with("idx", 0),
+        );
+    }
+
+    fn blocked(&mut self) {
+        self.resync_at = Some(self.now + 400);
+    }
+
+    fn set_device_time(&mut self, to: f64) {
+        self.quiet_until = self.now + QUIET_MS;
+        self.want_time = Some((to, self.now));
+        self.device.set(self.now, |d| d.at = to);
+    }
+
+    fn set_device_paused(&mut self, paused: bool) {
+        self.quiet_until = self.now + QUIET_MS;
+        self.want_paused = Some((paused, self.now));
+        self.device.set(self.now, |d| d.paused = paused);
+    }
+
+    fn apply_state(&mut self, order: &Order) {
+        let paused = match order.kind.as_str() {
+            "pause" => true,
+            "play" => false,
+            _ => order.paused,
+        };
+        let easy = order.kind == "sync" && !order.force;
+        let late = if !paused && order.received_at != 0.0 {
+            self.now as f64 - order.received_at
+        } else {
+            0.0
+        };
+        let target = order.time.map(|t| t + late);
+        let eps = match order {
+            o if o.exact => SEEK_EPS_EXACT,
+            _ if easy => SEEK_EPS_SYNC,
+            _ => SEEK_EPS_FORCED,
+        };
+        let behind = target.map_or(0.0, |t| t - self.time());
+        if self.shell == Shell::Web
+            && easy
+            && !paused
+            && behind > eps
+            && behind > self.device.ahead
+            && self.room_size != 1
+        {
+            return self.lag_behind();
+        }
+        if let Some(target) = target
+            && (self.time() - target).abs() > eps
+        {
+            self.set_device_time(target.min(self.device.length - 1000.0).max(0.0));
+        }
+        if self.device.paused != paused {
+            self.set_device_paused(paused);
+        }
+    }
+
+    fn open_hash(&mut self, msg: &Msg, force: bool) -> Opened {
+        let hash = msg.str("hash").unwrap_or_default();
+        let key = video_key(hash);
+        let source = self.source_for(msg);
+        let other_source = msg.kind() == Some("open")
+            && self.in_player()
+            && source
+                .as_deref()
+                .is_some_and(|s| dec(no_query(s)) != dec(no_query(&self.location)));
+        if video_key(&self.location) == key && !other_source {
+            return Opened::No;
+        }
+        let (target, kind) = match source {
+            Some(source) => (source, Opened::Player),
+            None => {
+                let parts: Vec<&str> = key.split('/').collect();
+                if parts.get(2) == Some(&"other") || parts.get(3).is_none_or(|p| p.is_empty()) {
+                    return Opened::No;
+                }
+                let name = |p: &&str| {
+                    if self.shell.new_ui() {
+                        enc(p)
+                    } else {
+                        (*p).to_owned()
+                    }
+                };
+                let path: Vec<String> = parts[2..].iter().take(3).map(name).collect();
+                let target = format!("#/detail/{}", path.join("/"));
+                if self.location == target {
+                    return Opened::No;
+                }
+                (target, Opened::Detail)
+            }
+        };
+        let again = |(last, at): &(String, i64)| *last == target && self.now - at < REOPEN_GUARD_MS;
+        if !force && self.last_open.as_ref().is_some_and(again) {
+            return Opened::No;
+        }
+        self.last_open = Some((target.clone(), self.now));
+        self.remote_open_key = Some(key.clone());
+        if self.in_player() {
+            self.go_to("#/");
+            self.navigate = Some((self.now + 1500, key, target));
+        } else {
+            self.go_to(&target);
+        }
+        kind
+    }
+
+    fn silent_pause(&mut self) {
+        if self.in_player() && self.device.length > 0.0 && !self.device.paused {
+            self.set_device_paused(true);
+        }
+    }
+
+    fn on_node(&mut self, msg: &Msg) {
+        let hash = msg.str("hash").filter(|h| !h.is_empty());
+        let same = |s: &Self| hash.is_none_or(|h| video_key(h) == video_key(&s.location));
+        let kind = msg.kind().unwrap_or_default();
+        match kind {
+            "status" => {
+                self.admin_lock = truthy(msg.get("admin")) && !truthy(msg.get("host"));
+                self.room_size = if truthy(msg.get("connected")) {
+                    msg.arr("members").unwrap_or_default().len() as i64
+                } else {
+                    0
+                };
+                return;
+            }
+            "wait" => {
+                self.waiting = !truthy(msg.get("mine"));
+                self.waited_for = !self.waiting;
+                if self.waiting {
+                    self.fill = None;
+                    self.silent_pause();
+                }
+                return;
+            }
+            "go" => {
+                self.waiting = false;
+                self.waited_for = false;
+                self.fill = None;
+                if !same(self) {
+                    return;
+                }
+                let order = Order {
+                    kind: "sync".to_owned(),
+                    force: true,
+                    ..Order::of(msg)
+                };
+                return self.now_or_when_ready(order);
+            }
+            "admin" => {
+                self.admin_lock = truthy(msg.get("on")) && !truthy(msg.get("isHost"));
+                return;
+            }
+            "roulette-spin" => {
+                self.wheel_stops = truthy(msg.get("host")).then(|| {
+                    let round = msg.get("round").cloned().unwrap_or(Value::Null);
+                    (self.now + WHEEL_MS, round)
+                });
+                return;
+            }
+            "roulette-open" => {
+                let id = msg.str("id").unwrap_or_default();
+                if is_film(id) {
+                    self.go_to(&format!("#/detail/movie/{id}/{id}"));
+                }
+                return;
+            }
+            _ => {}
+        }
+        if msg.str("hash").is_some_and(|h| !h.starts_with("#/player/")) {
+            return;
+        }
+        if kind == "open" {
+            self.pending = None;
+            self.open_hash(msg, false);
+            return;
+        }
+        if !["play", "pause", "seek", "sync"].contains(&kind) {
+            return;
+        }
+        if kind == "sync" && (self.waited_for || self.fill.is_some()) && same(self) {
+            return;
+        }
+        let order = Order::of(msg);
+        if !same(self) {
+            if kind == "sync" && !order.force && !self.admin_lock {
+                return;
+            }
+            let force = order.force || self.admin_lock;
+            self.pending = Some(order);
+            let opened = self.open_hash(msg, force);
+            if opened == Opened::Detail || (opened == Opened::No && !self.in_player()) {
+                self.pending = None;
+            }
+            return;
+        }
+        self.now_or_when_ready(order);
+    }
+
+    fn now_or_when_ready(&mut self, order: Order) {
+        if self.loading || self.device.length <= 0.0 {
+            self.pending = Some(order);
+        } else {
+            self.apply_state(&order);
+        }
+    }
+
+    fn web_waiting(&mut self) -> bool {
+        if self.shell != Shell::Web || !self.in_player() || self.video {
+            self.no_video_since = 0;
+            return false;
+        }
+        if self.no_video_since == 0 {
+            self.no_video_since = self.now;
+        }
+        true
+    }
+
+    fn is_buffering(&mut self) -> bool {
+        if !self.in_player() {
+            return false;
+        }
+        if self.web_waiting() {
+            return self.now - self.no_video_since > BUFFER_REPORT_MS;
+        }
+        self.loading || (!self.device.paused && matches!(self.device.state(), 1 | 2))
+    }
+
+    fn report_buffering(&mut self) {
+        if self.fill.is_some() {
+            return self.update_fill();
+        }
+        if self.is_buffering() {
+            if self.buf_since == 0 {
+                self.buf_since = self.now;
+            }
+            if !self.buf_reported && self.now - self.buf_since >= BUFFER_REPORT_MS {
+                self.buf_stall = !self.loading && self.no_video_since == 0;
+                self.report_buffer_start();
+            }
+            return;
+        }
+        self.buf_since = 0;
+        if !self.buf_reported {
+            return;
+        }
+        if self.shell == Shell::Web && self.buf_stall && self.room_size != 1 && self.in_player() {
+            if self.waited_for {
+                return self.start_fill();
+            }
+            if self.now - self.buf_reported_at < 2000 {
+                return;
+            }
+        }
+        self.end_buffer(None);
+    }
+
+    fn lag_behind(&mut self) {
+        if self.buf_reported || self.fill.is_some() {
+            return;
+        }
+        self.buf_stall = true;
+        self.report_buffer_start();
+    }
+
+    fn report_buffer_start(&mut self) {
+        self.buf_reported = true;
+        self.buf_reported_at = self.now;
+        if self.buf_stall {
+            let now = self.now;
+            self.stalls.retain(|t| now - t < STALL_MEMORY_MS);
+            self.stalls.push(now);
+        }
+        self.say_with_ids(Msg::typed("buffer").with("on", true).with("progress", 0));
+    }
+
+    fn end_buffer(&mut self, time: Option<f64>) {
+        self.buf_reported = false;
+        let mut msg = Msg::typed("buffer").with("on", false);
+        if let Some(time) = time {
+            msg.set("time", time);
+        }
+        self.say_with_ids(msg);
+    }
+
+    fn start_fill(&mut self) {
+        let level = self.stalls.len().clamp(1, FILL_MARGINS.len()) - 1;
+        self.fill = Some(Fill {
+            margin: FILL_MARGINS[level],
+            best: -1.0,
+            grew_at: self.now,
+            sent: 0,
+            sent_at: 0,
+        });
+        self.silent_pause();
+        self.update_fill();
+    }
+
+    fn update_fill(&mut self) {
+        let Some(mut fill) = self.fill.take() else {
+            return;
+        };
+        if !self.is_playing_something() || !self.device.paused {
+            return self.end_buffer(None);
+        }
+        let ahead = self.device.ahead;
+        let need = fill
+            .margin
+            .min((self.device.length - self.time() - 1000.0).max(0.0));
+        if ahead > fill.best + 300.0 {
+            fill.best = ahead;
+            fill.grew_at = self.now;
+        }
+        let mut progress = if need <= 0.0 { 1.0 } else { ahead / need };
+        let patience = if ahead >= 2000.0 { 6000 } else { 20_000 };
+        if self.now - fill.grew_at > patience {
+            progress = 1.0;
+        }
+        let pct = (progress * 100.0).floor().clamp(0.0, 100.0) as i64;
+        if pct != fill.sent && (pct >= 100 || self.now - fill.sent_at >= 1000) {
+            fill.sent = pct;
+            fill.sent_at = self.now;
+            if pct < 100 {
+                self.say_with_ids(Msg::typed("buffer").with("on", true).with("progress", pct));
+            }
+        }
+        if pct < 100 {
+            self.fill = Some(fill);
+            return;
+        }
+        let time = self.time();
+        self.end_buffer(Some(time));
+    }
+
+    fn check_watched(&mut self) {
+        if !self.in_player() || self.loading {
+            return;
+        }
+        let key = video_key(&self.location);
+        let parts: Vec<&str> = key.split('/').collect();
+        let (Some(kind @ ("movie" | "series")), Some(imdb)) =
+            (parts.get(2).copied(), parts.get(3).copied())
+        else {
+            return;
+        };
+        if !is_film(imdb) || self.watched_key.as_ref() == Some(&key) || self.device.length <= 0.0 {
+            return;
+        }
+        if self.time() / self.device.length < WATCHED_RATIO {
+            return;
+        }
+        let msg = Msg::typed("watched").with("imdb", imdb).with("kind", kind);
+        self.watched_key = Some(key);
+        self.say(msg);
+    }
+}
+
+/// The message in `window.__wt.onNode({…})`.
+pub fn message_in(js_text: &str) -> Option<&str> {
+    let (_, rest) = js_text.split_once(".onNode(")?;
+    rest.trim_end().trim_end_matches(';').strip_suffix(')')
+}
+
+/// The video a link plays, without its source: what two people have in common.
+pub fn video_key(hash: &str) -> String {
+    let parts: Vec<&str> = no_query(hash).split('/').collect();
+    let kind = parts.get(2).copied().unwrap_or_default();
+    if parts.get(1) != Some(&"player") || TYPES.contains(&kind) || parts.len() < 3 {
+        return parts[..parts.len().min(5)].join("/");
+    }
+    if parts.len() >= 8 && TYPES.contains(&dec(parts[5]).as_str()) {
+        return format!(
+            "#/player/{}/{}/{}",
+            dec(parts[5]),
+            dec(parts[6]),
+            dec(parts[7])
+        );
+    }
+    format!(
+        "#/player/other/{}",
+        kind.chars().take(24).collect::<String>()
+    )
+}
+
+fn no_query(hash: &str) -> &str {
+    hash.split('?').next().unwrap_or_default()
+}
+
+fn is_torrent(text: &str) -> bool {
+    text.len() == 40 && text.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn is_film(id: &str) -> bool {
+    id.strip_prefix("tt")
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+fn number(value: Option<&Value>) -> Option<f64> {
+    match value? {
+        Value::Int(i) => Some(*i as f64),
+        Value::Dec(d) => Some(d.to_f64()),
+        Value::Double(d) => Some(*d),
+        _ => None,
+    }
+}
+
+/// `!!value`
+fn truthy(value: Option<&Value>) -> bool {
+    match value {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(b)) => *b,
+        Some(Value::Str(s)) => !s.is_empty(),
+        Some(Value::Arr(_) | Value::Obj(_)) => true,
+        Some(n) => number(Some(n)).is_some_and(|n| n != 0.0),
+    }
+}
+
+/// `decodeURIComponent`, giving the text back when it is not valid.
+fn dec(text: &str) -> String {
+    let mut out = Vec::new();
+    let mut bytes = text.bytes();
+    while let Some(b) = bytes.next() {
+        if b != b'%' {
+            out.push(b);
+            continue;
+        }
+        let digit = |b: Option<u8>| b.and_then(|b| char::from(b).to_digit(16));
+        match (digit(bytes.next()), digit(bytes.next())) {
+            (Some(high), Some(low)) => out.push((high * 16 + low) as u8),
+            _ => return text.to_owned(),
+        }
+    }
+    String::from_utf8(out).unwrap_or_else(|_| text.to_owned())
+}
+
+/// `encodeURIComponent`
+fn enc(text: &str) -> String {
+    let plain = |b: u8| b.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&b);
+    text.bytes()
+        .map(|b| {
+            if plain(b) {
+                char::from(b).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect()
+}

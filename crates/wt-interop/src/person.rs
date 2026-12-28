@@ -1,0 +1,500 @@
+//! Someone in a room: a page, a line to the relay, and between them the original's program or ours.
+
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::process::{Child, Command};
+use tokio::sync::mpsc;
+use wt_i18n::Texts;
+use wt_ports::{Fatal, RelayControl, SessionEvent};
+use wt_protocol::{Msg, Value};
+use wt_relay::{Relay, RelayConfig};
+use wt_roulette::{Roulette, RouletteConfig};
+use wt_session::{Session, SessionConfig};
+
+use crate::devtools::DevTools;
+use crate::direct::DirectPage;
+use crate::log::{Book, Log, Outcome};
+use crate::page::FakePage;
+use crate::script::Shell;
+use crate::tap::Tap;
+use crate::text::js;
+
+/// Whose program someone runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Side {
+    /// The original.
+    Cs,
+    /// Ours.
+    Rs,
+}
+
+impl Side {
+    pub fn name(self) -> &'static str {
+        match self {
+            Side::Cs => "cs",
+            Side::Rs => "rs",
+        }
+    }
+}
+
+/// Someone about to come in.
+#[derive(Clone)]
+pub struct Who {
+    pub name: String,
+    shell: Shell,
+    history: String,
+    files: Vec<(&'static str, String)>,
+}
+
+impl From<&str> for Who {
+    fn from(name: &str) -> Self {
+        Self::new(name)
+    }
+}
+
+impl Who {
+    pub fn new(name: &str) -> Self {
+        Self {
+            name: name.to_owned(),
+            shell: Shell::Four,
+            history: "[]".to_owned(),
+            files: Vec::new(),
+        }
+    }
+
+    pub fn on(mut self, shell: Shell) -> Self {
+        self.shell = shell;
+        self
+    }
+
+    /// What their Stremio says they watched, as the original's history script returns it.
+    pub fn history(mut self, json: String) -> Self {
+        self.history = json;
+        self
+    }
+
+    /// A file already in the program's data directory.
+    pub fn file(mut self, name: &'static str, text: String) -> Self {
+        self.files.push((name, text));
+        self
+    }
+}
+
+/// What the scenarios find on this machine.
+#[derive(Clone)]
+pub struct Tools {
+    pub dotnet: PathBuf,
+    /// `session.dll`, the original's `Session` as a program.
+    pub program: PathBuf,
+    /// Holds an `xdg-open` that only notes the address, in `$HOME/opened`.
+    pub bin: PathBuf,
+    /// Where scenarios write, one directory each.
+    pub dir: PathBuf,
+}
+
+/// What everyone in one scenario shares.
+pub struct Place {
+    pub book: Arc<Book>,
+    pub room: String,
+    pub dir: PathBuf,
+    pub mocks: u16,
+    pub tools: Tools,
+}
+
+pub struct Person {
+    pub name: String,
+    pub side: Side,
+    pub page: Arc<FakePage>,
+    pub tap: Tap,
+    /// What their window shows, in the words of `interop/dotnet/session`.
+    pub app: Arc<Log>,
+    pub relay: u16,
+    data: PathBuf,
+    inside: AtomicBool,
+    hands: Mutex<Hands>,
+}
+
+enum Hands {
+    Cs {
+        orders: mpsc::UnboundedSender<String>,
+        child: Child,
+        _front: DevTools,
+    },
+    Rs {
+        session: Option<Arc<Session>>,
+        /// It holds the host's relay, too.
+        config: Box<SessionConfig>,
+    },
+    Gone,
+}
+
+impl Person {
+    /// `relay`: where it is, or `None` for the host, who starts it.
+    pub async fn start(
+        place: &Place,
+        who: Who,
+        side: Side,
+        relay: Option<u16>,
+    ) -> Outcome<Arc<Self>> {
+        let data = place.dir.join(&who.name);
+        fs::create_dir_all(data.join("StremioWT")).map_err(|e| e.to_string())?;
+        for (name, text) in &who.files {
+            fs::write(data.join("StremioWT").join(name), text).map_err(|e| e.to_string())?;
+        }
+        let page = FakePage::new(&place.book, &who.name, who.shell);
+        page.script(|s| s.history = who.history);
+        let app = Arc::new(Log::new(&place.book, format!("{} app", who.name)));
+        let (hands, relay) = match side {
+            Side::Cs => start_original(place, &who.name, &page, &app, &data, relay).await?,
+            Side::Rs => start_ours(place, &who.name, relay).await?,
+        };
+        let tap = Tap::start(&place.book, &who.name, relay).await?;
+        Ok(Arc::new(Self {
+            name: who.name,
+            side,
+            page,
+            tap,
+            app,
+            relay,
+            data,
+            inside: AtomicBool::new(false),
+            hands: Mutex::new(hands),
+        }))
+    }
+
+    /// Enters the room.
+    pub fn join(&self, place: &Place) {
+        self.inside.store(true, Ordering::SeqCst);
+        let server = format!("http://127.0.0.1:{}", self.tap.port);
+        match &mut *self.hands.lock().unwrap() {
+            Hands::Gone => {}
+            Hands::Cs { orders, .. } => {
+                let order = Msg::new().with("do", "join").with("server", server);
+                let _ = orders.send(js(&order.into()));
+            }
+            Hands::Rs {
+                session, config, ..
+            } => {
+                config.server = server;
+                *session = Some(self.join_ours(place, config));
+            }
+        }
+    }
+
+    pub fn is_inside(&self) -> bool {
+        self.inside.load(Ordering::SeqCst)
+    }
+
+    fn join_ours(&self, place: &Place, config: &SessionConfig) -> Arc<Session> {
+        let opened = self.data.join("opened");
+        let roulette = Roulette::factory(RouletteConfig {
+            data_dir: self.data.join("StremioWT"),
+            catalog: format!("http://127.0.0.1:{}/catalog", place.mocks),
+            texts: config.texts.clone(),
+            open_url: Arc::new(move |url| {
+                let file = fs::File::options().create(true).append(true).open(&opened);
+                let _ = file.and_then(|mut f| writeln!(f, "{url}"));
+            }),
+        });
+        let config = SessionConfig {
+            server: config.server.clone(),
+            room: config.room.clone(),
+            name: config.name.clone(),
+            relay: config.relay.clone(),
+            client_id: None,
+            texts: config.texts.clone(),
+            gif_server: config.gif_server.clone(),
+            streaming_server: config.streaming_server.clone(),
+        };
+        let (page, page_events) = DirectPage::start(self.page.clone());
+        let me = config.name.clone();
+        let (session, mut events) = Session::start(config, page, page_events, roulette);
+        let session = Arc::new(session);
+        let (app, state) = (self.app.clone(), Arc::downgrade(&session));
+        tokio::spawn(async move {
+            while let Some(event) = events.recv().await {
+                let Some(session) = state.upgrade() else {
+                    return;
+                };
+                app.add(&js(&told_by_ours(event, &session, &me).into()));
+            }
+        });
+        session
+    }
+
+    fn order(&self, msg: Msg) {
+        if let Hands::Cs { orders, .. } = &*self.hands.lock().unwrap() {
+            let _ = orders.send(js(&msg.into()));
+        }
+    }
+
+    fn ours(&self) -> Option<Arc<Session>> {
+        match &*self.hands.lock().unwrap() {
+            Hands::Rs { session, .. } => session.clone(),
+            _ => None,
+        }
+    }
+
+    // What others can tell. Each waits for something since the step began and finds it once.
+
+    /// Their page is told.
+    pub async fn sees(&self, pattern: &str) -> Outcome<Msg> {
+        self.page.heard().gets(pattern).await
+    }
+
+    /// Their window shows.
+    pub async fn shows(&self, pattern: &str) -> Outcome<Msg> {
+        self.app.gets(pattern).await
+    }
+
+    /// They post to the relay.
+    pub async fn posts(&self, pattern: &str) -> Outcome<Msg> {
+        self.tap.posts().gets(pattern).await
+    }
+
+    /// The relay tells them.
+    pub async fn hears(&self, pattern: &str) -> Outcome<Msg> {
+        self.tap.told().gets(pattern).await
+    }
+
+    // What they do in the app's window.
+
+    /// Writes in the chat. The app then notes `{"ev":"sent","ok":…}`.
+    pub fn chat(&self, text: &str, gif: Option<&str>) {
+        if let Some(session) = self.ours() {
+            let ok = session.send_chat(text, gif);
+            let sent = Msg::new().with("ev", "sent").with("ok", ok);
+            return self.app.add(&js(&sent.into()));
+        }
+        self.order(
+            Msg::new()
+                .with("do", "chat")
+                .with("text", text)
+                .with("gif", gif),
+        );
+    }
+
+    pub fn host_controls(&self, on: bool) {
+        match self.ours() {
+            Some(session) => session.set_admin(on),
+            None => self.order(Msg::new().with("do", "admin").with("on", on)),
+        }
+    }
+
+    pub fn toggle_dont_wait(&self, who: &str) {
+        match self.ours() {
+            Some(session) => session.toggle_dont_wait(who),
+            None => self.order(Msg::new().with("do", "dont-wait").with("who", who)),
+        }
+    }
+
+    pub fn rate(&self, imdb: &str, title: &str, rating: f64) {
+        match self.ours() {
+            Some(session) => session.share_rating(imdb, title, rating),
+            None => self.order(
+                Msg::new()
+                    .with("do", "rate")
+                    .with("imdb", imdb)
+                    .with("title", title)
+                    .with("rating", rating),
+            ),
+        }
+    }
+
+    /// Closes the program, without a word to anyone, as the original does. For a host the relay goes too.
+    pub async fn leave(&self) {
+        self.inside.store(false, Ordering::SeqCst);
+        let hands = std::mem::replace(&mut *self.hands.lock().unwrap(), Hands::Gone);
+        if let Hands::Cs { mut child, .. } = hands {
+            let _ = child.kill().await;
+        }
+    }
+
+    /// Web addresses the program opened for the user.
+    pub fn opened(&self) -> Vec<String> {
+        let text = fs::read_to_string(self.data.join("opened")).unwrap_or_default();
+        text.lines().map(str::to_owned).collect()
+    }
+
+    /// A file of the program's data directory, now.
+    pub fn file(&self, name: &str) -> String {
+        fs::read_to_string(self.data.join("StremioWT").join(name)).unwrap_or_default()
+    }
+
+    /// Anything that must not happen in any scenario.
+    pub fn faults(&self) -> Vec<String> {
+        let mut faults = Vec::new();
+        for js in self.page.script(|s| s.unknown.clone()) {
+            faults.push(format!("{}'s page was asked: {js}", self.name));
+        }
+        for text in self.tap.odd() {
+            faults.push(format!(
+                "{} sent or got JSON .NET would not write: {text}",
+                self.name
+            ));
+        }
+        for ev in ["crash", "refused", "reached-out"] {
+            for text in self.app.ever(&format!(r#"{{"ev":"{ev}",…"#)) {
+                faults.push(format!("{}: {text}", self.name));
+            }
+        }
+        faults
+    }
+}
+
+async fn start_ours(place: &Place, name: &str, relay_at: Option<u16>) -> Outcome<(Hands, u16)> {
+    let (relay, port) = match relay_at {
+        Some(port) => (None, port),
+        None => {
+            let config = RelayConfig {
+                port: 0,
+                ..RelayConfig::default()
+            };
+            let relay = Relay::start(config).await.map_err(|e| e.to_string())?;
+            let port = relay.port();
+            (Some(Arc::new(relay)), port)
+        }
+    };
+    let config = SessionConfig {
+        server: String::new(),
+        room: place.room.clone(),
+        name: name.to_owned(),
+        relay: relay.map(|r| r as Arc<dyn RelayControl>),
+        client_id: None,
+        texts: Texts::new("fr"),
+        gif_server: Some(format!("http://127.0.0.1:{}/worker", place.mocks)),
+        streaming_server: format!("http://127.0.0.1:{}/streaming", place.mocks),
+    };
+    let hands = Hands::Rs {
+        session: None,
+        config: Box::new(config),
+    };
+    Ok((hands, port))
+}
+
+/// A [`SessionEvent`] in the words of `interop/dotnet/session`.
+fn told_by_ours(event: SessionEvent, session: &Session, me: &str) -> Msg {
+    let ev = |name: &str| Msg::new().with("ev", name);
+    match event {
+        SessionEvent::Chat(line) => ev("chat")
+            .with("from", line.from)
+            .with("text", line.text)
+            .with("gif", line.gif)
+            .with("mine", line.mine)
+            .with("system", line.system),
+        SessionEvent::State => {
+            let state = session.state();
+            debug_assert_eq!(state.name, me);
+            let mut shells = Msg::new();
+            for (who, shell) in &state.shells {
+                shells.set(who, shell);
+            }
+            ev("state")
+                .with("connected", state.connected)
+                .with("admin", state.admin)
+                .with("down", state.stremio_down)
+                .with("members", state.members)
+                .with("loading", state.loading)
+                .with("notWaited", state.not_waited)
+                .with("shells", shells)
+        }
+        SessionEvent::Rating {
+            who,
+            title,
+            rating,
+            average,
+        } => ev("rating")
+            .with("who", who)
+            .with("title", title)
+            .with("rating", rating)
+            .with("average", average),
+        SessionEvent::FilmFinished { imdb } => ev("film").with("imdb", imdb),
+        SessionEvent::Fatal(Fatal::Version { host }) => ev("fatal")
+            .with("kind", "version")
+            .with("host", host)
+            .with("text", ""),
+        SessionEvent::Fatal(Fatal::RoomFull) => ev("fatal")
+            .with("kind", "full")
+            .with("host", Value::Null)
+            .with("text", ""),
+    }
+}
+
+async fn start_original(
+    place: &Place,
+    name: &str,
+    page: &Arc<FakePage>,
+    app: &Arc<Log>,
+    data: &Path,
+    relay: Option<u16>,
+) -> Outcome<(Hands, u16)> {
+    let front = DevTools::start(page.clone()).await?;
+    let kind = if relay.is_none() { "host" } else { "guest" };
+    let mut child = Command::new(&place.tools.dotnet)
+        .arg(&place.tools.program)
+        .args([kind, "--name", name, "--room", &place.room])
+        .args(["--page", &front.port.to_string()])
+        .args(["--mocks", &place.mocks.to_string()])
+        .arg("--data")
+        .arg(data)
+        .env_clear()
+        .env("PATH", &place.tools.bin)
+        .env("HOME", data)
+        .env("XDG_DATA_HOME", data)
+        .env("LANG", "C.UTF-8")
+        .env("DOTNET_CLI_TELEMETRY_OPTOUT", "1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|e| format!("{}: {e}", place.tools.dotnet.display()))?;
+    let (orders, mut to_send) = mpsc::unbounded_channel::<String>();
+    let mut stdin = child.stdin.take().ok_or("no stdin")?;
+    tokio::spawn(async move {
+        use tokio::io::AsyncWriteExt;
+        while let Some(order) = to_send.recv().await {
+            let _ = stdin.write_all((order + "\n").as_bytes()).await;
+        }
+    });
+    let mut stderr = BufReader::new(child.stderr.take().ok_or("no stderr")?).lines();
+    let (book, who) = (place.book.clone(), name.to_owned());
+    tokio::spawn(async move {
+        while let Ok(Some(line)) = stderr.next_line().await {
+            book.write(&format!("{who} stderr: {line}"));
+        }
+    });
+    let mut stdout = BufReader::new(child.stdout.take().ok_or("no stdout")?).lines();
+    let log = app.clone();
+    tokio::spawn(async move {
+        while let Ok(Some(line)) = stdout.next_line().await {
+            log.add(&line);
+        }
+    });
+    let port = match relay {
+        Some(port) => port,
+        None => {
+            let patience = Duration::from_secs(30);
+            let said = app
+                .gets_within(patience, r#"{"ev":"relay","port":*}"#)
+                .await?;
+            match said.get("port") {
+                Some(Value::Int(port)) => *port as u16,
+                _ => return Err("the relay has no port".to_owned()),
+            }
+        }
+    };
+    let hands = Hands::Cs {
+        orders,
+        child,
+        _front: front,
+    };
+    Ok((hands, port))
+}
