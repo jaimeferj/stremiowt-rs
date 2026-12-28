@@ -264,7 +264,7 @@ fn draws() {
     check("eliminate", 200, |i| {
         Some(numbers(draw::eliminations(&mut seeded(i), &scores(i))))
     });
-    check("sample", 200, |i| {
+    check("sample", 220, |i| {
         let scores = scores(i);
         let ids: Vec<String> = (0..scores.len()).map(|n| format!("tt{n:07}")).collect();
         let films: Vec<(&str, f64)> = ids.iter().map(String::as_str).zip(scores).collect();

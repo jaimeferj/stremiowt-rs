@@ -207,3 +207,11 @@ scene("crowd",
     P(300, "roulette", battle=True), *[T(600 + 50 * i, who, 1, g, titles=20) for i, (who, g) in enumerate(crowd.items())],
     *[R(1800 + 50 * i, who, "roulette-seen", round=1, seen=[]) for i, who in enumerate(crowd)], (3000, "end", ""),
     members=list(crowd), seed=18)
+
+# More films than the room is asked about, and enough turns for the first ones shown to come back.
+plenty = [{"id": f"tt98{i:05}", "name": f"Film {i}", "year": "1999", "genres": [("Drama", "Comedy", "Crime")[i % 3]], "imdbRating": str(6 + (i * 37 % 101) / 34)[:4], "runtime": "100 min"} for i in range(100)]
+scene("plenty",
+    (0, "answer", f"/catalog/.*\t0\t200\t{J({'metas': plenty})}"),
+    *[P(500 + i * 600, "roulette") for i in range(7)],
+    members(4800, "Ana", "Bob"), P(5000, "roulette"), T(5400, "Bob", 8, {"Drama": 0.6, "Comedy": 0.4}), R(6400, "Bob", "roulette-seen", round=8, seen=[f"tt98{i:05}" for i in range(0, 100, 7)]),
+    members(7500, "Ana"), P(7700, "roulette", battle=True), P(8300, "roulette"), (9000, "end", ""), seed=19)

@@ -166,6 +166,14 @@ namespace StremioWT
                     return Taste.SampleReel(Films(i), I(i["size"]), new Random(0), new HashSet<string>(Strings(i["recent"]))).Select(f => f.Id).ToList();
                 });
             }
+            // Sizes and numbers of films at which the pool's limits show.
+            foreach (var (size, count) in new[] { (5, 80), (12, 61), (13, 90), (20, 101), (20, 140) })
+                for (int n = 0; n < 4; n++)
+                    Case("sample", new Obj { ["seed"] = n, ["size"] = size, ["scores"] = Enumerable.Range(0, count).Select(k => k * 37 % 101 / 100.0).ToList(), ["recent"] = new List<string>() }, i =>
+                    {
+                        Random.Seed((ulong)I(i["seed"]));
+                        return Taste.SampleReel(((List)i["scores"]).Cast<object>().Select((s, k) => new RouletteFilm { Id = Tt(k), Score = D(s) }).ToList(), I(i["size"]), new Random(0), new HashSet<string>()).Select(f => f.Id).ToList();
+                    });
             for (int n = 0; n < 120; n++)
                 Case("urls", new Obj { ["seed"] = n, ["mode"] = Modes[n % 6], ["genres"] = Some(AllGenres, 3) }, i =>
                 {
