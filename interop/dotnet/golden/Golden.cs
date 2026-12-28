@@ -38,7 +38,7 @@ namespace StremioWT
             var rng = new Random(36);
 
             for (int i = 0; i < 0x250; i++) Line("string", ((char)i).ToString(), J.Serialize(((char)i).ToString()));
-            foreach (var s in new[] { "\u2028", "\u20ac", "\ufeff", "\uffff", "\U0001F525", "\U0010FFFF", "a\ud83db", "\udd25", "\ud83d", "Émile & <b>'x'</b> + \"y\" `z` \\ /" }) Line("string", s, J.Serialize(s));
+            foreach (var s in new[] { "\u2028", "\u20ac", "\ufeff", "\uffff", "\U0001F525", "\U0010FFFF", "a\ud83db", "\udd25", "\ud83d", "Émile & <b>'x'</b> + \"y\" `z` \\ /", "/Date(5)/", "\\/Date(5)\\/", "\"\\/Date(5)\\/\"", "C'est l'épisode 3 : « ça va » ? \U0001F468\u200d\U0001F469\u200d\U0001F467 \U0001F1EA\U0001F1F8", "don't; <3 & </script>\r\n\tok" }) Line("string", s, J.Serialize(s));
 
             var doubles = new List<double> { 0, -0.0, 1, -1, 42000, 0.1, 2.5, 1e14, 999999999999999, 1e15, 1e16, 12345678901234567, 1e17, 123456789012345678, 1e18, 1e21, 1e22, 1e-3, 1e-4, 1.5e-4, 1e-5, 1.5e-7, 1.0 / 3, 5e-324, double.MaxValue, 16.0 / 9, 9007199254740993, 1e100, 1.5e300 };
             for (int i = 0; i < 400; i++) doubles.Add((rng.NextDouble() - 0.5) * Math.Pow(10, rng.Next(-12, 24)));
@@ -82,7 +82,7 @@ namespace StremioWT
             foreach (var s in new[] { "", " ", "[]", "[1]", "null", "1", "\"a\"", "true", "{}", " {\"a\":1} ", "\t\r\n{ \"a\" : 1 }\n", "{\"a\":1,}", "{,}", "{\"a\"}", "{\"a\":}", "{a:1}", "{\"a\":1", "{\"a\":1}x", "{\"a\":1}{}", "[1,]", "{\"a\":[1,]}", "{\"a\":[,1]}", "{\"a\":[1 2]}",
                 "{\"a\":1,\"b\":2,\"a\":3}", "{\"type\":\"chat\",\"from\":\"x\",\"text\":\"y\"}", "{\"\":1}", "{\"\\u0061\":1,\"a\":2}", "{\"a\":\"\\ud83d\"}", "{\"a\":\"\\udd25\"}", "{\"a\":\"\\udd25\\ud83d\"}", "{\"a\":\"\\ud83d\\udd25\"}", "{\"a\":\"\\uD83Dx\"}", "{\"\\ud83d\":1}", "{\"a\":\"\\u0000\"}", "{\"a\":\"\\u00e9é\"}",
                 "{\"a\":\"\t\"}", "{\"a\":\"\n\"}", "{\"a\":\"\u007f\"}", "{\"a\":\"\\b\\f\\n\\r\\t\\/\\\\\\\"\"}", "{\"a\":\"\\x\"}", "{\"a\":\"\\u12\"}", "{\"a\":\"\\u12G4\"}", "{\"a\":\"\\U0041\"}", "\ufeff{\"a\":1}", "\u00a0{}", "\f{}", "\v{}", "{'a':1}", "{\"a\":1 /*c*/}", "{\"a\":1}//c", "{\"a\":True}", "{\"a\":nul}", "{\"a\":truex}",
-                "{\"a\":true,\"b\":null,\"c\":[1,[2,{\"x\":\"é\"}]],\"d\":{},\"e\":[]}", "{\"a\":\"\ufffd\"}" }) RoundTrip(s);
+                "{\"a\":true,\"b\":null,\"c\":[1,[2,{\"x\":\"é\"}]],\"d\":{},\"e\":[]}", "{\"a\":\"\ufffd\"}", "{\"type\":\"chat\",\"from\":\"a1b2c3d4e5f60718\",\"name\":\"Zoé d'Arc\",\"text\":\"<3 & \\u00abça\\u00bb \\ud83d\\udd25\"}", "{\"type\":\"status\",\"time\":1234.567891,\"duration\":7265.333333333333,\"paused\":false,\"rate\":1,\"buffer\":0.1,\"seq\":4294967296}", "{\"type\":\"open\",\"hash\":\"#/player/eAEBRgC5%2F%2F8/https%3A%2F%2Fv3-cinemeta.strem.io%2Fmanifest.json/series/tt0944947/tt0944947%3A1%3A2\",\"time\":null}", "{\"d\":\"\\/Date(5)\\/\"}", "{\"d\":\"/Date(5)/\"}", "{\"__type\":\"x\",\"a\":1}" }) RoundTrip(s);
             foreach (var n in Enumerable.Range(60, 7))
             {
                 RoundTrip("{\"a\":" + new string('[', n) + new string(']', n) + "}");

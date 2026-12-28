@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-28
 - **Decided by:** user and agent
-- **Built:** no: the branch `direct` has the test program and the design
+- **Built:** partly: `wt-direct` makes the connection, but no room uses it yet
 
 ## What the user asked
 
@@ -15,6 +15,10 @@
 
 > start a thread for the iroh test program now
 
+Asked which meeting server to use: iroh's free ones (its makers say they are for development and testing), its paid ones, or one of our own:
+
+> iroh's free ones seems ok
+
 ## What the agent chose
 
 - **First a test program, then the feature, and only if the tests show that it works.** If not, the user gets the reasons and other ways.
@@ -24,7 +28,8 @@
 - **The long invite carries what is needed**, in a field that the original ignores. Short codes have no room for it. The key in it is new for every room, so nobody can follow a person from one room to another.
 - **The program says that a direct connection shows host and guest each other's IP address**, and offers "always use the tunnel".
 - **It needs [the fast protocol](fast-protocol.md).** 3.6 stays on the tunnel.
-- **No meeting server is on until the user chooses one.** Two computers behind home routers need a server that both can reach to find each other. It learns both IP addresses and when they connect, but not what is said. An invite can't make the guest's program contact one it doesn't know.
+- **iroh's free servers are where two computers find each other.** Behind home routers they need a server that both can reach. It learns both IP addresses and when they connect, but not what is said. If those servers are down, the room still works through the tunnel.
+- **An invite can't make the guest's program contact a server it doesn't know.** Only the ones in the guest's own settings count.
 - **The host's router is not asked to open a port**, unless somebody turns that on. The user wants it "without open ports".
 
 ## Set aside
@@ -34,13 +39,9 @@
 
 ## Not built or not tested
 
-- The feature itself.
+- What uses the connection: the field in the invite, the change between tunnel and direct, the settings and the notice.
 - Two real home networks. So far only simulated routers on one computer, and real ones can be worse; the real test needs the user.
 - Where a router uses a new port for every destination, as some companies and mobile networks do, there was no direct connection. Those guests use the tunnel.
-
-## Open for the user
-
-- Which meeting server may direct connections use: iroh's free ones (its makers say they are for development and testing), one of our own (somebody runs and pays it), or iroh's paid ones (from $19 a month)? The agent would take the free ones: they only introduce the two computers, and the tunnel is still there when they fail.
 
 ## See also
 

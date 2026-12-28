@@ -10,7 +10,7 @@ mod slow;
 pub mod start;
 
 #[allow(unused_imports)]
-pub use slow::REAL_TIME;
+pub use slow::{REAL_TIME, TIMED};
 
 use std::fmt::Write;
 use std::io::ErrorKind;

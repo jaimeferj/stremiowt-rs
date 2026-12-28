@@ -12,12 +12,7 @@ What this project has decided, one line each. The page behind a line says what, 
 
 Questions that only the user can answer.
 
-- Should our program use the original author's server for short codes, GIF search and the invite page, or stay without them? ([page](short-codes-and-gifs-off.md))
-- Which meeting server may direct connections use: iroh's free ones (its makers say they are for development and testing), one of our own (somebody runs and pays it), or iroh's paid ones (from $19 a month)? The agent would take the free ones: they only introduce the two computers, and the tunnel is still there when they fail. ([page](direct-connections.md))
-- Should two of our own programs stay closer together than the original's 2.5 seconds? The agent suggests under half a second; the price is a small jump in the picture now and then. ([page](fast-protocol.md))
-- May the test container install WebView2, the browser part that Stremio 5 needs? It comes with Microsoft's licence. ([page](windows-tests-in-wine.md))
-- Does it have to work with Stremio 4 on Windows too, or is Stremio 5 enough? ([page](windows.md))
-- Which speed goal matters most when two conflict? The agent would put a smooth film and quick reactions first, then memory, then size. ([page](performance.md))
+None at the moment.
 
 ## What holds today
 
@@ -44,7 +39,7 @@ Questions that only the user can answer.
 | Decision | Who decided | Built |
 | --- | --- | --- |
 | [Every host opens their own Cloudflare tunnel](tunnel-per-host.md) | user and agent | yes |
-| [Between our own programs, a direct connection when it is possible and the tunnel when it is not](direct-connections.md) | user and agent | no: the branch `direct` has the test program and the design |
+| [Between our own programs, a direct connection when it is possible and the tunnel when it is not](direct-connections.md) | user and agent | partly: `wt-direct` makes the connection, but no room uses it yet |
 
 ### The program
 
@@ -58,7 +53,7 @@ Questions that only the user can answer.
 | Decision | Who decided | Built |
 | --- | --- | --- |
 | [No telemetry, and nothing goes to the original author's servers](no-telemetry.md) | user and agent | yes, for what is on `main` |
-| [Short codes, GIF search and the invite page are off, and no server is built in](short-codes-and-gifs-off.md) | agent | partly: off on `main`; the settings come with the program, on another branch |
+| [Short codes, GIF search and the invite page are off, and no server is built in](short-codes-and-gifs-off.md) | user and agent | partly: off on `main`; the settings come with the program, on another branch |
 
 ### Windows
 

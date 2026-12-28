@@ -128,3 +128,116 @@ fn cuts_by_utf16_units() {
     assert_eq!(text::cut_utf16("ab🔥c", 3), "ab\u{fffd}");
     assert_eq!(text::len_utf16("ab🔥é"), 5);
 }
+
+/// A value as `golden/netfx.tsv` lists it.
+fn tokens(value: &Value, to: &mut Vec<String>) {
+    match value {
+        Value::Null => to.push("null".into()),
+        Value::Bool(b) => to.push(b.to_string()),
+        Value::Str(s) => to.push(format!("s:{s}")),
+        Value::Arr(a) => {
+            to.push("[".into());
+            a.iter().for_each(|v| tokens(v, to));
+            to.push("]".into());
+        }
+        Value::Obj(m) => {
+            to.push("{".into());
+            for (k, v) in m.iter() {
+                to.push(format!("k:{k}"));
+                tokens(v, to);
+            }
+            to.push("}".into());
+        }
+        number => to.push(format!("n:{}", hex(number.to_f64().unwrap()))),
+    }
+}
+
+/// Equal, and numbers as near as they can be: read from text they are decimals here, with 28 places, and doubles in part there.
+fn same(ours: &str, theirs: &str) -> bool {
+    match (ours.strip_prefix("n:"), theirs.strip_prefix("n:")) {
+        (Some(a), Some(b)) => (bits(a) - bits(b)).abs() <= f64::max(1e-28, bits(b).abs() * 1e-15),
+        _ => ours == theirs,
+    }
+}
+
+/// The original's Windows program runs on .NET Framework, which writes and reads JSON with other code than .NET 9.
+/// Each line of `golden/netfx.tsv` is a JSON text and its content: of what Windows writes, what it was given to write, and of what
+/// the others and we write, what Windows reads in it. We must find the same content in both.
+#[test]
+fn understands_windows_and_is_understood() {
+    let (mut wrong, mut seen, mut too_large) = (Vec::new(), [0, 0], 0);
+    for line in include_str!("golden/netfx.tsv").lines() {
+        let parts: Vec<&str> = line.split('\t').collect();
+        let [who, raw, says] = parts[..] else {
+            panic!("{line}")
+        };
+        seen[usize::from(who == "netfx")] += 1;
+        let theirs: Vec<String> = says.split(' ').map(unescape).collect();
+        let ours = match json::parse_msg(&unescape(raw)) {
+            Ok(Some(m)) => {
+                let mut list = Vec::new();
+                tokens(&Value::Obj(m), &mut list);
+                list
+            }
+            // Beyond what a decimal holds, .NET 9 cannot read it either.
+            Err(_)
+                if theirs
+                    .iter()
+                    .filter_map(|t| t.strip_prefix("n:"))
+                    .any(|n| bits(n).abs() > 7.9e28) =>
+            {
+                too_large += 1;
+                continue;
+            }
+            _ => vec!["BAD".into()],
+        };
+        // Windows takes `__type` for the name of a .NET class. Nobody sends one.
+        let same = ours.len() == theirs.len() && ours.iter().zip(&theirs).all(|(a, b)| same(a, b));
+        if !same && !raw.contains("__type") {
+            wrong.push(format!(
+                "{who}\t{raw}\n   theirs {says}\n   ours   {}",
+                ours.join(" ")
+            ));
+        }
+    }
+    assert!(
+        seen[0] > 2000 && seen[1] > 2000,
+        "incomplete: {seen:?} lines"
+    );
+    assert!(
+        too_large < 10,
+        "{too_large} numbers too large for a decimal"
+    );
+    assert!(
+        wrong.is_empty(),
+        "{} differ from .NET Framework:\n{}",
+        wrong.len(),
+        wrong[..wrong.len().min(40)].join("\n")
+    );
+}
+
+/// Android escapes `/` and leaves the rest of the text as it is.
+#[test]
+fn understands_android() {
+    let sent =
+        r#"{"type":"chat","text":"https:\/\/a.b\/c <é🔥> \"\u0001","time":61500,"paused":false}"#;
+    let m = json::parse_msg(sent).unwrap().unwrap();
+    let mut list = Vec::new();
+    tokens(&Value::Obj(m), &mut list);
+    let time = format!("n:{}", hex(61500.0));
+    assert_eq!(
+        list,
+        [
+            "{",
+            "k:type",
+            "s:chat",
+            "k:text",
+            "s:https://a.b/c <é🔥> \"\u{1}",
+            "k:time",
+            &time,
+            "k:paused",
+            "false",
+            "}"
+        ]
+    );
+}
