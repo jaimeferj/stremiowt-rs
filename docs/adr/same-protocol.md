@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-28
 - **Decided by:** user and agent
-- **Built:** partly: all on `main`, the comparison of whole rooms is not finished
+- **Built:** yes, and compared in whole rooms with the original's code built for Linux
 
 Friends with StremioWT 4.2.x on Windows, Mac, Linux or Android can share a room with us, whoever hosts.
 
@@ -23,13 +23,23 @@ Friends with StremioWT 4.2.x on Windows, Mac, Linux or Android can share a room 
 
 Three things differ on purpose, in how the program sends and not in what it says:
 
-- Messages leave one at a time, so they cannot overtake each other.
+- Messages leave one at a time, so they cannot overtake each other. The original's can: once, on a very busy machine, its
+  "my video is ready" arrived before "my video is loading", and the host waited for that guest for good.
 - One that gets stuck is given up after 10 seconds.
-- When a film is opened, "open" always leaves before the "wait for everyone" it causes.
+- When a film is opened, "open" always leaves before the "wait for everyone" it causes. The original's host sometimes sends
+  them the other way round.
+
+One differs on purpose on the person's own screen only: a speed such as "953,7 Mo/s" is written as the program's language does,
+not as the system does.
+
+One was not chosen: when the relay hangs up without an answer, .NET itself asks four times in a row, and ours once. Both do it
+again every 1.5 seconds.
 
 ## Not built or not tested
 
-- Whole rooms that mix both programs are compared on the branch `interop`, not on `main` yet.
+- In those rooms Stremio is a stand-in, written from reading the original's script and not compared with the script itself.
+- Not played in a room: giving up a stuck message, the roulette's vote that opens by itself after 30 or 60 seconds, and a
+  draw too big for the relay. Invites and tunnels are tested apart, without a room.
 - The comparison runs the original's code built for Linux. Its real Windows program writes its messages with other code; it now starts under Wine, but has not been compared yet.
 - No room yet with the real Android or Mac app.
 

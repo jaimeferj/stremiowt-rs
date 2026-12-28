@@ -163,7 +163,7 @@ scenarios! {
             return Err(format!("Bea asked {polls} times in 5 s"));
         }
         bea.page.is("still playing", |s| !s.paused() && s.location() == FILM).await?;
-        // They can still use their player, for nobody.
+        room.step(&format!("Bea asked {polls} times in 5 s, and can still use their player"));
         bea.page.pause();
         bea.posts(r#"{"type":"pause",…"#).await?;
         bea.app.never(r#"{"ev":"fatal",…"#)
