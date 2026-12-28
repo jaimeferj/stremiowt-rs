@@ -51,6 +51,8 @@ Open Stremio again (when it is closed) / Leave the room / Quit. Only what makes 
 - Hosting: `wt_invite::host`, then a session on `local_server` with the relay as its `RelayControl`. The relay closes when its last `Arc` is dropped.
 - **"Host controls" start off**, in every room, and the host can switch them in the panel, in the tray and with the command. All three always
   show the same thing. Nothing sends `adminLocked` or calls `set_admin(true)` by itself.
+- Whether we are the host comes from `RoomState::is_host`, whether the room's relay runs here from holding the `HostedRoom`. They are the same people
+  today and will not be later (issue #7), so neither is worked out from the other, nor from how the room was started.
 - `Fatal` ends the room and goes back to the start, with the reason in the panel.
 
 ## What the panel is told

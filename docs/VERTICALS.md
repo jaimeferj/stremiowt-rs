@@ -32,3 +32,6 @@ goes in a crate of its own; nothing in the table above may depend on it.
 - Comments and commits in English, short; a comment says why, not what. User-facing texts go through `wt-i18n`, keyed by the
   original French.
 - Host controls are off by default. See section 4 of `PROTOCOL.md`.
+- **The host is a role; the relay is a place.** Today they are always on the same computer, but the role is going to be passed to
+  others during a session (issue #7). Read it where it is kept (`RoomPort::is_host`, `RoomState::is_host`) each time it matters. What depends on
+  the relay running here (the tunnel, the invite, closing the room) must not ask who the host is.
