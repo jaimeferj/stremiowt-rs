@@ -12,7 +12,7 @@ What this project has decided, one line each. The page behind a line says what, 
 
 Questions that only the user can answer.
 
-- Does "no browser" also rule out a web engine inside our own window, such as the WebView2 that Windows 11 includes? The agent would rule it out. ([page](voice-without-a-browser.md))
+None at the moment.
 
 ## What holds today
 

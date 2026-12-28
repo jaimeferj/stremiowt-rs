@@ -15,6 +15,10 @@ When the agents were testing a call page in Chrome, Edge and Firefox:
 
 > tell the main thread my intention on no-browser. make it an ADR
 
+Asked whether that also rules out a web engine inside our own window, such as the WebView2 that Windows 11 includes:
+
+> idk what are the implications, but i dont want a heavy browser engine to run a call
+
 Before that, and still valid:
 
 > I wanna create also a feature to have voice chat in the party and also camera support, probably best using P2P communication.
@@ -28,7 +32,7 @@ Before that, and still valid:
 ## What the agent chose
 
 - **The call runs in a small program of its own** that ships with ours. If it fails, the film and the room carry on.
-- **An existing library makes the calls**, with a licence that fits [MIT](private-and-mit.md). We write what a browser would have brought: opening the microphone and the camera, and showing the pictures.
+- **An existing library makes the calls**, with a licence that fits [MIT](private-and-mit.md). A library that only does calls is not a browser engine: it cannot open web pages. That is the agent's reading of the user's words. We write what a browser would have brought: opening the microphone and the camera, and showing the pictures.
 - **People connect directly.** When that fails, the call goes through a relay inside the host's program and out through [the host's tunnel](tunnel-per-host.md).
 - **Microphone and camera stay off** until each person turns them on.
 - **The protocol 3.6 does not change.** Friends with the original stay in the room without voice.
@@ -45,6 +49,7 @@ Before that, and still valid:
 
 - **A page in the browser people already have**, [the agents' earlier proposal](voice-and-camera.md). It was less work, because the browser brings the microphone, the camera, the echo cancellation and a window. The user does not want to rely on one.
 - **The ready-made apps Peer Calls (Apache-2.0) and Piik (MIT).** Both worked in a sandbox, but their client is a web page. No ready-made app without a browser that fits has been found.
+- **A web engine inside our own window**, such as WebView2 on Windows. The user does not want a browser engine to run a call. It would have been less work on Windows, for the same reasons as the page.
 - **Electron.** It brings a whole Chromium with it, 118 to 151 MB.
 - **The web engine of Stremio's Linux app.** It has calls turned off.
 
@@ -53,10 +58,6 @@ Before that, and still valid:
 - Neither library has been built or run here. What is said about them was read.
 - The relay worked in a sandbox and through a real tunnel, but with browsers at both ends.
 - Nothing was tried on Windows, or with a film on real speakers next to a real microphone.
-
-## Open for the user
-
-- Does "no browser" also rule out a web engine inside our own window, such as the WebView2 that Windows 11 includes? The agent would rule it out.
 
 ## See also
 
