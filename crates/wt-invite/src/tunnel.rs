@@ -15,7 +15,7 @@ use reqwest::Client;
 use tokio::sync::{oneshot, watch};
 use tokio::time::{sleep, timeout};
 
-use crate::{InviteError, is_allowed};
+use crate::{InviteError, Step, is_allowed};
 
 // Keys of `wt-i18n`.
 pub const STOPPED: &str = "cloudflared s'est arrêté";
@@ -34,6 +34,7 @@ pub struct Settings {
     pub pause: Duration,
     /// Tried instead of the address.
     pub probe: Option<String>,
+    pub on_step: Box<dyn Fn(Step) + Send + Sync>,
 }
 
 impl Default for Settings {
@@ -53,6 +54,7 @@ impl Default for Settings {
             try_for: Duration::from_secs(4),
             pause: Duration::from_secs(1),
             probe: None,
+            on_step: Box::new(|_| {}),
         }
     }
 }
@@ -89,8 +91,9 @@ impl Tunnel {
                 .download
                 .as_ref()
                 .ok_or("no cloudflared for this processor")?;
-            download(from, &program).await?;
+            download(from, &program, &settings.on_step).await?;
         }
+        (settings.on_step)(Step::OpeningTunnel);
         let Started {
             process,
             mut address,
@@ -126,8 +129,13 @@ fn explain(error: &dyn Error) -> String {
     text
 }
 
-async fn download(from: &str, program: &Path) -> Result<(), Box<dyn Error + Send + Sync>> {
+async fn download(
+    from: &str,
+    program: &Path,
+    on_step: impl Fn(Step),
+) -> Result<(), Box<dyn Error + Send + Sync>> {
     tracing::info!("first room: downloading cloudflared (official Cloudflare tool, ~60 MB)");
+    on_step(Step::Downloading(None));
     if let Some(dir) = program.parent() {
         fs::create_dir_all(dir)?;
     }
@@ -139,8 +147,16 @@ async fn download(from: &str, program: &Path) -> Result<(), Box<dyn Error + Send
     // Only a complete download gets the real name.
     let part = program.with_extension("part");
     let mut file = File::create(&part)?;
+    let size = answer.content_length().filter(|size| *size > 0);
+    let (mut got, mut said) = (0, None);
     while let Some(chunk) = answer.chunk().await? {
         file.write_all(&chunk)?;
+        got += chunk.len() as u64;
+        let percent = size.map(|size| (got * 100 / size).min(100) as u8);
+        if percent != said {
+            said = percent;
+            on_step(Step::Downloading(percent));
+        }
     }
     file.set_permissions(Permissions::from_mode(0o700))?;
     file.sync_all()?;
@@ -469,6 +485,8 @@ mod tests {
         let mut reachable = tunnel.reachable.clone();
         drop(tunnel);
         assert!(reachable.wait_for(|yes| *yes).await.is_err());
+        // The site may still be reading the last request.
+        sleep(Duration::from_millis(100)).await;
         let requests = site.requests().len();
         sleep(Duration::from_millis(100)).await;
         assert_eq!(site.requests().len(), requests);
@@ -543,9 +561,16 @@ mod tests {
         let site = Server::start(|_| reply(200, "#!/bin/sh\nexit 3\n")).await;
         let dir = tempfile::tempdir().unwrap();
         let program = dir.path().join("new/data/cloudflared");
-        download(&format!("{}/cloudflared", site.url), &program)
-            .await
-            .unwrap();
+        let steps = Mutex::new(Vec::new());
+        download(&format!("{}/cloudflared", site.url), &program, |step| {
+            steps.lock().unwrap().push(step);
+        })
+        .await
+        .unwrap();
+        assert_eq!(
+            steps.into_inner().unwrap(),
+            [Step::Downloading(None), Step::Downloading(Some(100))]
+        );
         assert_eq!(fs::read(&program).unwrap(), b"#!/bin/sh\nexit 3\n");
         assert_eq!(
             fs::metadata(&program).unwrap().permissions().mode() & 0o777,
