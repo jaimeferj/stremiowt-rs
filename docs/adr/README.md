@@ -21,7 +21,7 @@ None at the moment.
 | Decision | Who decided | Built |
 | --- | --- | --- |
 | [A new program in Rust, in its own repository, that uses the Stremio app and not Chromium](rust-version.md) | user and agent | partly: rooms, invites and the roulette; the link to Stremio and the program are on other branches |
-| [First the original's protocol, then the Stremio app, then everything new](order-of-work.md) | user and agent | partly: the first stage is being compared with the original, the second is being built |
+| [First the original's protocol, then the Stremio app, then everything new](order-of-work.md) | user and agent | partly: the first stage passes its comparison with the original, the second is being built |
 | [The repository is private, the code is MIT, and GPL code stays apart](private-and-mit.md) | agent | yes |
 | [Speed and memory are measured first, and improved against numbers](performance.md) | user and agent | no |
 
@@ -29,8 +29,8 @@ None at the moment.
 
 | Decision | Who decided | Built |
 | --- | --- | --- |
-| [It speaks the original's protocol 3.6, odd cases included](same-protocol.md) | user and agent | partly: all on `main`, the comparison of whole rooms is not finished |
-| [Everyone in the room can control playback, unless the host keeps it for themselves](guests-control-playback.md) | user and agent | partly: the room does it; the switch comes with the program, on another branch |
+| [It speaks the original's protocol 3.6, odd cases included](same-protocol.md) | user and agent | yes, and compared in whole rooms with the original's code built for Linux |
+| [Everyone in the room can control playback, unless the host keeps it for themselves](guests-control-playback.md) | user and agent | partly: the room does it, also between ours and the original's, with the switch off, on and changed during a session; the switch itself comes with the program, on another branch |
 | [The host can pass their role to someone else in the room](pass-the-host.md) | user and agent | no |
 | [Between our own programs, the same messages travel a faster way](fast-protocol.md) | user and agent | no: being built on the branch `fast-protocol` |
 
