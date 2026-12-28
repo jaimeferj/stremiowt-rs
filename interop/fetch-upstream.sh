@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 commit=c29683a0f59e3093c366e18e7eb4a428c68357a9
-if [ ! -d upstream/.git ]; then
+if [ ! -e upstream/.git ]; then
   git clone --quiet https://github.com/ilysay/stremio-watch-together upstream
 fi
 git -C upstream checkout --quiet "$commit"
