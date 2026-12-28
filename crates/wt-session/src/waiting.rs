@@ -1,0 +1,215 @@
+//! Waiting for each other. Whoever loads is always waited for, however long it takes; only the host can choose
+//! not to wait for someone. Everyone keeps track of who is loading, the host alone acts on it.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+
+use wt_protocol::text::sort_names;
+use wt_protocol::{Msg, Value, page, room};
+
+use crate::core::{Core, Unreadable, unix_ms};
+
+#[derive(Default)]
+pub(crate) struct Waiting {
+    pub buffering: BTreeSet<String>,
+    /// Who has not loaded the video someone else just opened. Without this the opener would start alone.
+    opening: BTreeSet<String>,
+    opened_key: Option<String>,
+    pub not_waited: BTreeSet<String>,
+    /// How much of their reserve those who load have, 0-100.
+    progress: BTreeMap<String, i32>,
+    /// Between `wait` and `go`.
+    now: bool,
+    /// Where the last person waited for ended up, paused on what they loaded: everyone starts again from there.
+    resume_at: Option<f64>,
+}
+
+impl Waiting {
+    fn is_loading(&self, who: &str) -> bool {
+        self.buffering.contains(who) || self.opening.contains(who)
+    }
+
+    /// Those the host does not wait for included, as in the original's window.
+    pub fn loading(&self) -> Vec<String> {
+        self.buffering.union(&self.opening).cloned().collect()
+    }
+
+    fn waited_for(&self) -> Shown {
+        let mut names = self.loading();
+        names.retain(|n| !self.not_waited.contains(n));
+        sort_names(&mut names);
+        let progress = names
+            .iter()
+            .filter_map(|n| Some((n.clone(), *self.progress.get(n)?)))
+            .collect();
+        (names, progress)
+    }
+}
+
+/// Names, and the progress of those who gave one.
+type Shown = (Vec<String>, Vec<(String, i32)>);
+
+/// Belongs to whoever is telling the room to wait or to go.
+#[derive(Default)]
+pub(crate) struct WaitTurn {
+    shown: Option<Shown>,
+    paused_before: bool,
+}
+
+/// `(int)Math.Max(0, Math.Min(100, Convert.ToDouble(v)))`
+fn percent(v: &Value) -> Result<i32, Unreadable> {
+    Ok(v.to_f64()?.clamp(0.0, 100.0) as i32)
+}
+
+impl Core {
+    pub fn is_loading(&self, who: &str) -> bool {
+        self.state().waiting.is_loading(who)
+    }
+
+    pub fn toggle_dont_wait(self: &Arc<Self>, who: &str) {
+        if !self.is_host || who == self.name {
+            return;
+        }
+        {
+            let not_waited = &mut self.state().waiting.not_waited;
+            if !not_waited.remove(who) {
+                not_waited.insert(who.to_owned());
+            }
+        }
+        self.begin(self.clone().update_wait());
+        self.changed();
+    }
+
+    /// A number that cannot be read leaves what was already changed, and nobody is told, as in the original.
+    pub fn on_buffer(
+        self: &Arc<Self>,
+        who: &str,
+        on: bool,
+        msg: Option<&Msg>,
+    ) -> Result<(), Unreadable> {
+        {
+            let mut st = self.state();
+            let w = &mut st.waiting;
+            if on {
+                w.buffering.insert(who.to_owned());
+                if let Some(v) = msg.and_then(|m| m.get("progress")).filter(|v| !v.is_null()) {
+                    w.progress.insert(who.to_owned(), percent(v)?);
+                }
+            } else {
+                let waited = w.buffering.remove(who) && w.now && !w.not_waited.contains(who);
+                w.opening.remove(who);
+                w.progress.remove(who);
+                if let Some(v) = msg.and_then(|m| m.get("time")) {
+                    let time = v.to_f64()?;
+                    if waited && !v.is_null() && time.is_finite() && time >= 0.0 {
+                        w.resume_at = Some(time);
+                    }
+                }
+            }
+        }
+        if self.is_host {
+            self.begin(self.clone().update_wait());
+        }
+        self.changed();
+        Ok(())
+    }
+
+    /// Host: someone opens a video, so everyone else is waited for until their player is ready. The same video
+    /// from another source does not start that again.
+    pub fn on_open(self: &Arc<Self>, who: &str, msg: &Msg) {
+        let Some(hash) = msg.str("hash") else { return };
+        if !self.is_host || !hash.starts_with("#/player/") {
+            return;
+        }
+        let key = hash.split('/').take(5).collect::<Vec<_>>().join("/");
+        {
+            let mut st = self.state();
+            if st.waiting.opened_key.as_ref() == Some(&key) {
+                st.waiting.opening.remove(who);
+            } else {
+                st.waiting.opening = st.members.iter().filter(|m| *m != who).cloned().collect();
+                st.waiting.opened_key = Some(key);
+            }
+        }
+        self.begin(self.clone().update_wait());
+        self.changed();
+    }
+
+    /// Their player is ready on what someone else opened: their page then asks where the host is.
+    pub fn on_ready(self: &Arc<Self>, who: &str) {
+        if !self.state().waiting.opening.remove(who) {
+            return;
+        }
+        self.begin(self.clone().update_wait());
+        self.changed();
+    }
+
+    /// Host: pauses everyone while someone waited for is loading, then starts everyone again together.
+    async fn update_wait(self: Arc<Self>) {
+        let mut turn = self.wait_turn.lock().await;
+        let ((names, progress), waiting) = {
+            let st = self.state();
+            (st.waiting.waited_for(), st.waiting.now)
+        };
+        if !names.is_empty() {
+            if !waiting {
+                turn.paused_before = self.page_state().await.is_some_and(|s| s.flag("paused"));
+                let mut st = self.state();
+                st.waiting.now = true;
+                st.waiting.resume_at = None;
+            }
+            let shown = (names, progress);
+            if turn.shown.as_ref() != Some(&shown) {
+                let (names, progress) = &shown;
+                let of_all: Msg = progress
+                    .iter()
+                    .map(|(n, p)| (n.clone(), Value::from(*p)))
+                    .collect();
+                let _ = self.post(&room::wait(names, of_all)).await;
+                self.show_wait(names, progress);
+                turn.shown = Some(shown);
+            }
+        } else if waiting {
+            let from = {
+                let mut st = self.state();
+                st.waiting.now = false;
+                st.waiting.resume_at.take()
+            };
+            turn.shown = None;
+            let state = self.page_state().await;
+            let go = room::go(turn.paused_before, state.as_ref(), from);
+            let _ = self.post(&go).await;
+            self.to_page(&page::received_at(go, unix_ms()));
+        }
+    }
+
+    pub fn on_wait(&self, msg: &Msg) -> Result<(), Unreadable> {
+        let names: Vec<String> = match msg.get("names").ok_or(Unreadable)? {
+            Value::Arr(names) => names
+                .iter()
+                .map(|n| n.as_str().unwrap_or_default().to_owned())
+                .collect(),
+            _ => Vec::new(),
+        };
+        let mut progress = Vec::new();
+        for (name, v) in msg.obj("progress").iter().flat_map(|p| p.iter()) {
+            if !v.is_null() {
+                progress.push((name.to_owned(), percent(v)?));
+            }
+        }
+        self.show_wait(&names, &progress);
+        Ok(())
+    }
+
+    /// Our own name becomes `toi`; the page does not pause when it is us they wait for.
+    fn show_wait(&self, names: &[String], progress: &[(String, i32)]) {
+        let shown = |n: &String| if *n == self.name { "toi" } else { n }.to_owned();
+        let names: Vec<String> = names.iter().map(shown).collect();
+        let mine = names.iter().any(|n| n == "toi");
+        let progress = progress
+            .iter()
+            .map(|(n, p)| (shown(n), Value::from(*p)))
+            .collect();
+        self.to_page(&page::wait(&names, mine, progress));
+    }
+}

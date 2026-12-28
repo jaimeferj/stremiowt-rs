@@ -1,0 +1,52 @@
+format		=
+format	x	=x
+format	{0}	=a
+format	{0}{1}{2}	=a{1}c
+format	{2} {0} {0}	=c a a
+format	{{	={
+format	}}	=}
+format	{{0}}	={0}
+format	{{{0}}}	={a}
+format	{{{{0}}}}	={{0}}
+format	{0}}}	=a}
+format	{{{0}	={a
+format	a {{b}} {0}	=a {b} a
+format	{00}	=a
+format	{0 }	=a
+format	{3}	THROW
+format	{	THROW
+format	}	THROW
+format	{0	THROW
+format	0}	THROW
+format	{}	THROW
+format	{x}	THROW
+format	{-1}	THROW
+format	{ 0}	THROW
+format	{0}}	THROW
+format	{{0}	THROW
+format	é{0}🔥{1}	=éa🔥{1}
+system		en
+system	LANG=	en
+system	LANG=C	en
+system	LANG=C.UTF-8	en
+system	LANG=fr_FR.UTF-8	fr
+system	LANG=pt_BR.UTF-8	pt
+system	LANG=zh_CN.UTF-8	zh
+system	LANG=ar	ar
+system	LANG=es.UTF-8	es
+system	LANG=es-ES	es
+system	LANG=fr_FR@euro	fr
+system	LANG=FR_fr	fr
+system	LANG=sv_SE.UTF-8	en
+system	LANG=fil_PH	en
+system	LANG=in_ID	en
+system	LANG=french	en
+system	LANG=es_ES.UTF-8 LC_ALL=de_DE.UTF-8	de
+system	LANG=es_ES.UTF-8 LC_MESSAGES=de_DE.UTF-8	de
+system	LANG=es_ES.UTF-8 LC_CTYPE=de_DE.UTF-8	es
+system	LC_MESSAGES=it_IT.UTF-8 LC_ALL=de_DE.UTF-8	de
+system	LANG=es_ES.UTF-8 LANGUAGE=de:fr	es
+system	LANG=es_ES.UTF-8 LC_ALL=	en
+system	LANG=es_ES.UTF-8 LC_MESSAGES=	en
+system	LANG=es_ES.UTF-8 LC_ALL=C	en
+system	LANG=es_ES.UTF-8 LC_ALL=C.UTF-8	en

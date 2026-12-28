@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Compiles the original Invite.cs and prints what it makes and reads. See interop/invite.sh -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType><TargetFramework>net9.0</TargetFramework><Nullable>disable</Nullable>
+    <Upstream>$(MSBuildThisFileDirectory)../../upstream</Upstream>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(Upstream)/src/Invite.cs" />
+    <Compile Include="$(Upstream)/src/Json.cs" />
+    <Compile Include="$(Upstream)/src/Localization/L.cs" />
+  </ItemGroup>
+</Project>

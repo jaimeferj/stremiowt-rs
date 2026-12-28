@@ -12,7 +12,7 @@ pub mod text;
 mod value;
 
 pub use decimal::Decimal;
-pub use value::{Msg, Value};
+pub use value::{Msg, NotANumber, Value};
 
 /// Sent as `v=` on every poll. The relay refuses any other value with 409.
 pub const PROTOCOL_VERSION: &str = "3.6";
