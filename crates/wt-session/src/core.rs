@@ -148,7 +148,6 @@ impl Core {
         });
         let port = Port {
             core: Arc::downgrade(&core),
-            is_host: core.is_host,
             name: core.name.clone(),
         };
         let _ = core.roulette.set(roulette(Arc::new(port)));
@@ -502,14 +501,13 @@ pub(crate) fn unix_ms() -> i64 {
 /// What the roulette sees of the session. Weak: the session owns the roulette, which owns this.
 struct Port {
     core: Weak<Core>,
-    is_host: bool,
     name: String,
 }
 
 #[async_trait]
 impl RoomPort for Port {
     fn is_host(&self) -> bool {
-        self.is_host
+        self.core.upgrade().is_some_and(|core| core.is_host)
     }
 
     fn my_name(&self) -> String {

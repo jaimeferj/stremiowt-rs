@@ -1,0 +1,2 @@
+# Branches add lines here at the same time: keep both. A test finds what is repeated or out of date.
+docs/adr/README.md merge=union
