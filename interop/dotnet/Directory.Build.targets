@@ -1,0 +1,4 @@
+<Project>
+  <!-- In every program here, new ones included. -->
+  <ItemGroup><Compile Include="$(MSBuildThisFileDirectory)Sealed.cs" /></ItemGroup>
+</Project>

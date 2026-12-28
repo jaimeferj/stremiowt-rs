@@ -189,6 +189,8 @@ async fn accept(door: Arc<Door>, shared: Arc<Shared>) {
         tokio::select! {
             accepted = door.accept() => match accepted {
                 Some(Ok(stream)) => {
+                    #[cfg(windows)]
+                    keep_from_programs(&stream);
                     let shared = shared.clone();
                     connections.spawn(async move { http::handle(stream, &shared).await });
                 }
@@ -201,6 +203,15 @@ async fn accept(door: Arc<Door>, shared: Arc<Shared>) {
             },
             Some(_) = connections.join_next() => {}
         }
+    }
+}
+
+/// Without this, a program we start later holds the connection too, and the guest does not see it end with us. Rust
+/// does it for the listener, but not for what that accepts.
+#[cfg(windows)]
+fn keep_from_programs(stream: &TcpStream) {
+    if let Err(error) = socket2::SockRef::from(stream).set_no_inherit(true) {
+        tracing::warn!(%error, "programs started from now on will hold this connection");
     }
 }
 
