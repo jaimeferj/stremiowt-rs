@@ -9,6 +9,10 @@
 
 > Create also another issue to tackle performance, i want my app to be very efficient and fast.
 
+Asked what matters most when two goals conflict:
+
+> Smooth film is first, yes, then the rest
+
 ## What the agent chose
 
 - **No number, no change.** Each change comes with a measurement from before and after. Making the film stutter to save memory is not a win.
@@ -23,6 +27,7 @@
 | From a pause to everybody paused | the network's delay and 50 ms | not measured |
 | Lost frames, compared with Stremio alone | none | not measured |
 
+- **After the smooth film: quick reactions, then memory, then size.**
 - **Only the size has a hard limit** in the automatic checks. Time and CPU change too much on shared machines, so they are only shown.
 
 The original also opens a Chromium that took 571 MB. That one goes away, but the film then plays in the Stremio app, and nobody has measured what that costs.
@@ -30,10 +35,6 @@ The original also opens a Chromium that took 571 MB. That one goes away, but the
 ## Not built or not tested
 
 - All of it. Rooms can be measured now, the whole program only once it is linked to Stremio.
-
-## Open for the user
-
-- Which speed goal matters most when two conflict? The agent would put a smooth film and quick reactions first, then memory, then size.
 
 ## See also
 

@@ -9,6 +9,8 @@
 
 > We should not report telemetry to the original server stremioWT server!
 
+> we shouldnt use the original authors server for anything
+
 ## What the agent chose
 
 - **Wider than the request: no telemetry to anybody.** Also no install id, no bug reports, no updater, and not even the "opt out" message that the original sends.
