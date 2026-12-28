@@ -5,7 +5,8 @@ use std::fmt::Write;
 
 use wt_protocol::{Msg, json};
 
-use crate::situations::{Cost, Situation};
+use crate::room::Protocol;
+use crate::situations::{Case, Cost, Situation};
 
 const SCHEMA: i32 = 1;
 /// The size of the room in "an evening".
@@ -25,21 +26,24 @@ const LIMITED: [(&str, &str); 5] = [
 #[derive(Debug)]
 pub struct Numbers(Vec<Msg>);
 
-fn id(situation: Situation, people: usize) -> String {
-    format!("{}-{people}", situation.id())
-}
-
 fn tenths(value: f64) -> f64 {
     (value * 10.0).round() / 10.0
 }
 
 impl Numbers {
-    pub fn of(costs: &[(Situation, usize, Cost)]) -> Self {
-        let mut rows: Vec<Msg> = costs
-            .iter()
-            .map(|(s, p, cost)| row(id(*s, *p), cost))
-            .collect();
-        rows.push(evening(costs));
+    pub fn of(costs: &[(Case, Cost)]) -> Self {
+        let mut rows = Vec::new();
+        for protocol in Protocol::ALL {
+            let mine = || {
+                costs
+                    .iter()
+                    .filter(move |(case, _)| case.protocol == protocol)
+            };
+            rows.extend(mine().map(|(case, cost)| row(case.id(), cost)));
+            if mine().next().is_some() {
+                rows.push(evening(protocol, mine()));
+            }
+        }
         Self(rows)
     }
 
@@ -80,11 +84,15 @@ impl Numbers {
         self.0.iter().find(|row| row.str("id") == Some(id))
     }
 
+    fn number(&self, id: &str, key: &str) -> Option<f64> {
+        self.find(id).and_then(|row| number(row, key))
+    }
+
     /// Limits a little above these numbers. The evening's are tighter: they catch what gets a bit worse everywhere.
     pub fn limits(&self) -> Self {
         let rows = self.0.iter().map(|row| {
             let id = row.str("id").unwrap_or_default();
-            let slack = if id == EVENING { 1.05 } else { 1.15 };
+            let slack = if id.ends_with(EVENING) { 1.05 } else { 1.15 };
             let mut limit = Msg::new().with("id", id);
             for (key, _) in LIMITED {
                 if let Some(value) = number(row, key) {
@@ -118,17 +126,17 @@ fn row(id: String, cost: &Cost) -> Msg {
 }
 
 /// What a film of two hours costs each guest.
-fn evening(costs: &[(Situation, usize, Cost)]) -> Msg {
+fn evening<'a>(protocol: Protocol, costs: impl Iterator<Item = &'a (Case, Cost)> + Clone) -> Msg {
     let sum = |what: fn(&Cost) -> u64| -> f64 {
+        let costs = costs.clone();
         let all: f64 = costs
-            .iter()
-            .filter(|(_, people, _)| *people == EVENING_PEOPLE)
-            .map(|(situation, _, cost)| situation.times() * what(cost) as f64)
+            .filter(|(case, _)| case.people == EVENING_PEOPLE)
+            .map(|(case, cost)| case.situation.times() * what(cost) as f64)
             .sum();
         (all / (EVENING_PEOPLE - 1) as f64).round()
     };
     Msg::new()
-        .with("id", EVENING)
+        .with("id", format!("{}-{EVENING}", protocol.id()))
         .with("bytes", sum(|c| c.sent + c.received))
         .with("sent", sum(|c| c.sent))
         .with("received", sum(|c| c.received))
@@ -136,47 +144,46 @@ fn evening(costs: &[(Situation, usize, Cost)]) -> Msg {
         .with("connections", sum(|c| c.connections))
 }
 
-/// A Markdown table, and whatever is wrong.
+/// Markdown tables, and whatever is wrong.
 pub fn compare(now: &Numbers, limits: &Numbers, before: Option<&Numbers>) -> (String, Vec<String>) {
-    let mut table = String::from("| Situation | People |");
-    for (_, title) in LIMITED {
-        let _ = write!(table, " {title} |");
-    }
-    table.push_str("\n|---|---:|");
-    table.push_str(&"---:|".repeat(LIMITED.len()));
-    table.push('\n');
+    let [fast, old] = Protocol::ALL.map(Protocol::id);
+    let text = format!(
+        "### Between our own programs\n\n{}\n### With an original: protocol 3.6\n\n{}\n\
+         ### What the fast protocol changes\n\n{}",
+        table(now, fast, |id, key| Beside {
+            limit: limits.number(id, key),
+            before: before.and_then(|b| b.number(id, key)),
+        }),
+        table(now, old, |id, key| Beside {
+            limit: limits.number(id, key),
+            before: before.and_then(|b| b.number(id, key)),
+        }),
+        table(now, fast, |id, key| Beside {
+            limit: None,
+            before: now.number(&id.replacen(fast, old, 1), key),
+        }),
+    );
+    (text, wrong(now, limits))
+}
+
+fn wrong(now: &Numbers, limits: &Numbers) -> Vec<String> {
     let mut wrong = Vec::new();
     for row in &now.0 {
         let id = row.str("id").unwrap_or_default();
-        let limit = limits.find(id);
-        if limit.is_none() {
+        let Some(limit) = limits.find(id) else {
             wrong.push(format!("{id}: has no limits"));
-        }
-        let before = before.and_then(|b| b.find(id));
-        let (what, people) = describe(id);
-        let _ = write!(table, "| {what} | {people} |");
+            continue;
+        };
         for (key, title) in LIMITED {
-            let value = number(row, key);
-            let limit = limit.and_then(|l| number(l, key));
-            let _ = write!(
-                table,
-                " {} |",
-                cell(value, limit, before.and_then(|b| number(b, key)))
-            );
-            match (value, limit) {
-                (Some(value), Some(limit)) if value > limit => {
-                    wrong.push(format!(
-                        "{id}: {title} is {value}, over the limit of {limit}"
-                    ));
-                }
+            match (number(row, key), number(limit, key)) {
+                (Some(value), Some(limit)) if value > limit => wrong.push(format!(
+                    "{id}: {title} is {value}, over the limit of {limit}"
+                )),
                 (None, Some(_)) => wrong.push(format!("{id}: {title} was not measured")),
-                (Some(_), None) if limits.find(id).is_some() => {
-                    wrong.push(format!("{id}: {title} has no limit"));
-                }
+                (Some(_), None) => wrong.push(format!("{id}: {title} has no limit")),
                 _ => {}
             }
         }
-        table.push('\n');
     }
     for limit in &limits.0 {
         let id = limit.str("id").unwrap_or_default();
@@ -184,20 +191,51 @@ pub fn compare(now: &Numbers, limits: &Numbers, before: Option<&Numbers>) -> (St
             wrong.push(format!("{id}: was not measured"));
         }
     }
-    (table, wrong)
+    wrong
 }
 
-fn describe(id: &str) -> (&str, &str) {
-    if id == EVENING {
+/// What a number is compared with.
+struct Beside {
+    limit: Option<f64>,
+    before: Option<f64>,
+}
+
+fn table(now: &Numbers, protocol: &str, beside: impl Fn(&str, &str) -> Beside) -> String {
+    let mut table = String::from("| Situation | People |");
+    for (_, title) in LIMITED {
+        let _ = write!(table, " {title} |");
+    }
+    table.push_str("\n|---|---:|");
+    table.push_str(&"---:|".repeat(LIMITED.len()));
+    table.push('\n');
+    for row in &now.0 {
+        let id = row.str("id").unwrap_or_default();
+        let Some((_, rest)) = id.split_once('-').filter(|(p, _)| *p == protocol) else {
+            continue;
+        };
+        let (what, people) = describe(rest);
+        let _ = write!(table, "| {what} | {people} |");
+        for (key, _) in LIMITED {
+            let _ = write!(table, " {} |", cell(number(row, key), beside(id, key)));
+        }
+        table.push('\n');
+    }
+    table
+}
+
+/// `rest`: an id without its protocol.
+fn describe(rest: &str) -> (&str, &str) {
+    if rest == EVENING {
         return ("**A film of two hours, for each guest**", "4");
     }
-    let (name, people) = id.rsplit_once('-').unwrap_or((id, ""));
+    let (name, people) = rest.rsplit_once('-').unwrap_or((rest, ""));
     let known = Situation::ALL.into_iter().find(|s| s.id() == name);
     (known.map_or(name, |situation| situation.what()), people)
 }
 
 /// The number, how it changed, and a mark when it is over the limit.
-fn cell(value: Option<f64>, limit: Option<f64>, before: Option<f64>) -> String {
+fn cell(value: Option<f64>, beside: Beside) -> String {
+    let Beside { limit, before } = beside;
     let Some(value) = value else {
         return "–".to_owned();
     };
@@ -240,9 +278,9 @@ mod tests {
     }
 
     fn numbers(bytes: u64) -> Numbers {
-        let costs: Vec<_> = Situation::ALL
-            .into_iter()
-            .map(|situation| (situation, EVENING_PEOPLE, cost(bytes)))
+        let costs: Vec<_> = Case::all()
+            .filter(|case| case.people == EVENING_PEOPLE)
+            .map(|case| (case, cost(bytes)))
             .collect();
         Numbers::of(&costs)
     }
@@ -266,26 +304,29 @@ mod tests {
         let limits = numbers(3000).limits();
         assert_eq!(compare(&numbers(3000), &limits, None).1, [""; 0]);
         let wrong = compare(&numbers(3600), &limits, None).1;
-        // Every situation, and the evening.
-        assert_eq!(wrong.len(), Situation::ALL.len() + 1, "{wrong:?}");
+        // Every situation, and the evening, over both protocols.
+        assert_eq!(wrong.len(), 2 * (Situation::ALL.len() + 1), "{wrong:?}");
     }
 
     #[test]
     fn a_tenth_more_everywhere_only_shows_in_the_evening() {
         let limits = numbers(3000).limits();
         let wrong = compare(&numbers(3300), &limits, None).1;
-        assert_eq!(wrong.len(), 1, "{wrong:?}");
-        assert!(wrong[0].starts_with("evening: Bytes"));
+        assert_eq!(wrong.len(), 2, "{wrong:?}");
+        assert!(wrong[0].starts_with("fast-evening: Bytes"), "{wrong:?}");
+        assert!(wrong[1].starts_with("3.6-evening: Bytes"), "{wrong:?}");
     }
 
     #[test]
     fn what_is_missing_on_either_side_is_wrong() {
-        let few = Numbers::read(r#"{"schemaVersion":1,"situations":[{"id":"join-4","bytes":1}]}"#);
+        let few =
+            Numbers::read(r#"{"schemaVersion":1,"situations":[{"id":"fast-join-4","bytes":1}]}"#);
         let few = few.unwrap();
         let all = numbers(3000);
-        let missing = Situation::ALL.len();
+        // The other seven and the evening of this protocol, and all of the other's.
+        let missing = 2 * (Situation::ALL.len() + 1) - 1;
         let wrong = compare(&few, &all.limits(), None).1;
-        // The other seven and the evening, and four numbers of this one.
+        // And four numbers of this one.
         assert_eq!(wrong.len(), missing + 4, "{wrong:?}");
         let wrong = compare(&all, &few.limits(), None).1;
         assert_eq!(
@@ -310,9 +351,19 @@ mod tests {
     fn numbers_are_easy_to_read() {
         assert_eq!(grouped(1_234_567.0), "1\u{a0}234\u{a0}567");
         assert_eq!(
-            cell(Some(80.0), Some(75.0), Some(100.0)),
+            cell(
+                Some(80.0),
+                Beside {
+                    limit: Some(75.0),
+                    before: Some(100.0)
+                }
+            ),
             "**80 (-20 %)** ❌"
         );
-        assert_eq!(cell(None, None, None), "–");
+        let nothing = Beside {
+            limit: None,
+            before: None,
+        };
+        assert_eq!(cell(None, nothing), "–");
     }
 }

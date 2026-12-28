@@ -28,6 +28,26 @@ const NAMES: [&str; 20] = [
     "Karla", "Luis", "Marta", "Nico", "Olga", "Pablo", "Quim", "Rosa", "Sergio", "Teresa",
 ];
 
+/// What everyone in the room speaks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Protocol {
+    /// Between our own programs.
+    Fast,
+    /// With an original in the other place.
+    Old,
+}
+
+impl Protocol {
+    pub const ALL: [Self; 2] = [Self::Fast, Self::Old];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Fast => "fast",
+            Self::Old => "3.6",
+        }
+    }
+}
+
 /// The [`Script`] on the made-up clock.
 pub struct FakePage {
     script: Mutex<Script>,
@@ -135,11 +155,12 @@ pub struct Room {
     pub world: World,
     pub people: Vec<Person>,
     relay: Arc<Relay>,
+    protocol: Protocol,
 }
 
 impl Room {
     /// Only the host is in it.
-    pub async fn new() -> std::io::Result<Self> {
+    pub async fn new(protocol: Protocol) -> std::io::Result<Self> {
         let world = World::new();
         let config = RelayConfig {
             port: 0,
@@ -151,6 +172,7 @@ impl Room {
             world,
             people: Vec::new(),
             relay,
+            protocol,
         };
         room.join().await?;
         Ok(room)
@@ -162,7 +184,13 @@ impl Room {
         let name = NAMES[index];
         let delay = if index == 0 { Duration::ZERO } else { DELAY };
         let traffic = self.world.traffic.clone();
-        let link = Link::start(traffic, self.relay.port(), delay).await?;
+        let link = Link::start(
+            traffic,
+            self.relay.port(),
+            delay,
+            self.protocol == Protocol::Old,
+        )
+        .await?;
         let (page, events) = FakePage::new();
         let config = SessionConfig {
             server: Some(link.url.clone()),

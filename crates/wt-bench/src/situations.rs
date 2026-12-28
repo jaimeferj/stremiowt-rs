@@ -2,7 +2,7 @@
 
 use wt_protocol::room;
 
-use crate::room::{FILM, NEXT_FILM, Person, Room};
+use crate::room::{FILM, NEXT_FILM, Person, Protocol, Room};
 
 type Outcome<T = ()> = Result<T, String>;
 
@@ -95,8 +95,44 @@ pub struct Cost {
     pub apart: (f64, f64),
 }
 
-pub async fn measure(situation: Situation, people: usize) -> Outcome<Cost> {
-    let mut room = Room::new().await.map_err(|e| e.to_string())?;
+/// One measurement: what happens, in a room of how many, speaking what.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Case {
+    pub protocol: Protocol,
+    pub situation: Situation,
+    pub people: usize,
+}
+
+impl Case {
+    pub fn all() -> impl Iterator<Item = Self> {
+        Protocol::ALL.into_iter().flat_map(|protocol| {
+            Situation::ALL.into_iter().flat_map(move |situation| {
+                situation.sizes().iter().map(move |people| Self {
+                    protocol,
+                    situation,
+                    people: *people,
+                })
+            })
+        })
+    }
+
+    pub fn id(self) -> String {
+        format!(
+            "{}-{}-{}",
+            self.protocol.id(),
+            self.situation.id(),
+            self.people
+        )
+    }
+}
+
+pub async fn measure(case: Case) -> Outcome<Cost> {
+    let Case {
+        protocol,
+        situation,
+        people,
+    } = case;
+    let mut room = Room::new(protocol).await.map_err(|e| e.to_string())?;
     room.pass(1.0).await;
     room.host().act(|s, now| s.go(now, FILM));
     room.until_all("the host watches", |p| p.watching(FILM))
