@@ -1,0 +1,11 @@
+//! A whole session between a fake page and a small scripted server on 127.0.0.1, on a port of its own.
+
+mod chat;
+mod connection;
+mod harness;
+mod host_controls;
+mod messages;
+mod ports;
+mod stremio;
+mod torrents;
+mod waiting;
