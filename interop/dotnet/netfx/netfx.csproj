@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The original Json.cs as its Windows program has it (.NET Framework 4.8), with Microsoft's own source of the serializer. Output: crates/wt-protocol/tests/golden/netfx.tsv -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType><TargetFramework>net9.0</TargetFramework><Nullable>disable</Nullable>
+    <DisableImplicitFrameworkDefines>true</DisableImplicitFrameworkDefines><DefineConstants>NETFRAMEWORK</DefineConstants>
+    <NoWarn>CS0436;SYSLIB0050;CS0649</NoWarn>
+    <Interop>$(MSBuildThisFileDirectory)../..</Interop>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(Interop)/upstream/src/Json.cs" />
+    <Compile Include="$(Interop)/netfx/*.cs" />
+  </ItemGroup>
+</Project>

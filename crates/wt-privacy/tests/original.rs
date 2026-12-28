@@ -85,3 +85,28 @@ fn programs_refuse_to_run_with_a_network() {
     }
     assert!(programs > 4, "the search finds the programs");
 }
+
+/// Its real Windows program runs under Wine, in containers of its own.
+#[test]
+fn its_windows_program_runs_without_a_network() {
+    let start = "\nwine \"$here/../out/windows/StremioWT.exe\"";
+    let pc = read(Path::new("interop/windows/pc.sh"));
+    let (before, _) = pc.split_once(start).expect("pc.sh starts it");
+    for check in ["/proc/net/route", "https://1.1.1.1", "getent ahosts"] {
+        assert!(before.contains(check), "pc.sh starts it before {check}");
+    }
+    assert!(before.contains(r#"echo '{"telemetry":false}' >"#));
+    // Started by hand outside, it stops before its page takes a port that somebody's room may be using.
+    let (first, _) = before.split_once("page.py").expect("pc.sh has a page");
+    assert!(first.contains("/proc/net/route"));
+
+    let room = read(Path::new("interop/windows/room.sh"));
+    // "isolated" also leaves this machine out, where somebody's room may be open.
+    let network = "docker network create --internal --opt com.docker.network.bridge.gateway_mode_ipv4=isolated";
+    assert!(room.contains(network));
+    let starts: Vec<_> = room.lines().filter(|l| l.contains("docker run")).collect();
+    assert!(!starts.is_empty());
+    for line in starts {
+        assert!(line.contains(r#"--network "$net""#), "{line}");
+    }
+}

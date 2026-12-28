@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The original without its window: its own sources, minus the UI, plus the entry point in Bench.cs.
+       Same exclusions as linux/StremioWT.Linux.csproj. Run by the scenarios of crates/wt-interop. -->
+  <Import Project="$(MSBuildThisFileDirectory)../../upstream/Directory.Build.props" />
+  <PropertyGroup>
+    <OutputType>Exe</OutputType><TargetFramework>net9.0</TargetFramework><Nullable>disable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>session</AssemblyName><RootNamespace>StremioWT</RootNamespace><StartupObject>StremioWT.Entry</StartupObject>
+    <NoWarn>$(NoWarn);CA1416;SYSLIB0014</NoWarn>
+    <!-- Many run side by side on one machine. -->
+    <ServerGarbageCollection>false</ServerGarbageCollection><TieredPGO>false</TieredPGO>
+    <Upstream>$(MSBuildThisFileDirectory)../../upstream</Upstream>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(Upstream)/src/**/*.cs" Exclude="$(Upstream)/src/UI/**;$(Upstream)/src/Platform/**;$(Upstream)/src/Journal/JournalForms.cs;$(Upstream)/src/Journal/Journal.Thumbs.cs;$(Upstream)/src/Chat/ChatUi.cs;$(Upstream)/src/Chat/GifAnimation.cs;$(Upstream)/src/obj/**;$(Upstream)/src/bin/**" />
+    <EmbeddedResource Include="$(Upstream)/src/Stremio/inject.js" LogicalName="inject.js" />
+    <EmbeddedResource Include="$(Upstream)/src/assets/logo.png" LogicalName="logo.png" />
+    <EmbeddedResource Include="$(Upstream)/src/assets/histo.png" LogicalName="histo.png" />
+  </ItemGroup>
+</Project>
