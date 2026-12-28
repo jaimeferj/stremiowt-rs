@@ -2669,7 +2669,9 @@ name = "wt-interop"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "futures-util",
  "tokio",
+ "tokio-tungstenite",
  "wt-i18n",
  "wt-ports",
  "wt-protocol",

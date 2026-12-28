@@ -1,1 +1,14 @@
 //! Shared pieces of the tests against the original program. See `docs/INTEROP.md`.
+
+pub mod devtools;
+pub mod direct;
+pub mod http;
+pub mod log;
+pub mod mocks;
+pub mod page;
+pub mod person;
+pub mod room;
+pub mod scenarios;
+pub mod script;
+pub mod tap;
+pub mod text;

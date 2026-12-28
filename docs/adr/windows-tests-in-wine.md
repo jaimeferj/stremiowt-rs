@@ -28,7 +28,8 @@ Asked whether the test container may install WebView2, which comes with Microsof
 ## Not built or not tested
 
 - Stremio 5 under Wine, with WebView2: [issue 11](https://github.com/jaimeferj/stremiowt-rs/issues/11). Until then, or if it does not run, the tests use a stand-in page.
-- The comparison with the original, and the checks of whom we contact, run on Linux only.
+- The original's own Windows program runs there and enters rooms ([how](../INTEROP.md#on-windows)), but with Wine's .NET instead of Microsoft's, without a film, and not yet with our program.
+- The other comparisons with the original, and the checks of whom we contact, run on Linux only.
 
 ## See also
 
