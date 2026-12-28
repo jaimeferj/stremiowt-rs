@@ -1,0 +1,13 @@
+// Loaded before the hook. Port 11470 of this computer may be in use by whoever runs the tests: nobody here takes it, and what is asked
+// there goes to `otherStremio` of server.mjs.
+const net = require('node:net');
+const { listen } = net.Server.prototype, { connect } = net.Socket.prototype;
+net.Server.prototype.listen = function (port, ...rest) {
+  if (port === 11470 || port === 12470) { console.log('it takes port ' + port); process.exit(1); }
+  return listen.call(this, port, ...rest);
+};
+net.Socket.prototype.connect = function (...args) {
+  const to = Array.isArray(args[0]) ? args[0][0] : args[0];
+  if (+to.port === 11470) to.port = globalThis.otherStremio.address().port;
+  return connect.apply(this, args);
+};

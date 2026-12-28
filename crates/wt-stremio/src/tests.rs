@@ -69,8 +69,5 @@ const CLOSED: PageEvent = PageEvent::Detached { closed: true };
 
 /// What only Stremio's server is told.
 fn script_address(link: &Link) -> String {
-    let option = &link.shared().hook.option;
-    let (_, rest) = option.split_once("SCRIPT%20%3D%20%27").unwrap();
-    let (address, _) = rest.split_once("%27").unwrap();
-    address.replace("%3A", ":").replace("%2F", "/")
+    link.shared().script_address.clone()
 }

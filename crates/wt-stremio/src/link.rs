@@ -56,7 +56,7 @@ impl Link {
         let server = Server::bind().await?;
         let (events, receiver) = mpsc::unbounded_channel();
         let shared = Arc::new(Shared {
-            hook: script::hook(&server.script_address()),
+            script_address: server.script_address(),
             events,
             page: Mutex::default(),
             attached: watch::channel(false).0,
@@ -118,8 +118,8 @@ impl Page for Link {
 type Answer = Result<Value, PageError>;
 
 pub(crate) struct Shared {
-    /// What Stremio's server is started with.
-    pub hook: script::Hook,
+    /// With the secret in it, for the hook in Stremio's server.
+    pub script_address: String,
     events: mpsc::UnboundedSender<PageEvent>,
     page: Mutex<Current>,
     attached: watch::Sender<bool>,
