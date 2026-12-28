@@ -92,7 +92,7 @@ iroh's public ones costs us little. **Until the user decides, none is on.**
 
 ## Design
 
-Who decided what: [direct connections](adr/direct-connections.md), [meeting server](adr/meeting-server.md).
+Who decided what, and why: [the decision record](adr/direct-connections.md).
 
 A new crate, `wt-direct`. It owns the connection and knows nothing about messages: it makes streams of bytes (`wt_ports::BoxStream`), and the fast protocol (#4)
 speaks over them.

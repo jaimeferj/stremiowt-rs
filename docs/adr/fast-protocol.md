@@ -1,0 +1,42 @@
+# Between our own programs, the same messages travel a faster way
+
+- **Status:** accepted
+- **Date:** 2026-12-28
+- **Decided by:** user and agent
+- **Built:** no: being built on the branch `fast-protocol`
+
+## What the user asked
+
+> We could also make another issue in which we tackle a very efficient new protocol so that my client is still compatible with original StremioWT protocol, but if both are running my app, they use a very efficient one. In that issue put also a way to measure the network fingerprint of my solution, performance etc, as the t3code CI checks them
+
+> We can start working on the optimized protocol, because is a new vertical. […] we can also take ideas on the protocol and network optimizations of t3 code
+
+## What the agent chose
+
+- **The way changes, not the messages.** One open connection instead of a new request for each message. The rules of the room are the same code for both, so it is no way around them.
+- **Nobody chooses a protocol.** Our guest adds a header to its first request, and only our server answers it. With an original on either side it is 3.6, byte for byte.
+- **It falls back to 3.6** when the connection cannot open or keeps dropping. Messages are numbered, so none is lost or seen twice.
+- **Guests know the host's clock**, so they no longer run behind by the network's delay.
+- **JSON, compressed as one stream.** 28 typical messages take 812 bytes that way, 7317 as they are.
+- **It does not depend on how the two connect**: the tunnel, the home network or [directly](direct-connections.md).
+- **Network use gets hard limits in the automatic checks**: bytes, messages and round trips. Times are only shown.
+
+## Set aside
+
+- **A binary format** (MessagePack): 820 bytes compressed, no better than JSON.
+- **Sending playback as one numbered state, or leaving out the regular messages that bring no news.** Guests with the original in the same room need those messages, and leaving them out saves about 20 bytes every 5 seconds.
+- **Trying the new way before 3.6.** Every original host would get a request it doesn't know, and joining it would take longer.
+- **Marking our invites** instead of adding a header. The original reads those too.
+
+## Not built or not tested
+
+- An open connection through a real Cloudflare tunnel for a whole film.
+- Whether the program shows which protocol is in use. The agent would show it only in the details.
+
+## Open for the user
+
+- Should two of our own programs stay closer together than the original's 2.5 seconds? The agent suggests under half a second; the price is a small jump in the picture now and then.
+
+## See also
+
+- [Issue 4](https://github.com/jaimeferj/stremiowt-rs/issues/4)
