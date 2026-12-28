@@ -57,3 +57,13 @@ without anyone noticing. When a limit has to go up, the pull request says why.
 - Lost packets and a delay that changes. The delay is always 40 ms, a guess at two homes in one country.
 - Processor and memory.
 - Real Stremio, which takes its own time to open a film, seek and pause.
+
+## Through a real tunnel
+
+By hand, once per release and with nobody watching a film: two programs that together play an evening through a Cloudflare
+quick tunnel. They say whether the stream stayed open, what arrived, how late, and how well guests know when it was said.
+
+```sh
+cargo run -p wt-invite --example host -- DATA_DIR              # prints LOCAL PUBLIC ROOM, and closes with its input
+cargo run --release -p wt-session --example evening -- LOCAL PUBLIC ROOM 120
+```
