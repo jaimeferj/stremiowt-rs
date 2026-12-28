@@ -4,17 +4,14 @@
 //! ```no_run
 //! # async fn example() -> Result<(), Box<dyn std::error::Error>> {
 //! use std::sync::Arc;
-//! use wt_stremio::{Link, Presence, Stremio};
+//! use wt_stremio::{Link, Stremio};
 //!
 //! // Once, for as long as the program runs.
 //! let (link, mut events) = Link::open(&wt_i18n::Texts::for_user(None)).await?;
 //! let page: Arc<dyn wt_ports::Page> = Arc::new(link.clone());
 //!
+//! // Next to whatever is open already: another Stremio, or the original program.
 //! let stremio = Stremio::find().await?;
-//! if stremio.presence().await == Presence::Open {
-//!     // Only after the person has said yes.
-//!     stremio.ask_to_quit().await?;
-//! }
 //! stremio.start(&link).await?;
 //! while let Some(event) = events.recv().await {
 //!     // `Detached { closed: true }`: Stremio is gone. `stremio.start(&link)` opens it again, for the same page and events.
@@ -26,6 +23,7 @@
 //! # }
 //! ```
 
+mod desktop;
 mod link;
 mod script;
 mod server;

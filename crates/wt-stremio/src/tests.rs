@@ -1,5 +1,6 @@
 //! Neither Stremio, its ports nor the Internet. The two scripts run in Node, which these tests need.
 
+mod bus;
 mod hook;
 mod link;
 mod page;
