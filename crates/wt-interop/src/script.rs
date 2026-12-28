@@ -1093,3 +1093,6 @@ fn enc(text: &str) -> String {
         })
         .collect()
 }
+
+#[cfg(test)]
+mod tests;

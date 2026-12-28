@@ -173,7 +173,9 @@ impl Person {
     pub fn join(&self, place: &Place) {
         self.inside.store(true, Ordering::SeqCst);
         let server = format!("http://127.0.0.1:{}", self.tap.port);
-        match &mut *self.hands.lock().unwrap() {
+        // Not under the lock: what is not written yet panics, and they must still be able to leave.
+        let mut hands = std::mem::replace(&mut *self.hands.lock().unwrap(), Hands::Gone);
+        match &mut hands {
             Hands::Gone => {}
             Hands::Cs { orders, .. } => {
                 let order = Msg::new().with("do", "join").with("server", server);
@@ -186,6 +188,7 @@ impl Person {
                 *session = Some(self.join_ours(place, config));
             }
         }
+        *self.hands.lock().unwrap() = hands;
     }
 
     pub fn is_inside(&self) -> bool {
