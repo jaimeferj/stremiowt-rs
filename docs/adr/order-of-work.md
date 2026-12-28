@@ -26,7 +26,7 @@ New features can be built early, on their own branches. What waits is their way 
 | [Fast protocol](fast-protocol.md) and [direct connections](direct-connections.md) | after 3.6 has passed its comparison with the original, because 3.6 is what they fall back to. Direct connections also need the fast protocol |
 | [Passing the host](pass-the-host.md) | after the link to Stremio and the fast protocol |
 | Stremio on [Windows](windows.md) | after Stremio on Linux |
-| [Voice and camera](voice-and-camera.md) | after both stages |
+| [Voice and camera](voice-without-a-browser.md) | after both stages |
 | The program that measures network use | whenever it is ready |
 
 ## Not built or not tested
