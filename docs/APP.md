@@ -1,0 +1,80 @@
+# The program: `stremiowt-rs`
+
+Crate `wt-app`. It starts Stremio through `wt-stremio`, opens or joins a room, and connects the other crates. This page says what it
+has to be; how it is built inside is up to whoever builds it.
+
+## Shape
+
+**No window.** Everything is in the panel inside Stremio, as it already is in the original. Two small things cover what the panel cannot
+do while Stremio is closed or not reachable: a tray icon with a menu, and commands in a terminal.
+
+Why: the panel already hosts, joins, invites and holds the "Host controls" switch. A window would repeat it, and bring GTK or a drawing
+library with it. Desktops without a tray (Fedora's GNOME, for one) lose nothing they need.
+
+**Names.** The original's Linux program is called `stremiowt`, with `stremiowt.desktop`, the `stremiowt://` links and
+`~/.local/share/StremioWT`. Both can be installed on one machine, so ours uses other names everywhere: `stremiowt-rs`,
+`stremiowt-rs.desktop`, `~/.local/share/stremiowt-rs`. It does not register itself for `stremiowt://` links, and never reads or writes
+the original's folders.
+
+## Commands
+
+```
+stremiowt-rs                          start; if it is already running, open Stremio again
+stremiowt-rs host [--name N] [--lan]  open a room
+stremiowt-rs join <invite> [--name N] join one; the invite is found anywhere in the text, as Invite::parse does
+stremiowt-rs controls on|off          "Host controls", for the host
+stremiowt-rs status [--json]          room, people, invite, controls, whether friends can get in yet
+stremiowt-rs leave
+stremiowt-rs quit
+```
+
+One copy runs at a time and stays in the foreground. Any later command is handed to it over a Unix socket in `$XDG_RUNTIME_DIR` (only
+the user can open it), prints the answer and ends, with a non-zero code when it failed. `host` and `join` start the program if none is running.
+
+## Tray menu
+
+Host a room / Copy the invite / Host controls (a tick, for the host) / Participants (untick someone to stop waiting for them) /
+Open Stremio again (when it is closed) / Leave the room / Quit. Only what makes sense at that moment.
+
+## Stremio
+
+- Closed: start it. Already open: say that it has to be restarted and wait for a yes (a question in the terminal, or a desktop
+  notification with buttons). `wt-stremio` closes it through its own `quit`.
+- It closes while there is no room: the program ends too. In a room: the room goes on, as in the original, and a notification and the tray
+  offer to open it again.
+- The program ends or leaves the room: Stremio's page is reloaded, so it is a normal Stremio again. After leaving, the panel comes back.
+
+## Rooms and events
+
+- `wt-app` owns the only stream of `PageEvent`. It handles the `panel` messages itself and passes everything else to the session
+  of the moment, on a channel made for that session. A session that starts while the page is attached gets an `Attached` first.
+- Hosting: `wt_invite::host`, then a session on `local_server` with the relay as its `RelayControl`. The relay closes when its last `Arc` is dropped.
+- **"Host controls" start off**, in every room, and the host can switch them in the panel, in the tray and with the command. All three always
+  show the same thing. Nothing sends `adminLocked` or calls `set_admin(true)` by itself.
+- `Fatal` ends the room and goes back to the start, with the reason in the panel.
+
+## What the panel is told
+
+`window.__wt.panel(state)`, after every change and every `Attached`. As in `src/UI/MainForm.Panel.cs`, with these differences:
+
+| Key | |
+|---|---|
+| `open` | true only the first time |
+| `window` | not sent: the page hides the button that opens the original's window |
+| `code` | host only: the short code if there is one, otherwise the long one |
+| `link` | only if an invite page is configured. Without it the page offers the code alone |
+| `notice` | in a room, a line under its status: "friends cannot get in yet, the address is still being set up", and so on |
+| `adminLocked`, `adminHint` | never sent |
+
+`copy-link` and `copy-code`: the page copies by itself, because it has the click that browsers ask for, and says `"done": true`. The program only
+copies when `done` is missing or false.
+
+## Settings
+
+A JSON file in the data folder: `name`, `language`, and three addresses that are absent by default and never filled in by the program:
+`shortCodeServer`, `gifServer`, `invitePage`. All three stand for services of the original's author. With none set, nothing is sent
+to them and the panel does not offer what depends on them.
+
+## Not in the first version
+
+The film diary and its ratings window, statistics, and a language picker (the system's language is used unless the file says otherwise).
