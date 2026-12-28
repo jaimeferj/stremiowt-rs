@@ -107,7 +107,9 @@ impl Tap {
         ));
     }
 
+    /// The line works again, and the relay itself answers.
     pub fn mend(&self) {
+        *self.line.stand_in.lock().unwrap() = None;
         self.line.whole.store(true, Ordering::SeqCst);
     }
 }
