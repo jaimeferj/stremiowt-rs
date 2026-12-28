@@ -135,7 +135,7 @@ unchanged.
 | `open` | anyone (page) | `private, hash, v5?` | a video is opened |
 | `play`, `pause` | anyone (page) | `time, hash, v5?` | |
 | `seek` | anyone (page) | `time, paused, hash, v5?` | |
-| `need-sync` | guest | | joining, Stremio back, or the page asks |
+| `need-sync` | guest; anyone (page) | | a guest joins or its Stremio is back; or the page asks. A host posts its own page's too, and nobody answers |
 | `buffer` | guest (page) | `on: true, progress, hash, v5?` or `on: false, time?, hash, v5?` | loading starts, moves on, ends |
 | `sync` | host | page state (`hash, v5?, paused, time, length`), then `force` | every 5 s (`force: false`); answering `need-sync` (`true`) |
 | `wait` | host | `names, progress: {name: 0–100}` | the people waited for, or their progress, changed |
@@ -155,7 +155,8 @@ Times are milliseconds. `hash` is Stremio's address (`#/player/…`); `v5` is th
   last. A `time` that is not a number loses the message, except on an unforced `sync`.
 - `presence`: the page gets `status`, and a toast unless it is about our own arrival. If someone else joined, `info` is
   posted. Someone who left is no longer waited for.
-- `need-sync`, host: that person counts as loaded, and `sync` with `force: true` is posted.
+- `need-sync`, host: that person is no longer "opening" (5.4), though a `buffer on` of theirs still counts, and `sync`
+  with `force: true` is posted.
 - `chat`: line breaks become spaces, trimmed, 300 characters; a GIF must match the allow-list (`src/Chat/Chat.cs`), else it is
   dropped. 700 ms between our own messages.
 - `slow`: numbers are kept within 0–1e9, 0–1e9 and 0–10000; one notice per person and minute.
