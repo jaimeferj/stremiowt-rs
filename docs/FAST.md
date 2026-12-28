@@ -100,7 +100,7 @@ When no stream works, the guest polls and posts as in 3.6, with the numbers in t
 |---|---|
 | poll | `1; visit=…; turn=…; seen=…` |
 | its answer | `1; visit=…; last=…` (number of the last message in it, or of the last one the guest has) |
-| send | `1; visit=…; said=…` (the number of this message) |
+| send | `1; visit=…; number=…` (of this message) |
 
 `visit` is hexadecimal; a guest without one sends only `1; turn=…`. A `send` that the relay already has gets the 204 it
 would have got. One with another visit gets `403 not in room`.
@@ -142,7 +142,7 @@ A message from someone on 3.6 counts as said when it reached the relay.
 
 ## 8. Why like this
 
-**Measured**: the 28 messages of a typical quarter of an hour (syncs, pauses, a chat, a new film), contents only.
+**Measured** on 28 messages written for this purpose (syncs, pauses, chat, a new film), contents only.
 
 | Format | Bytes |
 |---|---:|
@@ -165,8 +165,7 @@ unknown types and for numbers that must reach the page as they were written.
 - *Leaving out the syncs that say nothing new.* It would save about 20 bytes every 5 s. The relay would have to
   understand playback, and the guest would have to notice when the host stops.
 - *Permessage-deflate* of WebSocket: our library does not have it, and a direct stream has no WebSocket.
-- *Server-sent events*: quick tunnels do not carry them. *HTTP/2 or HTTP/3 streams*: Cloudflare gathers a body before
-  it passes it on.
+- *Server-sent events*: Cloudflare's quick tunnels do not carry them, and they only go one way.
 - *Trying the WebSocket first*, before any poll: every original host would get a request that no original guest sends, and
   joining it would take longer.
 - *Marking our client ids or invites* instead of a header. It would hide a signal in what has to be random, and
