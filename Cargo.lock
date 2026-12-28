@@ -1786,6 +1786,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
+name = "wt-bench"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "tokio",
+ "wt-i18n",
+ "wt-interop",
+ "wt-ports",
+ "wt-protocol",
+ "wt-relay",
+ "wt-session",
+]
+
+[[package]]
 name = "wt-i18n"
 version = "0.1.0"
 
