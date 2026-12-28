@@ -1,0 +1,167 @@
+//! What each message does, from the room and from our own page. An error means the message is dropped where the
+//! original's code throws: what was done before that point stays done.
+
+use std::sync::Arc;
+
+use tracing::{debug, info};
+use wt_ports::SessionEvent;
+use wt_protocol::{Msg, Value, page, room};
+
+use crate::chat::gif_from_link;
+use crate::core::{Core, Unreadable, unix_ms};
+
+impl Core {
+    pub fn on_room(self: &Arc<Self>, msg: Msg) -> Result<(), Unreadable> {
+        let kind = msg.kind().unwrap_or("").to_owned();
+        match kind.as_str() {
+            "presence" => return self.on_presence(&msg),
+            "info" => self.on_shell_info(msg.str("from"), msg.str("shell")),
+            "chat" => self.on_chat(&msg),
+            "rating" => return self.on_rating(&msg),
+            "buffer" => return self.on_buffer(msg.from_name(), msg.flag("on"), Some(&msg)),
+            "slow" => return self.on_slow(&msg),
+            "wait" => return self.on_wait(&msg),
+            "admin" => self.on_admin(msg.flag("on")),
+            "need-sync" => {
+                let from = msg.get("from").ok_or(Unreadable)?;
+                if self.is_host {
+                    self.on_ready(from.as_str().unwrap_or("?"));
+                    let core = self.clone();
+                    self.begin(async move { core.send_sync(true).await });
+                }
+            }
+            _ if kind.starts_with("roulette-") => self.roulette().on_room(&kind, msg),
+            // Playback, and whatever a later version may add: the page decides.
+            _ => {
+                if kind == "open" {
+                    self.on_open(msg.from_name(), &msg);
+                }
+                // The original reads the time only to log it, and does not log ordinary syncs.
+                if kind != "sync" || msg.flag("force") {
+                    check_time(&msg)?;
+                    info!("received {kind} from {}", msg.from_name());
+                }
+                self.to_page(&page::received_at(msg, unix_ms()));
+            }
+        }
+        Ok(())
+    }
+
+    fn on_presence(self: &Arc<Self>, msg: &Msg) -> Result<(), Unreadable> {
+        let members = match msg.get("members").ok_or(Unreadable)? {
+            Value::Arr(names) => names
+                .iter()
+                .map(|n| n.as_str().unwrap_or_default().to_owned())
+                .collect(),
+            _ => Vec::new(),
+        };
+        self.state().members = members;
+        self.push_status();
+        let who = msg.str("who").ok_or(Unreadable)?;
+        let joined = msg.get("event").ok_or(Unreadable)?.as_str() == Some("join");
+        let other = who != self.name;
+        if other || !joined {
+            let text = if joined {
+                "{0} a rejoint le salon"
+            } else {
+                "{0} est parti"
+            };
+            self.to_page(&page::toast(&self.texts.f(text, &[who])));
+        }
+        if joined && other {
+            // A newcomer must know that host controls are on, and which Stremio we use.
+            let admin = self.state().admin;
+            if self.is_host && admin {
+                self.post(&room::admin(true));
+            }
+            self.announce_shell();
+        }
+        if !joined {
+            self.forget_shell(who);
+            if self.is_loading(who) {
+                self.on_buffer(who, false, None)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The host switched host controls. Nobody can switch them for the host.
+    fn on_admin(&self, on: bool) {
+        if self.is_host || std::mem::replace(&mut self.state().admin, on) == on {
+            return;
+        }
+        self.to_page(&page::admin(on, false));
+        self.push_status();
+    }
+
+    pub fn set_admin(&self, on: bool) {
+        let Some(relay) = &self.relay else { return };
+        if std::mem::replace(&mut self.state().admin, on) == on {
+            return;
+        }
+        relay.set_admin(on);
+        self.to_page(&page::admin(on, true));
+        self.post(&room::admin(on));
+        self.changed();
+    }
+
+    pub fn on_page(self: &Arc<Self>, msg: Msg) -> Result<(), Unreadable> {
+        let kind = msg.kind().unwrap_or("").to_owned();
+        match kind.as_str() {
+            "debug" => debug!("page: {}", msg.str("text").unwrap_or("")),
+            "torrent" => return self.on_torrent(&msg),
+            "chat" => {
+                let text = msg.str("text").unwrap_or("");
+                let gif = msg.str("gif").map(str::to_owned);
+                self.send_chat(text, gif.or_else(|| gif_from_link(text)).as_deref());
+            }
+            "gif-search" => self.search_gifs(&msg),
+            "watched" => {
+                // Series only feed the original's film diary, which is not ported.
+                let film = msg.get("kind").is_none_or(|k| k.as_str() != Some("series"));
+                if let Some(imdb) = msg.str("imdb").filter(|_| film) {
+                    self.roulette().on_watched(imdb);
+                    self.emit(SessionEvent::FilmFinished {
+                        imdb: imdb.to_owned(),
+                    });
+                }
+            }
+            "buffer" => {
+                self.on_buffer(&self.name, msg.flag("on"), Some(&msg))?;
+                if !self.is_host {
+                    self.post(&msg);
+                }
+            }
+            "open" => {
+                let readable = check_time(&msg);
+                // Before the wait it starts: the original has them race, and guests should open first.
+                if readable.is_ok() {
+                    self.post(&msg);
+                }
+                self.on_open(&self.name, &msg);
+                return readable;
+            }
+            "play" | "pause" | "seek" => {
+                check_time(&msg)?;
+                self.post(&msg);
+            }
+            "need-sync" => {
+                if self.is_host {
+                    self.on_ready(&self.name);
+                }
+                // A host posts it too, though nobody answers.
+                self.post(&msg);
+            }
+            _ if kind.starts_with("roulette") => self.roulette().on_page(&kind, msg),
+            _ => {}
+        }
+        Ok(())
+    }
+}
+
+fn check_time(msg: &Msg) -> Result<(), Unreadable> {
+    if let Some(time) = msg.get("time") {
+        time.to_f64()?;
+    }
+    Ok(())
+}
