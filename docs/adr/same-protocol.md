@@ -30,7 +30,7 @@ Three things differ on purpose, in how the program sends and not in what it says
 ## Not built or not tested
 
 - Whole rooms that mix both programs are compared on the branch `interop`, not on `main` yet.
-- The comparison runs the original's code built for Linux. Its real Windows program writes its messages with other code; it now starts under Wine, but has not been compared yet.
+- The comparison runs the original's code built for Linux. Its Windows and Android programs write and read their messages with other code. That code was compared with ours, from the source Microsoft and Google publish, and both sides understand each other. Whole rooms with the real Windows program were not compared; it starts under Wine.
 - No room yet with the real Android or Mac app.
 
 ## See also
