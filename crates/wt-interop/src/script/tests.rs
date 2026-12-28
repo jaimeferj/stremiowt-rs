@@ -1,0 +1,230 @@
+use super::*;
+use crate::text::fits;
+
+const FILM: &str = "#/player/movie/tt0111161/tt0111161/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+const V5: &str =
+    "#/player/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/addon/meta/movie/tt0111161/tt0111161";
+
+/// A page with the script in it, and what a session would hear and say.
+struct Page {
+    script: Script,
+    now: i64,
+}
+
+impl Page {
+    fn new(shell: Shell) -> Self {
+        let mut script = Script::new(shell, 0);
+        script.install_plain("4.2.1");
+        Self { script, now: 0 }
+    }
+
+    /// One that plays the film, with nothing left to say.
+    fn playing(shell: Shell, link: &str) -> Self {
+        let mut page = Self::new(shell);
+        page.script.go(0, link);
+        page.later(3000);
+        assert!(page.script.is_playing_something());
+        page
+    }
+
+    /// Lets time pass, and gives what the page said since the last call.
+    fn later(&mut self, ms: i64) -> Vec<String> {
+        self.now += ms;
+        self.script.run(self.now);
+        self.script.take_said()
+    }
+
+    fn hears(&mut self, msg: &str) {
+        let js = format!("window.__wt && window.__wt.onNode({msg})");
+        assert_eq!(self.script.eval(self.now, &js), Answer::Undefined);
+        assert!(self.script.unknown.is_empty());
+    }
+}
+
+#[track_caller]
+fn says(said: &[String], expected: &[&str]) {
+    let right = said.len() == expected.len()
+        && (said.iter().zip(expected)).all(|(text, pattern)| fits(pattern, text));
+    assert!(right, "said {said:#?}\nexpected {expected:#?}");
+}
+
+#[test]
+fn a_film_opened_here_is_for_everyone() {
+    let mut page = Page::new(Shell::Four);
+    page.script.go(0, FILM);
+    says(
+        &page.later(3000),
+        &[
+            r#"{"type":"torrent","hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","idx":0}"#,
+            r##"{"type":"debug","text":"chargement de #/player/movie/tt0111161/tt0111161"}"##,
+            &format!(r#"{{"type":"open","private":false,"hash":"{FILM}"}}"#),
+            r#"{"type":"buffer","on":true,"progress":0,"hash":…"#,
+            r#"{"type":"buffer","on":false,"hash":…"#,
+        ],
+    );
+}
+
+#[test]
+fn a_private_link_stays_here() {
+    let mut page = Page::new(Shell::Four);
+    page.script
+        .go(0, "#/player/movie/tt0111161/tt0111161/secret");
+    let said = page.later(3000);
+    assert!(
+        said.contains(
+            &r##"{"type":"open","private":true,"hash":"#/player/movie/tt0111161/tt0111161"}"##
+                .to_owned()
+        )
+    );
+    assert!(!said.iter().any(|text| text.contains("secret")));
+}
+
+#[test]
+fn what_comes_from_the_room_does_not_go_back() {
+    let mut page = Page::new(Shell::Four);
+    page.hears(&format!(r#"{{"type":"open","hash":"{FILM}"}}"#));
+    let said = page.later(3000);
+    assert_eq!(page.script.location(), FILM);
+    assert!(!said.iter().any(|text| text.contains(r#""type":"open""#)));
+    // Whoever followed asks where the others are.
+    assert!(said.contains(&r#"{"type":"need-sync"}"#.to_owned()));
+
+    let hash = format!(r#""hash":"{FILM}","receivedAt":{}"#, page.now);
+    page.hears(&format!(
+        r#"{{"type":"seek","time":60000,"paused":false,{hash}}}"#
+    ));
+    assert_eq!(page.script.time(), 60_000.0);
+    page.hears(&format!(r#"{{"type":"pause","time":60000,{hash}}}"#));
+    assert!(page.script.paused());
+    page.hears(&format!(r#"{{"type":"play","time":60000,{hash}}}"#));
+    assert!(!page.script.paused());
+    says(&page.later(1000), &[]);
+}
+
+#[test]
+fn the_players_changes_go_to_everyone() {
+    let mut page = Page::playing(Shell::Four, FILM);
+    page.script.pause(page.now, true);
+    page.script.pause(page.now, true);
+    page.script.seek(page.now, 90_000.0);
+    page.script.pause(page.now, false);
+    says(
+        &page.later(0),
+        &[
+            &format!(r#"{{"type":"pause","time":*,"hash":"{FILM}"}}"#),
+            &format!(r#"{{"type":"seek","time":90000,"paused":true,"hash":"{FILM}"}}"#),
+            &format!(r#"{{"type":"play","time":90000,"hash":"{FILM}"}}"#),
+        ],
+    );
+}
+
+#[test]
+fn stremio_5_says_both_links() {
+    let mut page = Page::playing(Shell::Five, V5);
+    page.script.pause(page.now, true);
+    says(
+        &page.later(0),
+        &[&format!(
+            r##"{{"type":"pause","time":*,"hash":"#/player/movie/tt0111161/tt0111161","v5":"{V5}"}}"##
+        )],
+    );
+}
+
+#[test]
+fn a_guest_under_host_controls_is_brought_back() {
+    let mut page = Page::playing(Shell::Four, FILM);
+    page.hears(r#"{"type":"admin","on":true,"isHost":true}"#);
+    page.script.pause(page.now, true);
+    assert_eq!(page.later(1000).len(), 1, "the host is free");
+    page.hears(r#"{"type":"admin","on":true}"#);
+    page.script.pause(page.now, false);
+    says(&page.later(1000), &[r#"{"type":"need-sync"}"#]);
+    page.hears(r#"{"type":"admin","on":false}"#);
+    page.script.pause(page.now, true);
+    says(&page.later(1000), &[r#"{"type":"pause",…"#]);
+}
+
+#[test]
+fn an_unforced_sync_moves_only_who_is_far() {
+    let mut page = Page::playing(Shell::Four, FILM);
+    let sync = |page: &Page, ahead: f64, force: bool| {
+        format!(
+            r#"{{"type":"sync","hash":"{FILM}","paused":false,"time":{},"length":7200000,"force":{force},"receivedAt":{}}}"#,
+            page.script.time() + ahead,
+            page.now
+        )
+    };
+    let start = page.script.time();
+    page.hears(&sync(&page, 2000.0, false));
+    assert_eq!(page.script.time(), start);
+    page.hears(&sync(&page, 2000.0, true));
+    assert_eq!(page.script.time(), start + 2000.0);
+    page.hears(&sync(&page, 3000.0, false));
+    assert_eq!(page.script.time(), start + 5000.0);
+    // Another film, and nobody insists.
+    page.hears(r##"{"type":"sync","hash":"#/player/movie/tt1/tt1/x","paused":true,"time":0,"force":false}"##);
+    assert_eq!(page.script.location(), FILM);
+    says(&page.later(0), &[]);
+}
+
+#[test]
+fn everyone_waits_and_goes_on_together() {
+    let mut page = Page::playing(Shell::Four, FILM);
+    page.hears(r#"{"type":"wait","names":["Bea"],"mine":false,"progress":{"Bea":0}}"#);
+    assert!(page.script.paused());
+    page.hears(&format!(
+        r#"{{"type":"go","paused":false,"time":50000,"hash":"{FILM}","receivedAt":{}}}"#,
+        page.now
+    ));
+    assert!(!page.script.paused());
+    assert_eq!(page.script.time(), 50_000.0);
+    says(&page.later(500), &[]);
+}
+
+#[test]
+fn a_stall_is_told_once_and_its_end_too() {
+    let mut page = Page::playing(Shell::Four, FILM);
+    page.script.stall(page.now, true);
+    says(&page.later(700), &[]);
+    says(
+        &page.later(2000),
+        &[r#"{"type":"buffer","on":true,"progress":0,…"#],
+    );
+    page.script.stall(page.now, false);
+    says(
+        &page.later(500),
+        &[r#"{"type":"buffer","on":false,"hash":"…"#],
+    );
+}
+
+#[test]
+fn a_film_is_watched_once_at_85_percent() {
+    let mut page = Page::playing(Shell::Four, FILM);
+    page.script.seek(page.now, 6_110_000.0);
+    assert_eq!(page.later(1000).len(), 1);
+    page.script.seek(page.now, 6_125_000.0);
+    says(
+        &page.later(1000),
+        &[
+            r#"{"type":"seek",…"#,
+            r#"{"type":"watched","imdb":"tt0111161","kind":"movie"}"#,
+        ],
+    );
+    says(&page.later(5000), &[]);
+}
+
+#[test]
+fn without_the_script_the_page_says_nothing() {
+    let mut page = Page::new(Shell::Four);
+    page.script = Script::new(Shell::Four, 0);
+    page.script.go(0, FILM);
+    page.script.pause(page.now, true);
+    says(&page.later(3000), &[]);
+    assert_eq!(
+        page.script
+            .eval(page.now, "window.__wt && window.__wt.state()"),
+        Answer::Undefined
+    );
+    page.script.eval(page.now, "somethingElse()");
+    assert_eq!(page.script.unknown, ["somethingElse()"]);
+}

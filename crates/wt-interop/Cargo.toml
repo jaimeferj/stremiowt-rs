@@ -19,4 +19,6 @@ wt-session.workspace = true
 wt-roulette.workspace = true
 wt-i18n.workspace = true
 async-trait.workspace = true
+futures-util.workspace = true
 tokio.workspace = true
+tokio-tungstenite.workspace = true

@@ -23,8 +23,8 @@ The original uses .NET's `System.Text.Json` with its default escaping, over loos
   everything outside ASCII become `\uXXXX` with upper-case digits (`"` is `\u0022`), pairs for characters
   above U+FFFF, `�` for half a pair. `\b \t \n \f \r \\` keep the short form. `/` is not escaped.
 - **Numbers**: integers that fit 64 bits stay integers; anything else is a 28-digit decimal, and keeps the
-  zeros it was written with (`1.50`). A number made by the program is a double, in its shortest form: `42000`,
-  `1E-05`, `1.23E+17`.
+  zeros it was written with (`1.50`). One too large for a decimal, such as `1e300`, cannot be read. A number made by
+  the program is a double, in its shortest form: `42000`, `1E-05`, `1.23E+17`.
 - **Objects** keep their key order. A repeated key takes the last value in the first position.
 - 64 levels of nesting can be read, the message itself included, but only 63 written (a 64th if it is empty).
 - Lengths are counted in UTF-16 units.
@@ -106,7 +106,7 @@ The body is one JSON object with a string `type`. One without it is delivered al
 | `Content-Length` missing, unreadable, not positive or over 8192 | `400 Bad Request` | `bad length` |
 | shorter body than announced | closed without an answer | |
 | `id` is not in the room | `403 Forbidden` | `not in room` |
-| not JSON | `400 Bad Request` | `bad json` |
+| not JSON, or a number in it is too large (section 2) | `400 Bad Request` | `bad json` |
 | not an object | `400 Bad Request` | `bad msg` |
 | dropped by a rule below | `204 No Content` | empty |
 | nested too deeply to be written again (section 2) | closed without an answer | |
@@ -142,8 +142,10 @@ it to its page, which then blocks the guest's own controls.
 
 The client id is 16 hexadecimal characters (Android: 32). Polls follow one another, each with 40 s to answer.
 409, and 403 with `plein` in the body, end the session. Any other failure shows as disconnected and is retried after
-1.5 s. Posts carry `Content-Type: application/json; charset=utf-8` and `Content-Length`; a failed post is logged
-and not retried.
+1.5 s. When the relay hangs up without an answer, .NET itself asks four times in a row before that counts as one failure.
+Posts carry `Content-Type: application/json; charset=utf-8` and `Content-Length`; a failed post is logged and not retried.
+
+A session shows as connected again once a poll is answered. In a silent room that takes up to 25 s.
 
 On each connection or reconnection, before the first messages are read: `info` is posted, the page gets `status`,
 and a guest posts `need-sync` 300 ms later.
@@ -179,7 +181,8 @@ Times are milliseconds. `hash` is Stremio's address (`#/player/…`); `v5` is th
 - `presence`: the page gets `status`, and a toast unless it is about our own arrival. If someone else joined, `info` is
   posted. Someone who left is no longer waited for.
 - `need-sync`, host: that person is no longer "opening" (5.4), though a `buffer on` of theirs still counts, and `sync`
-  with `force: true` is posted.
+  with `force: true` is posted. Nothing is posted while the host's own page has no state to read, as when its player is
+  loading; the `go` that follows puts that person in place.
 - `chat`: line breaks become spaces, trimmed, 300 characters; a GIF must match the allow-list (`src/Chat/Chat.cs`), else it is
   dropped. 700 ms between our own messages.
 - `slow`: numbers are kept within 0–1e9, 0–1e9 and 0–10000; one notice per person and minute.
@@ -194,6 +197,9 @@ Times are milliseconds. `hash` is Stremio's address (`#/player/…`); `v5` is th
 - When the last one is ready, `go` is posted. `paused` is how the host's page was when the wait began. `time` and
   `hash` come from the host's page, but if the last person waited for sent a `time` with `buffer off`, that is used,
   with `exact: true`.
+- The 5 s `sync` can read the host's page while a `go` is on its way there. It then says `paused: true`, and guests stop
+  until the next one.
+- A page whose player is already paused by a `wait` does not report that it lacks data itself.
 - The page's copy of `wait` is `{type, names, mine, progress}`, with `toi` in place of our own name.
 
 ## 6. Roulette (`Session.Roulette.cs`, `Session.RouletteList.cs`, `src/Roulette/`)
@@ -224,7 +230,11 @@ The host decides everything. A round has a number; answers for another round are
   `items` where each reel stops (one, or up to three for a battle), `reels` the positions shown on each reel, `winner` a
   position in `items`, `eliminated` the order in which finalists go out, `compat` up to four `{a, b, pct}`.
 - `films`: `{id, name, year, poster, genres, rating, minutes, trailer, by}`.
-- Film ids are `tt` and 1 to 10 digits. A guest reads at most 40 genres with names up to 30 characters.
+- `by` in `roulette-vetoed` is a name. When the host gives the veto, its own page gets `toi` instead; a guest's page gets the
+  guest's name.
+- A list over 8192 bytes is refused by the relay like any other body. Only the host then sees it.
+- Film ids are `tt` and 1 to 10 digits. The pattern ends in `$`, so one line feed at the end passes too.
+- A guest reads at most 40 genres with names up to 30 characters.
 - `roulette-request` and `roulette-list-clear` are protected by the relay, but 4.2.x never sends them.
 
 ## 7. Between the app and the page (`src/Stremio/inject.js`)

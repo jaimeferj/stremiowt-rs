@@ -27,6 +27,8 @@ windows/cargo.sh build --release                                     .exe files,
 - **Shown:** the code builds for Windows, and our own logic works through Windows calls: files, sockets, processes, addresses.
 - **Shown with the real `cloudflared.exe`:** it gives an address, and it ends when our program is killed. Under Wine it only runs with
   `TUNNEL_TRANSPORT_PROTOCOL=http2`, because Wine 10 lacks a UDP call it makes (`wsaioctl: winapi error #10045`). Windows has that call.
+- **Shown with the original's `StremioWT.exe`:** it hosts a room, another one joins it, and it joins a room on our relay. See "On Windows" in
+  [INTEROP.md](INTEROP.md).
 - **Not run there:** the comparison of the relay with the original (`wt-relay/tests/conformance.rs`) and the checks of whom we contact
   (`wt-privacy`), which are for Linux only. The second read the Windows code too, but nobody has recorded what the program contacts there.
 - **Cannot be shown:** the firewall's question, SmartScreen, an antivirus, the installer on a clean PC, smooth playback, sound and camera. Those
@@ -50,3 +52,30 @@ machines for instance. The reason to do so would be a library that only comes fo
 - Programs we start get our open sockets unless told otherwise. Rust says so for listeners, not for the connections they accept: any code that
   accepts connections has to do what `keep_from_programs` does in `wt-relay`. iroh (`wt-direct`) accepts none, and the sockets it opens are already kept.
 - The workspace forbids `unsafe`, so Windows calls go through crates that wrap them: `win32job`, `netdev`, `socket2`.
+
+## Reaching Stremio 5's page
+
+From reading the app's source (`stremio-shell-ng` 5.0.31, at `350cdae`) and the original's (`StremioApp.cs`). **None of it has been run yet**:
+that is [issue 11](https://github.com/jaimeferj/stremiowt-rs/issues/11). Stremio 4 is not supported.
+
+How the app works:
+
+- It starts its streaming server (`stremio-runtime.exe server.js`, port 11470) and then opens `https://web.stremio.com/` itself, in WebView2.
+  On Linux the page comes through that local server; here it does not, and the login belongs to `https://web.stremio.com`.
+- One instance for each Windows user. Starting it again only hands over the link and ends, so options and variables given then are ignored:
+  Stremio has to be closed first.
+- mpv draws the film behind a transparent page.
+
+| Route | |
+|---|---|
+| **Debugging port**: start Stremio with `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333` | What the original does. While Stremio is open, every program on that PC can use the port. |
+| The same with port `0` | To be tried in issue 11. Chromium picks a free port and writes it to the file `DevToolsActivePort`, so nothing collides with the original, which wants 9333. |
+| **One script tag, as on Linux** | Does not work as it is: no local server is between the app and the page. `--webui-url` with the server's proxy would bring it back, but it is another address: a second login and separate settings. |
+| A fork of the app (GPL-3.0) | A second Stremio to install and keep up to date. |
+
+What the original had to learn about the port, for whoever builds this:
+
+- Connecting a debugger turns the page's background white, which hides the film. It asks for a transparent one again every 3 s
+  (`Emulation.setDefaultBackgroundColorOverride`), and reloads the page when it leaves.
+- As administrator, WebView2 ignores the variable. The original writes a policy for the whole machine while Stremio starts, then removes it.
+- It closes an open Stremio by force. We ask first.

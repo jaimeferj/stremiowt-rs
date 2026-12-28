@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-28
 - **Decided by:** user and agent
-- **Built:** partly: the first stage is being compared with the original, the second is being built
+- **Built:** partly: the first stage passes its comparison with the original, the second is being built
 
 ## What the user asked
 
@@ -26,12 +26,12 @@ New features can be built early, on their own branches. What waits is their way 
 | [Fast protocol](fast-protocol.md) and [direct connections](direct-connections.md) | after 3.6 has passed its comparison with the original, because 3.6 is what they fall back to. Direct connections also need the fast protocol |
 | [Passing the host](pass-the-host.md) | after the link to Stremio and the fast protocol |
 | Stremio on [Windows](windows.md) | after Stremio on Linux |
-| [Voice and camera](voice-and-camera.md) | after both stages |
+| [Voice and camera](voice-without-a-browser.md) | after both stages |
 | The program that measures network use | whenever it is ready |
 
 ## Not built or not tested
 
-- Rooms that mix the original with ours are compared on the branch `interop`, which is not on `main` yet.
+- The comparison is with the original's code built for Linux. [What it leaves out](same-protocol.md#not-built-or-not-tested).
 
 ## See also
 
