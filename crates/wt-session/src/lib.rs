@@ -1,4 +1,16 @@
 //! One person in one room.
+//!
+//! One loop ([`core`]) takes what comes from the room and from our page, one message at a time, and hands it to
+//! [`inbox`]. Everything that leaves goes through one of two queues, one for the room and one for the page, so
+//! order is kept. The other modules are what the messages are about.
+
+mod chat;
+mod core;
+mod health;
+mod inbox;
+mod ratings;
+mod shells;
+mod waiting;
 
 use std::sync::Arc;
 
@@ -25,9 +37,9 @@ pub struct SessionConfig {
 /// The one Stremio's own streaming server listens on.
 pub const STREAMING_SERVER: &str = "http://127.0.0.1:11470";
 
-/// A session at work. Dropping it leaves the room.
+/// A session at work. Dropping it leaves the room: the relay notices once nobody has polled for 45 s. Its methods can be called from any thread.
 pub struct Session {
-    _private: (),
+    core: Arc<core::Core>,
 }
 
 impl Session {
@@ -39,34 +51,40 @@ impl Session {
         page_events: mpsc::UnboundedReceiver<PageEvent>,
         roulette: RouletteFactory,
     ) -> (Session, mpsc::UnboundedReceiver<SessionEvent>) {
-        let _ = (config, page, page_events, roulette);
-        todo!()
+        let (core, events) = core::Core::start(config, page, page_events, roulette);
+        (Session { core }, events)
     }
 
     pub fn state(&self) -> RoomState {
-        todo!()
+        self.core.snapshot()
     }
 
     /// `false` if there was nothing to send or the last message was under 700 ms ago.
     pub fn send_chat(&self, text: &str, gif: Option<&str>) -> bool {
-        let _ = (text, gif);
-        todo!()
+        let _context = self.core.runtime.enter();
+        self.core.send_chat(text, gif)
     }
 
     /// "Host controls". Does nothing for a guest.
     pub fn set_admin(&self, on: bool) {
-        let _ = on;
-        todo!()
+        let _context = self.core.runtime.enter();
+        self.core.set_admin(on);
     }
 
     /// Host only: stop waiting for someone who is loading, or wait for them again.
     pub fn toggle_dont_wait(&self, who: &str) {
-        let _ = who;
-        todo!()
+        let _context = self.core.runtime.enter();
+        self.core.toggle_dont_wait(who);
     }
 
     pub fn share_rating(&self, imdb: &str, title: &str, rating: f64) {
-        let _ = (imdb, title, rating);
-        todo!()
+        let _context = self.core.runtime.enter();
+        self.core.share_rating(imdb, title, rating);
+    }
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        self.core.close();
     }
 }
