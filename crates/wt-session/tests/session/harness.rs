@@ -12,6 +12,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::Notify;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::time::Instant;
 use wt_i18n::Texts;
@@ -110,7 +111,7 @@ pub struct Seen {
 #[derive(Default)]
 struct Script {
     post_fates: VecDeque<PostFate>,
-    /// Path → status and body, for all but the room. Others are never answered.
+    /// Path → status and body, for all but the room. Others wait until there is one.
     pages: HashMap<String, (u16, String)>,
 }
 
@@ -122,6 +123,7 @@ pub struct Server {
     pub others: UnboundedReceiver<String>,
     answers: UnboundedSender<Answer>,
     script: Arc<Mutex<Script>>,
+    new_page: Arc<Notify>,
 }
 
 struct Shared {
@@ -130,6 +132,7 @@ struct Shared {
     others: UnboundedSender<String>,
     answers: tokio::sync::Mutex<UnboundedReceiver<Answer>>,
     script: Arc<Mutex<Script>>,
+    new_page: Arc<Notify>,
 }
 
 impl Server {
@@ -141,12 +144,14 @@ impl Server {
         let (others_in, others) = unbounded_channel();
         let (answers, answers_out) = unbounded_channel();
         let script = Arc::new(Mutex::new(Script::default()));
+        let new_page = Arc::new(Notify::new());
         let shared = Arc::new(Shared {
             polls: polls_in,
             posts: posts_in,
             others: others_in,
             answers: answers_out.into(),
             script: script.clone(),
+            new_page: new_page.clone(),
         });
         tokio::spawn(async move {
             while let Ok((stream, _)) = listener.accept().await {
@@ -160,6 +165,7 @@ impl Server {
             others,
             answers,
             script,
+            new_page,
         }
     }
 
@@ -193,6 +199,7 @@ impl Server {
         script
             .pages
             .insert(path.to_owned(), (status, body.to_owned()));
+        self.new_page.notify_waiters();
     }
 
     /// The next message posted to the room, as written but for [`readable`].
@@ -243,7 +250,21 @@ async fn serve(mut stream: TcpStream, shared: Arc<Shared>) {
         }
     } else {
         let _ = shared.others.send(target);
-        shared.script.lock().unwrap().pages.get(&path).cloned()
+        let page = async {
+            loop {
+                let new_page = shared.new_page.notified();
+                let page = shared.script.lock().unwrap().pages.get(&path).cloned();
+                match page {
+                    Some(page) => return page,
+                    None => new_page.await,
+                }
+            }
+        };
+        let mut gone = [0];
+        tokio::select! {
+            page = page => Some(page),
+            _ = stream.read(&mut gone) => return,
+        }
     };
     let Some((status, body)) = answer else {
         // Until the client gives up.

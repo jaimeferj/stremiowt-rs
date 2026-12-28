@@ -335,6 +335,19 @@ async fn whoever_did_not_open_the_video_is_waited_for_until_ready() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn guests_open_a_video_before_they_wait_for_it() {
+    let mut me = Someone::host_of(&["Hote", "Ana", "Zoe"]).await;
+    me.server.say(&[&buffer("Zoe", r#""on":true"#)]);
+    assert_eq!(me.shown().await, "?state");
+    me.waits_for(&["Zoe"], "").await;
+    // Already waiting, so the page's state need not be asked first.
+    let next = r##"{"type":"open","hash":"#/player/s/addon/k/2"}"##;
+    me.page_says(next);
+    assert_eq!(me.posted().await, next);
+    me.waits_for(&["Ana", "Zoe"], "").await;
+}
+
+#[tokio::test(start_paused = true)]
 async fn the_same_video_from_another_source_does_not_start_over() {
     let mut me = Someone::host_of(&["Hote", "Ana", "Zoe"]).await;
     // The first five parts tell the video: "#", player, stream, add-on, kind.

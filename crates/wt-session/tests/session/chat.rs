@@ -162,11 +162,12 @@ async fn gifs_are_searched_and_filtered() {
 async fn a_newer_search_replaces_the_one_before() {
     let mut me = Someone::new("Invite", false, true).await;
     me.join(&["Hote", "Invite"]).await;
-    // Never answered.
-    me.page_says(r#"{"type":"gif-search","q":"ch","id":1}"#);
-    now(me.server.others.recv()).await.unwrap();
+    for (q, id) in [("ch", 1), ("chat", 2)] {
+        me.page_says(&format!(r#"{{"type":"gif-search","q":"{q}","id":{id}}}"#));
+        now(me.server.others.recv()).await.unwrap();
+    }
+    // Answers both, if both still listen.
     me.server.serve_page("/gif", 200, r#"{"results":[]}"#);
-    me.page_says(r#"{"type":"gif-search","q":"chat","id":2}"#);
     assert_eq!(me.shown().await, r#"{"type":"gifs","id":2,"results":[]}"#);
     me.nothing_more().await;
 }
