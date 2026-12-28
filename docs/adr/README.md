@@ -77,6 +77,7 @@ Waiting for an answer or for a test.
 | Decision | Who decided | Built |
 | --- | --- | --- |
 | [Our script gets into Stremio's own page through one added script tag](script-in-stremio-page.md) | agent | no: being built on the branch `stremio` |
+| [Our program opens a Stremio of its own, next to any other](own-stremio-next-to-others.md) | user and agent | no: tried with the real Stremio app in a sandbox, waiting for a yes from the thread that leads the project |
 | [Voice and camera run in a browser page, directly between people, or through the host's computer](voice-and-camera.md) | user and agent | no |
 
 ## Replaced
