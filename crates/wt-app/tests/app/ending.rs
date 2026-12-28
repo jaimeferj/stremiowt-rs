@@ -16,18 +16,13 @@ async fn quits(person: Person) -> FakeStremio {
 }
 
 #[tokio::test]
-async fn while_it_asks_about_an_open_stremio() {
+async fn before_stremio_starts() {
     let ana = Person::start_with("Ana", "host", |setup| {
-        setup.stremio.change(|now| now.open = true);
+        setup.stremio.change(|now| now.slow = true);
     })
     .await;
-    let desktop = ana.desktop.clone();
-    desktop
-        .until("the question", |shown| shown.question.is_some())
-        .await;
-    let stremio = quits(ana).await;
-    assert!(stremio.now().open && stremio.now().quits == 0);
-    assert!(desktop.shown().question.is_none());
+    ana.terminal_says("Starting Stremio").await;
+    assert_eq!(quits(ana).await.now().starts, 0);
 }
 
 #[tokio::test]

@@ -11,12 +11,8 @@ pub trait Stremio: Send + Sync {
     /// Its page, the same one for as long as the program runs.
     fn page(&self) -> Arc<dyn Page>;
 
-    async fn presence(&self) -> Result<Presence, Problem>;
-
-    /// Only after the person agreed: they may be watching something.
-    async fn ask_to_quit(&self) -> Result<(), Problem>;
-
-    /// Also after it was closed. Returns before the page is there: `Attached` says that.
+    /// Also after it was closed. One that is already open is somebody's film: it is left alone, and ours opens next to
+    /// it. Returns before the page is there: `Attached` says that.
     async fn start(&self) -> Result<(), Problem>;
 
     /// Loads the page again, still with our script: nothing of a room stays in it.
@@ -24,12 +20,6 @@ pub trait Stremio: Send + Sync {
 
     /// Loads the page again without our script: a normal Stremio stays behind.
     async fn release(&self);
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Presence {
-    Closed,
-    Open,
 }
 
 /// Why Stremio cannot be used. A key of `wt-i18n`, without arguments.

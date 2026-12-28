@@ -18,5 +18,5 @@ pub use app::{App, OpenRoom, Options, Remote, Request};
 pub use command::{Command, Line, Talk};
 pub use desktop::{Answer, Desktop};
 pub use settings::Settings;
-pub use stremio::{Presence, Problem, Stremio};
+pub use stremio::{Problem, Stremio};
 pub use view::View;

@@ -37,8 +37,6 @@ struct Setup {
     stremio: FakeStremio,
     desktop: FakeDesktop,
     options: Options,
-    /// What is answered in the terminal it runs in. `None`: nobody is there.
-    says_yes: Option<bool>,
 }
 
 /// Rooms are for a local network that does not exist: see `reach`.
@@ -59,7 +57,7 @@ impl Person {
 
     async fn start_with(name: &str, first: &str, change: impl FnOnce(&mut Setup)) -> Person {
         let data = tempfile::tempdir().unwrap();
-        let (stremio, events) = FakeStremio::new(false);
+        let (stremio, events) = FakeStremio::new();
         let mut setup = Setup {
             stremio,
             desktop: FakeDesktop::new(),
@@ -77,18 +75,16 @@ impl Person {
                 reach: |invite| invite.server.replace(&ADDRESS.to_string(), "127.0.0.1"),
                 patience: Duration::from_millis(300),
             },
-            says_yes: None,
         };
         change(&mut setup);
         let Setup {
             stremio,
             desktop,
             options,
-            says_yes,
         } = setup;
         let desktop = Arc::new(desktop);
         let (home, lines) = Talk::home();
-        let terminal = read(lines, says_yes);
+        let terminal = read(lines);
         let (app, remote) = App::new(
             options,
             Arc::new(stremio.clone()),
@@ -116,7 +112,6 @@ impl Person {
             loop {
                 match lines.recv().await {
                     Some(Line::Say(text)) => printed.extend(text.lines().map(str::to_owned)),
-                    Some(Line::Ask(_, reply)) => drop(reply),
                     Some(Line::Done(result)) => break result,
                     None => panic!("no answer to {line}"),
                 }
@@ -194,19 +189,12 @@ fn command(line: &str) -> Command {
     }
 }
 
-fn read(
-    mut lines: mpsc::UnboundedReceiver<Line>,
-    says_yes: Option<bool>,
-) -> watch::Receiver<Vec<String>> {
+fn read(mut lines: mpsc::UnboundedReceiver<Line>) -> watch::Receiver<Vec<String>> {
     let (print, terminal) = watch::channel(Vec::new());
     tokio::spawn(async move {
         while let Some(line) = lines.recv().await {
             let text = match line {
                 Line::Say(text) => text,
-                Line::Ask(text, reply) => {
-                    let _ = reply.send(says_yes);
-                    text
-                }
                 Line::Done(Ok(())) => continue,
                 Line::Done(Err(text)) => format!("failed: {text}"),
             };

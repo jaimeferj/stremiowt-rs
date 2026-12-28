@@ -19,8 +19,8 @@ How it is used is in [APP.md](../APP.md).
   loop for changes. That is why the "Host controls" switch cannot say one thing in the tray and another in the panel.
 - **The room opens before friends can get in.** A new address of the tunnel can take minutes to work. The host is in the room meanwhile, and is
   told in the panel, the terminal and a notification when friends can enter. They can give up at any moment.
-- **Stremio is only restarted after a yes.** They may be watching something. The question goes to the terminal the command was typed in, or to
-  a notification with buttons. If nobody can answer, the program says so and ends without touching Stremio.
+- **A Stremio that is already open is left alone.** The person may be watching something. Ours opens next to it, and we only ever end the
+  one we started.
 - **The invite is never in the log.** Whoever has it can enter the room, and people send logs to each other. Terminal and `status` show it.
 
 ## Not built or not tested

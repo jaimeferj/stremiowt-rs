@@ -8,7 +8,7 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::timeout;
-use wt_app::{Answer, Desktop, Presence, Problem, Stremio};
+use wt_app::{Answer, Desktop, Problem, Stremio};
 use wt_ports::{Page, PageError, PageEvent};
 use wt_protocol::{Msg, Value, json};
 
@@ -36,8 +36,9 @@ pub struct Now {
     pub by_itself: bool,
     pub released: bool,
     pub starts: usize,
-    pub quits: usize,
     pub reloads: usize,
+    /// It takes its time to start, until this is false.
+    pub slow: bool,
     /// Why it does not start.
     pub problem: Option<Problem>,
     /// How often the panel opened by itself.
@@ -62,10 +63,9 @@ pub struct FakeStremio {
 }
 
 impl FakeStremio {
-    pub fn new(open: bool) -> (Self, mpsc::UnboundedReceiver<PageEvent>) {
+    pub fn new() -> (Self, mpsc::UnboundedReceiver<PageEvent>) {
         let (events, received) = mpsc::unbounded_channel();
         let now = Now {
-            open,
             by_itself: true,
             ..Now::default()
         };
@@ -143,22 +143,8 @@ impl Stremio for FakeStremio {
         Arc::new(self.clone())
     }
 
-    async fn presence(&self) -> Result<Presence, Problem> {
-        Ok(match self.now().open {
-            true => Presence::Open,
-            false => Presence::Closed,
-        })
-    }
-
-    async fn ask_to_quit(&self) -> Result<(), Problem> {
-        self.change(|now| {
-            now.open = false;
-            now.quits += 1;
-        });
-        Ok(())
-    }
-
     async fn start(&self) -> Result<(), Problem> {
+        self.until("no more waiting", |now| !now.slow).await;
         if let Some(problem) = self.now().problem {
             return Err(problem);
         }

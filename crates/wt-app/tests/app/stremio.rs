@@ -13,72 +13,9 @@ async fn it_is_started_and_the_panel_opens_once() {
     ana.is_at_the_start().await;
     ana.types("status").await.unwrap();
     let now = ana.stremio.now();
-    assert_eq!((now.starts, now.quits, now.panel_opened), (1, 0, 1));
+    assert_eq!((now.starts, now.panel_opened), (1, 1));
     let printed = ana.types("").await.unwrap();
     assert_eq!(printed, ["Stremio is already open, with Watch Together."]);
-}
-
-#[tokio::test]
-async fn an_open_one_is_only_restarted_after_a_yes() {
-    // In the terminal.
-    let ana = Person::start_with("Ana", "", |setup| {
-        setup.stremio.change(|now| now.open = true);
-        setup.says_yes = Some(true);
-    })
-    .await;
-    ana.is_at_the_start().await;
-    ana.terminal_says("Restart it now?").await;
-    let now = ana.stremio.now();
-    assert_eq!((now.starts, now.quits), (1, 1));
-    assert!(ana.desktop.shown().notifications.is_empty());
-
-    let ana = Person::start_with("Ana", "host", |setup| {
-        setup.stremio.change(|now| now.open = true);
-        setup.says_yes = Some(false);
-    })
-    .await;
-    let stremio = ana.stremio.clone();
-    assert_eq!(ana.ends().await.unwrap_err(), "Stremio was not restarted.");
-    let now = stremio.now();
-    assert!(now.open && now.starts == 0 && now.quits == 0);
-
-    // On the desktop, when nobody sits at a terminal.
-    for (answer, yes) in [
-        (Answer::Button(0), true),
-        (Answer::Button(1), false),
-        (Answer::Dismissed, false),
-    ] {
-        let ana = Person::start_with("Ana", "", |setup| {
-            setup.stremio.change(|now| now.open = true);
-        })
-        .await;
-        let shown = ana
-            .desktop
-            .until("the question", |shown| shown.question.is_some())
-            .await;
-        let (_, buttons) = shown.question.unwrap();
-        assert_eq!(buttons, ["Restart Stremio", "Cancel"]);
-        assert_eq!(ana.stremio.now().quits, 0);
-        ana.desktop.answer(answer).await;
-        if yes {
-            ana.is_at_the_start().await;
-        } else {
-            let stremio = ana.stremio.clone();
-            assert!(ana.ends().await.is_err());
-            assert!(stremio.now().open);
-        }
-    }
-
-    // Nowhere.
-    let ana = Person::start_with("Ana", "", |setup| {
-        setup.stremio.change(|now| now.open = true);
-        setup.desktop.has_notifications = false;
-    })
-    .await;
-    assert_eq!(
-        ana.ends().await.unwrap_err(),
-        "Stremio is already open: close it, then try again."
-    );
 }
 
 #[tokio::test]
@@ -86,7 +23,7 @@ async fn a_room_asked_for_before_it_is_there() {
     let ana = Person::start("Ana", "host").await;
     let invite = ana.invite().await;
     let bea = Person::start_with("Bea", "", |setup| {
-        setup.stremio.change(|now| now.open = true);
+        setup.stremio.change(|now| now.slow = true);
     })
     .await;
     let status = bea.types("status").await.unwrap();
@@ -103,7 +40,11 @@ async fn a_room_asked_for_before_it_is_there() {
     });
     assert_eq!(first.unwrap_err(), "Opening the room was cancelled.");
 
-    let (joined, ()) = tokio::join!(bea.types(&join), bea.desktop.answer(Answer::Button(0)));
+    let (joined, ()) = tokio::join!(bea.types(&join), async {
+        // Behind the other one, so the room is asked for by then.
+        assert!(bea.types("host").await.is_err());
+        bea.stremio.change(|now| now.slow = false);
+    });
     joined.unwrap();
     bea.is_with(2).await;
 }

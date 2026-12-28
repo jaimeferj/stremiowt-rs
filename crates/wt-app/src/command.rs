@@ -1,6 +1,6 @@
 //! What the program can be asked to do, wherever it comes from, and the way back for the answer.
 
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::mpsc;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Command {
@@ -114,11 +114,9 @@ impl Command {
 }
 
 /// One step of the answer to a command.
-#[derive(Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Line {
     Say(String),
-    /// A yes or no. `None` if nobody is there to give one.
-    Ask(String, oneshot::Sender<Option<bool>>),
     Done(Result<(), String>),
 }
 
@@ -170,12 +168,6 @@ impl Talk {
 
     pub fn say(&self, text: impl Into<String>) {
         self.send(Line::Say(text.into()));
-    }
-
-    pub async fn ask(&self, question: &str) -> Option<bool> {
-        let (reply, answer) = oneshot::channel();
-        self.send(Line::Ask(question.to_owned(), reply));
-        answer.await.ok().flatten()
     }
 
     /// The last thing it hears.

@@ -23,7 +23,7 @@ use crate::command::{Command, Talk};
 use crate::desktop::{Answer, Desktop};
 use crate::page::{Offers, RoomPage, keep_panel};
 use crate::settings::Settings;
-use crate::stremio::{Presence, Stremio};
+use crate::stremio::Stremio;
 use crate::view::{self, Friends, Hosted, Place, Start, StremioIs, View};
 
 /// Opens a room and says what it is busy with. [`wt_invite::host_early`], except in tests.
@@ -125,7 +125,7 @@ enum RoomNews {
 /// How far Stremio is.
 #[derive(Clone, Copy, PartialEq)]
 enum Link {
-    /// Being looked for, or closed so that it can be started with our script.
+    /// Being started.
     Preparing,
     /// Started, and its page is not there yet.
     Started,
@@ -344,7 +344,7 @@ impl App {
             next.talk.done(Err(self.t(GAVE_UP)));
         }
         if let Some(opener) = self.opener.take().filter(|talk| !talk.is_home()) {
-            opener.done(Err(self.t("Stremio n'a pas été relancé.")));
+            opener.done(Err(self.t("stremiowt-rs s'est arrêté.")));
         }
         self.visit += 1;
         match std::mem::replace(&mut self.at, At::Start(Start::default())) {
@@ -447,13 +447,14 @@ impl App {
     fn launch(&mut self, opener: Talk) {
         self.offer = None;
         self.link = Link::Preparing;
-        self.opener = Some(opener.clone());
-        let (stremio, desktop) = (self.stremio.clone(), self.desktop.clone());
-        let (texts, news) = (self.options.texts.clone(), self.news_in.clone());
+        opener.say(self.t(view::STARTING));
+        self.opener = Some(opener);
+        let (stremio, news) = (self.stremio.clone(), self.news_in.clone());
+        let texts = self.options.texts.clone();
         self.launch = Some(Job::spawn(async move {
-            let result = launch(&*stremio, &*desktop, &texts, &opener).await;
+            let result = stremio.start().await;
             let started = result.is_ok();
-            let _ = news.send(News::Launched(result));
+            let _ = news.send(News::Launched(result.map_err(|why| texts.t(why.0))));
             if started {
                 sleep(ATTACHES_WITHIN).await;
                 let _ = news.send(News::Silent);
@@ -1127,41 +1128,4 @@ fn name(options: &Options) -> String {
         Some(name) => name.to_owned(),
         None => options.texts.t(DEFAULT_NAME),
     }
-}
-
-/// Starts Stremio with our script in it. If it is already open, only after the person said yes.
-async fn launch(
-    stremio: &dyn Stremio,
-    desktop: &dyn Desktop,
-    texts: &Texts,
-    opener: &Talk,
-) -> Result<(), String> {
-    let explain = |problem: crate::Problem| texts.t(problem.0);
-    if stremio.presence().await.map_err(explain)? == Presence::Open {
-        let question = texts.t(
-            "Stremio est déjà ouvert. Il faut le relancer pour Watch Together, et ce que tu regardes s'arrêtera. Le relancer maintenant ?",
-        );
-        let yes = match opener.ask(&question).await {
-            Some(yes) => yes,
-            None => {
-                let buttons = [texts.t(REOPEN), texts.t("Annuler")];
-                match desktop.ask(&question, &[&buttons[0], &buttons[1]]).await {
-                    Answer::Button(which) => which == 0,
-                    Answer::Dismissed => false,
-                    Answer::Nobody => {
-                        return Err(texts.t("Stremio est déjà ouvert : ferme-le, puis réessaie."));
-                    }
-                }
-            }
-        };
-        if !yes {
-            return Err(texts.t("Stremio n'a pas été relancé."));
-        }
-        // They may have closed it themselves meanwhile.
-        if stremio.presence().await.map_err(explain)? == Presence::Open {
-            stremio.ask_to_quit().await.map_err(explain)?;
-        }
-    }
-    opener.say(texts.t(view::STARTING));
-    stremio.start().await.map_err(explain)
 }
