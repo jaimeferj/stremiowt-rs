@@ -1239,6 +1239,20 @@
     return a;
   };
   const send = (action, extra) => toNode(Object.assign({ type: 'panel', action }, extra || {}));
+  // stremiowt-rs: the program has no window, so it cannot fill the clipboard on every desktop. The page can, during a click.
+  // `done` tells the program whether it still has to.
+  async function copy(text) {
+    try { await navigator.clipboard.writeText(text); return true; } catch (e) {}
+    const area = make('textarea');
+    area.id = 'wt-copy';
+    area.value = text;
+    document.body.append(area);
+    area.select();
+    let done = false;
+    try { done = document.execCommand('copy'); } catch (e) {}
+    area.remove();
+    return done;
+  }
 
   function ensureFab() {
     ensureStyle();
@@ -1353,18 +1367,22 @@
     const head = make('div', 'wt-head');
     const logo = make('div', 'wt-logo'); logo.innerHTML = icon('users', 18);
     const title = make('div', 'wt-title', 'Watch Together');
-    title.append(make('span', 'wt-sub', s.mode === 'room' ? T('Participants') + ' · ' + (s.members || []).length : 'StremioWT'));
+    title.append(make('span', 'wt-sub', s.mode === 'room' ? T('Participants') + ' · ' + (s.members || []).length : 'stremiowt-rs')); // stremiowt-rs: our name
     const app = make('button', 'wt-ib'); app.innerHTML = icon('external', 17); app.title = 'StremioWT';
     app.onclick = e => { e.stopPropagation(); send('window'); };
     const close = make('button', 'wt-ib'); close.innerHTML = icon('x', 18);
     close.onclick = e => { e.stopPropagation(); panelOpen = false; renderPanel(); };
-    head.append(logo, title, app, close);
+    head.append(logo, title);
+    if (s.window) head.append(app); // stremiowt-rs: only for a program that has a window
+    head.append(close);
     panelEl.append(head);
 
     if (s.mode === 'room') {
       const st = make('div', 'wt-status' + (s.connected ? '' : ' wait'));
       st.append(make('span', 'wt-dot'), make('span', null, T(!s.connected ? 'Salon {0} · connexion…' : s.host ? 'Salon {0} · tu héberges' : 'Salon {0} · connecté', s.room)));
       panelEl.append(st);
+      // stremiowt-rs: what the host has to know about the room, such as « friends cannot get in yet ».
+      if (s.notice) { const n = make('div', 'wt-msg'); n.append(make('span', null, s.notice)); panelEl.append(n); }
       // Roulette : un film tiré au sort selon les goûts de tout le salon (historique Stremio de chacun).
       const rou = section('shuffle', T('Roulette : un film pour le salon'));
       const big = make('button', 'wt-rbig');
@@ -1381,9 +1399,10 @@
         const inv = section('link', T('Inviter des amis'));
         // Code court (« K7MQ2X9F ») : assez court pour être lu à voix haute ou recopié.
         if (/^[0-9A-Z]{8}$/.test(s.code)) inv.append(make('div', 'wt-code', s.code));
-        inv.append(button('link', T("Copier le lien d'invitation"), 'primary', b => { send('copy-link'); flash(b, T('Lien copié ✓').replace(' ✓', '')); }));
-        inv.append(button('copy', T('Copier le code'), '', b => { send('copy-code'); flash(b, T('Code copié ✓').replace(' ✓', '')); }));
-        inv.append(make('div', 'wt-hint', T("Le lien fait aussi télécharger StremioWT aux amis qui ne l'ont pas.")));
+        // stremiowt-rs: the page copies by itself, and there is a link only if the user has a page for invitations.
+        if (s.link) inv.append(button('link', T("Copier le lien d'invitation"), 'primary', async b => { flash(b, T('Lien copié ✓').replace(' ✓', '')); send('copy-link', { done: await copy(s.link) }); }));
+        inv.append(button('copy', T('Copier le code'), s.link ? '' : 'primary', async b => { flash(b, T('Code copié ✓').replace(' ✓', '')); send('copy-code', { done: await copy(s.code) }); }));
+        if (s.link) inv.append(make('div', 'wt-hint', T("Le lien fait aussi télécharger StremioWT aux amis qui ne l'ont pas.")));
         panelEl.append(inv);
       }
       const who = section('users', T('Participants'));
@@ -1396,9 +1415,9 @@
       });
       panelEl.append(who);
       const adm = section(null, null);
-      // adminLocked : édition Linux/Mac (bêta), où l'hôte garde toujours la main ; l'appli fournit alors son explication.
-      adm.append(toggle('crown', T('Hébergeur admin'), s.admin, s.host && !s.adminLocked, on => send('admin', { on })));
-      adm.append(make('div', 'wt-hint', s.adminHint ? s.adminHint : s.host
+      // stremiowt-rs: no `adminLocked`. The original's Linux version forces this on, here it is the host's choice (docs/STREMIO.md).
+      adm.append(toggle('crown', T('Hébergeur admin'), s.admin, s.host, on => send('admin', { on })));
+      adm.append(make('div', 'wt-hint', s.host
         ? (s.admin ? T('Activé : toi seul peux mettre pause, avancer ou changer d\'épisode. Les autres suivent.') : T('Désactivé : tout le monde peut mettre pause, avancer ou changer d\'épisode.'))
         : (s.admin ? T("Activé par l'hôte : seul l'hôte contrôle la lecture.") : T('Désactivé : tout le monde peut mettre pause, avancer ou changer d\'épisode.'))));
       panelEl.append(adm);
