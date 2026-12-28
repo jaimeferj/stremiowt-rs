@@ -1,11 +1,11 @@
 # Our script gets into Stremio's own page through one added script tag
 
-- **Status:** proposed
+- **Status:** accepted
 - **Date:** 2026-12-28
 - **Decided by:** agent
 - **Built:** no: being built on the branch `stremio`
 
-Proposed because it has a known problem, and [issue 8](https://github.com/jaimeferj/stremiowt-rs/issues/8) is comparing ways to solve it. This page is about Linux.
+This page is about Linux. It was only proposed until there was [a way to open Stremio next to another one](own-stremio-next-to-others.md): without it, the script does not arrive when something else has Stremio's port.
 
 The user asked for "an easy connection with the Linux app, instead of relying on Chromium" ([quote](rust-version.md)). How to make it is the agent's choice.
 
@@ -14,11 +14,7 @@ The user asked for "an easy connection with the Linux app, instead of relying on
 - **Start the normal Stremio app with two additions**: a mark in the address of its page, and a few lines inside the app's own local server, which add our script tag to that page only.
 - **It is the usual page with the usual address**, so the login and the settings are the usual ones.
 - **Nothing is installed in Stremio or written to its profile.** Started from its own icon, it is untouched.
-- **Stremio has to be restarted for this.** If it is open, the program says so and waits for a yes. It closes it through Stremio's own "quit", never by killing it.
-
-## The known problem
-
-The app's local server uses port 11470. If the original's streaming service already has that port, the app takes the next one and our script is not in the page. So far our program notices and refuses to start.
+- **An open Stremio is left alone.** Ours [opens next to it](own-stremio-next-to-others.md). The first plan was to ask the person to restart it.
 
 ## Set aside
 
