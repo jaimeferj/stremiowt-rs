@@ -25,6 +25,7 @@ use wt_protocol::{Msg, PROTOCOL_VERSION, Value, json, page, room};
 
 use crate::SessionConfig;
 use crate::health::Torrent;
+use crate::subtitles::Shared;
 use crate::waiting::{WaitTurn, Waiting};
 
 /// The relay answers after 25 s at the latest.
@@ -62,6 +63,7 @@ pub(crate) struct State {
     pub slow_shown: HashMap<String, Instant>,
     pub torrent: Torrent,
     pub waiting: Waiting,
+    pub subtitle: Option<Shared>,
 }
 
 struct Post {
@@ -298,6 +300,7 @@ impl Core {
                     }
                     PageEvent::Attached => {
                         self.push_status();
+                        self.remind_page_of_subtitle();
                         self.stremio_back();
                     }
                     PageEvent::Detached { closed } => {

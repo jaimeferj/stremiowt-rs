@@ -288,3 +288,85 @@ pub fn roulette_list(films: &[ListFilm], max: i32, note: Option<&str>) -> Msg {
     }
     msg
 }
+
+// ---- A subtitle for everyone, `docs/SUBTITLES.md`. Ours: the original drops these. ----
+
+/// The subtitle one person chose for everyone. Its address is never in here: it may hold the key of an account.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Subtitle {
+    pub id: String,
+    /// Of two, the higher one counts, and then the higher `id`.
+    pub seq: i64,
+    pub by: String,
+    /// The film or episode, as the page names it.
+    pub video: String,
+    /// Of the film, in milliseconds.
+    pub length: f64,
+    pub name: String,
+    pub lang: String,
+    pub source: SubtitleSource,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum SubtitleSource {
+    /// Short hashes to look for it in a list, and the full one of its text to be sure. A file from the disk is in
+    /// no list.
+    Text {
+        url_hash: Option<String>,
+        item_hash: Option<String>,
+        text_hash: String,
+    },
+    /// Inside the video: track `at` of `of`.
+    Track { at: i32, of: i32 },
+}
+
+/// `to` names the newcomer it is said again for.
+pub fn subtitle(subtitle: &Subtitle, to: Option<&str>) -> Msg {
+    let msg = Msg::typed("rs-subtitle")
+        .with("id", subtitle.id.as_str())
+        .with("seq", subtitle.seq)
+        .with("by", subtitle.by.as_str())
+        .with("to", to)
+        .with("video", subtitle.video.as_str())
+        .with("length", subtitle.length)
+        .with("name", subtitle.name.as_str())
+        .with("lang", subtitle.lang.as_str());
+    match &subtitle.source {
+        SubtitleSource::Text {
+            url_hash,
+            item_hash,
+            text_hash,
+        } => msg
+            .with("kind", "text")
+            .with("urlHash", url_hash.as_deref())
+            .with("itemHash", item_hash.as_deref())
+            .with("textHash", text_hash.as_str()),
+        SubtitleSource::Track { at, of } => {
+            msg.with("kind", "track").with("at", *at).with("of", *of)
+        }
+    }
+}
+
+/// Asks `to` for the text, from piece `next` on.
+pub fn subtitle_get(id: &str, to: &str, next: i32) -> Msg {
+    Msg::typed("rs-subtitle-get")
+        .with("id", id)
+        .with("to", to)
+        .with("next", next)
+}
+
+pub fn subtitle_part(id: &str, n: i32, of: i32, data: &str) -> Msg {
+    Msg::typed("rs-subtitle-part")
+        .with("id", id)
+        .with("n", n)
+        .with("of", of)
+        .with("data", data)
+}
+
+/// `how` is `heard` at once, then `list`, `file`, `inside` or `no`, and only then there is a `why`.
+pub fn subtitle_got(id: &str, how: &str, why: Option<&str>) -> Msg {
+    Msg::typed("rs-subtitle-got")
+        .with("id", id)
+        .with("how", how)
+        .with("why", why)
+}
