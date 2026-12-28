@@ -27,6 +27,7 @@ icu_collator = { version = "2", features = ["compiled_data"] }
 jiff = "0.2"
 miniz_oxide = "0.9"
 nix = { version = "0.32", features = ["net"] }
+proc-macro2 = { version = "1", features = ["span-locations"] }
 rand = "0.9"
 regex = "1"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "http2", "charset"] }

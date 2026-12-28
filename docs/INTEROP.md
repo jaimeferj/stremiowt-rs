@@ -19,6 +19,7 @@ interop/relay.sh               # both relays side by side, 2 min; --record → c
 
    Inside, only `127.0.0.1` exists and it is empty, so any port is free, 9333 included. Prove it first: in the sandbox,
    `ip -brief addr` lists `lo` alone. A test must refuse to start when it sees another interface.
+   `interop/dotnet/Sealed.cs` does that for every C# program, and `wt-privacy` checks the scripts.
 2. **No traffic to the original author's servers.** Set `Program.Config["telemetry"] = false` before anything else in any
    C# program, and give it its own `XDG_DATA_HOME`. The sandbox stops what is left.
 3. The original's `Session` needs Stremio. It gets a **fake page**: a small DevTools server on 127.0.0.1:9333, inside the
