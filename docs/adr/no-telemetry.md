@@ -23,6 +23,9 @@ And later, about the error reports of `cloudflared`:
 - **Tests watch over it.** They read the code, and run a host and a guest without a network to record whom they try to reach.
 - **The original's code only runs without a network** in our tests, because it reports by default.
 
+- **Every room we compare with the original is recorded too**, with our program only. It takes three minutes, so it has its
+  own command: `cargo test -p wt-privacy --test rooms -- --ignored`.
+
 ## What it does not cover
 
 - `cloudflared`, Cloudflare's tunnel program, sends its own error reports to Cloudflare through `sentry.io` when it fails.
