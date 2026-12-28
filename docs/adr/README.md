@@ -12,7 +12,8 @@ What this project has decided, one line each. The page behind a line says what, 
 
 Questions that only the user can answer.
 
-None yet.
+- Which meeting server: iroh's public ones (free, no promises), our own (a small server to look after), iroh's paid ones (from $19 a month) or none (direct only if the host's router opens a port)? The agent would take the public ones, since the tunnel is still there when they fail. ([page](meeting-server.md))
+- May the app ask the host's router to open a port? It makes direct connections possible without a meeting server, on routers that allow it. The agent would leave it off. ([page](meeting-server.md))
 
 ## What holds today
 
@@ -22,12 +23,19 @@ None yet.
 | --- | --- | --- |
 | [Every feature has a decision record, and one index says what holds today](decision-records.md) | user and agent | partly: the earlier decisions are still being written down |
 
+### Connecting
+
+| Decision | Who decided | Built |
+| --- | --- | --- |
+| [Our apps connect directly when they can, and through the tunnel when they can't](direct-connections.md) | user and agent | no |
+
 ## Proposed
 
 Waiting for an answer or for a test.
 
 | Decision | Who decided | Built |
 | --- | --- | --- |
+| [No meeting server is on until the user chooses one](meeting-server.md) | agent | no |
 
 ## Replaced
 

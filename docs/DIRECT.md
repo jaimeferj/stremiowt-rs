@@ -92,7 +92,7 @@ iroh's public ones costs us little. **Until the user decides, none is on.**
 
 ## Design
 
-*Decided by an agent, except the goal, which is the user's: direct first, else as the original.*
+Who decided what: [direct connections](adr/direct-connections.md), [meeting server](adr/meeting-server.md).
 
 A new crate, `wt-direct`. It owns the connection and knows nothing about messages: it makes streams of bytes (`wt_ports::BoxStream`), and the fast protocol (#4)
 speaks over them.
@@ -124,8 +124,8 @@ less and less often up to every 5 min, and starts over once a stream has lasted 
 | `m` | the meeting server's address, if there is one |
 | `a` | the host's addresses, `["203.0.113.7:50000"]`, only without a meeting server |
 
-With a meeting server the addresses are left out: they would show the host's IP address to anyone who sees the invite, and they go out of date. Short codes can't carry the
-field, so those guests use the tunnel.
+With a meeting server the addresses are left out: they would show the host's IP address to anyone who sees the invite, and they go out of date. The server for short codes
+keeps only `s` and `r`, so those guests use the tunnel.
 
 **An invite must not point the app at any other machine.** Today it can only name a Cloudflare tunnel or a home network. So:
 
@@ -148,6 +148,9 @@ the host is told so. When only the new address is slow to work, the invite is co
 | `openPort` | `true`: ask the home router to open a port |
 
 The app says that a direct connection shows host and guest each other's IP address, next to "always use the tunnel".
+
+**Whom the app contacts.** The meeting server that the user chooses goes in `SERVICES` (`wt-privacy`) and in the README, like every other outside
+service. The README also gets a line for the direct connection itself. With no meeting server set, `wt-privacy/tests/network.rs` has to see that `wt-direct` contacts nobody.
 
 ### Later
 
