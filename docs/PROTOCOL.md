@@ -236,8 +236,8 @@ security check, not a convenience.
 
 A short code is 8 characters of `0123456789ABCDEFGHJKMNPQRSTVWXYZ`, with at least one digit and one letter; `O` is read as `0`, `I`
 and `L` as `1`. A server keeps them: `POST /room` with `{"code","s","r"}` answers `{"ok":true}`, or 409 when the code is taken;
-`GET /room/{code}` answers `{"s","r"}`, or 404. The only such server belongs to the original author, so stremiowt-rs uses
-none unless the user sets one.
+`GET /room/{code}` answers `{"s","r"}`, or 404. The only such server belongs to the original author, and stremiowt-rs
+[never uses it](adr/short-codes-and-gifs-off.md).
 
 ## 9. Not ported
 
