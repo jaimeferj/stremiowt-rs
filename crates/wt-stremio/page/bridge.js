@@ -27,8 +27,25 @@
     say(answer);
   }
 
-  // Without the mark in the address Stremio's server gives its page as it is. The part after # stays: same place in Stremio.
-  const leave = () => location.replace(location.pathname + location.hash);
+  const playing = () => location.hash.startsWith('#/player/');
+  const wait = ms => new Promise(done => setTimeout(done, ms));
+
+  // The part after # stays, so Stremio opens the film again, but not if its player still had the old one when the page went: the
+  // new page waits for the player's first answers, and those get lost. So it is stopped first. Pausing makes Stremio write down
+  // where the film was.
+  async function stopped() {
+    if (!playing()) return;
+    window.__wt.quiet(); // none of this is for the room
+    const app = window.chrome.webview, tell = (...args) => app.postMessage(JSON.stringify({ id: 1, type: 6, args }));
+    tell('mpv-set-prop', ['pause', true]);
+    await wait(300);
+    const ended = new Promise(done => app.addEventListener('message', e => String(e.data).includes('"mpv-event-ended"') && done()));
+    tell('mpv-command', ['stop']);
+    await Promise.race([ended, wait(700)]); // no answer if the film had not been loaded yet
+  }
+  const reload = () => stopped().finally(() => location.reload());
+  // Without the mark in the address Stremio's server gives its page as it is.
+  const leave = () => stopped().finally(() => location.replace(location.pathname + location.hash));
 
   function connect() {
     socket = new WebSocket(address);
@@ -40,11 +57,23 @@
     socket.onmessage = ({ data }) => {
       const [, order, number, js] = /^(\w+)(?: (\d+) ([^]*))?$/.exec(data) || [];
       if (order === 'eval') evaluate(number, js);
-      else if (order === 'reload') location.reload();
+      else if (order === 'reload') reload();
       else if (order === 'leave') leave();
     };
-    // The program is gone, unless it is back within moments: then Stremio has to be itself again.
-    socket.onclose = () => (++tries < 4 ? setTimeout(connect, 500) : leave());
+    socket.onclose = () => (++tries < 6 ? setTimeout(connect, 500) : alone());
+  }
+
+  // The program ended without a goodbye, and maybe in the middle of a film. The film goes on without us; the page is reloaded once
+  // no film is open. Not at the first sight of that: Stremio is still writing down where the film stopped.
+  function alone() {
+    socket = before = null;
+    if (window.__wt) window.__wt.quiet();
+    let free = false;
+    setInterval(() => {
+      const was = free;
+      free = !playing();
+      if (was && free) leave();
+    }, 2000);
   }
   // Not earlier: once connected, the program shows things in the page, and that needs a <body>.
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', connect);

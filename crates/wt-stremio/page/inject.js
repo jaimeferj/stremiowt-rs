@@ -29,6 +29,8 @@
   const BUFFER_REPORT_MS = 800;
   let bufSince = 0, bufReported = false, bufReportedAt = 0, bufStall = false;
   let waiting = false;
+  let held = false; // stremiowt-rs: the film stands still because we paused it for someone, see `W.quiet`
+  let gone = false; // stremiowt-rs: the program is gone, see `W.quiet`
   // Coupure en pleine lecture alors que les autres nous attendent : on reste en pause le temps de faire une réserve
   // de vidéo d'avance, qui grandit si les coupures se répètent (connexion plus lente que la vidéo). Sans réserve,
   // on repartait avec une seconde d'avance et on recoupait aussitôt : tout le salon s'arrêtait toutes les 2 secondes.
@@ -69,7 +71,7 @@
   // référence à postMessage, nos espions ne verraient rien. Le programme recharge alors la page.
   W.needsReload = V5 && !WEB && document.readyState !== 'loading';
   const now = () => Date.now();
-  const toNode = m => { try { window.__wtSend(JSON.stringify(m)); } catch (e) {} };
+  const toNode = m => { if (gone) return; try { window.__wtSend(JSON.stringify(m)); } catch (e) {} };
   const debug = text => toNode({ type: 'debug', text: String(text).slice(0, 500) });
   // "#/player/series/tt0121955/tt0121955:18:1/<source>" → "#/player/series/tt0121955/tt0121955:18:1" :
   // on compare l'épisode, pas la source (le lien complet peut différer d'un PC à l'autre).
@@ -134,7 +136,7 @@
   };
 
   function onOut(m) {
-    if (!m || m.type !== 6 || !Array.isArray(m.args)) return;
+    if (gone || !m || m.type !== 6 || !Array.isArray(m.args)) return;
     const ev = m.args[0], args = m.args[1] || [];
     if (ev === 'mpv-command' && args[0] === 'loadfile') {
       const h = location.hash;
@@ -144,7 +146,7 @@
       // Stremio Web relance parfois le chargement du même épisode (autre format, nouvel essai) : rien de nouveau
       // à partager, et un lien vide ne veut pas dire « source privée ».
       if (WEB && loadedKey === videoKey(h) && inPlayer()) { debug('nouvel essai de lecture de ' + videoKey(h) + ' (non partagé)'); loading = true; readyAt = 0; return; }
-      loading = true; readyAt = 0;
+      loading = true; readyAt = 0; held = false;
       loadedKey = videoKey(h);
       privateSource = !!args[1] && !isLocalUrl(args[1]) && !(WEB && /^blob:/.test(args[1] || ''));
       reportTorrent(args[1]);
@@ -160,6 +162,7 @@
     if (ev !== 'mpv-set-prop' || applying || loading || !inPlayer()) return;
     if (args[0] !== 'pause' && args[0] !== 'time-pos') return;
     if (adminLock) return blocked();
+    if (args[0] === 'pause') held = false;
     const d = device();
     if (args[0] === 'pause') toNode(Object.assign({ type: args[1] ? 'pause' : 'play', time: (d && d.time) || 0 }, ids()));
     else toNode(Object.assign({ type: 'seek', time: args[1] * 1000, paused: !!(d && d.paused) }, ids()));
@@ -288,6 +291,7 @@
       return;
     }
     applying = true;
+    held = false;
     try {
       if (typeof target === 'number' && Math.abs((d.time || 0) - target) > eps) d.time = Math.max(0, Math.min(target, d.length - 1000));
       if (!!d.paused !== paused) d.paused = paused;
@@ -332,7 +336,7 @@
     const d = device();
     if (!inPlayer() || !isReady(d) || d.paused) return;
     applying = true;
-    try { d.paused = true; } finally { applying = false; }
+    try { d.paused = true; held = true; } finally { applying = false; }
   }
 
   const ALLOWED_GIF = /^https:\/\/(media\d?\.giphy\.com|i\.giphy\.com|media\.tenor\.com|c\.tenor\.com)\/[^\s"'<>]+$/i;
@@ -476,6 +480,21 @@
       openChatInput();
     }
   }, true));
+
+  // stremiowt-rs: the program ended without a goodbye. Its film goes on, so the page cannot be reloaded yet (bridge.js does it once
+  // no film is open). Until then nothing of ours may be seen, hold the film or act on it.
+  W.quiet = () => {
+    const resume = held && inPlayer() && isReady(device());
+    gone = true;
+    adminLock = waiting = waitedFor = W.inRoom = panelOpen = false;
+    fill = pending = remoteOpenKey = panelState = null;
+    clearTimeout(resyncTimer);
+    rouletteClose();
+    closeChatInput();
+    const style = make('style', null, '[id^="wt-"] { display: none !important; }');
+    document.head.append(style);
+    if (resume) device().paused = false;
+  };
 
   W.onNode = msg => {
     if (msg.type === 'status') { W.inRoom = true; return setStatus(msg); }
@@ -733,6 +752,7 @@
   }
 
   setInterval(() => {
+    if (gone) return;
     if (WEB) html5.poll();
     hook();
     hookPlayer();

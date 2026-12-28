@@ -38,7 +38,7 @@ struct Open {
     server: JoinHandle<()>,
 }
 
-/// Closes the connection too. The page then leaves by itself, see `bridge.js`.
+/// Closes the connection too. What the page does then is in `bridge.js`.
 impl Drop for Open {
     fn drop(&mut self) {
         self.server.abort();
@@ -68,13 +68,18 @@ impl Link {
 
     /// Loads Stremio's page again, with our script: for leaving a room. Nothing of the room stays in the page.
     /// `Detached { closed: false }` and `Attached` follow. Does nothing while no page is attached.
+    ///
+    /// If a film is open, it is stopped first, so `Detached` comes about half a second later. Stremio then opens it again by
+    /// itself, about where it was, and the page says so with an `open`.
     pub fn reload(&self) {
         self.0.shared.order("reload".to_owned());
     }
 
     /// Loads Stremio's page again without our script, and never gives the script out again: for leaving the program.
-    /// Returns when the page is gone, or after two seconds. If the program ends without this, the page finds out
-    /// and does the same by itself.
+    /// Returns when the page is gone, or after two seconds. A film that is open is opened again, as with `reload`.
+    ///
+    /// If the program ends without this, a film is not disturbed: within a few seconds our script hides and stops
+    /// acting, and the page loads itself again once no film is open.
     pub async fn release(&self) {
         let shared = &self.0.shared;
         shared.page().released = true;
