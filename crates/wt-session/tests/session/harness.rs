@@ -15,6 +15,8 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Notify;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::time::Instant;
+use wt_fast::frames::{Answer as Greeting, FromGuest, GuestReader, GuestWriter, Hello, relay_side};
+use wt_fast::websocket::{WebSocket, derive_accept_key};
 use wt_i18n::Texts;
 use wt_ports::*;
 use wt_protocol::{Msg, Value, json};
@@ -91,7 +93,8 @@ pub fn secs(s: f64) -> Duration {
 // ---- The server ----
 
 enum Answer {
-    Reply(u16, String),
+    /// Our header first, if any.
+    Reply(String, u16, String),
     HangUp,
 }
 
@@ -105,6 +108,8 @@ pub enum PostFate {
 pub struct Seen {
     pub target: String,
     pub content_type: String,
+    /// Our header.
+    pub note: String,
     pub body: String,
 }
 
@@ -113,11 +118,17 @@ struct Script {
     post_fates: VecDeque<PostFate>,
     /// Path → status and body, for all but the room. Others wait until there is one.
     pages: HashMap<String, (u16, String)>,
+    /// Whether it opens WebSockets.
+    sockets: bool,
 }
 
 pub struct Server {
     pub url: String,
     pub polls: UnboundedReceiver<String>,
+    /// Our header on each of these.
+    pub notes: UnboundedReceiver<String>,
+    /// Those that were opened.
+    pub streams: UnboundedReceiver<BoxStream>,
     pub posts: UnboundedReceiver<Seen>,
     /// Everything that is not about the room.
     pub others: UnboundedReceiver<String>,
@@ -128,6 +139,8 @@ pub struct Server {
 
 struct Shared {
     polls: UnboundedSender<String>,
+    notes: UnboundedSender<String>,
+    streams: UnboundedSender<BoxStream>,
     posts: UnboundedSender<Seen>,
     others: UnboundedSender<String>,
     answers: tokio::sync::Mutex<UnboundedReceiver<Answer>>,
@@ -140,6 +153,8 @@ impl Server {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         let (polls_in, polls) = unbounded_channel();
+        let (notes_in, notes) = unbounded_channel();
+        let (streams_in, streams) = unbounded_channel();
         let (posts_in, posts) = unbounded_channel();
         let (others_in, others) = unbounded_channel();
         let (answers, answers_out) = unbounded_channel();
@@ -147,6 +162,8 @@ impl Server {
         let new_page = Arc::new(Notify::new());
         let shared = Arc::new(Shared {
             polls: polls_in,
+            notes: notes_in,
+            streams: streams_in,
             posts: posts_in,
             others: others_in,
             answers: answers_out.into(),
@@ -161,6 +178,8 @@ impl Server {
         Server {
             url,
             polls,
+            notes,
+            streams,
             posts,
             others,
             answers,
@@ -175,7 +194,17 @@ impl Server {
     }
 
     pub fn reply(&self, status: u16, body: &str) {
-        let _ = self.answers.send(Answer::Reply(status, body.to_owned()));
+        self.reply_as("", status, body);
+    }
+
+    /// With this in our header.
+    pub fn reply_as(&self, note: &str, status: u16, body: &str) {
+        let (note, body) = (note.to_owned(), body.to_owned());
+        let _ = self.answers.send(Answer::Reply(note, status, body));
+    }
+
+    pub fn open_sockets(&self, yes: bool) {
+        self.script.lock().unwrap().sockets = yes;
     }
 
     /// Cuts the connection of a poll.
@@ -192,6 +221,7 @@ impl Server {
     pub async fn forget_polls(&mut self) {
         settle().await;
         while self.polls.try_recv().is_ok() {}
+        while self.notes.try_recv().is_ok() {}
     }
 
     pub fn serve_page(&self, path: &str, status: u16, body: &str) {
@@ -225,12 +255,30 @@ async fn serve(mut stream: TcpStream, shared: Arc<Shared>) {
     };
     let target = head.split(' ').nth(1).unwrap().to_owned();
     let path = target.split('?').next().unwrap().to_owned();
-    let answer = if path.ends_with("/poll") {
+    let note = header(&head, "x-wt-fast");
+    let mut answer_note = String::new();
+    let answer = if path == "/fast" && shared.script.lock().unwrap().sockets {
+        let accept = derive_accept_key(header(&head, "sec-websocket-key").as_bytes());
+        let answer = format!(
+            "HTTP/1.1 101 X\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n\r\n"
+        );
+        stream.write_all(answer.as_bytes()).await.unwrap();
+        let socket = WebSocket::server(stream).await;
+        let _ = shared.streams.send(Box::new(socket));
+        return;
+    } else if path == "/fast" {
+        let _ = shared.others.send(target);
+        Some((404, String::new()))
+    } else if path.ends_with("/poll") {
+        let _ = shared.notes.send(note);
         let _ = shared.polls.send(target);
         let mut gone = [0];
         tokio::select! {
             answer = async { shared.answers.lock().await.recv().await } => match answer {
-                Some(Answer::Reply(status, body)) => Some((status, body)),
+                Some(Answer::Reply(note, status, body)) => {
+                    answer_note = note;
+                    Some((status, body))
+                }
                 Some(Answer::HangUp) | None => return,
             },
             // The client gave up: the answer is for its next poll.
@@ -241,6 +289,7 @@ async fn serve(mut stream: TcpStream, shared: Arc<Shared>) {
         let _ = shared.posts.send(Seen {
             target,
             content_type: header(&head, "content-type"),
+            note,
             body,
         });
         match fate {
@@ -271,8 +320,11 @@ async fn serve(mut stream: TcpStream, shared: Arc<Shared>) {
         let _ = stream.read(&mut [0]).await;
         return;
     };
+    if !answer_note.is_empty() {
+        answer_note = format!("X-WT-Fast: {answer_note}\r\n");
+    }
     let answer = format!(
-        "HTTP/1.1 {status} X\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        "HTTP/1.1 {status} X\r\n{answer_note}Content-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     );
     let _ = stream.write_all(answer.as_bytes()).await;
@@ -284,6 +336,93 @@ fn header(head: &str, name: &str) -> String {
         .find(|(key, _)| key.eq_ignore_ascii_case(name))
         .map(|(_, value)| value.trim().to_owned())
         .unwrap_or_default()
+}
+
+// ---- The relay's end of a stream ----
+
+/// The visit that streams are welcomed to.
+pub const VISIT: u64 = 0xa;
+/// It is always this time there.
+pub const RELAY_TIME: u32 = 100_000;
+
+pub struct Stream {
+    pub hello: Hello,
+    read: GuestReader<BoxStream>,
+    write: GuestWriter<BoxStream>,
+    /// The number of the last message that arrived.
+    pub got: u32,
+    /// What the last beat said that the guest has.
+    pub seen: u32,
+}
+
+impl Stream {
+    /// Hears who comes, and says nothing yet.
+    pub async fn open(stream: BoxStream) -> Self {
+        let (mut read, write) = relay_side(stream);
+        let hello = now(read.hello()).await.unwrap();
+        Self {
+            seen: hello.place.seen,
+            hello,
+            read,
+            write,
+            got: 0,
+        }
+    }
+
+    /// As a relay that has the guest's messages up to `got`.
+    pub async fn welcome(&mut self, visit: u64, got: u32) {
+        self.got = got;
+        let time = RELAY_TIME;
+        self.answer(&Greeting::Welcome { visit, got, time }).await;
+    }
+
+    pub async fn answer(&mut self, answer: &Greeting) {
+        self.write.answer(answer);
+        self.write.push().await.unwrap();
+    }
+
+    /// Something said this many milliseconds ago.
+    pub async fn tell(&mut self, ago: u32, text: &str) {
+        self.write.tell(RELAY_TIME - ago, text);
+        self.write.push().await.unwrap();
+    }
+
+    /// The next message, beats before it answered.
+    pub async fn heard(&mut self) -> String {
+        loop {
+            if let Some(body) = now(self.next(true)).await.expect("the stream is over") {
+                return body;
+            }
+        }
+    }
+
+    /// A message, or a beat and nothing. `None` when the stream is over.
+    pub async fn next(&mut self, answer: bool) -> Option<Option<String>> {
+        match self.read.next().await.ok()? {
+            FromGuest::Message { body, .. } => {
+                self.got += 1;
+                Some(Some(String::from_utf8(body).unwrap()))
+            }
+            FromGuest::Beat { seen, clock } => {
+                self.seen = seen;
+                if answer {
+                    self.write.beat(self.got, clock, RELAY_TIME);
+                    let _ = self.write.push().await;
+                }
+                Some(None)
+            }
+        }
+    }
+
+    /// Answers beats until everything that was sent has been read.
+    pub async fn quiet(&mut self) {
+        for _ in 0..3 {
+            settle().await;
+            while let Ok(next) = tokio::time::timeout(Duration::ZERO, self.next(true)).await {
+                assert_eq!(next, Some(None), "more than beats");
+            }
+        }
+    }
 }
 
 // ---- The page ----
@@ -377,14 +516,33 @@ pub struct Someone {
     pub relay: Arc<FakeRelay>,
     pub roulette: UnboundedReceiver<String>,
     pub port: Arc<dyn RoomPort>,
+    /// Hands over a stream to the relay.
+    pub hand: UnboundedSender<BoxStream>,
     _still: Still,
 }
 
 impl Someone {
     /// Started, with nothing attached yet.
     pub async fn new(name: &str, host: bool, gifs: bool) -> Self {
+        Self::reaching(name, host, gifs, true, false).await
+    }
+
+    /// A guest who can be handed streams, with or without the relay's address.
+    pub async fn with_streams(address: bool) -> Self {
+        Self::reaching("Invite", false, false, address, true).await
+    }
+
+    /// `streams`: whether any can be handed over.
+    pub async fn reaching(
+        name: &str,
+        host: bool,
+        gifs: bool,
+        address: bool,
+        streams: bool,
+    ) -> Self {
         let still = Still::new();
         let server = Server::start().await;
+        let (hand, handed) = unbounded_channel();
         let (log_in, log) = unbounded_channel();
         let page = Arc::new(FakePage {
             log: log_in,
@@ -399,7 +557,8 @@ impl Someone {
         let port: Arc<OnceLock<Arc<dyn RoomPort>>> = Default::default();
         let given = port.clone();
         let config = SessionConfig {
-            server: server.url.clone(),
+            server: address.then(|| server.url.clone()),
+            streams: streams.then_some(handed),
             room: "ABC123".to_owned(),
             name: name.to_owned(),
             relay: host.then(|| relay.clone() as Arc<dyn RelayControl>),
@@ -428,6 +587,7 @@ impl Someone {
             relay,
             roulette,
             port,
+            hand,
             _still: still,
         }
     }

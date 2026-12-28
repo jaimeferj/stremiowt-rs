@@ -2,39 +2,31 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::future::Future;
-use std::pin::{Pin, pin};
+use std::pin::pin;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::task::{Context, Waker};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use async_trait::async_trait;
-use reqwest::StatusCode;
-use reqwest::header::CONTENT_TYPE;
 use tokio::runtime::Handle;
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::{AbortHandle, JoinSet};
-use tokio::time::{Instant, sleep, timeout};
+use tokio::time::{Instant, sleep};
 use tracing::{debug, info, warn};
 use wt_i18n::Texts;
 use wt_ports::{
-    Fatal, Page, PageError, PageEvent, RelayControl, RoomPort, RoomState, RoulettePort,
-    SessionEvent,
+    Page, PageError, PageEvent, RelayControl, RoomPort, RoomState, RoulettePort, SessionEvent,
 };
-use wt_protocol::text::{escape_url, sort_names};
-use wt_protocol::{Msg, PROTOCOL_VERSION, Value, json, page, room};
+use wt_protocol::text::sort_names;
+use wt_protocol::{Msg, Value, json, page, room};
 
 use crate::SessionConfig;
 use crate::health::Torrent;
+use crate::line::{Line, News, Post, Way};
 use crate::waiting::{WaitTurn, Waiting};
 
-/// The relay answers after 25 s at the latest.
-const POLL_TIMEOUT: Duration = Duration::from_secs(40);
-const RETRY_AFTER: Duration = Duration::from_millis(1500);
 const NEED_SYNC_AFTER: Duration = Duration::from_millis(300);
 const SYNC_EVERY: Duration = Duration::from_secs(5);
-/// A message given up is lost, those behind it are not. The original has no limit, but its posts do not wait for
-/// each other.
-const POST_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Why a message was dropped. The original drops one when reading it throws.
 #[derive(Debug)]
@@ -64,23 +56,10 @@ pub(crate) struct State {
     pub waiting: Waiting,
 }
 
-struct Post {
-    kind: String,
-    body: String,
-    done: oneshot::Sender<()>,
-}
-
 struct PageCall {
     js: String,
     reply: oneshot::Sender<Result<Value, PageError>>,
 }
-
-enum Polled {
-    Messages(Vec<Msg>),
-    Failed(String),
-    Fatal(Fatal),
-}
-type NextPoll = Pin<Box<dyn Future<Output = Polled> + Send>>;
 
 pub(crate) struct Core {
     pub room: String,
@@ -92,7 +71,6 @@ pub(crate) struct Core {
     pub http: reqwest::Client,
     pub relay: Option<Arc<dyn RelayControl>>,
     pub wait_turn: tokio::sync::Mutex<WaitTurn>,
-    poll_url: String,
     state: Mutex<State>,
     events: mpsc::UnboundedSender<SessionEvent>,
     posts: mpsc::UnboundedSender<Post>,
@@ -120,22 +98,27 @@ impl Core {
             .http1_only()
             .build()
             .expect("the HTTP client has no settings that can fail");
-        let base = format!("{}/r/{}", config.server, config.room);
         let (events, session_events) = mpsc::unbounded_channel();
         let (posts, post_queue) = mpsc::unbounded_channel();
         let (calls, call_queue) = mpsc::unbounded_channel();
+        let (news_queue, news) = mpsc::unbounded_channel();
+        let (go, joining) = oneshot::channel();
+        let way = Way {
+            http: http.clone(),
+            server: config.server,
+            streams: config.streams,
+            room: config.room.clone(),
+            client_id,
+            name: config.name.clone(),
+        };
         let core = Arc::new(Core {
-            poll_url: format!(
-                "{base}/poll?id={client_id}&name={}&v={PROTOCOL_VERSION}",
-                escape_url(&config.name)
-            ),
             room: config.room,
             name: config.name,
             is_host: config.relay.is_some(),
             texts: config.texts,
             gif_server: config.gif_server,
             streaming_server: config.streaming_server,
-            http: http.clone(),
+            http,
             relay: config.relay,
             wait_turn: Default::default(),
             state: Default::default(),
@@ -151,13 +134,9 @@ impl Core {
             name: core.name.clone(),
         };
         let _ = core.roulette.set(roulette(Arc::new(port)));
-        core.begin(send_posts(
-            http,
-            format!("{base}/send?id={client_id}"),
-            post_queue,
-        ));
+        core.begin(Line::new(way, joining, post_queue, news_queue).run());
         core.begin(call_page(stremio, call_queue));
-        core.begin(core.clone().run(page_events));
+        core.begin(core.clone().run(page_events, news, go));
         (core, session_events)
     }
 
@@ -195,11 +174,17 @@ impl Core {
 
     /// Queues a message for the room. The receiver ends when it was sent, refused or given up.
     pub fn post(&self, msg: &Msg) -> oneshot::Receiver<()> {
-        let (done, sent) = oneshot::channel();
+        let (_done, sent) = oneshot::channel();
+        let said = Instant::now();
         let kind = msg.kind().unwrap_or("?").to_owned();
         match json::write_msg(msg) {
             Ok(body) => {
-                let _ = self.posts.send(Post { kind, body, done });
+                let _ = self.posts.send(Post {
+                    kind,
+                    body,
+                    said,
+                    _done,
+                });
             }
             Err(e) => warn!("post {kind}: {e}"),
         }
@@ -285,24 +270,26 @@ impl Core {
 
     // ---- The loop: one thing at a time, from the page or from the room ----
 
-    async fn run(self: Arc<Self>, mut page_events: mpsc::UnboundedReceiver<PageEvent>) {
-        let mut joined = false;
-        let mut next: NextPoll = Box::pin(std::future::pending());
+    async fn run(
+        self: Arc<Self>,
+        mut page_events: mpsc::UnboundedReceiver<PageEvent>,
+        mut news: mpsc::UnboundedReceiver<News>,
+        go: oneshot::Sender<()>,
+    ) {
+        let mut go = Some(go);
         loop {
             tokio::select! {
                 Some(event) = page_events.recv() => match event {
-                    PageEvent::Attached if !joined => {
-                        joined = true;
-                        self.push_status();
-                        next = Box::pin(self.clone().join());
-                    }
                     PageEvent::Attached => {
                         self.push_status();
-                        self.stremio_back();
+                        match go.take() {
+                            Some(go) => drop(self.begin(self.clone().join(go))),
+                            None => self.stremio_back(),
+                        }
                     }
                     PageEvent::Detached { closed } => {
                         info!(closed, "link to Stremio lost");
-                        if closed && joined {
+                        if closed && go.is_none() {
                             self.stremio_closed();
                         }
                     }
@@ -312,71 +299,35 @@ impl Core {
                         }
                     }
                 },
-                polled = &mut next => {
-                    let wait = match polled {
-                        Polled::Messages(messages) => {
-                            self.on_answer(messages);
-                            Duration::ZERO
-                        }
-                        Polled::Failed(why) => {
-                            warn!("room: {why}");
-                            self.state().connected = false;
-                            self.push_status();
-                            RETRY_AFTER
-                        }
-                        Polled::Fatal(fatal) => {
-                            self.state().connected = false;
-                            self.emit(SessionEvent::Fatal(fatal));
-                            // Last: it ends this task too.
-                            self.close();
-                            return;
-                        }
-                    };
-                    let core = self.clone();
-                    next = Box::pin(async move {
-                        if !wait.is_zero() {
-                            sleep(wait).await;
-                        }
-                        core.poll().await
-                    });
-                }
+                Some(news) = news.recv() => match news {
+                    News::Messages(messages) => self.on_answer(messages),
+                    News::Failed(why) => {
+                        warn!("room: {why}");
+                        self.state().connected = false;
+                        self.push_status();
+                    }
+                    News::Fatal(fatal) => {
+                        self.state().connected = false;
+                        self.emit(SessionEvent::Fatal(fatal));
+                        // Last: it ends this task too.
+                        self.close();
+                        return;
+                    }
+                },
             }
         }
     }
 
-    async fn join(self: Arc<Self>) -> Polled {
+    async fn join(self: Arc<Self>, go: oneshot::Sender<()>) {
         self.read_my_shell().await;
         self.begin(self.clone().watch_download());
         if self.is_host {
             self.begin(self.clone().keep_in_sync());
         }
-        self.poll().await
+        let _ = go.send(());
     }
 
-    async fn poll(&self) -> Polled {
-        let answer = timeout(POLL_TIMEOUT, async {
-            let answer = self.http.get(&self.poll_url).send().await?;
-            let status = answer.status();
-            Ok((status, answer.text().await?))
-        });
-        match answer.await {
-            Err(_) => Polled::Failed("no answer in time".to_owned()),
-            Ok(Err(e)) => Polled::Failed(reason(e)),
-            Ok(Ok((StatusCode::CONFLICT, body))) => Polled::Fatal(Fatal::Version {
-                host: body.trim().to_owned(),
-            }),
-            Ok(Ok((StatusCode::FORBIDDEN, body))) if body.contains("plein") => {
-                Polled::Fatal(Fatal::RoomFull)
-            }
-            Ok(Ok((status, _))) if !status.is_success() => Polled::Failed(status.to_string()),
-            Ok(Ok((_, body))) => match json::parse_msgs(&body) {
-                Ok(messages) => Polled::Messages(messages),
-                Err(e) => Polled::Failed(e.to_string()),
-            },
-        }
-    }
-
-    fn on_answer(self: &Arc<Self>, messages: Vec<Msg>) {
+    fn on_answer(self: &Arc<Self>, messages: Vec<(Msg, i64)>) {
         let was_connected = std::mem::replace(&mut self.state().connected, true);
         if !was_connected {
             info!("connected to the room");
@@ -390,8 +341,8 @@ impl Core {
                 });
             }
         }
-        for msg in messages {
-            if self.on_room(msg).is_err() {
+        for (msg, said) in messages {
+            if self.on_room(msg, said).is_err() {
                 warn!("message from the room dropped: unreadable");
             }
         }
@@ -438,32 +389,6 @@ impl Core {
     }
 }
 
-/// One at a time, so a message never overtakes another. The original posts them side by side.
-async fn send_posts(http: reqwest::Client, url: String, mut queue: mpsc::UnboundedReceiver<Post>) {
-    while let Some(post) = queue.recv().await {
-        let kind = post.kind;
-        let sending = async {
-            let answer = http
-                .post(&url)
-                .header(CONTENT_TYPE, "application/json; charset=utf-8")
-                .body(post.body)
-                .send()
-                .await?;
-            let status = answer.status();
-            // Read to the end, or the connection cannot be used again.
-            answer.bytes().await?;
-            Ok(status)
-        };
-        match timeout(POST_TIMEOUT, sending).await {
-            Ok(Ok(status)) if status.is_success() => {}
-            Ok(Ok(status)) => warn!("post {kind}: {status}"),
-            Ok(Err(e)) => warn!("post {kind}: {}", reason(e)),
-            Err(_) => warn!("post {kind}: no answer in time"),
-        }
-        let _ = post.done.send(());
-    }
-}
-
 async fn call_page(stremio: Arc<dyn Page>, mut queue: mpsc::UnboundedReceiver<PageCall>) {
     while let Some(call) = queue.recv().await {
         let answer = stremio.eval(&call.js).await;
@@ -472,18 +397,6 @@ async fn call_page(stremio: Arc<dyn Page>, mut queue: mpsc::UnboundedReceiver<Pa
         }
         let _ = call.reply.send(answer);
     }
-}
-
-/// Without the address, which holds our client id.
-fn reason(e: reqwest::Error) -> String {
-    let e = e.without_url();
-    let mut text = e.to_string();
-    let mut cause = std::error::Error::source(&e);
-    while let Some(e) = cause {
-        text = format!("{text}: {e}");
-        cause = e.source();
-    }
-    text
 }
 
 /// `Guid.NewGuid().ToString("N").Substring(0, 16)`: the 13th digit is the GUID's version, always 4.

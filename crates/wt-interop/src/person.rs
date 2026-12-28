@@ -184,7 +184,7 @@ impl Person {
             Hands::Rs {
                 session, config, ..
             } => {
-                config.server = server;
+                config.server = Some(server);
                 *session = Some(self.join_ours(place, config));
             }
         }
@@ -208,6 +208,7 @@ impl Person {
         });
         let config = SessionConfig {
             server: config.server.clone(),
+            streams: None,
             room: config.room.clone(),
             name: config.name.clone(),
             relay: config.relay.clone(),
@@ -366,7 +367,8 @@ async fn start_ours(place: &Place, name: &str, relay_at: Option<u16>) -> Outcome
         }
     };
     let config = SessionConfig {
-        server: String::new(),
+        server: None,
+        streams: None,
         room: place.room.clone(),
         name: name.to_owned(),
         relay: relay.map(|r| r as Arc<dyn RelayControl>),

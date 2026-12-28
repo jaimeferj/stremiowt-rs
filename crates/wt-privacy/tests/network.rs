@@ -10,10 +10,12 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncReadExt, AsyncWriteExt, copy_bidirectional};
+use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use tokio::time::{sleep, timeout};
 use wt_direct::{DirectError, Door, MeetingServer};
+use wt_fast::websocket;
 use wt_i18n::Texts;
 use wt_invite::{HostOptions, Invite, InviteError, ShortCodes};
 use wt_ports::{Page, PageError, PageEvent, RelayControl};
@@ -175,8 +177,8 @@ async fn an_evening() {
         listen_on: Some(Ipv4Addr::LOCALHOST.into()),
         ..Default::default()
     };
-    let door = Door::open(&direct, |_| ()).await.unwrap();
-    let _direct = wt_direct::reach(&door.ticket(), &direct).unwrap();
+    let direct_door = Door::open(&direct, |_| ()).await.unwrap();
+    let _direct = wt_direct::reach(&direct_door.ticket(), &direct).unwrap();
 
     let options = |dir: &str, lan| HostOptions {
         lan,
@@ -223,14 +225,21 @@ async fn an_evening() {
         ..RelayConfig::default()
     });
     let relay = Arc::new(relay.await.unwrap());
-    let server = format!("http://127.0.0.1:{}", relay.port());
+    let relay_port = relay.port();
+    let server = format!("http://127.0.0.1:{relay_port}");
     let host = Person::join("Ana", &server, Some(relay), data.path().join("ana"));
-    let guest = Person::join("Bob", &server, None, data.path().join("bob"));
+    let (door, asked) = door(relay_port).await;
+    let guest = Person::join("Bob", &door, None, data.path().join("bob"));
     let both = || {
         let together = |p: &Person| p.session.state().members.len() == 2;
         together(&host) && together(&guest)
     };
     until("both are in the room", both).await;
+    until("the guest is on the fast protocol", || {
+        let fast = format!("GET {} ", websocket::PATH);
+        asked.lock().unwrap().iter().any(|a| a.starts_with(&fast))
+    })
+    .await;
 
     for person in [&host, &guest] {
         person.evening().await;
@@ -268,6 +277,29 @@ async fn an_evening() {
         elsewhere.is_empty(),
         "files outside the data directory: {elsewhere:?}"
     );
+}
+
+/// A way to the relay that notes the start of every request.
+async fn door(relay: u16) -> (String, Arc<Mutex<Vec<String>>>) {
+    let door = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = format!("http://{}", door.local_addr().unwrap());
+    let asked = Arc::<Mutex<Vec<String>>>::default();
+    let notes = asked.clone();
+    tokio::spawn(async move {
+        while let Ok((mut guest, _)) = door.accept().await {
+            let notes = notes.clone();
+            tokio::spawn(async move {
+                let mut relay = TcpStream::connect(("127.0.0.1", relay)).await.unwrap();
+                let mut start = [0; 256];
+                let length = guest.read(&mut start).await.unwrap_or(0);
+                let text = String::from_utf8_lossy(&start[..length]).into_owned();
+                notes.lock().unwrap().push(text);
+                let _ = relay.write_all(&start[..length]).await;
+                let _ = copy_bidirectional(&mut guest, &mut relay).await;
+            });
+        }
+    });
+    (address, asked)
 }
 
 fn list(dir: &Path, files: &mut Vec<PathBuf>) {
@@ -333,7 +365,8 @@ impl Person {
             open_url: Arc::new(move |url| open.lock().unwrap().push(url.to_owned())),
         });
         let config = SessionConfig {
-            server: server.to_owned(),
+            server: Some(server.to_owned()),
+            streams: None,
             room: ROOM.to_owned(),
             name: name.to_owned(),
             relay: relay.map(|relay| relay as Arc<dyn RelayControl>),

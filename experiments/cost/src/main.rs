@@ -48,7 +48,8 @@ async fn main() -> Result<(), Error> {
     to_session.send(PageEvent::Attached)?;
     let (_session, mut events) = Session::start(
         SessionConfig {
-            server: room.local_server.clone(),
+            server: Some(room.local_server.clone()),
+            streams: None,
             room: room.invite.room.clone(),
             name: "host".into(),
             relay: Some(room.relay.clone()),

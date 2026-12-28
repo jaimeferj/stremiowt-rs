@@ -8,10 +8,11 @@ use wt_ports::SessionEvent;
 use wt_protocol::{Msg, Value, page, room};
 
 use crate::chat::gif_from_link;
-use crate::core::{Core, Unreadable, unix_ms};
+use crate::core::{Core, Unreadable};
 
 impl Core {
-    pub fn on_room(self: &Arc<Self>, msg: Msg) -> Result<(), Unreadable> {
+    /// `said` is when, as the page wants it in `receivedAt`.
+    pub fn on_room(self: &Arc<Self>, msg: Msg, said: i64) -> Result<(), Unreadable> {
         let kind = msg.kind().unwrap_or("").to_owned();
         match kind.as_str() {
             "presence" => return self.on_presence(&msg),
@@ -41,7 +42,7 @@ impl Core {
                     check_time(&msg)?;
                     info!("received {kind} from {}", msg.from_name());
                 }
-                self.to_page(&page::received_at(msg, unix_ms()));
+                self.to_page(&page::received_at(msg, said));
             }
         }
         Ok(())

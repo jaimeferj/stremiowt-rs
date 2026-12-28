@@ -1,10 +1,14 @@
 //! Who is in which room and what waits for them. No I/O and no clock: the caller says what time it is.
+//!
+//! Polls of 3.6 and whoever speaks the fast protocol (`docs/FAST.md`) come here alike. The rules are here, once.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use tokio::sync::Notify;
+use wt_fast::clock;
+use wt_fast::notes::Place;
 use wt_protocol::json::JsonError;
 use wt_protocol::{
     CONTROL_TYPES, FLOOD_MAX, FLOOD_TYPES, FLOOD_WINDOW_SECS, HOST_ONLY_TYPES,
@@ -12,6 +16,8 @@ use wt_protocol::{
 };
 
 const NOTHING: &str = "[]";
+/// A guest who says that something was said longer ago than this, in milliseconds, is not believed.
+const MAX_AGO: u32 = 60_000;
 
 #[derive(Default)]
 pub(crate) struct Rooms {
@@ -21,15 +27,45 @@ pub(crate) struct Rooms {
     rooms: HashMap<String, Vec<Client>>,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct Now {
+    /// The time of day, which is what the original counts with.
+    pub wall: SystemTime,
+    /// The relay's clock, which the fast protocol tells to guests.
+    pub clock: u32,
+}
+
 struct Client {
     id: String,
     /// The one given on joining; later polls do not change it.
     name: String,
-    queue: Vec<Arc<str>>,
+    queue: VecDeque<Queued>,
     waiter: Option<Arc<Notify>>,
+    /// A poll is held, or a stream is open.
     polling: bool,
     last_seen: SystemTime,
     chats: VecDeque<SystemTime>,
+    /// None for whoever speaks 3.6.
+    fast: Option<Fast>,
+}
+
+#[derive(Clone)]
+pub(crate) struct Queued {
+    pub text: Arc<str>,
+    /// When, on the relay's clock.
+    pub said: u32,
+}
+
+/// One stay in the room of someone who counts messages.
+#[derive(Clone, Copy)]
+struct Fast {
+    visit: u64,
+    /// Of the poll or stream that has the place.
+    turn: u32,
+    /// The last message that is known to have arrived. The queue holds the ones after it.
+    seen: u32,
+    /// The last one that came from there.
+    got: u32,
 }
 
 pub(crate) enum Poll {
@@ -39,18 +75,70 @@ pub(crate) enum Poll {
     Hold(Arc<Notify>),
 }
 
+pub(crate) enum Claim {
+    Full,
+    /// A newer poll or stream of the same person has the place.
+    Late,
+    /// Until someone newer takes it or [`Rooms::hang_up`].
+    Yours(Held),
+}
+
+pub(crate) struct Held {
+    pub visit: u64,
+    pub seen: u32,
+    pub got: u32,
+    /// Wakes when [`Rooms::after`] has something to tell.
+    pub waiter: Arc<Notify>,
+}
+
+/// What became of a message.
+pub(crate) enum Heard {
+    /// Told to the others, dropped by a rule, or here for the second time. The sender is not told which.
+    Fine,
+    NotHere,
+    BadMsg,
+    BadJson,
+    /// It could be read but cannot be written again.
+    Unwritable,
+}
+
 impl Client {
     fn take_queue(&mut self) -> String {
-        let answer = format!("[{}]", self.queue.join(","));
+        let texts: Vec<&str> = self.queue.iter().map(|message| &*message.text).collect();
+        let answer = format!("[{}]", texts.join(","));
         self.queue.clear();
+        self.let_go();
+        answer
+    }
+
+    fn let_go(&mut self) {
         self.waiter = None;
         self.polling = false;
-        answer
+    }
+
+    fn hold(&mut self) -> Arc<Notify> {
+        let waiter = Arc::new(Notify::new());
+        self.waiter = Some(waiter.clone());
+        self.polling = true;
+        waiter
+    }
+
+    fn is_held_by(&self, waiter: &Arc<Notify>) -> bool {
+        matches!(&self.waiter, Some(current) if Arc::ptr_eq(current, waiter))
     }
 
     fn wake(&self) {
         if let Some(waiter) = &self.waiter {
             waiter.notify_one();
+        }
+    }
+
+    /// Everything up to number `seen` has arrived.
+    fn confirm(&mut self, seen: u32) {
+        if let Some(fast) = &mut self.fast {
+            let arrived = seen.saturating_sub(fast.seen).min(self.queue.len() as u32);
+            self.queue.drain(..arrived as usize);
+            fast.seen += arrived;
         }
     }
 }
@@ -65,75 +153,181 @@ fn find<'a>(clients: &'a mut [Client], id: &str) -> Option<&'a mut Client> {
 }
 
 impl Rooms {
-    pub fn poll(&mut self, room: &str, id: &str, name: &str, now: SystemTime) -> Poll {
+    /// Whoever is not in the room yet joins it. None when it is full.
+    fn enter(&mut self, room: &str, id: &str, name: &str, now: Now) -> Option<&mut Client> {
         let clients = self.rooms.entry(room.to_owned()).or_default();
-        let Some(client) = find(clients, id) else {
-            if clients.len() >= MAX_CLIENTS_PER_ROOM {
-                return Poll::Full;
-            }
-            clients.push(Client {
-                id: id.to_owned(),
-                name: name.to_owned(),
-                queue: Vec::new(),
-                waiter: None,
-                polling: false,
-                last_seen: now,
-                chats: VecDeque::new(),
-            });
-            tracing::info!(room, name, "joined");
-            announce(clients, true, name);
-            let newcomer = clients.last_mut().expect("just added");
-            return Poll::Answer(newcomer.take_queue());
+        if let Some(at) = clients.iter().position(|c| c.id == id) {
+            clients[at].last_seen = now.wall;
+            return Some(&mut clients[at]);
+        }
+        if clients.len() >= MAX_CLIENTS_PER_ROOM {
+            return None;
+        }
+        clients.push(Client {
+            id: id.to_owned(),
+            name: name.to_owned(),
+            queue: VecDeque::new(),
+            waiter: None,
+            polling: false,
+            last_seen: now.wall,
+            chats: VecDeque::new(),
+            fast: None,
+        });
+        tracing::info!(room, name, "joined");
+        announce(clients, true, name, now);
+        clients.last_mut()
+    }
+
+    fn client(&mut self, room: &str, id: &str) -> Option<&mut Client> {
+        find(self.rooms.get_mut(room)?, id)
+    }
+
+    /// A poll of 3.6: what it is given counts as delivered.
+    pub fn poll(&mut self, room: &str, id: &str, name: &str, now: Now) -> Poll {
+        let Some(client) = self.enter(room, id, name, now) else {
+            return Poll::Full;
         };
-        client.last_seen = now;
+        client.fast = None;
         // An older poll of the same person is let go: it finds that it is no longer the one that waits.
         client.wake();
         if !client.queue.is_empty() {
             return Poll::Answer(client.take_queue());
         }
-        let waiter = Arc::new(Notify::new());
-        client.waiter = Some(waiter.clone());
-        client.polling = true;
-        Poll::Hold(waiter)
+        Poll::Hold(client.hold())
     }
 
     /// The answer of a poll that was held.
-    pub fn release(
+    pub fn release(&mut self, room: &str, id: &str, waiter: &Arc<Notify>, now: Now) -> String {
+        let Some(client) = self.client(room, id) else {
+            return NOTHING.to_owned();
+        };
+        client.last_seen = now.wall;
+        if client.is_held_by(waiter) {
+            client.take_queue()
+        } else {
+            NOTHING.to_owned()
+        }
+    }
+
+    /// The same for someone who counts messages. An older poll or stream of theirs is let go.
+    pub fn claim(&mut self, room: &str, id: &str, name: &str, place: Place, now: Now) -> Claim {
+        let Some(client) = self.enter(room, id, name, now) else {
+            return Claim::Full;
+        };
+        let known = client.fast.filter(|fast| Some(fast.visit) == place.visit);
+        if known.is_some_and(|fast| place.turn < fast.turn) {
+            return Claim::Late;
+        }
+        // Someone we do not know, or who was away for too long. What waits for them stays, and gets new numbers.
+        let fast = known.unwrap_or_else(|| Fast {
+            visit: rand::random(),
+            turn: 0,
+            seen: 0,
+            got: 0,
+        });
+        client.fast = Some(Fast {
+            turn: place.turn,
+            ..fast
+        });
+        if known.is_some() {
+            client.confirm(place.seen);
+        }
+        client.wake();
+        let waiter = client.hold();
+        let Fast {
+            visit, seen, got, ..
+        } = client.fast.expect("just set");
+        Claim::Yours(Held {
+            visit,
+            seen,
+            got,
+            waiter,
+        })
+    }
+
+    /// The messages after number `last`, and the number of the last one. They stay here until
+    /// [`confirm`](Self::confirm). None when the place is no longer this one's.
+    pub fn after(
         &mut self,
         room: &str,
         id: &str,
         waiter: &Arc<Notify>,
-        now: SystemTime,
-    ) -> String {
-        let Some(client) = self.rooms.get_mut(room).and_then(|r| find(r, id)) else {
-            return NOTHING.to_owned();
-        };
-        client.last_seen = now;
-        match &client.waiter {
-            Some(current) if Arc::ptr_eq(current, waiter) => client.take_queue(),
-            _ => NOTHING.to_owned(),
+        last: u32,
+    ) -> Option<(Vec<Queued>, u32)> {
+        let client = self.client(room, id)?;
+        let seen = client.fast?.seen;
+        client.is_held_by(waiter).then(|| {
+            let known = last.saturating_sub(seen) as usize;
+            let messages = client.queue.iter().skip(known).cloned().collect();
+            (messages, seen + client.queue.len() as u32)
+        })
+    }
+
+    pub fn confirm(&mut self, room: &str, id: &str, waiter: &Arc<Notify>, seen: u32) {
+        if let Some(client) = self.client(room, id)
+            && client.is_held_by(waiter)
+        {
+            client.confirm(seen);
         }
     }
 
-    /// Notes a sign of life. False when this person is not in the room.
-    pub fn seen(&mut self, room: &str, id: &str, now: SystemTime) -> bool {
-        match self.rooms.get_mut(room).and_then(|r| find(r, id)) {
-            Some(client) => {
-                client.last_seen = now;
-                true
+    /// A place that was claimed is free again, unless someone newer has it.
+    pub fn hang_up(&mut self, room: &str, id: &str, waiter: &Arc<Notify>, now: Now) {
+        if let Some(client) = self.client(room, id) {
+            client.last_seen = now.wall;
+            if client.is_held_by(waiter) {
+                client.let_go();
             }
-            None => false,
+        }
+    }
+
+    /// Takes a message, whichever way it came. `number` is the visit and the number of whoever counts them; `said` is
+    /// on the relay's clock.
+    pub fn hear(
+        &mut self,
+        room: &str,
+        id: &str,
+        number: Option<(u64, u32)>,
+        said: u32,
+        msg: Result<Option<Msg>, JsonError>,
+        now: Now,
+    ) -> Heard {
+        let Some(sender) = self.client(room, id) else {
+            return Heard::NotHere;
+        };
+        if let Some((visit, number)) = number {
+            let Some(fast) = sender.fast.as_mut().filter(|fast| fast.visit == visit) else {
+                return Heard::NotHere;
+            };
+            sender.last_seen = now.wall;
+            if number <= fast.got {
+                return Heard::Fine;
+            }
+            // Also when it is refused below, or it would be sent again for ever.
+            fast.got = number;
+        }
+        sender.last_seen = now.wall;
+        let msg = match msg {
+            Ok(Some(msg)) => msg,
+            Ok(None) => return Heard::BadMsg,
+            Err(_) => return Heard::BadJson,
+        };
+        let ago = clock::since(now.clock, said).min(MAX_AGO);
+        match self.send(room, id, msg, now.clock.wrapping_sub(ago), now) {
+            Ok(()) => Heard::Fine,
+            Err(_) => Heard::Unwritable,
         }
     }
 
     /// Hands a message to the others, unless a rule drops it: the sender is not told. An error means that it cannot
     /// be written again.
-    pub fn send(
+    fn send(
         &mut self,
         room: &str,
         id: &str,
         mut msg: Msg,
-        now: SystemTime,
+        said: u32,
+        now: Now,
     ) -> Result<(), JsonError> {
         let Some(clients) = self.rooms.get_mut(room) else {
             return Ok(());
@@ -154,7 +348,7 @@ impl Rooms {
             while sender
                 .chats
                 .front()
-                .is_some_and(|t| since(now, *t) > window)
+                .is_some_and(|t| since(now.wall, *t) > window)
             {
                 sender.chats.pop_front();
             }
@@ -162,45 +356,46 @@ impl Rooms {
                 tracing::debug!(room, name = sender.name, kind, "dropped: too many");
                 return Ok(());
             }
-            sender.chats.push_back(now);
+            sender.chats.push_back(now.wall);
         }
         msg.set("from", &sender.name);
         let text = json::write_msg(&msg)?.into();
-        broadcast(clients, &text, Some(id));
+        broadcast(clients, &Queued { text, said }, Some(id));
         Ok(())
     }
 
     /// Removes whoever has no poll open and has been silent for longer than `gone`.
-    pub fn reap(&mut self, gone: Duration, now: SystemTime) {
+    pub fn reap(&mut self, gone: Duration, now: Now) {
         self.rooms.retain(|room, clients| {
             // Everyone goes first, then each departure is told: two at once are both missing from both lists.
             let left: Vec<Client> = clients
-                .extract_if(.., |c| !c.polling && since(now, c.last_seen) > gone)
+                .extract_if(.., |c| !c.polling && since(now.wall, c.last_seen) > gone)
                 .collect();
             for client in left {
                 tracing::info!(room, name = client.name, "gone");
-                announce(clients, false, &client.name);
+                announce(clients, false, &client.name, now);
             }
             !clients.is_empty()
         });
     }
 }
 
-fn announce(clients: &mut [Client], joined: bool, who: &str) {
+fn announce(clients: &mut [Client], joined: bool, who: &str, now: Now) {
     let members: Vec<String> = clients.iter().map(|c| c.name.clone()).collect();
     let text = json::write_msg(&room::presence(joined, who, &members))
         .expect("names in a list can always be written")
         .into();
-    broadcast(clients, &text, None);
+    let said = now.clock;
+    broadcast(clients, &Queued { text, said }, None);
 }
 
-fn broadcast(clients: &mut [Client], text: &Arc<str>, except: Option<&str>) {
+fn broadcast(clients: &mut [Client], message: &Queued, except: Option<&str>) {
     for client in clients {
         if Some(client.id.as_str()) == except {
             continue;
         }
         if client.queue.len() < MAX_QUEUE {
-            client.queue.push(text.clone());
+            client.queue.push_back(message.clone());
         }
         client.wake();
     }
@@ -212,18 +407,21 @@ mod tests {
 
     const GONE: Duration = Duration::from_secs(45);
 
-    fn at(millis: u64) -> SystemTime {
-        SystemTime::UNIX_EPOCH + Duration::from_millis(1_800_000_000_000 + millis)
+    fn at(millis: u64) -> Now {
+        Now {
+            wall: SystemTime::UNIX_EPOCH + Duration::from_millis(1_800_000_000_000 + millis),
+            clock: millis as u32,
+        }
     }
 
-    fn join(rooms: &mut Rooms, ids: &[&str], now: SystemTime) {
+    fn join(rooms: &mut Rooms, ids: &[&str], now: Now) {
         for id in ids {
             assert!(matches!(rooms.poll("ROOM", id, id, now), Poll::Answer(_)));
         }
     }
 
     /// What waits for someone, or None when a poll would be held.
-    fn waiting(rooms: &mut Rooms, id: &str, now: SystemTime) -> Option<String> {
+    fn waiting(rooms: &mut Rooms, id: &str, now: Now) -> Option<String> {
         match rooms.poll("ROOM", id, id, now) {
             Poll::Answer(answer) => Some(answer),
             Poll::Hold(waiter) => {
@@ -234,10 +432,24 @@ mod tests {
         }
     }
 
-    fn chat(rooms: &mut Rooms, now: SystemTime) -> bool {
-        let msg = json::parse_msg(r#"{"type":"chat"}"#).unwrap().unwrap();
-        rooms.send("ROOM", "a", msg, now).unwrap();
+    impl Heard {
+        fn is_fine(&self) -> bool {
+            matches!(self, Heard::Fine)
+        }
+    }
+
+    fn say(rooms: &mut Rooms, id: &str, text: &str, now: Now) -> Heard {
+        rooms.hear("ROOM", id, None, now.clock, json::parse_msg(text), now)
+    }
+
+    fn chat(rooms: &mut Rooms, now: Now) -> bool {
+        assert!(say(rooms, "a", r#"{"type":"chat"}"#, now).is_fine());
         waiting(rooms, "b", now).is_some()
+    }
+
+    /// Whether someone is in the room. If so, this counts as a sign of life.
+    fn alive(rooms: &mut Rooms, id: &str, now: Now) -> bool {
+        !matches!(say(rooms, id, "null", now), Heard::NotHere)
     }
 
     #[test]
@@ -258,11 +470,11 @@ mod tests {
     fn silent_for_more_than_the_limit_is_gone() {
         let mut rooms = Rooms::default();
         join(&mut rooms, &["a", "b"], at(0));
-        rooms.seen("ROOM", "b", at(10_000));
+        assert!(alive(&mut rooms, "b", at(10_000)));
         rooms.reap(GONE, at(45_000));
-        assert!(rooms.seen("ROOM", "a", at(0)));
+        assert!(alive(&mut rooms, "a", at(0)));
         rooms.reap(GONE, at(45_001));
-        assert!(!rooms.seen("ROOM", "a", at(45_001)));
+        assert!(!alive(&mut rooms, "a", at(45_001)));
         assert_eq!(
             waiting(&mut rooms, "b", at(45_001)).unwrap(),
             r#"[{"type":"presence","event":"leave","who":"a","members":["b"]}]"#
@@ -286,6 +498,111 @@ mod tests {
         assert!(rooms.rooms.is_empty());
     }
 
+    fn claim(rooms: &mut Rooms, id: &str, place: Place, now: Now) -> Option<Held> {
+        match rooms.claim("ROOM", id, id, place, now) {
+            Claim::Yours(held) => Some(held),
+            Claim::Late => None,
+            Claim::Full => panic!("full"),
+        }
+    }
+
+    /// The numbers and texts that wait after number `last`.
+    fn after(rooms: &mut Rooms, id: &str, held: &Held, last: u32) -> Option<(usize, u32)> {
+        let (messages, last) = rooms.after("ROOM", id, &held.waiter, last)?;
+        Some((messages.len(), last))
+    }
+
+    #[test]
+    fn a_stream_stays_like_a_poll_and_is_missed_as_late() {
+        let mut rooms = Rooms::default();
+        let held = claim(&mut rooms, "a", Place::default(), at(0)).unwrap();
+        rooms.reap(GONE, at(500_000));
+        rooms.hang_up("ROOM", "a", &held.waiter, at(500_000));
+        rooms.reap(GONE, at(545_000));
+        assert!(!rooms.rooms.is_empty());
+        rooms.reap(GONE, at(545_001));
+        assert!(rooms.rooms.is_empty());
+    }
+
+    #[test]
+    fn messages_wait_until_they_are_confirmed() {
+        let mut rooms = Rooms::default();
+        let first = claim(&mut rooms, "b", Place::default(), at(0)).unwrap();
+        join(&mut rooms, &["a"], at(0));
+        for _ in 0..3 {
+            say(&mut rooms, "a", "{}", at(0));
+        }
+        assert_eq!(after(&mut rooms, "b", &first, 0), Some((5, 5)));
+        assert_eq!(after(&mut rooms, "b", &first, 4), Some((1, 5)));
+        rooms.confirm("ROOM", "b", &first.waiter, 3);
+        assert_eq!(after(&mut rooms, "b", &first, 5), Some((0, 5)));
+        let place = |turn, seen| Place {
+            visit: Some(first.visit),
+            turn,
+            seen,
+        };
+        let second = claim(&mut rooms, "b", place(5, 4), at(0)).unwrap();
+        assert_eq!((second.visit, second.seen), (first.visit, 4));
+        assert_eq!(
+            after(&mut rooms, "b", &first, 5),
+            None,
+            "no longer its place"
+        );
+        rooms.confirm("ROOM", "b", &first.waiter, 5);
+        rooms.hang_up("ROOM", "b", &first.waiter, at(0));
+        assert_eq!(after(&mut rooms, "b", &second, 4), Some((1, 5)));
+        // Slower than what came after it, then the same one once more.
+        assert!(claim(&mut rooms, "b", place(4, 4), at(0)).is_none());
+        assert_eq!(after(&mut rooms, "b", &second, 4), Some((1, 5)));
+        let again = claim(&mut rooms, "b", place(5, 4), at(0)).unwrap();
+        // More than there ever was.
+        rooms.confirm("ROOM", "b", &again.waiter, u32::MAX);
+        assert_eq!(after(&mut rooms, "b", &again, 4), Some((0, 5)));
+        assert!(say(&mut rooms, "a", "{}", at(0)).is_fine());
+        assert_eq!(after(&mut rooms, "b", &again, 5), Some((1, 6)));
+    }
+
+    #[test]
+    fn another_visit_starts_counting_again_and_loses_nothing() {
+        let mut rooms = Rooms::default();
+        join(&mut rooms, &["a", "b"], at(0));
+        waiting(&mut rooms, "a", at(0));
+        assert!(say(&mut rooms, "b", "{}", at(0)).is_fine());
+        // From the relay before this one.
+        let place = Place {
+            visit: Some(7),
+            turn: 90,
+            seen: 60,
+        };
+        let held = claim(&mut rooms, "a", place, at(0)).unwrap();
+        assert!(held.visit != 7 && held.seen == 0 && held.got == 0);
+        assert_eq!(after(&mut rooms, "a", &held, 0), Some((1, 1)));
+        // A poll of 3.6 takes the place too, and what waits. Numbers mean nothing after it.
+        assert_eq!(
+            waiting(&mut rooms, "a", at(0)).unwrap(),
+            r#"[{"from":"b"}]"#
+        );
+        assert_eq!(after(&mut rooms, "a", &held, 0), None);
+        let number = Some((held.visit, 1));
+        let heard = rooms.hear("ROOM", "a", number, 0, json::parse_msg("{}"), at(0));
+        assert!(matches!(heard, Heard::NotHere));
+    }
+
+    #[test]
+    fn a_full_queue_leaves_no_hole_in_the_numbers() {
+        let mut rooms = Rooms::default();
+        let held = claim(&mut rooms, "a", Place::default(), at(0)).unwrap();
+        join(&mut rooms, &["b"], at(0));
+        for _ in 0..MAX_QUEUE {
+            say(&mut rooms, "b", "{}", at(0));
+        }
+        let all = MAX_QUEUE as u32;
+        assert_eq!(after(&mut rooms, "a", &held, 0), Some((MAX_QUEUE, all)));
+        rooms.confirm("ROOM", "a", &held.waiter, all);
+        say(&mut rooms, "b", "{}", at(0));
+        assert_eq!(after(&mut rooms, "a", &held, all), Some((1, all + 1)));
+    }
+
     #[test]
     fn a_clock_set_back_removes_nobody_and_keeps_counting() {
         let mut rooms = Rooms::default();
@@ -295,6 +612,6 @@ mod tests {
         }
         assert!(!chat(&mut rooms, at(0)));
         rooms.reap(GONE, at(0));
-        assert!(rooms.seen("ROOM", "a", at(0)));
+        assert!(alive(&mut rooms, "a", at(0)));
     }
 }
