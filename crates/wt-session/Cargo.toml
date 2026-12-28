@@ -12,6 +12,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+wt-fast.workspace = true
 wt-protocol.workspace = true
 wt-ports.workspace = true
 wt-i18n.workspace = true

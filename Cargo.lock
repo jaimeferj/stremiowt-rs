@@ -2283,6 +2283,7 @@ dependencies = [
  "reqwest",
  "tokio",
  "tracing",
+ "wt-fast",
  "wt-i18n",
  "wt-ports",
  "wt-protocol",

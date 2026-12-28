@@ -165,7 +165,8 @@ impl Room {
         let link = Link::start(traffic, self.relay.port(), delay).await?;
         let (page, events) = FakePage::new();
         let config = SessionConfig {
-            server: link.url.clone(),
+            server: Some(link.url.clone()),
+            streams: None,
             room: "K7QX2M".to_owned(),
             name: name.to_owned(),
             relay: (index == 0).then(|| self.relay.clone() as Arc<dyn RelayControl>),

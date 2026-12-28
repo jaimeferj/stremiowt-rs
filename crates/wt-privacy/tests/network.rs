@@ -245,7 +245,8 @@ impl Person {
             open_url: Arc::new(move |url| open.lock().unwrap().push(url.to_owned())),
         });
         let config = SessionConfig {
-            server: server.to_owned(),
+            server: Some(server.to_owned()),
+            streams: None,
             room: ROOM.to_owned(),
             name: name.to_owned(),
             relay: relay.map(|relay| relay as Arc<dyn RelayControl>),
