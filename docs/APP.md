@@ -38,8 +38,11 @@ Open Stremio again (when it is closed) / Leave the room / Quit. Only what makes 
 
 ## Stremio
 
-- Closed: start it. Already open: say that it has to be restarted and wait for a yes (a question in the terminal, or a desktop
-  notification with buttons). `wt-stremio` closes it through its own `quit`.
+- Start [a Stremio of our own](adr/own-stremio-next-to-others.md), whatever else is open. An open Stremio is left alone, ours opens next to it,
+  and our program never closes anyone's Stremio.
+- If a Stremio is already open at that moment, say once that the two share one profile and what can be lost (films added, how far a film got,
+  add-ons, settings), and that closing one of the two avoids it. It is a notice, not a question.
+- Keep the screen on while a film is playing in it, and only then, and open its outside links in the browser. That Stremio cannot do either.
 - It closes while there is no room: the program ends too. In a room: the room goes on, as in the original, and a notification and the tray
   offer to open it again.
 - The program ends or leaves the room: Stremio's page is reloaded, so it is a normal Stremio again. After leaving, the panel comes back.
