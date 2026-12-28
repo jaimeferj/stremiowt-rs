@@ -16,11 +16,20 @@
 - **Every outside service is listed**, with its reason, in the README and in the checks. A new one has to be added there first.
 - **Tests watch over it.** They read the code, and run a host and a guest without a network to record whom they try to reach.
 
+- **The original's code only runs without a network** in our tests, because it reports by default.
+
+## What it does not cover
+
+- `cloudflared`, Cloudflare's tunnel program, sends its own error reports to Cloudflare through `sentry.io` when it fails.
+  It has no option against that. We start it with its updates off, and the README says so.
+- What Stremio and its add-ons contact.
+
 ## Not built or not tested
 
 - The link to Stremio and the program are not on `main` yet. Each has to be added to the checks when it gets there.
 - What our script contacts while it runs in Stremio's page is not recorded yet.
-- The recording works on Linux only. For Windows only the code is read.
+- The checks run on Linux only. They read the code for Windows too, but nothing records what the program contacts there.
+- The tests use a stand-in for `cloudflared`. What the real one contacts was read in its source, not recorded.
 
 ## See also
 
