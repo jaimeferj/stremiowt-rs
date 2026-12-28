@@ -60,12 +60,13 @@ impl Film {
     }
 }
 
-/// How a torrent is coming in.
+/// How a torrent is coming in, in bytes.
 #[derive(Clone, Copy, Debug)]
 pub struct Torrent {
     pub speed: i64,
     pub size: i64,
     pub peers: i64,
+    pub received: i64,
 }
 
 #[derive(Default)]
@@ -201,7 +202,7 @@ impl Shelves {
                     .with("infoHash", hash)
                     .with("name", "a film")
                     .with("peers", torrent.peers)
-                    .with("downloaded", 1_000_000)
+                    .with("downloaded", torrent.received)
                     .with("downloadSpeed", Value::Double(torrent.speed as f64))
                     .with("streamLen", torrent.size)
                     .with("streamProgress", Value::Double(0.01)))
@@ -210,16 +211,14 @@ impl Shelves {
         }
     }
 
-    /// `top/skip=0`, `imdbRating/genre=Drama&skip=50`, `year/genre=1994`
+    /// `top/skip=0`, `imdbRating/genre=Drama&skip=50`, `year/genre=1994`. The original looks at pages picked at random, so
+    /// they are all the same here.
     fn shelf(&self, page: &str) -> Vec<Msg> {
         let (kind, options) = page.split_once('/').unwrap_or((page, ""));
         let option = |key: &str| {
             let mut all = options.split('&').filter_map(|o| o.split_once('='));
             all.find(|(k, _)| *k == key).map(|(_, v)| v)
         };
-        if option("skip").is_some_and(|s| s != "0") {
-            return Vec::new();
-        }
         let on_it = |f: &&Film| match option("genre") {
             None => true,
             Some(year) if kind == "year" => f.year.to_string() == year,
