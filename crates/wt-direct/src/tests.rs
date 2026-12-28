@@ -1,0 +1,263 @@
+//! Both sides on this machine, over the loopback interface. What real routers do to them is in `experiments/iroh`.
+
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use iroh::SecretKey;
+use iroh_relay::server::{CertConfig, QuicConfig, RelayConfig, Server, ServerConfig, TlsConfig};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
+use tokio::time::{sleep, timeout};
+use wt_ports::BoxStream;
+
+use crate::endpoint::open;
+use crate::ticket::Ticket;
+use crate::{ALPN, Door, MeetingServer, Settings, reach};
+
+const HERE: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
+const HERE_V6: IpAddr = IpAddr::V6(Ipv6Addr::LOCALHOST);
+
+fn on(ip: IpAddr) -> Settings {
+    Settings {
+        listen_on: Some(ip),
+        ..Settings::default()
+    }
+}
+
+/// Long, because the machine may be busy. Only a failing test waits for it.
+async fn soon<T>(what: &str, future: impl Future<Output = T>) -> T {
+    timeout(Duration::from_secs(40), future)
+        .await
+        .unwrap_or_else(|_| panic!("not yet: {what}"))
+}
+
+/// A door that hands out the streams of its guests.
+async fn door(settings: &Settings) -> (Door, UnboundedReceiver<BoxStream>) {
+    let (serve, guests) = unbounded_channel();
+    let door = Door::open(settings, move |stream| drop(serve.send(stream)))
+        .await
+        .unwrap();
+    (door, guests)
+}
+
+async fn say(stream: &mut BoxStream, text: &str) {
+    stream.write_all(text.as_bytes()).await.unwrap();
+}
+
+async fn hear(stream: &mut BoxStream, text: &str) {
+    let mut heard = vec![0; text.len()];
+    soon("the other side's words", stream.read_exact(&mut heard))
+        .await
+        .unwrap();
+    assert_eq!(String::from_utf8(heard).unwrap(), text);
+}
+
+struct Meeting {
+    server: MeetingServer,
+    _running: Server,
+}
+
+/// A meeting server of our own, with a certificate that it makes itself.
+async fn meeting() -> Meeting {
+    let made = rcgen::generate_simple_self_signed(vec!["127.0.0.1".into()]).unwrap();
+    let certificate = made.cert.der().clone();
+    let key = rustls::pki_types::PrivatePkcs8KeyDer::from(made.signing_key.serialize_der());
+    let tls = rustls::ServerConfig::builder_with_provider(iroh_relay::tls::default_provider())
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(vec![certificate.clone()], key.into())
+        .unwrap();
+    let listener = std::net::TcpListener::bind((HERE, 0)).unwrap();
+    let url = format!("https://{}", listener.local_addr().unwrap());
+    let mut relay = RelayConfig::new((HERE, 0));
+    relay.tls = Some(
+        TlsConfig::from_https_listener(listener, CertConfig::Manual { server_config: tls })
+            .unwrap(),
+    );
+    let mut config = ServerConfig::default();
+    config.relay = Some(relay);
+    config.quic = Some(QuicConfig::new((HERE, 0)));
+    let running = Server::spawn(config).await.unwrap();
+    let mut server = MeetingServer::new(&url).unwrap();
+    server.udp_port = running.quic_addr().unwrap().port();
+    server.certificate = Some(certificate.to_vec());
+    Meeting {
+        server,
+        _running: running,
+    }
+}
+
+#[tokio::test]
+async fn a_guest_reaches_the_host() {
+    let (door, mut guests) = door(&on(HERE)).await;
+    let mut ways = reach(&door.ticket(), &on(HERE)).unwrap();
+    let mut guest = soon("the guest is connected", ways.recv()).await.unwrap();
+    say(&mut guest, "hello").await;
+    let mut host = soon("the host sees them", guests.recv()).await.unwrap();
+    hear(&mut host, "hello").await;
+    say(&mut host, "welcome").await;
+    hear(&mut guest, "welcome").await;
+    // Much more than fits on the way.
+    let film = "abcdefgh".repeat(200_000);
+    tokio::join!(say(&mut host, &film), hear(&mut guest, &film));
+}
+
+#[tokio::test]
+async fn a_meeting_server_is_enough() {
+    let meeting = meeting().await;
+    let settings = Settings {
+        meeting_servers: vec![meeting.server.clone()],
+        ..on(HERE)
+    };
+    let (door, mut guests) = door(&settings).await;
+    // Whoever sees the invite does not see where the host is.
+    assert!(!door.ticket().contains("a"));
+    let mut ways = reach(&door.ticket(), &settings).unwrap();
+    let mut guest = soon("the guest is connected", ways.recv()).await.unwrap();
+    say(&mut guest, "hello").await;
+    let mut host = soon("the host sees them", guests.recv()).await.unwrap();
+    hear(&mut host, "hello").await;
+    // It has done its part.
+    drop(meeting);
+    say(&mut host, "welcome").await;
+    hear(&mut guest, "welcome").await;
+}
+
+/// One has only IPv4 and the other only IPv6, so they can meet but never connect directly.
+#[tokio::test]
+async fn what_goes_through_the_meeting_server_does_not_count() {
+    let meeting = meeting().await;
+    let settings = |ip| Settings {
+        meeting_servers: vec![meeting.server.clone()],
+        ..on(ip)
+    };
+    let (door, mut guests) = door(&settings(HERE)).await;
+    let mut ways = reach(&door.ticket(), &settings(HERE_V6)).unwrap();
+
+    // Someone who does not care whether it is direct does get through to the host's computer.
+    let host = Ticket::read(&door.ticket(), &settings(HERE_V6))
+        .unwrap()
+        .host;
+    let endpoint = open(
+        &settings(HERE_V6),
+        Some(&meeting.server),
+        SecretKey::generate(),
+        &[HERE_V6],
+    )
+    .await
+    .unwrap();
+    let connection = soon("they meet", endpoint.connect(host, ALPN))
+        .await
+        .unwrap();
+    let (mut send, _recv) = connection.open_bi().await.unwrap();
+    send.write_all(b"hello").await.unwrap();
+
+    let ended = soon("the host gives up on them", connection.closed()).await;
+    assert!(guests.try_recv().is_err(), "the host let them in: {ended}");
+    assert!(ways.try_recv().is_err(), "the guest took it for direct");
+    endpoint.close().await;
+}
+
+#[tokio::test]
+async fn the_last_words_arrive() {
+    let (door, mut guests) = door(&on(HERE)).await;
+    let mut ways = reach(&door.ticket(), &on(HERE)).unwrap();
+    let mut guest = soon("the guest is connected", ways.recv()).await.unwrap();
+    say(&mut guest, "hello").await;
+    let mut host = soon("the host sees them", guests.recv()).await.unwrap();
+    let refusal = "the room is full ".repeat(5_000);
+    say(&mut host, &refusal).await;
+    drop(host);
+    let mut heard = String::new();
+    soon("the end", guest.read_to_string(&mut heard))
+        .await
+        .unwrap();
+    assert_eq!(heard, refusal);
+}
+
+#[tokio::test]
+async fn when_the_guest_leaves_the_host_sees_the_end() {
+    let (door, mut guests) = door(&on(HERE)).await;
+    let mut ways = reach(&door.ticket(), &on(HERE)).unwrap();
+    let mut guest = soon("the guest is connected", ways.recv()).await.unwrap();
+    say(&mut guest, "bye").await;
+    // As when the session ends: both go at once.
+    drop((guest, ways));
+    let mut host = soon("the host sees them", guests.recv()).await.unwrap();
+    let mut heard = String::new();
+    soon("the end", host.read_to_string(&mut heard))
+        .await
+        .unwrap();
+    assert_eq!(heard, "bye");
+}
+
+#[tokio::test]
+async fn a_closed_door_lets_nobody_in_and_everybody_out() {
+    let (door, mut guests) = door(&on(HERE)).await;
+    let ticket = door.ticket();
+    let mut ways = reach(&ticket, &on(HERE)).unwrap();
+    let mut guest = soon("the guest is connected", ways.recv()).await.unwrap();
+    say(&mut guest, "hello").await;
+    let _host = soon("the host sees them", guests.recv()).await.unwrap();
+    drop(door);
+    let mut heard = Vec::new();
+    let ended = soon("the end", guest.read_to_end(&mut heard)).await;
+    assert!(
+        ended.is_err() && heard.is_empty(),
+        "the relay did not say goodbye: {ended:?}"
+    );
+    let mut late = reach(&ticket, &on(HERE)).unwrap();
+    assert!(timeout(Duration::from_secs(3), late.recv()).await.is_err());
+}
+
+/// The host's laptop goes from one network to another in the middle of the film.
+#[tokio::test]
+async fn the_guest_finds_the_host_on_another_network() {
+    let meeting = meeting().await;
+    let settings = Settings {
+        meeting_servers: vec![meeting.server.clone()],
+        ..on(HERE)
+    };
+    let place = Arc::new(Mutex::new(vec![HERE]));
+    let look = place.clone();
+    let (serve, mut guests) = unbounded_channel();
+    let serve = Arc::new(move |stream| drop(serve.send(stream)));
+    let door = Door::open_where(
+        &settings,
+        Box::new(move || look.lock().unwrap().clone()),
+        serve,
+    )
+    .await
+    .unwrap();
+
+    let mut ways = reach(&door.ticket(), &settings).unwrap();
+    let mut guest = soon("the guest is connected", ways.recv()).await.unwrap();
+    say(&mut guest, "hello").await;
+    let mut host = soon("the host sees them", guests.recv()).await.unwrap();
+    hear(&mut host, "hello").await;
+
+    *place.lock().unwrap() = vec![IpAddr::V4(Ipv4Addr::new(127, 0, 0, 2))];
+    let mut nothing = Vec::new();
+    let _ = soon("the old way ends", guest.read_to_end(&mut nothing)).await;
+    drop((guest, host));
+    let mut guest = soon("there is a new one", ways.recv()).await.unwrap();
+    say(&mut guest, "still here").await;
+    let mut host = soon("the host sees them again", guests.recv())
+        .await
+        .unwrap();
+    hear(&mut host, "still here").await;
+}
+
+#[tokio::test]
+async fn a_silent_guest_does_not_come_in() {
+    let (door, mut guests) = door(&on(HERE)).await;
+    let mut ways = reach(&door.ticket(), &on(HERE)).unwrap();
+    let mut guest = soon("the guest is connected", ways.recv()).await.unwrap();
+    let mut nothing = Vec::new();
+    let _ = soon("the host gives up on them", guest.read_to_end(&mut nothing)).await;
+    assert!(guests.try_recv().is_err());
+    sleep(Duration::from_millis(100)).await;
+    assert!(guests.try_recv().is_err());
+}

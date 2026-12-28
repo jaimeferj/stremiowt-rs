@@ -5,7 +5,7 @@ members = ["crates/*"]
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.90"
+rust-version = "1.91"
 license = "MIT"
 repository = "https://github.com/jaimeferj/stremiowt-rs"
 publish = false
@@ -19,19 +19,26 @@ wt-session = { path = "crates/wt-session" }
 wt-roulette = { path = "crates/wt-roulette" }
 wt-invite = { path = "crates/wt-invite" }
 wt-i18n = { path = "crates/wt-i18n" }
+wt-direct = { path = "crates/wt-direct" }
 
 async-trait = "0.1"
 base64 = "0.22"
 futures-util = { version = "0.3", default-features = false, features = ["std", "sink"] }
 icu_collator = { version = "2", features = ["compiled_data"] }
+# Without its metrics. Which outside servers it uses is up to `wt-direct`.
+iroh = { version = "1.7", default-features = false, features = ["portmapper", "tls-ring-ml-kem"] }
+iroh-relay = { version = "1.7", default-features = false }
 jiff = "0.2"
 miniz_oxide = "0.9"
 netdev = { version = "0.48", default-features = false, features = ["gateway"] }
 nix = { version = "0.32", features = ["net"] }
 proc-macro2 = { version = "1", features = ["span-locations"] }
 rand = "0.9"
+rcgen = { version = "0.14", default-features = false, features = ["ring"] }
 regex = "1"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "http2", "charset"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+rustls-pki-types = "1"
 socket2 = { version = "0.6", features = ["all"] }
 tempfile = "3"
 thiserror = "2"

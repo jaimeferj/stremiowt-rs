@@ -35,6 +35,8 @@ These are all the outside services. Each of them sees your IP address, as any se
 - **Film posters** in the roulette and the room's list are loaded from the address that comes with the film. In a room, that
   address can come from someone else in it.
 - **On a local network** there is no tunnel: guests talk to the host directly.
+- **Direct connections** between two of our apps are not in the app yet. They show host and guest each other's IP address.
+  Finding each other from behind two home routers needs an outside server, and none is built in: see [docs/DIRECT.md](docs/DIRECT.md).
 - **Short codes and GIF search are off.** Both need a server, none is built in, and without one they send nothing. If you set
   one, short codes send it the room's address and code, and GIF search what you type.
 - What Stremio and its add-ons contact is up to them.

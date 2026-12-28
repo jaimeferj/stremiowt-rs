@@ -20,6 +20,7 @@ enum Role {
 use Role::*;
 
 const CRATES: &[(&str, Role)] = &[
+    ("wt-direct", Recorded),
     ("wt-i18n", Quiet),
     ("wt-interop", NotShipped),
     ("wt-invite", Recorded),

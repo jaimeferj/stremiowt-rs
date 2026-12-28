@@ -17,6 +17,7 @@ regex.workspace = true
 tempfile.workspace = true
 
 [dev-dependencies]
+wt-direct.workspace = true
 wt-i18n.workspace = true
 wt-invite.workspace = true
 wt-ports.workspace = true

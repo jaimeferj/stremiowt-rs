@@ -3,14 +3,17 @@
 
 use std::collections::BTreeSet;
 use std::future::Future;
+use std::net::Ipv4Addr;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use tokio::time::{sleep, timeout};
+use wt_direct::{DirectError, Door, MeetingServer};
 use wt_i18n::Texts;
 use wt_invite::{HostOptions, Invite, InviteError, ShortCodes};
 use wt_ports::{Page, PageError, PageEvent, RelayControl};
@@ -85,6 +88,83 @@ async fn leaks() {
     // This machine does not count.
     let _ = reqwest::get("http://127.0.0.1:1/").await;
     let _ = reqwest::get("http://localhost:1/").await;
+}
+
+/// Nothing is sent to these. Connecting a UDP socket only makes the system say which of its own addresses it would send
+/// from. The first two are ours and reserved for examples; the others are private ones that iroh's `netdev` uses.
+const NOT_SENT: [&str; 4] = [
+    "192.0.2.1:9",
+    "2001:db8::1:9",
+    "10.254.254.254:1",
+    "fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff:1",
+];
+
+#[test]
+fn direct_connections_ask_nobody() {
+    let test = "direct_connections_ask_nobody";
+    let Some(reached) = record(test, || run(directly(None))) else {
+        return;
+    };
+    assert_eq!(reached, BTreeSet::from(NOT_SENT.map(str::to_owned)));
+}
+
+/// Not iroh's own servers.
+#[test]
+fn direct_connections_ask_only_the_meeting_server_that_was_set() {
+    let test = "direct_connections_ask_only_the_meeting_server_that_was_set";
+    let meeting = "https://192.0.2.7";
+    let Some(mut reached) = record(test, || run(directly(Some(meeting)))) else {
+        return;
+    };
+    reached.retain(|name| !NOT_SENT.contains(&name.as_str()));
+    // With a network it would also be asked for our public address, on UDP port 7842.
+    assert_eq!(reached, BTreeSet::from(["192.0.2.7:443".to_owned()]));
+}
+
+/// iroh would ask public ones when the computer's own do not answer, which is the case here.
+#[test]
+fn direct_connections_ask_no_other_name_servers() {
+    let test = "direct_connections_ask_no_other_name_servers";
+    let name = "meeting.example.com";
+    let meeting = "https://meeting.example.com";
+    let Some(mut reached) = record(test, || run(directly(Some(meeting)))) else {
+        return;
+    };
+    // Whether the name is looked up at all depends on the name servers that are set here.
+    reached.retain(|to| !NOT_SENT.contains(&to.as_str()) && to != name);
+    assert_eq!(reached, BTreeSet::new());
+}
+
+async fn directly(meeting: Option<&str>) {
+    let settings = wt_direct::Settings {
+        meeting_servers: meeting
+            .map(|url| MeetingServer::new(url).unwrap())
+            .into_iter()
+            .collect(),
+        ..Default::default()
+    };
+    // There is no address to listen on.
+    let door = Door::open(&settings, |_| ()).await;
+    assert!(matches!(door, Err(DirectError::NoNetwork)));
+
+    let here = wt_direct::Settings {
+        listen_on: Some(Ipv4Addr::LOCALHOST.into()),
+        ..settings
+    };
+    let (came, mut guests) = unbounded_channel();
+    let door = Door::open(&here, move |stream| came.send(stream).unwrap());
+    let door = door.await.unwrap();
+    let mut streams = wt_direct::reach(&door.ticket(), &here).unwrap();
+    if here.meeting_servers.is_empty() {
+        let mut guest = streams.recv().await.unwrap();
+        guest.write_all(b"hello").await.unwrap();
+        let mut said = [0; 5];
+        let mut host = guests.recv().await.unwrap();
+        host.read_exact(&mut said).await.unwrap();
+        assert_eq!(&said, b"hello");
+    }
+    // Time for a second try, and for anything unexpected.
+    sleep(Duration::from_secs(15)).await;
 }
 
 /// As the app would set them up, GIF search and short codes included: off.
