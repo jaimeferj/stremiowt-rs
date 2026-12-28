@@ -48,7 +48,11 @@ async fn main() -> ExitCode {
                 "{rounds} random requests, seed {seed}, answered {:?}",
                 outcome.sorts
             );
-            println!("answered differently: {}", outcome.different.len());
+            println!(
+                "answered differently: {} ({} more were asked again, because one relay was late)",
+                outcome.different.len(),
+                outcome.late
+            );
             ExitCode::from(u8::from(!outcome.different.is_empty()))
         }
         other => panic!("unknown: {other}"),

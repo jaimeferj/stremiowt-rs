@@ -317,7 +317,6 @@ mod tests {
     }
 
     #[tokio::test]
-    #[ignore = "wt-relay is not written yet"]
     async fn hosts_a_room_behind_the_tunnel() {
         let data = testing::data_dir(testing::GOOD);
         let site = testing::Server::start(|_| testing::reply(200, "")).await;

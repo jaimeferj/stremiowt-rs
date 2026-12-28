@@ -4,6 +4,7 @@ use super::*;
 use std::collections::BTreeMap;
 
 /// Enough to tell requests apart; the same numbers on every machine.
+#[derive(Clone)]
 struct Dice(u64);
 
 impl Dice {
@@ -147,9 +148,8 @@ fn spoil(dice: &mut Dice, bytes: &mut Vec<u8>, bits: &[&[u8]]) {
 const SPOILED: usize = 2;
 
 /// Two people in a room of their own, one spoiled request, and what the other person got.
-fn round(dice: &mut Dice, n: usize) -> [Vec<u8>; 4] {
-    let room = format!("F{n}");
-    let join = |id: &str| poll(&room, id, id).into_bytes();
+fn round(dice: &mut Dice, room: &str) -> [Vec<u8>; 4] {
+    let join = |id: &str| poll(room, id, id).into_bytes();
     let body = dice.pick::<str>(&[
         r#"{"type":"info","a":[1,2.50,{"b":null}],"text":"é <x> 'y'","from":"z"}"#,
         r#"{"a":-0.0,"b":1e3,"type":"info","a":{"c":[],"d":{}}}"#,
@@ -160,10 +160,10 @@ fn round(dice: &mut Dice, n: usize) -> [Vec<u8>; 4] {
     let asked = match dice.below(3) {
         0 => {
             spoil(dice, &mut body, BODY_BITS);
-            post(&room, "a", &body)
+            post(room, "a", &body)
         }
         1 => {
-            let mut whole = post(&room, "a", &body);
+            let mut whole = post(room, "a", &body);
             let head = whole.len() - body.len();
             let mut start = whole[..head].to_vec();
             spoil(dice, &mut start, HEAD_BITS);
@@ -180,23 +180,64 @@ fn round(dice: &mut Dice, n: usize) -> [Vec<u8>; 4] {
     [join("a"), join("b"), asked, join("b")]
 }
 
-/// What a relay does with a request, at once or when the client says that nothing more will come. The client does not
-/// say so from the start: if it has, how a connection with something unread ends is a matter of microseconds, in the
-/// original too.
-async fn seen(port: u16, request: &[u8]) -> String {
+#[derive(PartialEq)]
+struct Seen {
+    what: String,
+    /// Not before the client said that nothing more would come. A busy machine can make any answer this late.
+    late: bool,
+}
+
+/// What a relay does with a request, within `patience` or when the client says that nothing more will come. The client
+/// does not say so from the start: if it has, how a connection with something unread ends is a matter of
+/// microseconds, in the original too.
+async fn seen(port: u16, request: &[u8], patience: Duration) -> Seen {
     let c = Case::new(port, Pace::REAL);
     let mut asked = c.send_quietly(request).await;
-    for when in ["", ", once the client stops"] {
-        if timeout(Duration::from_millis(250), asked.stream.peek(&mut [0]))
-            .await
-            .is_ok()
-        {
+    for late in [false, true] {
+        if timeout(patience, asked.stream.peek(&mut [0])).await.is_ok() {
             let answer = asked.end().await;
-            return format!("{} ({}{when})", show(&answer.bytes), answer.end);
+            let what = format!("{} ({})", show(&answer.bytes), answer.end);
+            return Seen { what, late };
         }
         asked.stream.shutdown().await.unwrap();
     }
-    "held".to_owned()
+    Seen {
+        what: "held".to_owned(),
+        late: true,
+    }
+}
+
+enum Verdict {
+    Same,
+    /// The same answers, one of them late: to this request.
+    Late(String),
+    Different(String),
+}
+
+/// Also says what sort of answer the spoiled request got.
+async fn ask_both(
+    one: u16,
+    other: u16,
+    requests: &[Vec<u8>; 4],
+    patience: Duration,
+) -> (String, Verdict) {
+    let mut sort = String::new();
+    let mut verdict = Verdict::Same;
+    for (at, request) in requests.iter().enumerate() {
+        let (one, other) =
+            tokio::join!(seen(one, request, patience), seen(other, request, patience));
+        if at == SPOILED {
+            sort = sort_of(&one.what);
+        }
+        if one.what != other.what {
+            let difference = format!("> {}\n1 {}\n2 {}\n", show(request), one.what, other.what);
+            return (sort, Verdict::Different(difference));
+        }
+        if one.late != other.late {
+            verdict = Verdict::Late(show(request));
+        }
+    }
+    (sort, verdict)
 }
 
 /// The first word that says something: a status, or that there was none.
@@ -212,6 +253,8 @@ fn sort_of(answer: &str) -> String {
 pub struct Outcome {
     /// Each request that was not answered alike, with both answers.
     pub different: Vec<String>,
+    /// How many rounds were asked again because one relay was late, and then went alike.
+    pub late: usize,
     /// How often the spoiled requests got each status.
     pub sorts: BTreeMap<String, usize>,
 }
@@ -222,20 +265,16 @@ pub async fn compare(one: u16, other: u16, rounds: usize, seed: u64) -> Outcome 
     let mut running = JoinSet::new();
     let mut done = Vec::new();
     for n in 0..rounds {
-        let requests = round(&mut dice, n);
+        let mut again = dice.clone();
+        let requests = round(&mut dice, &format!("F{n}"));
         running.spawn(async move {
-            let mut sort = String::new();
-            for (at, request) in requests.iter().enumerate() {
-                let (one, other) = tokio::join!(seen(one, request), seen(other, request));
-                if at == SPOILED {
-                    sort = sort_of(&one);
-                }
-                if one != other {
-                    let difference = format!("> {}\n1 {one}\n2 {other}\n", show(request));
-                    return (sort, Some(difference));
-                }
+            let (sort, verdict) = ask_both(one, other, &requests, Duration::from_millis(250)).await;
+            if !matches!(verdict, Verdict::Late(_)) {
+                return (sort, verdict, false);
             }
-            (sort, None)
+            let requests = round(&mut again, &format!("G{n}"));
+            let (sort, verdict) = ask_both(one, other, &requests, Duration::from_secs(3)).await;
+            (sort, verdict, true)
         });
         if running.len() >= 32 {
             done.push(running.join_next().await.unwrap().unwrap());
@@ -244,11 +283,18 @@ pub async fn compare(one: u16, other: u16, rounds: usize, seed: u64) -> Outcome 
     done.extend(running.join_all().await);
     let mut outcome = Outcome {
         different: Vec::new(),
+        late: 0,
         sorts: BTreeMap::new(),
     };
-    for (sort, difference) in done {
+    for (sort, verdict, again) in done {
         *outcome.sorts.entry(sort).or_default() += 1;
-        outcome.different.extend(difference);
+        match verdict {
+            Verdict::Same => outcome.late += usize::from(again),
+            Verdict::Late(request) => outcome.different.push(format!(
+                "> {request}\none relay is late, even with 3 s to answer\n"
+            )),
+            Verdict::Different(difference) => outcome.different.push(difference),
+        }
     }
     outcome
 }
