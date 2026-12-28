@@ -1,6 +1,7 @@
 //! What is particular to Linux: where things are, one copy at a time, the terminal, the tray and the desktop.
 
 mod desktop;
+mod flathub;
 mod log;
 mod paths;
 mod socket;
@@ -26,6 +27,7 @@ use crate::desktop::Desktop;
 use crate::settings::Settings;
 use crate::stremio::Stremio;
 use desktop::LinuxDesktop;
+pub use flathub::connect;
 use paths::Places;
 use socket::{Door, Role};
 use terminal::{Reader, complain, say};
