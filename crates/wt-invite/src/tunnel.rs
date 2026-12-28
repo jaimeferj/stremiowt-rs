@@ -244,6 +244,7 @@ fn listen(output: impl Read, found: oneshot::Sender<String>) {
     let mut found = Some(found);
     let mut output = BufReader::new(output);
     let mut line = Vec::new();
+    let mut last = String::new();
     while output.read_until(b'\n', &mut line).is_ok_and(|n| n > 0) {
         let text = String::from_utf8_lossy(&line);
         let text = text.trim_end();
@@ -257,7 +258,14 @@ fn listen(output: impl Read, found: oneshot::Sender<String>) {
         {
             let _ = found.send(address.to_owned());
         }
+        if !text.is_empty() {
+            last = text.to_owned();
+        }
         line.clear();
+    }
+    // Why it could not open a tunnel is its last line, and that one has no `ERR`.
+    if found.is_some() {
+        tracing::warn!("cloudflared gave no address: {last}");
     }
 }
 
