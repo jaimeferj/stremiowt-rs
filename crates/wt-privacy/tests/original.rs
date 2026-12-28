@@ -1,4 +1,5 @@
 //! The original reports by default, so its code only runs without a network and with its telemetry off.
+#![cfg(target_os = "linux")]
 
 use std::path::Path;
 

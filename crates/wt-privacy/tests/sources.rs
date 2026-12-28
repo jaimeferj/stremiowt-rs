@@ -1,4 +1,6 @@
 //! Reads the code we ship. New crates and new files are covered as soon as they exist.
+// The result is the same on every system, and the container for Windows has no git.
+#![cfg(target_os = "linux")]
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};

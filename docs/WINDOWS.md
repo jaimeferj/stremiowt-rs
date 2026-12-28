@@ -27,7 +27,8 @@ windows/cargo.sh build --release                                     .exe files,
 - **Shown:** the code builds for Windows, and our own logic works through Windows calls: files, sockets, processes, addresses.
 - **Shown with the real `cloudflared.exe`:** it gives an address, and it ends when our program is killed. Under Wine it only runs with
   `TUNNEL_TRANSPORT_PROTOCOL=http2`, because Wine 10 lacks a UDP call it makes (`wsaioctl: winapi error #10045`). Windows has that call.
-- **Not run there:** the comparison of the relay with the original (`wt-relay/tests/conformance.rs`), which is for Linux only.
+- **Not run there:** the comparison of the relay with the original (`wt-relay/tests/conformance.rs`) and the checks of whom we contact
+  (`wt-privacy`), which are for Linux only. The second read the Windows code too, but nobody has recorded what the program contacts there.
 - **Cannot be shown:** the firewall's question, SmartScreen, an antivirus, the installer on a clean PC, smooth playback, sound and camera. Those
   wait for a borrowed Windows PC, before a release.
 
