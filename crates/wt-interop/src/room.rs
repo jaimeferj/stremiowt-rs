@@ -110,9 +110,18 @@ impl Room {
 
     /// Sends the relay a request, byte by byte, and gives back its whole answer.
     pub async fn raw(&self, request: &str) -> Outcome<String> {
+        self.exchange(request, false).await
+    }
+
+    /// The same, then says that nothing else will come.
+    pub async fn raw_and_no_more(&self, request: &str) -> Outcome<String> {
+        self.exchange(request, true).await
+    }
+
+    async fn exchange(&self, request: &str, whole: bool) -> Outcome<String> {
         let relay = self.people().first().map_or(0, |host| host.relay);
         self.place.book.write(&format!("raw -> {request:?}"));
-        let answer = exchange(relay, request.as_bytes()).await;
+        let answer = exchange(relay, request.as_bytes(), whole).await;
         self.place.book.write(&format!("raw <- {answer:?}"));
         answer.map_err(|e| e.to_string())
     }
