@@ -28,6 +28,26 @@ pub fn on_the_list(film: &Film, by: &str) -> String {
     js(&film.into())
 }
 
+/// The list as the original keeps it on the host's disk.
+pub fn kept(films: &[Film], by: &str) -> String {
+    let films: Vec<Msg> = films
+        .iter()
+        .map(|film| {
+            Msg::new()
+                .with("Id", film.id.as_str())
+                .with("Name", film.name.as_str())
+                .with("Year", film.year.to_string())
+                .with("Poster", film.poster())
+                .with("Genres", film.genres.clone())
+                .with("Rating", Value::Double(film.rating.parse().unwrap_or(0.0)))
+                .with("Minutes", film.minutes)
+                .with("Trailer", film.trailer)
+                .with("By", by)
+        })
+        .collect();
+    js(&films.into())
+}
+
 /// The host tells the whole room what is on the list, and their own page.
 pub async fn listed(
     host: &Person,
