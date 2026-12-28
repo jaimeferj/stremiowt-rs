@@ -2224,6 +2224,7 @@ dependencies = [
  "reqwest",
  "tempfile",
  "tokio",
+ "wt-fast",
  "wt-i18n",
  "wt-invite",
  "wt-ports",
