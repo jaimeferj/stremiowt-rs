@@ -47,6 +47,8 @@ None at the moment.
 | --- | --- | --- |
 | [No window: a panel inside Stremio, a tray icon and commands](no-window.md) | agent | no: being built on the branch `app` |
 | [It installs and runs next to the original StremioWT](next-to-the-original.md) | user and agent | no: being worked on in the branch `side-by-side` |
+| [Our script gets into Stremio's own page through one added script tag](script-in-stremio-page.md) | agent | no: being built on the branch `stremio` |
+| [Our program opens a Stremio of its own, next to any other](own-stremio-next-to-others.md) | agent | no: tried with the real Stremio app in a sandbox, being built on the branch `stremio` |
 | [Voice and camera run in our own program, without a browser](voice-without-a-browser.md) | user and agent | no |
 
 ### Privacy
@@ -75,11 +77,7 @@ None at the moment.
 
 Waiting for an answer or for a test.
 
-| Decision | Who decided | Built |
-| --- | --- | --- |
-| [Our script gets into Stremio's own page through one added script tag](script-in-stremio-page.md) | agent | no: being built on the branch `stremio` |
-| [Our program opens a Stremio of its own, next to any other](own-stremio-next-to-others.md) | user and agent | no: tried with the real Stremio app in a sandbox, waiting for a yes from the thread that leads the project |
-| [Voice and camera run in a browser page, directly between people, or through the host's computer](voice-and-camera.md) | user and agent | no |
+None at the moment.
 
 ## Replaced
 
