@@ -1,6 +1,6 @@
 # Voice and camera run in a browser page, directly between people, or through the host's computer
 
-- **Status:** proposed
+- **Status:** replaced by [Voice and camera run in our own program, without a browser](voice-without-a-browser.md)
 - **Date:** 2026-12-28
 - **Decided by:** user and agent
 - **Built:** no
