@@ -61,7 +61,7 @@ impl Default for Settings {
 /// An open tunnel. Dropping it closes it.
 pub struct Tunnel {
     pub address: String,
-    /// Becomes true once the address has answered. Usually it already is when the tunnel opens, but Cloudflare
+    /// True from the moment the address has answered until `cloudflared` ends. Usually it already is when the tunnel opens, but Cloudflare
     /// can need minutes before a new name exists: <https://github.com/cloudflare/cloudflared/issues/1835>.
     pub reachable: watch::Receiver<bool>,
     _process: Cloudflared,
@@ -164,10 +164,11 @@ async fn download(
     Ok(())
 }
 
-/// Tries the address until it answers. The channel closes without a `true` if `cloudflared` ends before that.
+/// Tries the address until it answers, and then says true until `cloudflared` ends. The channel closes at that end,
+/// always with false.
 fn watch_address(
     address: &str,
-    ended: oneshot::Receiver<()>,
+    mut ended: oneshot::Receiver<()>,
     settings: &Settings,
 ) -> reqwest::Result<watch::Receiver<bool>> {
     let client = Client::builder().timeout(settings.try_for).build()?;
@@ -184,8 +185,10 @@ fn watch_address(
             () = answers => {
                 tracing::info!("the address of the tunnel works");
                 answered.send_replace(true);
+                let _ = ended.await;
+                answered.send_replace(false);
             }
-            _ = ended => {}
+            _ = &mut ended => {}
         }
     });
     Ok(reachable)
@@ -456,6 +459,7 @@ mod tests {
         assert!(!*tunnel.reachable.borrow());
         ready.store(true, Ordering::Relaxed);
         tunnel.reachable.wait_for(|yes| *yes).await.unwrap();
+        let mut worked = tunnel.reachable.clone();
 
         // Closed before it ever worked: nobody asks for it any more, and who still waits is told.
         ready.store(false, Ordering::Relaxed);
@@ -463,6 +467,9 @@ mod tests {
         let mut reachable = tunnel.reachable.clone();
         drop(tunnel);
         assert!(reachable.wait_for(|yes| *yes).await.is_err());
+        // Closed after it had worked.
+        assert!(worked.wait_for(|yes| !*yes).await.is_ok());
+        assert!(worked.changed().await.is_err());
         // The site may still be reading the last request.
         sleep(Duration::from_millis(100)).await;
         let requests = site.requests().len();

@@ -126,7 +126,7 @@ pub struct HostedRoom {
     /// What friends use.
     pub invite: Invite,
     /// Whether friends can get in: false until the invite's address has answered. With a tunnel that can take
-    /// minutes on a bad day, and the host should be told. It closes without a `true` if the tunnel ends first.
+    /// minutes on a bad day, and the host should be told. If the tunnel ends by itself it is false again and closes.
     pub reachable: watch::Receiver<bool>,
     /// What the host's own session uses.
     pub local_server: String,
