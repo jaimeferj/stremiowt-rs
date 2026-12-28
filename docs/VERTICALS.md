@@ -14,6 +14,7 @@ is up to whoever builds it.
 | `wt-invite` | invites, short codes, LAN address, tunnel, opening a room | `src/Invite.cs`, `src/Rooms.cs`, `src/Network/Tunnel.cs` |
 | `wt-i18n` | the texts, 15 languages | `src/Localization/L.cs` |
 | `wt-interop` | fake page, scenarios, C# programs in `interop/dotnet/` | |
+| `wt-privacy` | tests only: whom the app may contact, and that it contacts nobody else | |
 | `wt-stremio` | starts the Stremio app, puts the script in its page | `src/Stremio/`; see `STREMIO.md` |
 | `wt-app` | the program, `stremiowt-rs` | `src/UI/MainForm*.cs`, `src/Program.cs`; see `APP.md` |
 
@@ -27,6 +28,8 @@ goes in a crate of its own; nothing in the table above may depend on it.
 - Tests that run the original follow `INTEROP.md`. Unit tests use a local server or `tokio::time::pause`, never the real
   Internet, Stremio, or ports 8787, 9333 and 11470.
 - Build messages with `wt_protocol::room` and `::page`. Look fields up with `Msg`, never with serde.
+- An outside address goes in `SERVICES` (`wt-privacy`) and in the README, with its reason. Never one of the original author's.
+  A new crate gets a role in `wt-privacy/tests/sources.rs`; one that can reach a network also a part in `network.rs`.
 - Versions go in the root `Cargo.toml`. Prefer what is there to a new dependency.
 - `cargo fmt`, `cargo clippy --workspace --all-targets` without warnings, `cargo test --workspace` before a commit is ready.
 - `windows/cargo.sh` runs the same tests for Windows (see `WINDOWS.md`). Run it when you touch files, processes, sockets or dependencies.

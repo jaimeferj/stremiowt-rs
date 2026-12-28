@@ -28,6 +28,7 @@ jiff = "0.2"
 miniz_oxide = "0.9"
 netdev = { version = "0.48", default-features = false, features = ["gateway"] }
 nix = { version = "0.32", features = ["net"] }
+proc-macro2 = { version = "1", features = ["span-locations"] }
 rand = "0.9"
 regex = "1"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "http2", "charset"] }
