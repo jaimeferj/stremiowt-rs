@@ -16,3 +16,6 @@ wt-protocol.workspace = true
 wt-ports.workspace = true
 tokio.workspace = true
 tracing.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+socket2.workspace = true
