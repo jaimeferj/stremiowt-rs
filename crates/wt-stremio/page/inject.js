@@ -205,8 +205,19 @@
         const wv = window.chrome && window.chrome.webview;
         if (!wv || wv.__wtHooked) return;
         post = wv.postMessage.bind(wv);
-        wv.postMessage = function (m) { try { onOut(typeof m === 'string' ? JSON.parse(m) : m); } catch (e) {} return post(m); };
-        wv.addEventListener('message', e => onIn(e.data));
+        // stremiowt-rs: when a film ends, the app forgets all it was asked to watch, also what the player of the next film asked a
+        // moment before. "Next episode" then showed nothing, about every second time. So that is asked again.
+        let asked = [];
+        const isAsking = m => /"mpv-observe-prop"/.test(m), justNow = a => now() - a.at < 2000;
+        wv.postMessage = function (m) {
+          try { onOut(typeof m === 'string' ? JSON.parse(m) : m); } catch (e) {}
+          if (isAsking(m)) asked = asked.filter(justNow).concat({ at: now(), m });
+          return post(m);
+        };
+        wv.addEventListener('message', e => {
+          if (/"mpv-event-ended"/.test(e.data)) { asked.filter(justNow).forEach(a => post(a.m)); asked = []; }
+          onIn(e.data);
+        });
         wv.__wtHooked = true;
       },
     };

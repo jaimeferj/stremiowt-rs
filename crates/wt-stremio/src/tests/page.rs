@@ -192,6 +192,20 @@ async fn leaving_with_a_film_open() {
     assert!(clean.ends_with(&format!("{FILM}\"")), "{clean}");
 }
 
+/// The end of a film makes the app forget what the player of the next one has just asked for.
+#[tokio::test]
+async fn the_next_film_gets_its_answers() {
+    let mut room = Room::new().await;
+    let ask = "person('mpv-observe-prop', 'pause')";
+    let asked = r#"["mpv-observe-prop","pause"]"#;
+    let end = "person('mpv-command', 'stop')";
+    let ended = r#"["mpv-command","stop"]"#;
+    room.page.run(&format!("{ask}; {end}")).await;
+    assert_eq!(room.told().await, format!("[{asked},{ended},{asked}]"));
+    room.page.run(end).await;
+    assert_eq!(room.told().await, format!("[{ended}]"));
+}
+
 #[tokio::test]
 async fn a_lost_link_does_not_stop_the_film() {
     let Room {
