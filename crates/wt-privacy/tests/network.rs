@@ -1,0 +1,314 @@
+//! Runs a host and a guest without a network and checks whom they tried to reach.
+#![cfg(target_os = "linux")]
+
+use std::collections::BTreeSet;
+use std::future::Future;
+use std::os::unix::fs::symlink;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use async_trait::async_trait;
+use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
+use tokio::time::{sleep, timeout};
+use wt_i18n::Texts;
+use wt_invite::{HostOptions, Invite, InviteError, ShortCodes};
+use wt_ports::{Page, PageError, PageEvent, RelayControl};
+use wt_privacy::{By, SERVICES, record};
+use wt_protocol::{Msg, Value};
+use wt_relay::{Relay, RelayConfig};
+use wt_roulette::{CATALOG, Roulette, RouletteConfig};
+use wt_session::{STREAMING_SERVER, Session, SessionConfig};
+
+const TUNNEL: &str = "https://quiet-fake-name.trycloudflare.com";
+const ROOM: &str = "A1B2C3";
+const FILM: &str = "tt0133093";
+
+fn run(scenario: impl Future<Output = ()>) {
+    tokio::runtime::Runtime::new().unwrap().block_on(scenario);
+}
+
+#[test]
+fn a_host_and_a_guest_reach_only_known_services() {
+    let test = "a_host_and_a_guest_reach_only_known_services";
+    let Some(reached) = record(test, || run(an_evening())) else {
+        return;
+    };
+    let expected = || SERVICES.iter().filter(|service| service.by == By::App);
+    let strangers: Vec<_> = reached
+        .iter()
+        .filter(|name| !expected().any(|service| service.covers_host(name)))
+        .collect();
+    assert!(
+        strangers.is_empty(),
+        "not in SERVICES (crates/wt-privacy/src/lib.rs): {strangers:?}"
+    );
+    // Otherwise the scenario does too little to prove anything.
+    for service in expected() {
+        assert!(
+            reached.iter().any(|name| service.covers_host(name)),
+            "the scenario never contacted {}",
+            service.host
+        );
+    }
+}
+
+/// The recorder sees each way out, so an empty list means that nobody tried.
+#[test]
+fn the_recorder_sees_every_way_out() {
+    let Some(reached) = record("the_recorder_sees_every_way_out", || run(leaks())) else {
+        return;
+    };
+    let expected = [
+        "192.0.2.1:80",
+        "192.0.2.2:9",
+        "2001:db8::1:443",
+        "a-child.example.com",
+        "a-name.example.com",
+    ];
+    assert_eq!(reached, BTreeSet::from(expected.map(str::to_owned)));
+}
+
+async fn leaks() {
+    let get = |url: &'static str| async move {
+        assert!(reqwest::get(url).await.is_err(), "{url} answered");
+    };
+    get("https://a-name.example.com/").await;
+    get("http://192.0.2.1/").await;
+    get("https://[2001:db8::1]/").await;
+    let socket = std::net::UdpSocket::bind("0.0.0.0:0").unwrap();
+    let _ = socket.send_to(b"x", "192.0.2.2:9");
+    let child = std::process::Command::new("getent")
+        .args(["ahosts", "a-child.example.com"])
+        .status();
+    assert!(!child.unwrap().success());
+    // This machine does not count.
+    let _ = reqwest::get("http://127.0.0.1:1/").await;
+    let _ = reqwest::get("http://localhost:1/").await;
+}
+
+/// As the app would set them up, GIF search and short codes included: off.
+async fn an_evening() {
+    let data = tempfile::tempdir().unwrap();
+    let options = |dir: &str, lan| HostOptions {
+        lan,
+        port: 0,
+        data_dir: data.path().join(dir),
+    };
+
+    // The first room downloads cloudflared.
+    let first = wt_invite::host(options("first", false)).await;
+    assert!(matches!(first, Err(InviteError::Tunnel(_))));
+    // There is no local network either.
+    let lan = wt_invite::host(options("first", true)).await;
+    assert!(matches!(lan, Err(InviteError::NoNetwork)));
+    // The next room finds it there. The address never answers, and waiting for it adds nothing.
+    let next = data.path().join("next");
+    std::fs::create_dir(&next).unwrap();
+    let fake = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fake-cloudflared.sh");
+    symlink(fake, next.join("cloudflared")).unwrap();
+    let hosting = timeout(
+        Duration::from_secs(3),
+        wt_invite::host(options("next", false)),
+    )
+    .await;
+    assert!(hosting.is_err(), "the tunnel cannot work here");
+
+    // Without a server there are no short codes.
+    let invite = Invite {
+        server: TUNNEL.to_owned(),
+        room: ROOM.to_owned(),
+    };
+    let none = ShortCodes {
+        server: String::new(),
+    };
+    assert!(none.register(&invite).await.is_err());
+    assert!(none.resolve("WT-K7MQ-2X9F").await.is_err());
+
+    // Someone with an invite to a room behind the tunnel.
+    let invite = Invite::parse(&invite.code()).unwrap();
+    let far = Person::join("Zoe", &invite.server, None, data.path().join("zoe"));
+
+    // And a room where everything works.
+    let relay = Relay::start(RelayConfig {
+        port: 0,
+        ..RelayConfig::default()
+    });
+    let relay = Arc::new(relay.await.unwrap());
+    let server = format!("http://127.0.0.1:{}", relay.port());
+    let host = Person::join("Ana", &server, Some(relay), data.path().join("ana"));
+    let guest = Person::join("Bob", &server, None, data.path().join("bob"));
+    let both = || {
+        let together = |p: &Person| p.session.state().members.len() == 2;
+        together(&host) && together(&guest)
+    };
+    until("both are in the room", both).await;
+
+    for person in [&host, &guest] {
+        person.evening().await;
+    }
+    until("the guest got the chat", || {
+        guest.was_told("hello from Ana")
+    })
+    .await;
+    until("the host got the chat", || host.was_told("hello from Bob")).await;
+    for person in [&host, &guest] {
+        until("the search says it is off", || {
+            person.was_told(r#""type":"gifs""#) && person.was_told(r#""off":true"#)
+        })
+        .await;
+        assert_eq!(person.opened.lock().unwrap().len(), 1, "one trailer");
+    }
+    // Time for the wheel, for the check of a slow torrent (every 5 s), and for anything unexpected.
+    sleep(Duration::from_secs(7)).await;
+    drop((far, host, guest));
+
+    // Nothing that could tell one install from another is kept.
+    let mut kept = Vec::new();
+    list(data.path(), &mut kept);
+    let known = [
+        "cloudflared",
+        "genres.json",
+        "roulette.json",
+        "roulette-list.json",
+    ];
+    kept.retain(|file| !known.contains(&file.file_name().unwrap().to_str().unwrap()));
+    assert!(kept.is_empty(), "unknown files: {kept:?}");
+    let mut elsewhere = Vec::new();
+    list(Path::new(&std::env::var("HOME").unwrap()), &mut elsewhere);
+    assert!(
+        elsewhere.is_empty(),
+        "files outside the data directory: {elsewhere:?}"
+    );
+}
+
+fn list(dir: &Path, files: &mut Vec<PathBuf>) {
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            list(&path, files);
+        } else {
+            files.push(path);
+        }
+    }
+}
+
+async fn until(what: &str, done: impl Fn() -> bool) {
+    let wait = async {
+        while !done() {
+            sleep(Duration::from_millis(50)).await;
+        }
+    };
+    let done = timeout(Duration::from_secs(20), wait).await;
+    assert!(done.is_ok(), "not yet: {what}");
+}
+
+/// Stremio's page, which keeps what it is told.
+#[derive(Default)]
+struct Told(Mutex<Vec<String>>);
+
+#[async_trait]
+impl Page for Told {
+    async fn eval(&self, js: &str) -> Result<Value, PageError> {
+        self.0.lock().unwrap().push(js.to_owned());
+        Ok(Value::Null)
+    }
+}
+
+struct Person {
+    name: &'static str,
+    session: Session,
+    page: Arc<Told>,
+    link: UnboundedSender<PageEvent>,
+    opened: Arc<Mutex<Vec<String>>>,
+}
+
+impl Person {
+    fn join(
+        name: &'static str,
+        server: &str,
+        relay: Option<Arc<Relay>>,
+        data_dir: PathBuf,
+    ) -> Self {
+        std::fs::create_dir(&data_dir).unwrap();
+        let (page, opened) = (
+            Arc::new(Told::default()),
+            Arc::<Mutex<Vec<String>>>::default(),
+        );
+        let (link, events) = unbounded_channel();
+        let texts = Texts::new("en");
+        let open = opened.clone();
+        let roulette = Roulette::factory(RouletteConfig {
+            data_dir,
+            catalog: CATALOG.to_owned(),
+            texts: texts.clone(),
+            open_url: Arc::new(move |url| open.lock().unwrap().push(url.to_owned())),
+        });
+        let config = SessionConfig {
+            server: server.to_owned(),
+            room: ROOM.to_owned(),
+            name: name.to_owned(),
+            relay: relay.map(|relay| relay as Arc<dyn RelayControl>),
+            client_id: None,
+            texts,
+            gif_server: None,
+            // Nobody's Stremio: the sandbox has a 127.0.0.1 of its own.
+            streaming_server: STREAMING_SERVER.to_owned(),
+        };
+        let (session, _) = Session::start(config, page.clone(), events, roulette);
+        link.send(PageEvent::Attached).unwrap();
+        Self {
+            name,
+            session,
+            page,
+            link,
+            opened,
+        }
+    }
+
+    fn was_told(&self, what: &str) -> bool {
+        self.page
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|js| js.contains(what))
+    }
+
+    /// Everything the page can ask for.
+    async fn evening(&self) {
+        let torrent = |hash: &str| {
+            Msg::typed("torrent")
+                .with("hash", hash.repeat(40))
+                .with("idx", 0)
+        };
+        let film = |kind: &str| Msg::typed(kind).with("id", FILM);
+        for msg in [
+            torrent("a"),
+            torrent("b"),
+            Msg::typed("open").with("path", "/").with("time", 0),
+            Msg::typed("play").with("time", 1),
+            Msg::typed("pause").with("time", 2),
+            Msg::typed("seek").with("time", 3),
+            Msg::typed("need-sync"),
+            Msg::typed("chat").with("text", format!("hello from {}", self.name)),
+            Msg::typed("gif-search").with("id", 1).with("q", "cat"),
+            Msg::typed("watched")
+                .with("kind", "movie")
+                .with("imdb", FILM),
+            Msg::typed("roulette"),
+            film("roulette-list-add"),
+            film("roulette-list-get"),
+            film("roulette-go"),
+            Msg::typed("roulette-trailer").with("yt", "abcdefghijk"),
+            Msg::typed("roulette-feedback").with("good", true),
+            // Last: while it is on, the speed of the torrent is checked.
+            Msg::typed("buffer").with("on", true),
+        ] {
+            self.link.send(PageEvent::Message(msg)).unwrap();
+        }
+        self.session.share_rating(FILM, "A film", 4.5);
+        self.session.set_admin(true);
+        self.session.set_admin(false);
+    }
+}

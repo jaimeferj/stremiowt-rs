@@ -5,5 +5,5 @@ cd "$(dirname "$0")"
 [ -d upstream ] || ./fetch-upstream.sh
 dotnet=${DOTNET:-$(command -v dotnet || echo "$HOME/.dotnet/dotnet")}
 "$dotnet" build dotnet/golden -c Release --nologo -v q -o out/golden
-"$dotnet" out/golden/golden.dll > ../crates/wt-protocol/tests/golden/dotnet.tsv.new
+bwrap --dev-bind / / --unshare-net --unshare-pid --proc /proc --die-with-parent "$dotnet" out/golden/golden.dll > ../crates/wt-protocol/tests/golden/dotnet.tsv.new
 mv ../crates/wt-protocol/tests/golden/dotnet.tsv{.new,}

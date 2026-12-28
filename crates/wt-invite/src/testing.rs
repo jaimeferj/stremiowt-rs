@@ -1,7 +1,7 @@
 //! What the tests use instead of the Internet and of `cloudflared`.
 
-use std::fs;
-use std::os::unix::fs::symlink;
+use std::env::consts::EXE_SUFFIX;
+use std::fs::{self, File, TryLockError};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -11,7 +11,7 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::task::JoinHandle;
 
-use crate::tunnel::Settings;
+use crate::tunnel::{PROGRAM, Settings};
 
 #[derive(Clone, Debug)]
 pub struct Request {
@@ -108,19 +108,21 @@ pub fn reply(status: u16, body: &str) -> Option<String> {
 }
 
 pub const ADDRESS: &str = "https://quiet-fake-name.trycloudflare.com";
-/// A `cloudflared` that opens a tunnel and keeps it open.
-pub const GOOD: &str = "
-echo '2026-01-01T00:00:00Z INF Requesting new quick Tunnel on trycloudflare.com...' >&2
-echo '2026-01-01T00:00:00Z INF |  https://quiet-fake-name.trycloudflare.com  |' >&2
-echo '2026-01-01T00:00:00Z INF Registered tunnel connection connIndex=0' >&2
-exec sleep 30";
 
-/// A data directory with a fake `cloudflared` that does this. It is a link to a script of the repository: a
-/// script written here could not always be run, while a test next to this one starts a process of its own.
+/// A data directory with `examples/fake-cloudflared.rs` in it, which does what this word means there.
 pub fn data_dir(behave: &str) -> TempDir {
     let dir = tempfile::tempdir().unwrap();
-    let fake = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fake-cloudflared.sh");
-    symlink(fake, dir.path().join("cloudflared")).unwrap();
+    // Tests are in `target/…/deps`. `cargo test` builds the examples too, unless told to test only one thing.
+    let tests = std::env::current_exe().unwrap();
+    let fake = tests.ancestors().nth(2).unwrap().join("examples");
+    let fake = fake.join(format!("fake-cloudflared{EXE_SUFFIX}"));
+    assert!(fake.exists(), "first: cargo build -p wt-invite --examples");
+    // A copy could not always be run on Linux, while a test next to this one starts a process of its own. Windows
+    // has no links without special rights, and no such problem.
+    #[cfg(not(windows))]
+    std::os::unix::fs::symlink(fake, dir.path().join(PROGRAM)).unwrap();
+    #[cfg(windows)]
+    fs::copy(fake, dir.path().join(PROGRAM)).unwrap();
     fs::write(dir.path().join("behave"), behave).unwrap();
     dir
 }
@@ -137,16 +139,14 @@ pub fn settings(site: &str) -> Settings {
     }
 }
 
-/// The number of the fake `cloudflared` that ran last.
-pub fn pid(data: &TempDir) -> u32 {
-    let pid = fs::read_to_string(data.path().join("pid")).unwrap();
-    pid.trim().parse().unwrap()
-}
-
-pub fn is_running(pid: u32) -> bool {
-    // The state comes after the name in brackets. `Z` has ended, and its parent has not been told yet.
-    fs::read_to_string(format!("/proc/{pid}/stat"))
-        .is_ok_and(|stat| !stat.rsplit(')').next().unwrap().starts_with(" Z"))
+/// Each fake `cloudflared` holds a lock for as long as it lives. Fails if none ever ran.
+pub fn is_running(data: &TempDir) -> bool {
+    let lock = File::open(data.path().join("running")).unwrap();
+    match lock.try_lock() {
+        Ok(()) => false,
+        Err(TryLockError::WouldBlock) => true,
+        Err(e) => panic!("{e}"),
+    }
 }
 
 pub fn wait_until(what: &str, done: impl Fn() -> bool) {

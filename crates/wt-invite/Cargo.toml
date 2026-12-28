@@ -15,13 +15,19 @@ workspace = true
 wt-protocol.workspace = true
 wt-relay.workspace = true
 base64.workspace = true
-nix.workspace = true
 rand.workspace = true
 regex.workspace = true
 reqwest.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true
+
+[target.'cfg(not(windows))'.dependencies]
+nix.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+netdev.workspace = true
+win32job.workspace = true
 
 [dev-dependencies]
 wt-i18n.workspace = true

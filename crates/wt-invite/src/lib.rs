@@ -1,5 +1,6 @@
 //! How friends find the room: invites, short codes, the address on the local network, the Cloudflare tunnel.
 
+#[cfg_attr(windows, path = "lan_windows.rs")]
 mod lan;
 mod short;
 #[cfg(test)]
@@ -373,7 +374,7 @@ mod tests {
 
     #[tokio::test]
     async fn hosts_a_room_behind_the_tunnel() {
-        let data = testing::data_dir(testing::GOOD);
+        let data = testing::data_dir("good");
         let site = testing::Server::start(|_| testing::reply(200, "")).await;
         // Taken, so the relay has to move.
         let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -399,9 +400,10 @@ mod tests {
         );
         assert!(wt_relay::answers(room.relay.port()).await);
 
-        let (pid, port) = (testing::pid(&data), room.relay.port());
+        let port = room.relay.port();
+        assert!(testing::is_running(&data));
         drop(room);
-        assert!(!testing::is_running(pid));
+        assert!(!testing::is_running(&data));
         assert!(!wt_relay::answers(port).await);
     }
 }
