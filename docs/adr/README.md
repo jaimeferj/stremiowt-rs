@@ -16,6 +16,12 @@ None yet.
 
 ## What holds today
 
+### The program
+
+| Decision | Who decided | Built |
+| --- | --- | --- |
+| [One copy of the program runs, in the foreground, and the panel, the tray and the commands all go through it](one-copy-in-the-foreground.md) | agent | partly |
+
 ### How we work
 
 | Decision | Who decided | Built |
