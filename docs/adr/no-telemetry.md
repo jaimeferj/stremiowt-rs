@@ -9,6 +9,10 @@
 
 > We should not report telemetry to the original server stremioWT server!
 
+And later, about the error reports of `cloudflared`:
+
+> i mean to the original authors server, if we have telemetry to cloudflare that ok
+
 ## What the agent chose
 
 - **Wider than the request: no telemetry to anybody.** Also no install id, no bug reports, no updater, and not even the "opt out" message that the original sends.
@@ -21,7 +25,7 @@
 ## What it does not cover
 
 - `cloudflared`, Cloudflare's tunnel program, sends its own error reports to Cloudflare through `sentry.io` when it fails.
-  It has no option against that. We start it with its updates off, and the README says so.
+  The user is fine with that. We start it with its updates off, and the README names the reports.
 - What Stremio and its add-ons contact.
 
 ## Not built or not tested
