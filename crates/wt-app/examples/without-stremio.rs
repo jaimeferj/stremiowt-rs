@@ -1,0 +1,65 @@
+//! The whole program with a Stremio that is not real, for `tests/linux`. It says in lines on its standard input what
+//! happens there: `close`, `stuck`, or a message of the page.
+//!
+//! Its rooms are safe to open anywhere: `--lan` ones are on this computer only, and the others need a `cloudflared` in
+//! the data folder, so nothing is downloaded.
+
+#[cfg(target_os = "linux")]
+#[path = "../tests/app/fake.rs"]
+#[allow(dead_code)]
+mod fake;
+
+#[cfg(target_os = "linux")]
+fn main() -> std::process::ExitCode {
+    use std::net::Ipv4Addr;
+    use std::sync::Arc;
+
+    use tokio::io::{AsyncBufReadExt, BufReader, stdin};
+    use wt_app::Options;
+    use wt_app::linux::run;
+    use wt_invite::InviteError;
+
+    use fake::FakeStremio;
+
+    const ADDRESS: Ipv4Addr = Ipv4Addr::new(10, 77, 0, 1);
+
+    async fn listen(stremio: FakeStremio) {
+        let mut lines = BufReader::new(stdin()).lines();
+        while let Ok(Some(line)) = lines.next_line().await {
+            match line.as_str() {
+                "close" => stremio.close(),
+                "stuck" => stremio.change(|now| now.stuck = true),
+                msg => stremio.says(msg),
+            }
+        }
+    }
+
+    fn adjust(options: &mut Options) {
+        options.port = 0;
+        options.streaming_server = "http://127.0.0.1:1".to_owned();
+        options.catalog = "http://127.0.0.1:1".to_owned();
+        options.open_url = Arc::new(|url| panic!("no browser here: {url}"));
+        options.reach = |invite| invite.server.replace(&ADDRESS.to_string(), "127.0.0.1");
+        options.open_room = Arc::new(|options, on_step| {
+            Box::pin(async move {
+                if options.lan {
+                    return wt_invite::host_at(ADDRESS, 0).await;
+                }
+                if !options.data_dir.join("cloudflared").exists() {
+                    return Err(InviteError::Tunnel("no cloudflared for this test".into()));
+                }
+                wt_invite::host_early(options, on_step).await
+            })
+        });
+    }
+
+    let connect = async |_| {
+        let (stremio, events) = FakeStremio::new();
+        tokio::spawn(listen(stremio.clone()));
+        Ok((Arc::new(stremio) as Arc<dyn wt_app::Stremio>, events))
+    };
+    run(connect, adjust)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn main() {}

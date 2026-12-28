@@ -39,6 +39,8 @@ pub struct Now {
     pub reloads: usize,
     /// It takes its time to start, until this is false.
     pub slow: bool,
+    /// It does not let go of its page, until this is false.
+    pub stuck: bool,
     /// Why it does not start.
     pub problem: Option<Problem>,
     /// How often the panel opened by itself.
@@ -167,6 +169,7 @@ impl Stremio for FakeStremio {
     }
 
     async fn release(&self) {
+        self.until("let go", |now| !now.stuck).await;
         self.change(|now| {
             now.released = true;
             now.attached = false;
