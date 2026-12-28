@@ -32,7 +32,7 @@ None at the moment.
 | [It speaks the original's protocol 3.6, odd cases included](same-protocol.md) | user and agent | partly: all on `main`, the comparison of whole rooms is not finished |
 | [Everyone in the room can control playback, unless the host keeps it for themselves](guests-control-playback.md) | user and agent | partly: the room does it; the switch comes with the program, on another branch |
 | [The host can pass their role to someone else in the room](pass-the-host.md) | user and agent | no |
-| [Between our own programs, the same messages travel a faster way](fast-protocol.md) | user and agent | no: being built on the branch `fast-protocol` |
+| [Between our own programs, the same messages travel a faster way](fast-protocol.md) | user and agent | partly: it works between our relay and our session; whole rooms, the limits in the automatic checks and a real tunnel are missing |
 
 ### How people connect
 

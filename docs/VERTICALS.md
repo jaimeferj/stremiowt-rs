@@ -9,11 +9,13 @@ is up to whoever builds it.
 | `wt-protocol` | values, JSON as .NET writes it, message shapes | `Json.cs` |
 | `wt-ports` | traits and events between crates | |
 | `wt-relay` | the room server | `src/Network/Relay.cs` |
+| `wt-fast` | what our own programs speak to each other: header, frames, clock, WebSocket; see `FAST.md` | |
 | `wt-session` | polling, posting, waiting, chat, shells, slow torrents, Stremio closing | `src/Session/` minus roulette, `src/Chat/Chat.cs` |
 | `wt-roulette` | draw, votes, vetoes, list, tastes, catalogue, history | `Session.Roulette*.cs`, `src/Roulette/`, history in `src/Journal/Journal.cs` |
 | `wt-invite` | invites, short codes, LAN address, tunnel, opening a room | `src/Invite.cs`, `src/Rooms.cs`, `src/Network/Tunnel.cs` |
 | `wt-i18n` | the texts, 15 languages | `src/Localization/L.cs` |
 | `wt-interop` | fake page, scenarios, C# programs in `interop/dotnet/` | |
+| `wt-bench` | tests only: what a room costs on the network; see `BENCH.md` | |
 | `wt-privacy` | tests only: whom the app may contact, and that it contacts nobody else | |
 | `wt-stremio` | starts the Stremio app, puts the script in its page | `src/Stremio/`; see `STREMIO.md` |
 | `wt-app` | the program, `stremiowt-rs` | `src/UI/MainForm*.cs`, `src/Program.cs`; see `APP.md` |
