@@ -29,7 +29,21 @@ The original uses .NET's `System.Text.Json` with its default escaping, over loos
 - 64 levels of nesting can be read, the message itself included, but only 63 written (a 64th if it is empty).
 - Lengths are counted in UTF-16 units.
 
-The Windows build uses another serializer, so its escaping differs. Never compare text from a client; read it.
+The Windows program runs on .NET Framework 4.8, whose serializer (`JavaScriptSerializer`) writes the same content as other text.
+Never compare text from a client; read it. What differs:
+
+- Only control characters, `"`, `&`, `'`, `<`, `>`, `\`, U+0085, U+2028 and U+2029 are escaped, with lower-case digits (`\u003c`) and
+  `\"` for the quote. Accents and emoji go out as they are.
+- Doubles have 15 digits if those are enough, else 17.
+- It can read 100 levels, and at most 1,000 members in one object. Text that looks like `"\/Date(5)\/"` is a date to it. Only Android
+  escapes `/`, so it takes someone there who types exactly `/Date(5)/` in the chat.
+
+`interop/golden.sh` checks both directions with Microsoft's published source of that code: we read what Windows writes, and Windows reads
+what we write, as the same content (`tests/golden/netfx.tsv`).
+
+The Android program uses Android's `org.json`: `/` goes out as `\/`, control characters are escaped, all other text goes out as it is. It
+only sends text, whole numbers, `true` and `false`. The same values were taken through that code once (Android 14, 4,900 texts), with no
+difference in either direction.
 
 ## 3. The relay (`src/Network/Relay.cs`)
 
