@@ -12,6 +12,7 @@ Watch Stremio together on Linux, in your normal Stremio app. This is a Rust vers
 - [docs/STREMIO.md](docs/STREMIO.md): how it reaches the Stremio app
 - [docs/APP.md](docs/APP.md): the program itself
 - [docs/WINDOWS.md](docs/WINDOWS.md): building and testing for Windows, from Linux
+- [docs/adr](docs/adr/README.md): what has been decided, why and by whom
 
 ## What it contacts
 
