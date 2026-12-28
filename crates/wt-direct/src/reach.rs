@@ -13,6 +13,8 @@ use crate::{ALPN, PATIENCE, Settings};
 
 const FIRST_WAIT: Duration = Duration::from_secs(2);
 const LONGEST_WAIT: Duration = Duration::from_secs(5 * 60);
+/// When someone is waiting for it.
+const LONGEST_WAIT_ALONE: Duration = Duration::from_secs(15);
 
 /// A connection that lasted this long was a good one.
 const GOOD: Duration = Duration::from_secs(60);
@@ -20,10 +22,20 @@ const GOOD: Duration = Duration::from_secs(60);
 /// Tries to reach a [`Door`](crate::Door) with its ticket. Each stream that comes out is direct and
 /// open. When it ends, or when there was none, it tries again after a while, until the receiver is dropped.
 ///
+/// `only_way`: there is no other one into the room, so it does not wait as long between tries.
+///
 /// `None` when the settings do not allow what the ticket asks for. Call it from within the runtime.
-pub fn reach(ticket: &Msg, settings: &Settings) -> Option<UnboundedReceiver<BoxStream>> {
+pub fn reach(
+    ticket: &Msg,
+    settings: &Settings,
+    only_way: bool,
+) -> Option<UnboundedReceiver<BoxStream>> {
     let target = Ticket::read(ticket, settings)?;
     let settings = settings.clone();
+    let longest = match only_way {
+        true => LONGEST_WAIT_ALONE,
+        false => LONGEST_WAIT,
+    };
     let (found, streams) = mpsc::unbounded_channel();
     tokio::spawn(async move {
         let mut wait = FIRST_WAIT;
@@ -33,7 +45,7 @@ pub fn reach(ticket: &Msg, settings: &Settings) -> Option<UnboundedReceiver<BoxS
                 wait = FIRST_WAIT;
             }
             tokio::select! {
-                () = sleep(wait) => wait = (wait * 2).min(LONGEST_WAIT),
+                () = sleep(wait) => wait = (wait * 2).min(longest),
                 () = found.closed() => {}
             }
         }

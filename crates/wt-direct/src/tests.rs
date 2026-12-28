@@ -94,7 +94,7 @@ async fn meeting() -> Meeting {
 #[tokio::test]
 async fn a_guest_reaches_the_host() {
     let (door, mut guests) = door(&on(HERE)).await;
-    let mut ways = reach(&door.ticket(), &on(HERE)).unwrap();
+    let mut ways = reach(&door.ticket(), &on(HERE), false).unwrap();
     let mut guest = soon("the guest is connected", ways.recv()).await.unwrap();
     say(&mut guest, "hello").await;
     let mut host = soon("the host sees them", guests.recv()).await.unwrap();
@@ -116,7 +116,7 @@ async fn a_meeting_server_is_enough() {
     let (door, mut guests) = door(&settings).await;
     // Whoever sees the invite does not see where the host is.
     assert!(!door.ticket().contains("a"));
-    let mut ways = reach(&door.ticket(), &settings).unwrap();
+    let mut ways = reach(&door.ticket(), &settings, false).unwrap();
     let mut guest = soon("the guest is connected", ways.recv()).await.unwrap();
     say(&mut guest, "hello").await;
     let mut host = soon("the host sees them", guests.recv()).await.unwrap();
@@ -144,7 +144,7 @@ async fn of_several_meeting_servers_the_ticket_names_one_that_answers() {
         server => panic!("{server:?} does not answer"),
     };
     drop(left);
-    let mut ways = reach(&door.ticket(), &settings).unwrap();
+    let mut ways = reach(&door.ticket(), &settings, false).unwrap();
     let mut guest = soon("the guest is connected", ways.recv()).await.unwrap();
     say(&mut guest, "hello").await;
     let mut host = soon("the host sees them", guests.recv()).await.unwrap();
@@ -188,7 +188,7 @@ async fn what_goes_through_the_meeting_server_does_not_count() {
         ..on(ip)
     };
     let (door, mut guests) = door(&settings(HERE)).await;
-    let mut ways = reach(&door.ticket(), &settings(HERE_V6)).unwrap();
+    let mut ways = reach(&door.ticket(), &settings(HERE_V6), false).unwrap();
 
     // Someone who does not care whether it is direct does get through to the host's computer.
     let host = Ticket::read(&door.ticket(), &settings(HERE_V6))
@@ -217,7 +217,7 @@ async fn what_goes_through_the_meeting_server_does_not_count() {
 #[tokio::test]
 async fn the_last_words_arrive() {
     let (door, mut guests) = door(&on(HERE)).await;
-    let mut ways = reach(&door.ticket(), &on(HERE)).unwrap();
+    let mut ways = reach(&door.ticket(), &on(HERE), false).unwrap();
     let mut guest = soon("the guest is connected", ways.recv()).await.unwrap();
     say(&mut guest, "hello").await;
     let mut host = soon("the host sees them", guests.recv()).await.unwrap();
@@ -234,7 +234,7 @@ async fn the_last_words_arrive() {
 #[tokio::test]
 async fn when_the_guest_leaves_the_host_sees_the_end() {
     let (door, mut guests) = door(&on(HERE)).await;
-    let mut ways = reach(&door.ticket(), &on(HERE)).unwrap();
+    let mut ways = reach(&door.ticket(), &on(HERE), false).unwrap();
     let mut guest = soon("the guest is connected", ways.recv()).await.unwrap();
     say(&mut guest, "bye").await;
     // As when the session ends: both go at once.
@@ -251,7 +251,7 @@ async fn when_the_guest_leaves_the_host_sees_the_end() {
 async fn a_closed_door_lets_nobody_in_and_everybody_out() {
     let (door, mut guests) = door(&on(HERE)).await;
     let ticket = door.ticket();
-    let mut ways = reach(&ticket, &on(HERE)).unwrap();
+    let mut ways = reach(&ticket, &on(HERE), false).unwrap();
     let mut guest = soon("the guest is connected", ways.recv()).await.unwrap();
     say(&mut guest, "hello").await;
     let _host = soon("the host sees them", guests.recv()).await.unwrap();
@@ -262,7 +262,7 @@ async fn a_closed_door_lets_nobody_in_and_everybody_out() {
         ended.is_err() && heard.is_empty(),
         "the relay did not say goodbye: {ended:?}"
     );
-    let mut late = reach(&ticket, &on(HERE)).unwrap();
+    let mut late = reach(&ticket, &on(HERE), false).unwrap();
     assert!(timeout(Duration::from_secs(3), late.recv()).await.is_err());
 }
 
@@ -286,7 +286,7 @@ async fn the_guest_finds_the_host_on_another_network() {
     .await
     .unwrap();
 
-    let mut ways = reach(&door.ticket(), &settings).unwrap();
+    let mut ways = reach(&door.ticket(), &settings, false).unwrap();
     let mut guest = soon("the guest is connected", ways.recv()).await.unwrap();
     say(&mut guest, "hello").await;
     let mut host = soon("the host sees them", guests.recv()).await.unwrap();
@@ -307,7 +307,7 @@ async fn the_guest_finds_the_host_on_another_network() {
 #[tokio::test]
 async fn a_silent_guest_does_not_come_in() {
     let (door, mut guests) = door(&on(HERE)).await;
-    let mut ways = reach(&door.ticket(), &on(HERE)).unwrap();
+    let mut ways = reach(&door.ticket(), &on(HERE), false).unwrap();
     let mut guest = soon("the guest is connected", ways.recv()).await.unwrap();
     let mut nothing = Vec::new();
     let _ = soon("the host gives up on them", guest.read_to_end(&mut nothing)).await;

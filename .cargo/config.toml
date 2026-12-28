@@ -1,4 +1,7 @@
-# iroh is also made as a .dll, which nobody uses, and in a debug build MinGW puts more names in it than a .dll can have:
-# "export ordinal too large". This leaves them out. Our programs export nothing.
+# For `iroh` and `iroh-relay`, which `wt-direct` needs. They are also made as a .dll that nobody uses, and in a debug build
+# MinGW exports more names from it than a .dll can have: "export ordinal too large". This exports none. Our programs
+# have none to export.
+#
+# Cargo ignores this when RUSTFLAGS is set.
 [target.x86_64-pc-windows-gnu]
 rustflags = ["-Clink-arg=-Wl,--exclude-all-symbols"]

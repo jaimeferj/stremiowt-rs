@@ -102,7 +102,8 @@ mod direct {
         }
         if let Ok(ticket) = std::env::var("WT_COST_TICKET") {
             let ticket = json::parse_msg(&ticket)?.ok_or("what kind of ticket is that?")?;
-            let mut streams = reach(&ticket, &settings).ok_or("a ticket that leads nowhere")?;
+            let mut streams =
+                reach(&ticket, &settings, false).ok_or("a ticket that leads nowhere")?;
             tokio::spawn(async move {
                 while let Some(mut stream) = streams.recv().await {
                     println!("connected");

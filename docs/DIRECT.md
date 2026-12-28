@@ -3,7 +3,8 @@
 Issue #6. When host and guest both run stremiowt-rs, the guest reaches the host's relay directly. When that doesn't work, it joins as the original
 does: through the host's Cloudflare tunnel. The connection is made with [iroh](https://github.com/n0-computer/iroh) 1.7.0 (MIT or Apache-2.0).
 
-**Built:** the crate `wt-direct`, which makes the connection. **Not built:** everything that uses it, from the field in the invite to the settings.
+**Built:** the crate `wt-direct`, which makes the connection, and what a session does without the tunnel's address. **Not built:** the field in the invite, the settings and
+the notices in the app.
 
 The first half of this page is what was measured, the second is the design.
 
@@ -64,7 +65,7 @@ invite. Run it again with `interop/invite.sh` and `interop/android.sh`.
 Measured on this laptop with `experiments/cost`: a relay, a guest's session and the tunnel's code, with and without a door. Without debug
 information, on Linux.
 
-| | As we build today | Built for size (`opt-level = "s"`, one unit) |
+| | As we build today | Optimised as a whole (`lto = "fat"`, `codegen-units = 1`) |
 |---|---|---|
 | without iroh | 10.7 MB | 9.0 MB |
 | with iroh | 22.6 MB | 18.2 MB |
@@ -92,6 +93,8 @@ only. We listen on the one that leads to the Internet.
 
 Code. Programs we start there get our open sockets unless told otherwise (`docs/WINDOWS.md`). iroh's are all made so that they don't: UDP through
 `socket2`, the connection to the meeting server through `tokio`. It accepts no TCP connections, which are the ones that need care.
+
+Tested: `wt-direct`'s own tests pass as Windows programs in Wine, with a meeting server on the same computer. **Not tested** on a real Windows computer.
 
 ## Which meeting server
 
@@ -164,8 +167,14 @@ address, so there is only one invite, and friends with this program get in at on
 **The tunnel can fail.** `wt_invite::host` gives up today when `cloudflared` gets no address. With direct connections on, the room opens anyway, and only then there is an
 invite without `s`. The original refuses it, so the program says next to it that it only works for friends who have this program too. It never shows two at once.
 
-**A guest with an invite without `s`** has no second way. When the direct connection is lost, or never comes, the program goes on trying for a minute and then ends the session:
-it can't reach the room, and a new invite may help. The relay takes someone out after 45 s of silence, so by then the others have seen them leave.
+The tunnel can also end later, while the room is open. Those who are in by a direct connection notice nothing, and friends with this program can still get in. Friends with the
+original can't. The message says so.
+
+**A guest with an invite without `s`** has no second way, so for them the wait between two tries is never longer than 15 s. After a minute without a connection:
+
+- *Never in the room:* the session ends. It can't reach the room, and a new invite may help.
+- *In it before:* a line in their own chat says the same, once, and the program goes on trying until they leave. If the relay's computer slept or changed network, the film goes on
+  when it is back. The relay takes someone out after 45 s of silence, so the others have seen them leave; getting back in works as after a lost relay today.
 
 **Limits.** One stream per connection, 10 s to connect and to say the first thing, 40 connections. Whoever has the invite can connect; the relay then asks for the room's code, as it does over HTTP.
 

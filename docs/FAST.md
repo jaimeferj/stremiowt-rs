@@ -119,7 +119,8 @@ again. While the new one opens, polling goes on; it stops when the hello goes ou
 shows as "disconnected".
 
 A stream that is handed over goes before a WebSocket. When it ends, the guest goes on through the tunnel. A session may
-also have no address to poll, only streams: then it is disconnected after 5 s without one.
+also have no address to poll, only streams: then it is disconnected after 5 s without one, and what
+happens after a minute is in [DIRECT.md](DIRECT.md).
 
 ## 6. The rules of the room
 

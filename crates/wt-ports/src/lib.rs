@@ -125,6 +125,9 @@ pub enum Fatal {
         host: String,
     },
     RoomFull,
+    /// The invite has no server address, only a direct connection, and 60 s after joining there still was none. Only for
+    /// someone who was never in the room: whoever was is told in their own chat, and goes on trying.
+    Unreachable,
 }
 
 /// A snapshot for the app's window and for the panel inside Stremio.

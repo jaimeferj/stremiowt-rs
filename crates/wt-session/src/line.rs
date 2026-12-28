@@ -52,6 +52,8 @@ const BEAT_AFTER: u32 = 50;
 const DEAD_AFTER: Duration = Duration::from_secs(5);
 /// With no address to poll, we are disconnected after this long without a stream.
 const ALONE_AFTER: Duration = Duration::from_secs(5);
+/// And after this long someone should know that waiting may not help.
+const UNREACHABLE_AFTER: Duration = Duration::from_secs(60);
 
 pub(crate) struct Post {
     pub kind: String,
@@ -65,6 +67,8 @@ pub(crate) enum News {
     /// We are in the room, and this was said there. Each has the time of day that the page wants as `receivedAt`.
     Messages(Vec<(Msg, i64)>),
     Failed(String),
+    /// We were in the room, there has been no way back for a while, and we go on trying. Once for each time.
+    Lost,
     /// Nothing comes after it.
     Fatal(Fatal),
 }
@@ -103,6 +107,9 @@ pub(crate) struct Line {
     clock: Clock,
     /// WebSockets opened or not since a stream held.
     tries: usize,
+    was_in: bool,
+    /// With no address to poll: when to say that the room can't be reached.
+    unreachable_at: Option<Instant>,
 }
 
 type Work<T> = Pin<Box<dyn Future<Output = T> + Send>>;
@@ -129,6 +136,13 @@ async fn next_stream(streams: &mut Option<mpsc::UnboundedReceiver<BoxStream>>) -
         *streams = None;
     }
     pending().await
+}
+
+async fn at(time: Option<Instant>) {
+    match time {
+        Some(time) => sleep_until(time).await,
+        None => pending().await,
+    }
 }
 
 enum Polled {
@@ -164,6 +178,8 @@ impl Line {
             outbox: VecDeque::new(),
             clock: Clock::start(),
             tries: 0,
+            was_in: false,
+            unreachable_at: None,
         }
     }
 
@@ -179,6 +195,13 @@ impl Line {
 
     fn tell(&self, news: News) {
         let _ = self.news.send(news);
+    }
+
+    /// From now on we are in no room. A stream that is refused doesn't change since when.
+    fn is_out(&mut self) {
+        if self.way.server.is_none() {
+            self.unreachable_at = Some(Instant::now() + UNREACHABLE_AFTER);
+        }
     }
 
     async fn give_up(&self, fatal: Fatal) -> ! {
@@ -237,7 +260,10 @@ impl Line {
                 opening = self.open();
             }
             tokio::select! {
-                _ = &mut self.go, if !self.joining => self.joining = true,
+                _ = &mut self.go, if !self.joining => {
+                    self.joining = true;
+                    self.is_out();
+                }
                 Some(post) = self.posts.recv() => self.take(post),
                 sent = finish(&mut posting) => {
                     post_after = self.sent(sent);
@@ -265,6 +291,14 @@ impl Line {
                     }
                 }
                 stream = next_stream(&mut self.way.streams), if self.joining => break stream,
+                () = at(self.unreachable_at) => {
+                    self.unreachable_at = None;
+                    // Whoever watches a film with the others doesn't lose it because the relay's computer slept.
+                    if !self.was_in {
+                        self.give_up(Fatal::Unreachable).await;
+                    }
+                    self.tell(News::Lost);
+                }
             }
         };
         // Without a number, a message is lost if we drop it and it did not arrive, and there twice if we say it again
@@ -413,6 +447,7 @@ impl Line {
             }
         };
         info!("the stream is open");
+        self.was_in = true;
         let mut relay = RelayClock::default();
         relay.answered(greeted, time, self.clock.now());
         self.speaks = Speaks::Fast;
@@ -451,7 +486,10 @@ impl Line {
                 }
                 () = sleep_until(beat_at) => continue,
                 () = sleep_until(dead_at), if asked > 0 => break io::ErrorKind::TimedOut.into(),
-                newer = next_stream(&mut self.way.streams) => return Some(newer),
+                newer = next_stream(&mut self.way.streams) => {
+                    self.is_out();
+                    return Some(newer);
+                }
                 next = read.next() => match next {
                     Ok(next) => next,
                     Err(e) => break e,
@@ -479,6 +517,7 @@ impl Line {
             }
         };
         info!("the stream ended: {end}");
+        self.is_out();
         if start.elapsed() >= HELD {
             self.tries = 0;
         }

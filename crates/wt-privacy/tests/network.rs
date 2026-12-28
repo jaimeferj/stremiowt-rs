@@ -156,7 +156,7 @@ async fn directly(meeting: Option<&str>) {
     let (came, mut guests) = unbounded_channel();
     let door = Door::open(&here, move |stream| came.send(stream).unwrap());
     let door = door.await.unwrap();
-    let mut streams = wt_direct::reach(&door.ticket(), &here).unwrap();
+    let mut streams = wt_direct::reach(&door.ticket(), &here, false).unwrap();
     if here.meeting_servers.is_empty() {
         let mut guest = streams.recv().await.unwrap();
         guest.write_all(b"hello").await.unwrap();
@@ -178,7 +178,7 @@ async fn an_evening() {
         ..Default::default()
     };
     let direct_door = Door::open(&direct, |_| ()).await.unwrap();
-    let _direct = wt_direct::reach(&direct_door.ticket(), &direct).unwrap();
+    let _direct = wt_direct::reach(&direct_door.ticket(), &direct, false).unwrap();
 
     let options = |dir: &str, lan| HostOptions {
         lan,
