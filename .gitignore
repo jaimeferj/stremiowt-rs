@@ -2,6 +2,6 @@
 /interop/upstream/
 /interop/netfx/
 /interop/out/
-bin/
-obj/
+/interop/**/bin/
+/interop/**/obj/
 *.part
