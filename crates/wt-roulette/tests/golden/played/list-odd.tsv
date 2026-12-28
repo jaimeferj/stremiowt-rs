@@ -1,0 +1,10 @@
+234	page	{"type":"roulette-list","films":[{"id":"tt6000001","name":null,"year":null,"poster":null,"genres":[],"rating":0,"minutes":0,"trailer":null,"by":null}],"max":50,"host":true}
+412	post	{"type":"roulette-ask","round":1,"by":"Ana"}
+412	page	{"type":"roulette-wait","by":"toi"}
+421	post	{"type":"roulette-error"}
+421	page	{"type":"roulette-error"}
+1001	page	{"type":"roulette-list","films":[],"max":50,"host":true}
+1317	post	{"type":"roulette-list","films":[{"id":"tt9000001","name":"Le Dimanche 1","year":"1969","poster":"https://img.test/1.jpg","genres":["Action","Comedy","Family"],"rating":7,"minutes":95,"trailer":"vid00000001","by":"Ana"}],"max":50}
+1317	page	{"type":"roulette-list","films":[{"id":"tt9000001","name":"Le Dimanche 1","year":"1969","poster":"https://img.test/1.jpg","genres":["Action","Comedy","Family"],"rating":7,"minutes":95,"trailer":"vid00000001","by":"Ana"}],"max":50,"host":true}
+1702	file	roulette-list.json	[{"Id":"tt9000001","Name":"Le Dimanche 1","Year":"1969","Poster":"https://img.test/1.jpg","Genres":["Action","Comedy","Family","Sci-Fi"],"Rating":7,"Minutes":95,"Trailer":"vid00000001","By":"Ana"}]
+1702	get	/meta/movie/tt9000001.json

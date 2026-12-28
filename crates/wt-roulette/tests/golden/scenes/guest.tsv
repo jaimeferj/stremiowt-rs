@@ -1,0 +1,58 @@
+0	seed	10
+0	lang	en
+0	me	Ana
+0	members	["Ana","Bob"]
+0	history	[{"id":"tt8000001","type":"movie","name":"Vu tt8000001","year":"2001","poster":"","last":"2005-06-01T12:00:00.000Z","watched":"","video":""},{"id":"tt8000002","type":"movie","name":"Vu tt8000002","year":"2001","poster":"","last":"2005-06-02T12:00:00.000Z","watched":"","video":""},{"id":"tt8000003","type":"movie","name":"Vu tt8000003","year":"2001","poster":"","last":"2005-06-03T12:00:00.000Z","watched":"","video":""},{"id":"tt8000004","type":"movie","name":"Vu tt8000004","year":"2001","poster":"","last":"2005-06-04T12:00:00.000Z","watched":"","video":""},{"id":"tt8000005","type":"movie","name":"Vu tt8000005","year":"2001","poster":"","last":"2099-01-01T12:00:00.000Z","watched":"","video":""},{"id":"tt8000006","type":"movie","name":"Vu tt8000006","year":"2001","poster":"","last":"2005-06-06T12:00:00.000Z","watched":"","video":""},{"id":"tt8000007","type":"movie","name":"Vu tt8000007","year":"2001","poster":"","last":"2005-06-07T12:00:00.000Z","watched":"","video":""},{"id":"tt8000008","type":"movie","name":"Vu tt8000008","year":"2001","poster":"","last":"2005-06-08T12:00:00.000Z","watched":"","video":""},{"id":"tt8000009","type":"movie","name":"Vu tt8000009","year":"2001","poster":"","last":"2005-06-09T12:00:00.000Z","watched":"","video":""},{"id":"tt8000010","type":"movie","name":"Vu tt8000010","year":"2001","poster":"","last":"2005-06-10T12:00:00.000Z","watched":"","video":""},{"id":"tt8000011","type":"movie","name":"Vu tt8000011","year":"2001","poster":"","last":"2005-06-11T12:00:00.000Z","watched":"","video":""},{"id":"tt8000012","type":"movie","name":"Vu tt8000012","year":"2001","poster":"","last":"2005-06-12T12:00:00.000Z","watched":"","video":""},{"id":"tt8000013","type":"movie","name":"Vu tt8000013","year":"2001","poster":"","last":"2005-06-13T12:00:00.000Z","watched":"","video":""},{"id":"tt8000014","type":"movie","name":"Vu tt8000014","year":"2001","poster":"","last":"2099-01-01T12:00:00.000Z","watched":"","video":""},{"id":"tt8000015","type":"movie","name":"Vu tt8000015","year":"2001","poster":"","last":"2005-06-15T12:00:00.000Z","watched":"","video":""},{"id":"tt8000016","type":"movie","name":"Vu tt8000016","year":"2001","poster":"","last":"2005-06-16T12:00:00.000Z","watched":"","video":""},{"id":"tt8000017","type":"movie","name":"Vu tt8000017","year":"2001","poster":"","last":"2005-06-17T12:00:00.000Z","watched":"","video":""},{"id":"tt8000018","type":"movie","name":"Vu tt8000018","year":"2001","poster":"","last":"2005-06-18T12:00:00.000Z","watched":"","video":""},{"id":"tt8000019","type":"movie","name":"Vu tt8000019","year":"2001","poster":"","last":"2005-06-19T12:00:00.000Z","watched":"","video":""},{"id":"tt8000020","type":"movie","name":"Vu tt8000020","year":"2001","poster":"","last":"2005-06-20T12:00:00.000Z","watched":"","video":""},{"id":"tt8000021","type":"movie","name":"Vu tt8000021","year":"2001","poster":"","last":"2005-06-21T12:00:00.000Z","watched":"","video":""},{"id":"tt8000022","type":"movie","name":"Vu tt8000022","year":"2001","poster":"","last":"2005-06-22T12:00:00.000Z","watched":"","video":""},{"id":"tt8000023","type":"movie","name":"Vu tt8000023","year":"2001","poster":"","last":"2099-01-01T12:00:00.000Z","watched":"","video":""},{"id":"tt8000024","type":"movie","name":"Vu tt8000024","year":"2001","poster":"","last":"2005-06-24T12:00:00.000Z","watched":"","video":""},{"id":"tt8000025","type":"movie","name":"Vu tt8000025","year":"2001","poster":"","last":"2005-06-25T12:00:00.000Z","watched":"","video":""},{"id":"tt8000026","type":"movie","name":"Vu tt8000026","year":"2001","poster":"","last":"2005-06-26T12:00:00.000Z","watched":"","video":""},{"id":"tt8000027","type":"movie","name":"Vu tt8000027","year":"2001","poster":"","last":"2005-06-27T12:00:00.000Z","watched":"","video":""},{"id":"tt8000028","type":"movie","name":"Vu tt8000028","year":"2001","poster":"","last":"2005-06-28T12:00:00.000Z","watched":"","video":""},{"id":"tt8000029","type":"movie","name":"Vu tt8000029","year":"2001","poster":"","last":"2005-06-01T12:00:00.000Z","watched":"","video":""},{"id":"tt8000030","type":"movie","name":"Vu tt8000030","year":"2001","poster":"","last":"2005-06-02T12:00:00.000Z","watched":"","video":""},{"id":"tt8000101","type":"series","name":"Vu tt8000101","year":"2001","poster":"","last":"2005-06-01T12:00:00.000Z","watched":"tt1:1:8:8:eJxjYGD4DwABAwEA","video":""},{"id":"tt8000102","type":"series","name":"Vu tt8000102","year":"2001","poster":"","last":"2099-01-01T12:00:00.000Z","watched":"tt1:1:8:8:eJz7DwABAQEA","video":""},{"id":"tt8000103","type":"series","name":"Vu tt8000103","year":"2001","poster":"","last":"2005-06-03T12:00:00.000Z","watched":"tt1:1:8:8:eJxjYGD4DwABAwEA","video":""},{"id":"tt8000104","type":"series","name":"Vu tt8000104","year":"2001","poster":"","last":"2005-06-04T12:00:00.000Z","watched":"tt1:1:8:8:eJz7DwABAQEA","video":""},{"id":"tt8000105","type":"series","name":"Vu tt8000105","year":"2001","poster":"","last":"2005-06-05T12:00:00.000Z","watched":"tt1:1:8:8:eJxjYGD4DwABAwEA","video":""},{"id":"tt8000106","type":"series","name":"Vu tt8000106","year":"2001","poster":"","last":"2005-06-06T12:00:00.000Z","watched":"tt1:1:8:8:eJz7DwABAQEA","video":""},{"id":"tt8000107","type":"series","name":"Vu tt8000107","year":"2001","poster":"","last":"2005-06-07T12:00:00.000Z","watched":"tt1:1:8:8:eJxjYGD4DwABAwEA","video":""},{"id":"tt8000108","type":"series","name":"Vu tt8000108","year":"2001","poster":"","last":"2005-06-08T12:00:00.000Z","watched":"tt1:1:8:8:eJz7DwABAQEA","video":""},{"id":"tt9000001","type":"movie","name":"","year":"","poster":"","last":"2004-01-01","watched":"","video":""},{"id":"tt9000004","type":"movie","name":"","year":"","poster":"","last":"2004-01-01","watched":"","video":""},{"id":"tt9000007","type":"movie","name":"","year":"","poster":"","last":"2004-01-01","watched":"","video":""},{"id":"tt9000010","type":"movie","name":"","year":"","poster":"","last":"2004-01-01","watched":"","video":""},{"id":"tt9000013","type":"movie","name":"","year":"","poster":"","last":"2004-01-01","watched":"","video":""},{"id":"tt9000016","type":"movie","name":"","year":"","poster":"","last":"2004-01-01","watched":"","video":""},{"id":"tt9000019","type":"movie","name":"","year":"","poster":"","last":"2004-01-01","watched":"","video":""},{"id":"tt9000022","type":"movie","name":"","year":"","poster":"","last":"2004-01-01","watched":"","video":""},{"id":"tt9000025","type":"movie","name":"","year":"","poster":"","last":"2004-01-01","watched":"","video":""},{"id":"tt9000028","type":"movie","name":"","year":"","poster":"","last":"2004-01-01","watched":"","video":""},{"id":"tt9000031","type":"movie","name":"","year":"","poster":"","last":"2004-01-01","watched":"","video":""},{"id":"tt9000034","type":"movie","name":"","year":"","poster":"","last":"2004-01-01","watched":"","video":""},{"id":"tt9000037","type":"movie","name":"","year":"","poster":"","last":"2004-01-01","watched":"","video":""},{"id":"tt9000040","type":"movie","name":"","year":"","poster":"","last":"2004-01-01","watched":"","video":""}]
+200	page	{"type":"roulette","mode":"gem"}
+250	page	{"type":"roulette-go","id":"tt9000001"}
+300	page	{"type":"roulette-done","round":0}
+350	page	{"type":"roulette-vote","yes":true}
+500	room	{"type":"roulette-ask","round":4,"by":"Bob","from":"Bob"}
+1200	room	{"type":"roulette-check","round":4,"ids":["tt8000001","tt9000001","tt9000002",5,null,"tt8000101","x0","x1","x2","x3","x4","x5","x6","x7","x8","x9","x10","x11","x12","x13","x14","x15","x16","x17","x18","x19","x20","x21","x22","x23","x24","x25","x26","x27","x28","x29","x30","x31","x32","x33","x34","x35","x36","x37","x38","x39","x40","x41","x42","x43","x44","x45","x46","x47","x48","x49","x50","x51","x52","x53","x54","x55","tt9000004","tt8000002"],"from":"Bob"}
+1500	room	{"type":"roulette-ask","round":"5","from":"Bob"}
+1700	room	{"type":"roulette-ask","by":null}
+1900	room	{"type":"roulette-ask","round":1.5,"by":5,"from":"Bob"}
+2100	room	{"type":"roulette-ask","round":99999999999,"from":"Bob"}
+2200	room	{"type":"roulette-check","round":9,"from":"Bob"}
+2500	room	{"type":"roulette-spin","round":4,"by":"Bob","mode":"gem","reels":[[0]],"picks":[0],"eliminated":[],"winner":0,"vetoUsed":["Cleo"],"items":[{"id":"tt9000001","name":"Le Phare","rating":7.5}],"extra":{"a":[1,2.5,null]},"from":"Bob"}
+2700	room	{"type":"roulette-spin","round":6,"from":"Bob"}
+2800	room	{"type":"roulette-spin","round":6,"vetoUsed":["Ana",5],"from":"Bob"}
+2900	room	{"type":"roulette-spin","round":6,"vetoUsed":"Ana","from":"Bob"}
+2950	room	{"type":"roulette-spin","round":6,"host":true,"stats":1,"from":"Bob"}
+3000	room	{"type":"roulette-vote-open","round":6,"seconds":12,"from":"Bob"}
+3100	page	{"type":"roulette-vote","yes":true}
+3150	page	{"type":"roulette-vote","yes":1}
+3200	page	{"type":"roulette-veto"}
+3300	room	{"type":"roulette-votes","round":6,"yes":1,"no":0,"result":"yes","from":"Bob"}
+3400	room	{"type":"roulette-vetoed","by":"Ana","from":"Bob"}
+3500	room	{"type":"roulette-error","from":"Bob"}
+3550	room	{"type":"roulette-error","round":"x","from":"Bob"}
+3600	room	{"type":"roulette-open","id":"tt9000001","name":"Le Phare","from":"Bob"}
+3700	room	{"type":"roulette-open","id":"tt9000001","name":"nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn","from":"Bob"}
+3800	room	{"type":"roulette-open","id":"tt9000002","name":"nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn🔥","from":"Bob"}
+3850	watched	tt9000002
+3900	room	{"type":"roulette-open","id":"tt9000003","name":5,"from":"Bob"}
+4000	room	{"type":"roulette-open","id":"tt12345678901","name":"x","from":"Bob"}
+4050	room	{"type":"roulette-open","id":5,"from":"Bob"}
+4100	room	{"type":"roulette-open","id":"tt9000001\n","from":"Bob"}
+4200	watched	tt9000001
+
+4300	page	{"type":"roulette-feedback","good":1}
+4400	room	{"type":"roulette-taste","round":6,"genres":{"Drama":1},"titles":9,"from":"Bob"}
+4500	room	{"type":"roulette-seen","round":6,"seen":[],"from":"Bob"}
+4600	room	{"type":"roulette-vote","round":6,"yes":true,"from":"Bob"}
+4700	room	{"type":"roulette-veto","round":6,"from":"Bob"}
+4800	room	{"type":"roulette-react","e":"👏","from":"Bob"}
+4900	page	{"type":"roulette-react","e":"👏"}
+5000	page	{"type":"roulette-list-get"}
+5100	page	{"type":"roulette-list-get","id":"tt1"}
+5200	page	{"type":"roulette-list-add","id":"tt1"}
+5300	page	{"type":"roulette-list-add","id":"x"}
+5400	page	{"type":"roulette-list-remove","id":"tt1"}
+5500	page	{"type":"roulette-list-clear"}
+5550	page	{"type":"roulette-list-other","id":"tt1"}
+5600	room	{"type":"roulette-list","films":[{"id":"tt1","rating":7.0}],"max":50,"note":"full","host":true,"from":"Bob"}
+5700	room	{"type":"roulette-list-get","from":"Bob"}
+5800	room	{"type":"roulette-list-add","id":"tt9000001","from":"Bob"}
+5900	page	{"type":"roulette-trailer","yt":"ABCDEFGHIJK"}
+6500	end	

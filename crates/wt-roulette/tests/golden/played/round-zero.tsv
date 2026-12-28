@@ -1,0 +1,19 @@
+223	post	{"type":"roulette-votes","round":0,"yes":1,"no":0,"result":null}
+224	page	{"type":"roulette-votes","round":0,"yes":1,"no":0,"result":null}
+1029	post	{"type":"roulette-votes","round":0,"yes":1,"no":0,"result":"yes"}
+1029	page	{"type":"roulette-votes","round":0,"yes":1,"no":0,"result":"yes"}
+1601	post	{"type":"roulette-votes","round":0,"yes":0,"no":1,"result":null}
+1601	page	{"type":"roulette-votes","round":0,"yes":0,"no":1,"result":null}
+1701	post	{"type":"roulette-votes","round":0,"yes":0,"no":2,"result":null}
+1701	page	{"type":"roulette-votes","round":0,"yes":0,"no":2,"result":null}
+2401	post	{"type":"roulette-votes","round":0,"yes":0,"no":2,"result":"no"}
+2402	page	{"type":"roulette-votes","round":0,"yes":0,"no":2,"result":"no"}
+2502	post	{"type":"roulette-votes","round":0,"yes":0,"no":2,"result":"no"}
+2502	page	{"type":"roulette-votes","round":0,"yes":0,"no":2,"result":"no"}
+3001	post	{"type":"roulette-votes","round":0,"yes":1,"no":1,"result":null}
+3001	page	{"type":"roulette-votes","round":0,"yes":1,"no":1,"result":null}
+3402	post	{"type":"roulette-open","id":"tt9000001","name":null}
+3406	page	{"type":"roulette-open","id":"tt9000001","picks":1}
+3804	post	{"type":"roulette-votes","round":0,"yes":1,"no":1,"result":"none"}
+3804	page	{"type":"roulette-votes","round":0,"yes":1,"no":1,"result":"none"}
+6004	file	roulette.json	{"Picks":1,"Good":0,"Bad":0,"Last":"tt9000001","LastName":null,"Asked":false}

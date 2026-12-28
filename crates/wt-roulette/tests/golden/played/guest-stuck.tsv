@@ -1,0 +1,7 @@
+331	page	{"type":"roulette-wait","by":"Bob"}
+336	eval	history
+602	eval	history
+1101	page	{"type":"roulette-wait","by":"Bob"}
+1101	eval	history
+1135	post	{"type":"roulette-taste","round":2,"genres":{},"titles":0}
+1301	post	{"type":"roulette-seen","round":2,"seen":[]}
