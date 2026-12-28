@@ -68,7 +68,10 @@ fn programs_refuse_to_run_with_a_network() {
             !text.contains("ImportDirectoryBuildTargets"),
             "{name} leaves out Sealed.cs"
         );
-        let reports = text.contains("**") || text.contains("Telemetry.cs");
+        // The setting, on unless told otherwise, is in Program.cs.
+        let reports = ["**", "Telemetry.cs", "Program.cs"]
+            .iter()
+            .any(|part| text.contains(part));
         let folder = project.parent().unwrap();
         let off = files()
             .iter()
@@ -76,7 +79,7 @@ fn programs_refuse_to_run_with_a_network() {
             .any(|file| read(file).contains(r#"["telemetry"] = false"#));
         assert!(
             !reports || off,
-            "{name} compiles the original's telemetry and never turns it off"
+            "{name} compiles the original's telemetry or its setting and never turns it off"
         );
     }
     assert!(programs > 4, "the search finds the programs");
