@@ -1,5 +1,8 @@
 //! Torrents too slow for the film, with a streaming server of our own on a port of its own.
 
+use std::io::{self, Write};
+use std::sync::{Arc, Mutex};
+
 use crate::harness::*;
 
 const HASH: &str = "0123456789abcdef0123456789abcdef01234567";
@@ -84,6 +87,38 @@ async fn a_dead_source_is_told_apart() {
     assert_eq!(slow, r#"{"type":"slow","speed":0,"need":0,"peers":0}"#);
     me.is_told("Ta source ne trouve aucun peer : la vidéo ne peut pas démarrer.")
         .await;
+}
+
+#[derive(Clone, Default)]
+struct Log(Arc<Mutex<Vec<u8>>>);
+
+impl Write for Log {
+    fn write(&mut self, line: &[u8]) -> io::Result<usize> {
+        self.0.lock().unwrap().write(line)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// In the program there is a secret in it.
+#[tokio::test(start_paused = true)]
+async fn the_address_of_the_streaming_server_is_not_in_the_log() {
+    let log = Log::default();
+    let writer = log.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_writer(move || writer.clone())
+        .finish();
+    let _log = tracing::subscriber::set_default(subscriber);
+    let me = Someone::stuck("").await;
+    // Not an answer in HTTP.
+    me.server
+        .serve_page(&format!("/{HASH}/3/stats.json"), 0, "");
+    pass(secs(9.0)).await;
+    let log = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+    assert!(log.contains("torrent speed: "), "{log}");
+    assert!(!log.contains("127.0.0.1") && !log.contains(HASH), "{log}");
 }
 
 #[tokio::test(start_paused = true)]

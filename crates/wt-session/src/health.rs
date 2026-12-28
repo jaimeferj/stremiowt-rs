@@ -91,7 +91,8 @@ impl Core {
         });
         let body = match answer.await {
             Err(_) => return Err("no answer in time".to_owned()),
-            Ok(Err(e)) => return Err(e.to_string()),
+            // The address lets whoever has it use Stremio's server.
+            Ok(Err(e)) => return Err(e.without_url().to_string()),
             Ok(Ok((false, _))) => return Ok(()),
             Ok(Ok((true, body))) => body,
         };

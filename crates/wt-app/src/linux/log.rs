@@ -1,8 +1,8 @@
 //! The log: one file in the data folder, new at every start.
 //!
-//! People send logs to each other, so nothing that lets somebody into a room may be in it. The code of this program does
-//! not write such things on purpose, but the relay names its rooms and `cloudflared` names its address when it has a
-//! problem. So every line is cleaned on its way into the file.
+//! People send logs to each other, so nothing that lets somebody into a room or into Stremio's server may be in it. The
+//! code of this program does not write such things on purpose, but the relay names its rooms, and `cloudflared` names its
+//! address when it has a problem. So every line is cleaned on its way into the file.
 
 use std::borrow::Cow;
 use std::fs::{File, OpenOptions};
@@ -66,7 +66,8 @@ impl Write for Log {
     }
 }
 
-/// Invites, their addresses, and the names of rooms.
+/// Invites, their addresses, the names of rooms, and the secrets in the addresses of `wt-stremio`. Those look like the
+/// number of a torrent, which is nobody's business either.
 fn without_ways_in(text: &str) -> Cow<'_, str> {
     static WAYS_IN: LazyLock<Regex> = LazyLock::new(|| {
         let ways = [
@@ -75,6 +76,7 @@ fn without_ways_in(text: &str) -> Cow<'_, str> {
             r"\b(?:10|127|169\.254|172\.(?:1[6-9]|2\d|3[01])|192\.168)(?:\.\d{1,3}){2,3}:\d+",
             r#"\broom[=:/ ]+"?[0-9A-Fa-f]{6}\b"?"#,
             r"/r/[0-9A-Fa-f]{6}\b",
+            r"\b[0-9A-Fa-f]{32,}\b",
         ];
         Regex::new(&ways.join("|")).unwrap()
     });
@@ -109,6 +111,10 @@ mod tests {
                 r#"wt_relay::rooms: joined [hidden] name="Ana""#,
             ),
             ("room=A1B2C3", "[hidden]"),
+            (
+                "error for url (http://127.0.0.1:40123/0123456789abcdef0123456789abcdef/x/0/stats.json)",
+                "error for url (http://127.0.0.1:40123/[hidden]/x/0/stats.json)",
+            ),
         ] {
             assert_eq!(without_ways_in(line), kept);
         }

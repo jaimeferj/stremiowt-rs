@@ -2778,6 +2778,7 @@ dependencies = [
  "reqwest",
  "tokio",
  "tracing",
+ "tracing-subscriber",
  "wt-i18n",
  "wt-ports",
  "wt-protocol",
