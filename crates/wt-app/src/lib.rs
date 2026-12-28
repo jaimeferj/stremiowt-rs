@@ -20,3 +20,67 @@ pub use desktop::{Answer, Desktop};
 pub use settings::Settings;
 pub use stremio::{Problem, Stremio};
 pub use view::View;
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::path::Path;
+
+    use wt_i18n::Texts;
+
+    /// The strings between the brackets of the call that `code` starts with, without its name.
+    fn strings(code: &str) -> Vec<String> {
+        let (mut found, mut depth) = (Vec::new(), 0);
+        let mut chars = code.chars();
+        while let Some(c) = chars.next() {
+            match c {
+                '(' => depth += 1,
+                ')' => depth -= 1,
+                '"' => found.push(chars.by_ref().take_while(|c| *c != '"').collect()),
+                _ => {}
+            }
+            if depth == 0 {
+                break;
+            }
+        }
+        found
+    }
+
+    fn texts_in(dir: &Path, found: &mut Vec<String>) {
+        for entry in fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                texts_in(&path, found);
+                continue;
+            }
+            let code = fs::read_to_string(&path).unwrap();
+            let code = code.split("#[cfg(test)]").next().unwrap();
+            for call in [".t(", ".f("] {
+                let calls = code.match_indices(call);
+                found.extend(calls.flat_map(|(at, _)| strings(&code[at + 2..])));
+            }
+            // The others are given a name first.
+            let named = code.lines().filter(|line| line.contains("const "));
+            found.extend(
+                named
+                    .filter_map(|line| line.split('"').nth(1))
+                    .filter(|text| text.contains(' '))
+                    .map(str::to_owned),
+            );
+        }
+    }
+
+    #[test]
+    fn every_text_is_translated() {
+        let mut found = Vec::new();
+        texts_in(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+            &mut found,
+        );
+        assert!(found.len() > 40, "only {} texts", found.len());
+        // Nothing is written the same in French and in Russian.
+        let russian = Texts::new("ru");
+        found.retain(|text| text.contains(char::is_alphabetic) && russian.t(text) == *text);
+        assert!(found.is_empty(), "not in wt-i18n: {found:#?}");
+    }
+}

@@ -73,7 +73,8 @@ impl Person {
                 open_url: Arc::new(|url| panic!("no browser here: {url}")),
                 open_room: Arc::new(|_, _| Box::pin(wt_invite::host_at(ADDRESS, 0))),
                 reach: |invite| invite.server.replace(&ADDRESS.to_string(), "127.0.0.1"),
-                patience: Duration::from_millis(300),
+                // Longer than any test waits.
+                patience: Duration::from_secs(60),
             },
         };
         change(&mut setup);

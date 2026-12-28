@@ -281,6 +281,23 @@ pub(crate) static EXTRA: &[[&str; LANGUAGES.len()]] = &[
     ],
     // The program, wt-app: Stremio and the program itself.
     [
+        "Un autre Stremio est déjà ouvert. Les deux ont la même bibliothèque et les mêmes réglages : ce que tu changes dans l'un (films ajoutés, progression, add-ons, réglages) peut se perdre quand l'autre enregistre. Pour l'éviter, ferme l'un des deux.",
+        "Another Stremio is already open. Both have the same library and settings: what you change in one (films added, how far you got, add-ons, settings) can be lost when the other one saves. To avoid that, close one of the two.",
+        "Ya hay otro Stremio abierto. Los dos tienen la misma biblioteca y los mismos ajustes: lo que cambies en uno (películas añadidas, por dónde ibas, addons, ajustes) se puede perder cuando el otro guarde. Para evitarlo, cierra uno de los dos.",
+        "Outro Stremio já está aberto. Os dois têm a mesma biblioteca e as mesmas configurações: o que você mudar em um (filmes adicionados, até onde assistiu, add-ons, configurações) pode se perder quando o outro salvar. Para evitar isso, feche um dos dois.",
+        "另一个 Stremio 已经打开。两者共用同一个片库和设置：你在其中一个里的改动（添加的影片、观看进度、插件、设置）可能会在另一个保存时丢失。要避免这种情况，请关闭其中一个。",
+        "एक और Stremio पहले से खुला है। दोनों की लाइब्रेरी और सेटिंग्स एक ही हैं: एक में किए गए बदलाव (जोड़ी गई फ़िल्में, कहाँ तक देखा, ऐड-ऑन, सेटिंग्स) दूसरे के सेव करने पर खो सकते हैं। इससे बचने के लिए दोनों में से एक बंद कर दें।",
+        "هناك Stremio آخر مفتوح بالفعل. للاثنين المكتبة نفسها والإعدادات نفسها: ما تغيّره في أحدهما (الأفلام المضافة، موضع المشاهدة، الإضافات، الإعدادات) قد يضيع عندما يحفظ الآخر. لتجنّب ذلك، أغلق أحدهما.",
+        "আরেকটি Stremio আগে থেকেই খোলা আছে। দুটোর লাইব্রেরি ও সেটিংস একই: একটিতে যা বদলাও (যোগ করা সিনেমা, কতদূর দেখেছ, অ্যাড-অন, সেটিংস) অন্যটি সেভ করলে তা হারিয়ে যেতে পারে। এড়াতে চাইলে দুটোর একটি বন্ধ করো।",
+        "Уже открыт другой Stremio. У них общие библиотека и настройки: то, что ты изменишь в одном (добавленные фильмы, место просмотра, аддоны, настройки), может пропасть, когда другой сохранит своё. Чтобы этого избежать, закрой один из них.",
+        "Stremio lain sudah terbuka. Keduanya memakai pustaka dan pengaturan yang sama: yang kamu ubah di salah satunya (film yang ditambahkan, posisi tontonan, add-on, pengaturan) bisa hilang saat yang lain menyimpan. Untuk menghindarinya, tutup salah satunya.",
+        "Ein anderes Stremio ist schon offen. Beide haben dieselbe Bibliothek und dieselben Einstellungen: Was du in einem änderst (hinzugefügte Filme, wie weit du warst, Add-ons, Einstellungen), kann verloren gehen, wenn das andere speichert. Um das zu vermeiden, schließ eines der beiden.",
+        "Un altro Stremio è già aperto. I due hanno la stessa libreria e le stesse impostazioni: quello che cambi in uno (film aggiunti, punto in cui eri, add-on, impostazioni) può andare perso quando l'altro salva. Per evitarlo, chiudi uno dei due.",
+        "Başka bir Stremio zaten açık. İkisinin kitaplığı ve ayarları aynı: birinde değiştirdiklerin (eklenen filmler, kaldığın yer, eklentiler, ayarlar) diğeri kaydedince kaybolabilir. Bunu önlemek için ikisinden birini kapat.",
+        "Inne Stremio jest już otwarte. Oba mają tę samą bibliotekę i te same ustawienia: to, co zmienisz w jednym (dodane filmy, miejsce oglądania, dodatki, ustawienia), może przepaść, gdy drugie zapisze swoje. Aby tego uniknąć, zamknij jedno z nich.",
+        "Jiné Stremio už je otevřené. Obě mají stejnou knihovnu i nastavení: co změníš v jednom (přidané filmy, kde jsi skončil, doplňky, nastavení), se může ztratit, až to druhé uloží. Chceš-li tomu předejít, jedno z nich zavři.",
+    ],
+    [
         "Stremio est déjà ouvert, avec Watch Together.",
         "Stremio is already open, with Watch Together.",
         "Stremio ya está abierto, con Watch Together.",

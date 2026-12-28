@@ -41,6 +41,8 @@ pub struct Now {
     pub slow: bool,
     /// It does not let go of its page, until this is false.
     pub stuck: bool,
+    /// Somebody's own is open too.
+    pub another: bool,
     /// Why it does not start.
     pub problem: Option<Problem>,
     /// How often the panel opened by itself.
@@ -143,6 +145,10 @@ impl FakeStremio {
 impl Stremio for FakeStremio {
     fn page(&self) -> Arc<dyn Page> {
         Arc::new(self.clone())
+    }
+
+    async fn another_is_open(&self) -> bool {
+        self.now().another
     }
 
     async fn start(&self) -> Result<(), Problem> {

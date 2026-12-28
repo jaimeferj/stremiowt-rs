@@ -101,6 +101,8 @@ impl Drop for Job {
 }
 
 enum News {
+    /// Another Stremio is open.
+    Shared,
     /// Stremio was started, or the reason why not.
     Launched(Result<(), String>),
     /// Stremio was started long ago and its page is still not there.
@@ -172,6 +174,7 @@ const NO_ROOM: &str = "Aucun salon en cours.";
 const LEFT: &str = "Tu as quitté le salon.";
 const GAVE_UP: &str = "Ouverture du salon annulée.";
 const REOPEN: &str = "Relancer Stremio";
+const SHARED: &str = "Un autre Stremio est déjà ouvert. Les deux ont la même bibliothèque et les mêmes réglages : ce que tu changes dans l'un (films ajoutés, progression, add-ons, réglages) peut se perdre quand l'autre enregistre. Pour l'éviter, ferme l'un des deux.";
 const IS_CLOSED: &str = "Stremio a été fermé. Fin du Watch Together.";
 
 /// The original gives up after about as long.
@@ -196,6 +199,7 @@ pub struct App {
 
     link: Link,
     launch: Option<Job>,
+    was_launched: bool,
     /// Who asked for Stremio.
     opener: Option<Talk>,
     /// A room that was asked for before Stremio was there.
@@ -253,6 +257,7 @@ impl App {
             panel_again: watch::channel(0).0,
             link: Link::Preparing,
             launch: None,
+            was_launched: false,
             opener: None,
             next: None,
             offer: None,
@@ -404,9 +409,13 @@ impl App {
                 }
             });
         } else {
-            let desktop = self.desktop.clone();
-            tokio::spawn(async move { desktop.notify(&text).await });
+            self.notify(text);
         }
+    }
+
+    fn notify(&self, text: String) {
+        let desktop = self.desktop.clone();
+        tokio::spawn(async move { desktop.notify(&text).await });
     }
 
     fn publish(&self) {
@@ -451,7 +460,12 @@ impl App {
         self.opener = Some(opener);
         let (stremio, news) = (self.stremio.clone(), self.news_in.clone());
         let texts = self.options.texts.clone();
+        let is_first = !std::mem::replace(&mut self.was_launched, true);
         self.launch = Some(Job::spawn(async move {
+            // Before ours is there too.
+            if is_first && stremio.another_is_open().await {
+                let _ = news.send(News::Shared);
+            }
             let result = stremio.start().await;
             let started = result.is_ok();
             let _ = news.send(News::Launched(result.map_err(|why| texts.t(why.0))));
@@ -910,6 +924,12 @@ impl App {
 
     fn on_news(&mut self, news: News) {
         match news {
+            News::Shared => {
+                let text = self.t(SHARED);
+                self.home.say(&text);
+                // Too long for the page, where it goes away by itself.
+                self.notify(text);
+            }
             News::Launched(Ok(())) => {
                 if self.link == Link::Preparing {
                     self.link = Link::Started;
@@ -940,9 +960,7 @@ impl App {
             }
             News::Silent => {
                 if self.link == Link::Started {
-                    let text = self.t(
-                        "Stremio ne répond pas. Ferme Stremio complètement (aussi l'icône près de l'horloge), puis réessaie.",
-                    );
+                    let text = self.t("Stremio ne répond pas.");
                     self.tell(&text);
                     self.show(text);
                 }

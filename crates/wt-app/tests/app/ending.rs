@@ -52,10 +52,7 @@ async fn while_a_room_opens() {
 
 #[tokio::test]
 async fn while_somebody_waits_for_a_room() {
-    let bea = Person::start_with("Bea", "", |setup| {
-        setup.options.patience = std::time::Duration::from_secs(60);
-    })
-    .await;
+    let bea = Person::start("Bea", "").await;
     let join = format!("join {}", invite_to(1));
     let (joined, stremio) = tokio::join!(bea.types(&join), async {
         bea.view("a room", |view| view.room().is_some()).await;

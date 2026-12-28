@@ -1,11 +1,13 @@
 //! The real Stremio: the app from Flathub, through `wt-stremio`.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use async_trait::async_trait;
+use tokio::time::timeout;
 use wt_i18n::Texts;
 use wt_ports::Page;
-use wt_stremio::Link;
+use wt_stremio::{Link, Presence};
 
 use super::Connection;
 use crate::stremio::{Problem, Stremio};
@@ -32,6 +34,12 @@ pub async fn connect(texts: Texts) -> Connection {
 impl Stremio for Flathub {
     fn page(&self) -> Arc<dyn Page> {
         Arc::new(self.link.clone())
+    }
+
+    async fn another_is_open(&self) -> bool {
+        // The start waits for this.
+        let presence = timeout(Duration::from_secs(2), self.app.presence()).await;
+        presence == Ok(Presence::Open)
     }
 
     async fn start(&self) -> Result<(), Problem> {

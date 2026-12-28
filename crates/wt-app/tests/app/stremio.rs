@@ -50,6 +50,30 @@ async fn a_room_asked_for_before_it_is_there() {
 }
 
 #[tokio::test]
+async fn next_to_another_one() {
+    let notice = "Another Stremio is already open.";
+    let ana = Person::start_with("Ana", "host", |setup| {
+        setup.stremio.change(|now| now.another = true);
+    })
+    .await;
+    ana.desktop
+        .until("the notice", |shown| {
+            shown.notifications.iter().any(|n| n.starts_with(notice))
+        })
+        .await;
+    ana.invite().await;
+    // Only at the start of the program.
+    ana.stremio.close();
+    ana.view("closed", |view| view.stremio == StremioIs::Closed)
+        .await;
+    ana.types("").await.unwrap();
+    ana.stremio.until("open again", |now| now.starts == 2).await;
+    let times = |lines: &[String]| lines.iter().filter(|l| l.starts_with(notice)).count();
+    assert_eq!(times(&ana.terminal.borrow()), 1);
+    assert_eq!(times(&ana.desktop.shown().notifications), 1);
+}
+
+#[tokio::test]
 async fn it_does_not_start() {
     let ana = Person::start_with("Ana", "host", |setup| {
         let problem = Problem("Stremio ne répond pas.");

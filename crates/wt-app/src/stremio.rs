@@ -11,6 +11,9 @@ pub trait Stremio: Send + Sync {
     /// Its page, the same one for as long as the program runs.
     fn page(&self) -> Arc<dyn Page>;
 
+    /// Whether one is open that is not ours.
+    async fn another_is_open(&self) -> bool;
+
     /// Also after it was closed. One that is already open is somebody's film: it is left alone, and ours opens next to
     /// it. Returns before the page is there: `Attached` says that.
     async fn start(&self) -> Result<(), Problem>;
