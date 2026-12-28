@@ -372,7 +372,7 @@ async fn start_ours(place: &Place, name: &str, relay_at: Option<u16>) -> Outcome
         relay: relay.map(|r| r as Arc<dyn RelayControl>),
         client_id: None,
         texts: Texts::new("fr"),
-        gif_server: Some(format!("http://127.0.0.1:{}/worker", place.mocks)),
+        gif_server: Some(format!("http://127.0.0.1:{}/worker/gif", place.mocks)),
         streaming_server: format!("http://127.0.0.1:{}/streaming", place.mocks),
     };
     let hands = Hands::Rs {
@@ -451,7 +451,8 @@ async fn start_original(
         .env("PATH", &place.tools.bin)
         .env("HOME", data)
         .env("XDG_DATA_HOME", data)
-        .env("LANG", "C.UTF-8")
+        // The original writes some numbers as the system does, ours as the chosen language does.
+        .env("LANG", "fr_FR.UTF-8")
         .env("DOTNET_CLI_TELEMETRY_OPTOUT", "1")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

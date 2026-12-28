@@ -240,6 +240,8 @@ scenarios! {
         bea.chat("Une minute", None);
         ana.hears(r#"{"type":"chat","text":"Une minute",…"#).await?;
         ana.page.is("playing on", |s| !s.paused()).await?;
+        // Two chat messages within 700 ms: the second is lost, the program's own included.
+        room.wait(1000).await;
 
         room.step("Bea starts it again");
         bea.page.reopen();

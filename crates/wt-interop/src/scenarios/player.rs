@@ -9,6 +9,8 @@ scenarios! {
     async fn host_opens_a_film(room) {
         let [ana, bea] = room.gather(["Ana", "Bea"]).await?;
         room.step("Ana opens a film");
+        // A host whose own player is not ready does not answer Bea's question below.
+        bea.page.script(|s| s.load_ms += 600);
         ana.page.go(FILM);
         let open = format!(r#""type":"open","private":false,"hash":"{FILM}""#);
         ana.posts(&format!("{{{open}}}")).await?;
