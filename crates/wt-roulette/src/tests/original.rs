@@ -113,6 +113,11 @@ fn title(imdb: &str, kind: &str) -> Watched {
 }
 
 #[test]
+fn the_script_that_reads_the_library() {
+    check("script", 1, |_| Some(history::SCRIPT.into()));
+}
+
+#[test]
 fn history() {
     // In no case, so it stands out.
     let today = date(2031, 5, 5);

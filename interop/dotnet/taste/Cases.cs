@@ -81,6 +81,7 @@ namespace StremioWT
 
         static void History()
         {
+            Case("script", new Obj(), _ => Journal.HistoryScript.Replace("\r\n", "\n"));
             Obj Item(string type, object last, object watched = null, object video = null, string year = "1999", object name = null) =>
                 new Obj { ["id"] = "tt0000001", ["type"] = type, ["name"] = name ?? "Un film", ["year"] = year, ["poster"] = "https://x.test/a.jpg", ["last"] = last, ["watched"] = watched ?? "", ["video"] = video ?? "" };
             void Case1(object item) => Case("history", new Obj { ["page"] = new List { item } }, i =>
