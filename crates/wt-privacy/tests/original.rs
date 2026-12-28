@@ -1,0 +1,87 @@
+//! The original reports by default, so its code only runs without a network and with its telemetry off.
+#![cfg(target_os = "linux")]
+
+use std::path::Path;
+
+use regex::Regex;
+use wt_privacy::source::{files, read};
+
+/// Its programs are built into `out/`. Building needs the network and runs nothing of theirs.
+#[test]
+fn scripts_run_the_original_without_a_network() {
+    let array = Regex::new(r"(?m)^\s*(\w+)=\([^)]*--unshare-net[^)]*\)").unwrap();
+    let function = Regex::new(r"(?m)^\s*(\w+)\(\) *\{[^\n]*--unshare-net").unwrap();
+    let mut runs = 0;
+    let scripts = files()
+        .into_iter()
+        .filter(|file| file.starts_with("interop") && file.extension().is_some_and(|e| e == "sh"));
+    for file in scripts {
+        let script = read(&file).replace("\\\n", " ");
+        let mut sealed = vec!["--unshare-net".to_owned()];
+        sealed.extend(
+            array
+                .captures_iter(&script)
+                .map(|c| format!("\"${{{}[@]}}\"", &c[1])),
+        );
+        sealed.extend(
+            function
+                .captures_iter(&script)
+                .map(|c| format!("{} ", &c[1])),
+        );
+        for line in script
+            .lines()
+            .filter(|line| !line.trim_start().starts_with('#'))
+        {
+            if line.contains(".dll") {
+                runs += 1;
+                assert!(
+                    sealed.iter().any(|way| line.contains(way.as_str())),
+                    "{} runs the original with a network: {line}",
+                    file.display()
+                );
+            }
+        }
+    }
+    assert!(runs > 4, "the search finds the scripts");
+}
+
+/// Whoever starts a program without the scripts finds this in the way.
+#[test]
+fn programs_refuse_to_run_with_a_network() {
+    let targets = read(Path::new("interop/dotnet/Directory.Build.targets"));
+    assert!(targets.contains(r#"<Compile Include="$(MSBuildThisFileDirectory)Sealed.cs" />"#));
+    let guard = read(Path::new("interop/dotnet/Sealed.cs"));
+    assert!(guard.contains("ModuleInitializer") && guard.contains("Environment.Exit"));
+
+    let mut programs = 0;
+    for project in files() {
+        if !project.starts_with("interop") || project.extension().is_none_or(|e| e != "csproj") {
+            continue;
+        }
+        programs += 1;
+        let name = project.display();
+        let text = read(&project);
+        assert!(
+            project.starts_with("interop/dotnet"),
+            "{name} is out of Sealed.cs's reach"
+        );
+        assert!(
+            !text.contains("ImportDirectoryBuildTargets"),
+            "{name} leaves out Sealed.cs"
+        );
+        // The setting, on unless told otherwise, is in Program.cs.
+        let reports = ["**", "Telemetry.cs", "Program.cs"]
+            .iter()
+            .any(|part| text.contains(part));
+        let folder = project.parent().unwrap();
+        let off = files()
+            .iter()
+            .filter(|file| file.starts_with(folder) && file.extension().is_some_and(|e| e == "cs"))
+            .any(|file| read(file).contains(r#"["telemetry"] = false"#));
+        assert!(
+            !reports || off,
+            "{name} compiles the original's telemetry or its setting and never turns it off"
+        );
+    }
+    assert!(programs > 4, "the search finds the programs");
+}
