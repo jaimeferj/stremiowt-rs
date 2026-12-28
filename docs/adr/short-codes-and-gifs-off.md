@@ -10,7 +10,7 @@ In the original, these three work through a server of its author.
 ## What the agent chose
 
 - **Off until the user decides.** A short code would send that server the room's address and code, and GIF search what people type.
-- **Long invites (`WT-…`) work without any server**, so nothing needed is lost.
+- **Long invites (`WT-…`) need no server of the author**, so rooms work without these three.
 - **Three settings, empty by default**, for whoever wants to name a server: `shortCodeServer`, `gifServer` and `invitePage`. The program never fills them in.
 
 ## Open for the user
