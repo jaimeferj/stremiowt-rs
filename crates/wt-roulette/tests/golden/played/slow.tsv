@@ -1,0 +1,66 @@
+330	post	{"type":"roulette-ask","round":1,"by":"Ana"}
+330	page	{"type":"roulette-wait","by":"toi"}
+331	eval	history
+21434	post	{"type":"roulette-spin","round":1,"by":"Ana","mode":"classic","battle":false,"mystery":false,"reels":[[6,4,2,2,0,3,6,5,4,0,1,5]],"picks":[3],"eliminated":[],"winner":3,"common":["Drama","War"],"source":"taste","compat":[],"fits":null,"vetoUsed":[],"items":[{"id":"tt9000242","name":"Nouveau D\u00E9sert 242","year":"1988","poster":null,"genres":["War"],"rating":7.7,"trailer":"vid00000242"},{"id":"tt9000246","name":"Petit Jardin 246","year":"2001","poster":"https://img.test/246.jpg","genres":["War"],"rating":8.1,"trailer":"vid00000246"},{"id":"tt9000110","name":"Faux Capitaine 110","year":"1968","poster":null,"genres":["Drama"],"rating":7.7,"trailer":"vid00000110"},{"id":"tt9000245","name":"Petit Voyage 245","year":"2007","poster":"https://img.test/245.jpg","genres":["War"],"rating":8.8,"trailer":"vid00000245"},{"id":"tt9000243","name":"Grand D\u00E9sert 243","year":"1996","poster":"https://img.test/243.jpg","genres":["War","Thriller"],"rating":8.7,"trailer":"vid00000243"},{"id":"tt9000240","name":"Nouveau Boulanger 240","year":"1971","poster":"https://img.test/240.jpg","genres":["War","Action"],"rating":7.8,"trailer":null},{"id":"tt9000111","name":"Joyeux Fant\u00F4me 111","year":"2018","poster":"https://img.test/111.jpg","genres":["Drama"],"rating":6.3,"trailer":"vid00000111"}]}
+21443	page	{"type":"roulette-spin","round":1,"by":"Ana","mode":"classic","battle":false,"mystery":false,"reels":[[6,4,2,2,0,3,6,5,4,0,1,5]],"picks":[3],"eliminated":[],"winner":3,"common":["Drama","War"],"source":"taste","compat":[],"fits":null,"vetoUsed":[],"items":[{"id":"tt9000242","name":"Nouveau D\u00E9sert 242","year":"1988","poster":null,"genres":["War"],"rating":7.7,"trailer":"vid00000242"},{"id":"tt9000246","name":"Petit Jardin 246","year":"2001","poster":"https://img.test/246.jpg","genres":["War"],"rating":8.1,"trailer":"vid00000246"},{"id":"tt9000110","name":"Faux Capitaine 110","year":"1968","poster":null,"genres":["Drama"],"rating":7.7,"trailer":"vid00000110"},{"id":"tt9000245","name":"Petit Voyage 245","year":"2007","poster":"https://img.test/245.jpg","genres":["War"],"rating":8.8,"trailer":"vid00000245"},{"id":"tt9000243","name":"Grand D\u00E9sert 243","year":"1996","poster":"https://img.test/243.jpg","genres":["War","Thriller"],"rating":8.7,"trailer":"vid00000243"},{"id":"tt9000240","name":"Nouveau Boulanger 240","year":"1971","poster":"https://img.test/240.jpg","genres":["War","Action"],"rating":7.8,"trailer":null},{"id":"tt9000111","name":"Joyeux Fant\u00F4me 111","year":"2018","poster":"https://img.test/111.jpg","genres":["Drama"],"rating":6.3,"trailer":"vid00000111"}],"host":true,"vetoLeft":true,"stats":{"picks":0,"good":0,"rated":0}}
+23500	post	{"type":"roulette-ask","round":2,"by":"Ana"}
+23500	page	{"type":"roulette-wait","by":"toi"}
+29505	post	{"type":"roulette-spin","round":2,"by":"Ana","mode":"classic","battle":false,"mystery":false,"reels":[[0,2,6,3,5,1,4,0,1,2,6,3]],"picks":[4],"eliminated":[],"winner":4,"common":["Drama","War"],"source":"taste","compat":[],"fits":null,"vetoUsed":[],"items":[{"id":"tt9000246","name":"Petit Jardin 246","year":"2001","poster":"https://img.test/246.jpg","genres":["War"],"rating":8.1,"trailer":"vid00000246"},{"id":"tt9000245","name":"Petit Voyage 245","year":"2007","poster":"https://img.test/245.jpg","genres":["War"],"rating":8.8,"trailer":"vid00000245"},{"id":"tt9000243","name":"Grand D\u00E9sert 243","year":"1996","poster":"https://img.test/243.jpg","genres":["War","Thriller"],"rating":8.7,"trailer":"vid00000243"},{"id":"tt9000103","name":"Le Miroir 103","year":"1991","poster":"https://img.test/103.jpg","genres":["Drama"],"rating":8.6,"trailer":"vid00000103"},{"id":"tt9000242","name":"Nouveau D\u00E9sert 242","year":"1988","poster":null,"genres":["War"],"rating":7.7,"trailer":"vid00000242"},{"id":"tt9000240","name":"Nouveau Boulanger 240","year":"1971","poster":"https://img.test/240.jpg","genres":["War","Action"],"rating":7.8,"trailer":null},{"id":"tt9000099","name":"Grand Boulanger 99","year":"1984","poster":null,"genres":["Drama","Thriller"],"rating":6.4,"trailer":"vid00000099"}]}
+29505	page	{"type":"roulette-spin","round":2,"by":"Ana","mode":"classic","battle":false,"mystery":false,"reels":[[0,2,6,3,5,1,4,0,1,2,6,3]],"picks":[4],"eliminated":[],"winner":4,"common":["Drama","War"],"source":"taste","compat":[],"fits":null,"vetoUsed":[],"items":[{"id":"tt9000246","name":"Petit Jardin 246","year":"2001","poster":"https://img.test/246.jpg","genres":["War"],"rating":8.1,"trailer":"vid00000246"},{"id":"tt9000245","name":"Petit Voyage 245","year":"2007","poster":"https://img.test/245.jpg","genres":["War"],"rating":8.8,"trailer":"vid00000245"},{"id":"tt9000243","name":"Grand D\u00E9sert 243","year":"1996","poster":"https://img.test/243.jpg","genres":["War","Thriller"],"rating":8.7,"trailer":"vid00000243"},{"id":"tt9000103","name":"Le Miroir 103","year":"1991","poster":"https://img.test/103.jpg","genres":["Drama"],"rating":8.6,"trailer":"vid00000103"},{"id":"tt9000242","name":"Nouveau D\u00E9sert 242","year":"1988","poster":null,"genres":["War"],"rating":7.7,"trailer":"vid00000242"},{"id":"tt9000240","name":"Nouveau Boulanger 240","year":"1971","poster":"https://img.test/240.jpg","genres":["War","Action"],"rating":7.8,"trailer":null},{"id":"tt9000099","name":"Grand Boulanger 99","year":"1984","poster":null,"genres":["Drama","Thriller"],"rating":6.4,"trailer":"vid00000099"}],"host":true,"vetoLeft":true,"stats":{"picks":0,"good":0,"rated":0}}
+30503	file	genres.json	{"tt8000014":["War","Drama"],"tt8000028":["War","Drama"],"tt8000102":["War","Drama"],"tt8000027":["War","Drama"],"tt8000023":["War","Drama"],"tt8000005":["War","Drama"],"tt8000025":["War","Drama"],"tt8000021":["War","Drama"],"tt8000024":["War","Drama"],"tt8000022":["War","Drama"],"tt8000020":["War","Drama"],"tt8000026":["War","Drama"],"tt8000018":["War","Drama"],"tt8000017":["War","Drama"],"tt8000019":["War","Drama"],"tt8000016":["War","Drama"],"tt8000013":["War","Drama"],"tt8000015":["War","Drama"]}
+30503	get	/catalog/movie/imdbRating/genre=Drama&skip=100.json
+30503	get	/catalog/movie/imdbRating/genre=Drama&skip=150.json
+30503	get	/catalog/movie/imdbRating/genre=War&skip=100.json
+30503	get	/catalog/movie/imdbRating/genre=War&skip=150.json
+30503	get	/catalog/movie/top/genre=Drama&skip=150.json
+30503	get	/catalog/movie/top/genre=Drama&skip=50.json
+30503	get	/catalog/movie/top/genre=War&skip=0.json
+30503	get	/catalog/movie/top/genre=War&skip=50.json
+30503	get	/meta/movie/tt8000001.json
+30503	get	/meta/movie/tt8000002.json
+30503	get	/meta/movie/tt8000003.json
+30503	get	/meta/movie/tt8000004.json
+30503	get	/meta/movie/tt8000005.json
+30503	get	/meta/movie/tt8000006.json
+30503	get	/meta/movie/tt8000007.json
+30503	get	/meta/movie/tt8000008.json
+30503	get	/meta/movie/tt8000009.json
+30503	get	/meta/movie/tt8000010.json
+30503	get	/meta/movie/tt8000011.json
+30503	get	/meta/movie/tt8000012.json
+30503	get	/meta/movie/tt8000013.json
+30503	get	/meta/movie/tt8000014.json
+30503	get	/meta/movie/tt8000015.json
+30503	get	/meta/movie/tt8000016.json
+30503	get	/meta/movie/tt8000017.json
+30503	get	/meta/movie/tt8000018.json
+30503	get	/meta/movie/tt8000019.json
+30503	get	/meta/movie/tt8000020.json
+30503	get	/meta/movie/tt8000021.json
+30503	get	/meta/movie/tt8000022.json
+30503	get	/meta/movie/tt8000023.json
+30503	get	/meta/movie/tt8000024.json
+30503	get	/meta/movie/tt8000025.json
+30503	get	/meta/movie/tt8000026.json
+30503	get	/meta/movie/tt8000027.json
+30503	get	/meta/movie/tt8000028.json
+30503	get	/meta/movie/tt8000029.json
+30503	get	/meta/movie/tt8000030.json
+30503	get	/meta/movie/tt9000001.json
+30503	get	/meta/movie/tt9000004.json
+30503	get	/meta/movie/tt9000007.json
+30503	get	/meta/movie/tt9000010.json
+30503	get	/meta/movie/tt9000013.json
+30503	get	/meta/movie/tt9000016.json
+30503	get	/meta/movie/tt9000019.json
+30503	get	/meta/movie/tt9000022.json
+30503	get	/meta/movie/tt9000025.json
+30503	get	/meta/movie/tt9000028.json
+30503	get	/meta/series/tt8000101.json
+30503	get	/meta/series/tt8000102.json
+30503	get	/meta/series/tt8000103.json
+30503	get	/meta/series/tt8000104.json
+30503	get	/meta/series/tt8000105.json
+30503	get	/meta/series/tt8000106.json
+30503	get	/meta/series/tt8000107.json
+30503	get	/meta/series/tt8000108.json

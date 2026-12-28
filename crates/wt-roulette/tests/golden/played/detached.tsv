@@ -1,0 +1,11 @@
+336	post	{"type":"roulette-ask","round":1,"by":"Ana"}
+336	page	{"type":"roulette-wait","by":"toi"}
+337	eval	history
+380	post	{"type":"roulette-spin","round":1,"by":"Ana","mode":"gem","battle":false,"mystery":false,"reels":[[3,0,3,0,1,2,2,2,0,3,3,0]],"picks":[1],"eliminated":[],"winner":1,"common":[],"source":"taste","compat":[],"fits":null,"vetoUsed":[],"items":[{"id":"tt9000283","name":"Nouveau \u00C9t\u00E9 283","year":"2001","poster":"https://img.test/283.jpg","genres":["Sport"],"rating":7.7,"trailer":"vid00000283"},{"id":"tt9000279","name":"Nouveau Train 279","year":"1970","poster":"https://img.test/279.jpg","genres":[],"rating":9,"trailer":"vid00000279"},{"id":"tt9000274","name":"Autre Miroir 274","year":"1967","poster":"https://img.test/274.jpg","genres":["Biography","Animation","Western"],"rating":8.8,"trailer":"vid00000274"},{"id":"tt9000277","name":"Petit \u00C9t\u00E9 277","year":"2005","poster":"https://img.test/277.jpg","genres":["Crime","Biography","Fantasy"],"rating":8.2,"trailer":"vid00000277"}]}
+386	page	{"type":"roulette-spin","round":1,"by":"Ana","mode":"gem","battle":false,"mystery":false,"reels":[[3,0,3,0,1,2,2,2,0,3,3,0]],"picks":[1],"eliminated":[],"winner":1,"common":[],"source":"taste","compat":[],"fits":null,"vetoUsed":[],"items":[{"id":"tt9000283","name":"Nouveau \u00C9t\u00E9 283","year":"2001","poster":"https://img.test/283.jpg","genres":["Sport"],"rating":7.7,"trailer":"vid00000283"},{"id":"tt9000279","name":"Nouveau Train 279","year":"1970","poster":"https://img.test/279.jpg","genres":[],"rating":9,"trailer":"vid00000279"},{"id":"tt9000274","name":"Autre Miroir 274","year":"1967","poster":"https://img.test/274.jpg","genres":["Biography","Animation","Western"],"rating":8.8,"trailer":"vid00000274"},{"id":"tt9000277","name":"Petit \u00C9t\u00E9 277","year":"2005","poster":"https://img.test/277.jpg","genres":["Crime","Biography","Fantasy"],"rating":8.2,"trailer":"vid00000277"}],"host":true,"vetoLeft":true,"stats":{"picks":0,"good":0,"rated":0}}
+901	post	{"type":"roulette-vote-open","round":1,"seconds":12}
+901	page	{"type":"roulette-vote-open","round":1,"seconds":12}
+1501	get	/catalog/movie/imdbRating/skip=200.json
+1501	get	/catalog/movie/imdbRating/skip=200.json
+1501	get	/catalog/movie/imdbRating/skip=250.json
+1501	get	/catalog/movie/imdbRating/skip=250.json

@@ -1,0 +1,94 @@
+345	post	{"type":"roulette-ask","round":1,"by":"Ana"}
+345	page	{"type":"roulette-wait","by":"toi"}
+346	eval	history
+2317	post	{"type":"roulette-check","round":1,"ids":["tt9000103","tt9000059","tt9000099","tt9000230","tt9000061","tt9000225","tt9000058","tt9000226","tt9000233"]}
+3737	post	{"type":"roulette-spin","round":1,"by":"Ana","mode":"classic","battle":false,"mystery":false,"reels":[[5,0,5,1,4,2,4,3,3,0,4,1]],"picks":[2],"eliminated":[],"winner":2,"common":["Drama","Comedy","Thriller"],"source":"taste","compat":[{"a":"Ana","b":"Bob","pct":45},{"a":"Ana","b":"Cleo","pct":45},{"a":"Bob","b":"Dan","pct":38},{"a":"Cleo","b":"Dan","pct":33}],"fits":"Bob","vetoUsed":[],"items":[{"id":"tt9000099","name":"Grand Boulanger 99","year":"1984","poster":null,"genres":["Drama","Thriller"],"rating":6.4,"trailer":"vid00000099"},{"id":"tt9000061","name":"Grand Jardin 61","year":"1963","poster":"https://img.test/61.jpg","genres":["Comedy","Action"],"rating":7,"trailer":"vid00000061"},{"id":"tt9000059","name":"Joyeux Dimanche 59","year":"1979","poster":"https://img.test/59.jpg","genres":["Comedy"],"rating":8.7,"trailer":"vid00000059"},{"id":"tt9000226","name":"Dernier Capitaine 226","year":"2024","poster":"https://img.test/226.jpg","genres":["Thriller","Adventure"],"rating":7.1,"trailer":"vid00000226"},{"id":"tt9000225","name":"Autre Miroir 225","year":"1998","poster":"https://img.test/225.jpg","genres":["Thriller"],"rating":8.3,"trailer":"vid00000225"},{"id":"tt9000233","name":"Autre Jardin 233","year":"1989","poster":"https://img.test/233.jpg","genres":["Thriller"],"rating":6.5,"trailer":"vid00000233"}]}
+3742	page	{"type":"roulette-spin","round":1,"by":"Ana","mode":"classic","battle":false,"mystery":false,"reels":[[5,0,5,1,4,2,4,3,3,0,4,1]],"picks":[2],"eliminated":[],"winner":2,"common":["Drama","Comedy","Thriller"],"source":"taste","compat":[{"a":"Ana","b":"Bob","pct":45},{"a":"Ana","b":"Cleo","pct":45},{"a":"Bob","b":"Dan","pct":38},{"a":"Cleo","b":"Dan","pct":33}],"fits":"Bob","vetoUsed":[],"items":[{"id":"tt9000099","name":"Grand Boulanger 99","year":"1984","poster":null,"genres":["Drama","Thriller"],"rating":6.4,"trailer":"vid00000099"},{"id":"tt9000061","name":"Grand Jardin 61","year":"1963","poster":"https://img.test/61.jpg","genres":["Comedy","Action"],"rating":7,"trailer":"vid00000061"},{"id":"tt9000059","name":"Joyeux Dimanche 59","year":"1979","poster":"https://img.test/59.jpg","genres":["Comedy"],"rating":8.7,"trailer":"vid00000059"},{"id":"tt9000226","name":"Dernier Capitaine 226","year":"2024","poster":"https://img.test/226.jpg","genres":["Thriller","Adventure"],"rating":7.1,"trailer":"vid00000226"},{"id":"tt9000225","name":"Autre Miroir 225","year":"1998","poster":"https://img.test/225.jpg","genres":["Thriller"],"rating":8.3,"trailer":"vid00000225"},{"id":"tt9000233","name":"Autre Jardin 233","year":"1989","poster":"https://img.test/233.jpg","genres":["Thriller"],"rating":6.5,"trailer":"vid00000233"}],"host":true,"vetoLeft":true,"stats":{"picks":0,"good":0,"rated":0}}
+5000	post	{"type":"roulette-vote-open","round":1,"seconds":12}
+5000	page	{"type":"roulette-vote-open","round":1,"seconds":12}
+5301	post	{"type":"roulette-votes","round":1,"yes":1,"no":0,"result":null}
+5301	page	{"type":"roulette-votes","round":1,"yes":1,"no":0,"result":null}
+5501	post	{"type":"roulette-votes","round":1,"yes":1,"no":1,"result":null}
+5501	page	{"type":"roulette-votes","round":1,"yes":1,"no":1,"result":null}
+5700	post	{"type":"roulette-votes","round":1,"yes":2,"no":0,"result":null}
+5700	page	{"type":"roulette-votes","round":1,"yes":2,"no":0,"result":null}
+5900	post	{"type":"roulette-votes","round":1,"yes":2,"no":1,"result":null}
+5900	page	{"type":"roulette-votes","round":1,"yes":2,"no":1,"result":null}
+6101	post	{"type":"roulette-votes","round":1,"yes":2,"no":2,"result":null}
+6101	page	{"type":"roulette-votes","round":1,"yes":2,"no":2,"result":null}
+6300	post	{"type":"roulette-votes","round":1,"yes":3,"no":2,"result":null}
+6300	page	{"type":"roulette-votes","round":1,"yes":3,"no":2,"result":null}
+6902	post	{"type":"roulette-votes","round":1,"yes":3,"no":2,"result":"yes"}
+6902	page	{"type":"roulette-votes","round":1,"yes":3,"no":2,"result":"yes"}
+8403	post	{"type":"roulette-open","id":"tt9000059","name":"Joyeux Dimanche 59"}
+8408	page	{"type":"roulette-open","id":"tt9000059","picks":1}
+9602	page	{"type":"roulette-feedback-ask","name":"Joyeux Dimanche 59"}
+10000	post	{"type":"roulette-open","id":"tt9000059","name":"Joyeux Dimanche 59"}
+10001	page	{"type":"roulette-open","id":"tt9000059","picks":1}
+10101	page	{"type":"roulette-feedback-ask","name":"Joyeux Dimanche 59"}
+10300	post	{"type":"roulette-open","id":"tt9000002","name":null}
+10300	page	{"type":"roulette-open","id":"tt9000002","picks":2}
+10601	post	{"type":"roulette-react","e":"\uD83D\uDD25"}
+10800	page	{"type":"roulette-react","e":"\uD83C\uDF7F","from":"Bob"}
+10951	page	{"type":"roulette-react","e":"\uD83D\uDC80","from":"?"}
+11002	url	https://www.youtube.com/watch?v=abcdefghi-_
+12001	file	genres.json	{"tt8000005":["Drama","Crime"],"tt8000014":["Documentary"],"tt8000023":["Horror","Thriller"],"tt8000102":["Sci-Fi","Action","Adventure"],"tt8000028":["Horror","Thriller","Mystery"],"tt8000027":["Sci-Fi","Action","Adventure"],"tt8000026":["Comedy","Romance"],"tt8000025":["Drama","Crime"],"tt8000024":["Documentary","Mystery"],"tt8000022":["Sci-Fi","Action","Adventure"],"tt8000021":["Comedy","Romance"],"tt8000020":["Drama","Crime","Mystery"],"tt8000018":["Horror","Thriller"],"tt8000017":["Sci-Fi","Action","Adventure"],"tt8000016":["Comedy","Romance","Mystery"],"tt8000015":["Drama","Crime"],"tt8000013":["Horror","Thriller"],"tt8000012":["Sci-Fi","Action","Adventure","Mystery"],"tt8000011":["Comedy","Romance"],"tt8000010":["Drama","Crime"],"tt8000009":["Documentary"],"tt8000008":["Horror","Thriller","Mystery"],"tt8000108":["Horror","Thriller","Mystery"],"tt8000007":["Sci-Fi","Action","Adventure"],"tt8000107":["Sci-Fi","Action","Adventure"],"tt8000006":["Comedy","Romance"],"tt8000106":["Comedy","Romance"],"tt8000105":["Drama","Crime"],"tt8000004":["Documentary","Mystery"],"tt8000104":["Documentary","Mystery"],"tt8000003":["Horror","Thriller"],"tt8000103":["Horror","Thriller"],"tt8000002":["Sci-Fi","Action","Adventure"],"tt8000030":["Drama","Crime"],"tt8000001":["Comedy","Romance"],"tt8000029":["Documentary"],"tt8000101":["Comedy","Romance"],"tt9000001":["Action","Comedy","Family","Sci-Fi"],"tt9000016":["Adventure","Crime","Sport","Drama"],"tt9000013":["Action","Drama","War"],"tt9000010":["Action","Thriller","Documentary"],"tt9000004":["Action","Thriller","Fantasy","Horror"],"tt9000007":["Action"],"tt9000019":["Adventure","Family","Romance"],"tt9000031":["Animation"],"tt9000034":["Animation","Adventure","Sport"],"tt9000025":["Adventure","War","Documentary"],"tt9000022":["Adventure","Thriller","History"],"tt9000028":["Adventure"],"tt9000037":["Animation","War","Sport","Thriller"],"tt9000040":["Animation"]}
+12001	file	roulette.json	{"Picks":2,"Good":1,"Bad":1,"Last":"tt9000002","LastName":null,"Asked":false}
+12001	get	/catalog/movie/imdbRating/genre=Comedy&skip=50.json
+12001	get	/catalog/movie/imdbRating/genre=Drama&skip=0.json
+12001	get	/catalog/movie/imdbRating/genre=Thriller&skip=100.json
+12001	get	/catalog/movie/top/genre=Comedy&skip=50.json
+12001	get	/catalog/movie/top/genre=Drama&skip=50.json
+12001	get	/catalog/movie/top/genre=Thriller&skip=0.json
+12001	get	/meta/movie/tt8000001.json
+12001	get	/meta/movie/tt8000002.json
+12001	get	/meta/movie/tt8000003.json
+12001	get	/meta/movie/tt8000004.json
+12001	get	/meta/movie/tt8000005.json
+12001	get	/meta/movie/tt8000006.json
+12001	get	/meta/movie/tt8000007.json
+12001	get	/meta/movie/tt8000008.json
+12001	get	/meta/movie/tt8000009.json
+12001	get	/meta/movie/tt8000010.json
+12001	get	/meta/movie/tt8000011.json
+12001	get	/meta/movie/tt8000012.json
+12001	get	/meta/movie/tt8000013.json
+12001	get	/meta/movie/tt8000014.json
+12001	get	/meta/movie/tt8000015.json
+12001	get	/meta/movie/tt8000016.json
+12001	get	/meta/movie/tt8000017.json
+12001	get	/meta/movie/tt8000018.json
+12001	get	/meta/movie/tt8000019.json
+12001	get	/meta/movie/tt8000020.json
+12001	get	/meta/movie/tt8000021.json
+12001	get	/meta/movie/tt8000022.json
+12001	get	/meta/movie/tt8000023.json
+12001	get	/meta/movie/tt8000024.json
+12001	get	/meta/movie/tt8000025.json
+12001	get	/meta/movie/tt8000026.json
+12001	get	/meta/movie/tt8000027.json
+12001	get	/meta/movie/tt8000028.json
+12001	get	/meta/movie/tt8000029.json
+12001	get	/meta/movie/tt8000030.json
+12001	get	/meta/movie/tt9000001.json
+12001	get	/meta/movie/tt9000004.json
+12001	get	/meta/movie/tt9000007.json
+12001	get	/meta/movie/tt9000010.json
+12001	get	/meta/movie/tt9000013.json
+12001	get	/meta/movie/tt9000016.json
+12001	get	/meta/movie/tt9000019.json
+12001	get	/meta/movie/tt9000022.json
+12001	get	/meta/movie/tt9000025.json
+12001	get	/meta/movie/tt9000028.json
+12001	get	/meta/movie/tt9000031.json
+12001	get	/meta/movie/tt9000034.json
+12001	get	/meta/movie/tt9000037.json
+12001	get	/meta/movie/tt9000040.json
+12001	get	/meta/series/tt8000101.json
+12001	get	/meta/series/tt8000102.json
+12001	get	/meta/series/tt8000103.json
+12001	get	/meta/series/tt8000104.json
+12001	get	/meta/series/tt8000105.json
+12001	get	/meta/series/tt8000106.json
+12001	get	/meta/series/tt8000107.json
+12001	get	/meta/series/tt8000108.json

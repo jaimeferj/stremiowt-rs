@@ -1,0 +1,11 @@
+0	seed	14
+0	lang	fr
+0	me	Ana
+0	members	["Ana","Bob"]
+0	history	"timeout"
+300	room	{"type":"roulette-ask","round":1,"by":"Bob","from":"Bob"}
+600	room	{"type":"roulette-check","round":1,"ids":["tt8000001"],"from":"Bob"}
+900	history	"detached"
+1100	room	{"type":"roulette-ask","round":2,"by":"Bob","from":"Bob"}
+1300	room	{"type":"roulette-check","round":2,"ids":["tt8000001"],"from":"Bob"}
+1700	end	
