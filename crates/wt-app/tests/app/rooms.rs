@@ -433,6 +433,8 @@ async fn what_is_no_invite() {
             .starts_with("Short codes don't work here")
     );
     assert_eq!(panel.str("invite"), Some("K7MQ-2X9F"));
+    // The page shows nothing of what needs a server unless it is told that there is one.
+    assert!(!panel.contains("shortCodes") && !panel.contains("gifs"));
 }
 
 #[tokio::test]
@@ -454,6 +456,7 @@ async fn short_codes_and_a_page_for_friends_if_the_settings_say_so() {
             panel.str("code").is_some_and(|code| code.len() == 8)
         })
         .await;
+    assert!(room.flag("shortCodes") && !room.contains("gifs"));
     codes.until_asked("POST /room").await;
     assert!(codes.asked()[0].contains(room.str("code").unwrap()));
     let long = ana.invite().await;

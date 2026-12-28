@@ -42,12 +42,20 @@ impl Page for RoomPage {
     }
 }
 
+/// What needs a server that the person has to name in the settings. The page shows nothing of what is off.
+#[derive(Clone, Copy)]
+pub struct Offers {
+    pub short_codes: bool,
+    pub gifs: bool,
+}
+
 /// Keeps the panel as the view is. `again` changes when a page has to be told although nothing changed.
 ///
 /// Only the latest state counts: while the page is slow, those in between are skipped.
 pub async fn keep_panel(
     page: Arc<dyn Page>,
     texts: Texts,
+    offers: Offers,
     mut view: watch::Receiver<View>,
     mut again: watch::Receiver<u64>,
 ) {
@@ -63,7 +71,12 @@ pub async fn keep_panel(
         }
         loop {
             again.mark_unchanged();
-            let state = view.borrow_and_update().panel(&texts).with("open", first);
+            let mut state = view.borrow_and_update().panel(&texts).with("open", first);
+            for (key, on) in [("shortCodes", offers.short_codes), ("gifs", offers.gifs)] {
+                if on {
+                    state.set(key, true);
+                }
+            }
             let Ok(state) = json::write_msg(&state) else {
                 break;
             };

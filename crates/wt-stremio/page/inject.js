@@ -395,7 +395,8 @@
     chatInputEl.spellcheck = false;
     const gifBtn = make('button', 'wt-gifbtn', 'GIF');
     gifBtn.onclick = () => toggleGifs();
-    bar.append(withIcon(make('span', 'wt-bar-ic'), 'chat', null, 16), chatInputEl, gifBtn);
+    bar.append(withIcon(make('span', 'wt-bar-ic'), 'chat', null, 16), chatInputEl);
+    if (panelState && panelState.gifs) bar.append(gifBtn); // stremiowt-rs: only with a server for the search
     const hint = make('div', 'wt-hint', T('Entrée pour envoyer · Échap pour fermer'));
     chatInputWrap.append(gifPicker, bar, hint);
     document.body.appendChild(chatInputWrap);
@@ -1463,7 +1464,8 @@
 
       const join = section('login', T('Rejoindre un salon'));
       const doJoin = () => { if (codeVal.trim()) send('join', { name: nameVal, code: codeVal.trim() }); };
-      const [codeF, codeIn] = input('link', codeVal, T("Colle ou tape le code reçu (8 caractères ou WT-…)"), v => { codeVal = v; }, doJoin);
+      // stremiowt-rs: 8 characters are only offered with a server for short codes.
+      const [codeF, codeIn] = input('link', codeVal, s.shortCodes ? T("Colle ou tape le code reçu (8 caractères ou WT-…)") : T("Colle ou tape le code reçu (WT-…)"), v => { codeVal = v; }, doJoin);
       codeIn.dataset.key = 'code'; codeIn.disabled = busy;
       nameIn.wtEnter = doJoin;
       const jb = button('login', T('Rejoindre'), '', doJoin);

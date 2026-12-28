@@ -21,7 +21,7 @@ use wt_session::{Session, SessionConfig};
 
 use crate::command::{Command, Talk};
 use crate::desktop::{Answer, Desktop};
-use crate::page::{RoomPage, keep_panel};
+use crate::page::{Offers, RoomPage, keep_panel};
 use crate::settings::Settings;
 use crate::stremio::{Presence, Stremio};
 use crate::view::{self, Friends, Hosted, Place, Start, StremioIs, View};
@@ -271,9 +271,15 @@ impl App {
     /// Starts Stremio, does `first`, and goes on until it is over. Then the room is closed and Stremio's page is a
     /// normal one again. The error is why it ended when nobody asked for that.
     pub async fn run(mut self, first: Command) -> Result<(), String> {
+        let settings = &self.options.settings;
+        let offers = Offers {
+            short_codes: settings.short_code_server().is_some(),
+            gifs: settings.gif_server().is_some(),
+        };
         let _panel = Job::spawn(keep_panel(
             self.stremio.page(),
             self.options.texts.clone(),
+            offers,
             self.remote.view.clone(),
             self.panel_again.subscribe(),
         ));

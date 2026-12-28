@@ -65,6 +65,7 @@ Open Stremio again (when it is closed) / Leave the room / Quit. Only what makes 
 | `window` | not sent: the page hides the button that opens the original's window |
 | `code` | host only: the short code if there is one, otherwise the long one |
 | `link` | only if an invite page is configured. Without it the page offers the code alone |
+| `shortCodes`, `gifs` | only sent, as `true`, when the settings name a server for them. Without them the page has no GIF button and does not speak of 8 characters |
 | `notice` | in a room, a line under its status: "friends cannot get in yet, the address is still being set up", and so on |
 | `adminLocked`, `adminHint` | never sent |
 

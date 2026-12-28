@@ -8,8 +8,8 @@ use wt_protocol::{MAX_NAME, Msg, json};
 
 /// A JSON object: `name`, `language`, `shortCodeServer`, `gifServer`, `invitePage`. Keys we do not know are kept.
 ///
-/// The three addresses are of services that belong to the original's author. They are only there if the person wrote
-/// them, and what depends on a missing one is off.
+/// The three addresses are for somebody who runs a server of their own. They are only there if the person wrote them,
+/// and what depends on a missing one is off and not offered.
 #[derive(Clone, Debug, Default)]
 pub struct Settings {
     file: Option<PathBuf>,
