@@ -379,8 +379,11 @@ mod tests {
     async fn gives_up_on_a_silent_cloudflared_after_45_seconds() {
         let data = data_dir("exec sleep 30");
         let start = tokio::time::Instant::now();
-        // With the original's values: nothing is downloaded or contacted before the address is known.
-        let result = Tunnel::open(1, data.path(), &Settings::default()).await;
+        let settings = Settings {
+            download: None,
+            ..Settings::default()
+        };
+        let result = Tunnel::open(1, data.path(), &settings).await;
         assert_eq!(reason(result), SILENT);
         assert_eq!(start.elapsed().as_secs(), 45);
     }
