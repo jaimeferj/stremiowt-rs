@@ -1,7 +1,7 @@
 // Runs the real crate (crates/wt-stremio/examples/drive.rs) against the real app, for the scripts in this folder.
 // Only inside the sandbox of run.sh.
 import { spawn } from 'node:child_process';
-import { createReadStream, existsSync, statSync, writeFileSync } from 'node:fs';
+import { createReadStream, existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import readline from 'node:readline';
 import { deflateSync } from 'node:zlib';
@@ -21,9 +21,32 @@ export const done = () => { console.log(failed ? failed + ' WRONG' : 'all as exp
 
 export async function screenshot(name) {
   const file = `${T}/shots/${name}.png`;
+  rmSync(file + '.done', { force: true });
   writeFileSync(T + '/shot.req', file);
   await until('screenshot', () => existsSync(file + '.done'));
   return file;
+}
+
+// Runs JavaScript in the sandbox's own GNOME Shell, for what a page cannot fake: see sealed.sh. Gives what gdbus prints.
+export async function shell(js) {
+  rmSync(T + '/shell.done', { force: true });
+  writeFileSync(T + '/shell.req', js);
+  await until('the shell', () => existsSync(T + '/shell.done'));
+  const answer = readFileSync(T + '/shell.done', 'utf8');
+  if (!answer.startsWith('(true')) throw new Error('shell: ' + answer);
+  return answer;
+}
+const MOUSE = `global.wtMouse ??= imports.gi.Clutter.get_default_backend().get_default_seat().create_virtual_device(imports.gi.Clutter.InputDeviceType.POINTER_DEVICE);`;
+// A real click at a place on the screen.
+export async function click(x, y) {
+  await shell(`${MOUSE} global.wtMouse.notify_absolute_motion(imports.gi.GLib.get_monotonic_time(), ${x}, ${y}); 1`);
+  await sleep(200);
+  for (const state of ['PRESSED', 'RELEASED']) await shell(`global.wtMouse.notify_button(imports.gi.GLib.get_monotonic_time(), imports.gi.Clutter.BUTTON_PRIMARY, imports.gi.Clutter.ButtonState.${state}); 1`);
+}
+export async function clipboard() {
+  await shell(`const St = imports.gi.St; global.wtText = null; St.Clipboard.get_default().get_text(St.ClipboardType.CLIPBOARD, (c, text) => (global.wtText = text)); 1`);
+  await sleep(500);
+  return shell('global.wtText');
 }
 
 // The program: the crate behind lines of text.
