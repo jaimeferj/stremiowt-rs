@@ -174,6 +174,9 @@ impl Stremio {
             Presence::Closed => {}
         }
         let shared = link.shared().clone();
+        if !shared.opening(self.system.quits_within).await {
+            return Err(StremioError::AlreadyOpen);
+        }
         // Not on the command line, which other users of the computer can read.
         let mut node_options = env::var_os("NODE_OPTIONS").unwrap_or_default();
         node_options.push(" ");
@@ -187,7 +190,8 @@ impl Stremio {
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .process_group(0)
-            .spawn()?;
+            .spawn()
+            .inspect_err(|_| shared.did_not_open())?;
         tokio::spawn(async move {
             // `flatpak run` ends with the app.
             match app.wait().await {

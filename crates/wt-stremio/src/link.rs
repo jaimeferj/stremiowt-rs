@@ -60,6 +60,7 @@ impl Link {
             events,
             page: Mutex::default(),
             attached: watch::channel(false).0,
+            running: watch::channel(false).0,
         });
         let server = tokio::spawn(server.run(script::page(texts), shared.clone()));
         Ok((Link(Arc::new(Open { shared, server })), receiver))
@@ -117,6 +118,8 @@ pub(crate) struct Shared {
     events: mpsc::UnboundedSender<PageEvent>,
     page: Mutex<Current>,
     attached: watch::Sender<bool>,
+    /// From the start of the app until `closed` was told.
+    running: watch::Sender<bool>,
 }
 
 #[derive(Default)]
@@ -233,11 +236,27 @@ impl Shared {
         }
     }
 
+    /// Before Stremio is started. Waits for the end of the one before it, which may have closed its window a moment ago:
+    /// its `closed` must not come after this. False if it does not end.
+    pub async fn opening(&self, within: Duration) -> bool {
+        let mut running = self.running.subscribe();
+        let ended = timeout(within, running.wait_for(|running| !running)).await;
+        ended.is_ok_and(|ended| ended.is_ok())
+            && self
+                .running
+                .send_if_modified(|running| !std::mem::replace(running, true))
+    }
+
+    pub fn did_not_open(&self) {
+        self.running.send_replace(false);
+    }
+
     /// Stremio has ended.
     pub fn closed(&self) {
         self.page().connection = None;
         self.attached.send_replace(false);
         self.emit(PageEvent::Detached { closed: true });
+        self.running.send_replace(false);
     }
 
     fn heard(&self, from: u64, text: &str) {
