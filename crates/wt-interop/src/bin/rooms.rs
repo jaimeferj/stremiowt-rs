@@ -17,8 +17,8 @@ use wt_interop::scenarios::{self, Scenario};
 const USAGE: &str = "\
 usage: rooms [--list] [--only TEXT]... [--jobs N] [MIX]...
 
-MIX   whose program each person runs, host first: cs (the original) or rs (ours), as in `cs,rs`.
-      The last one stands for everyone after. Default: cs
+MIX   whose program each person runs, host first: cs (the original), rs (ours) or rp (ours, where
+      no WebSocket gets through), as in `cs,rs`. The last one stands for everyone after. Default: cs
 --only TEXT   only scenarios with this in their name";
 
 /// The longest scenario waits for someone to be taken for gone, which takes up to 75 s.
@@ -100,6 +100,7 @@ fn options() -> Result<Options, String> {
                     .map(|side| match side {
                         "cs" => Ok(Side::Cs),
                         "rs" => Ok(Side::Rs),
+                        "rp" => Ok(Side::Rp),
                         _ => Err(format!("{mix}: not a mix")),
                     })
                     .collect::<Result<_, _>>()?,
