@@ -88,6 +88,12 @@ impl Places {
 
     /// Until it is dropped, nobody else installs or removes. None: another one is at work.
     pub fn alone(&self) -> io::Result<Option<File>> {
+        let ours = self.data.with_extension("installing");
+        // Ours is empty. After a power cut it is still there, and then it serves again.
+        if (ours.symlink_metadata()).is_ok_and(|there| there.is_file() && there.len() > 0) {
+            let why = format!("{} is not ours. Move it away first.", ours.display());
+            return Err(io::Error::other(why));
+        }
         let file = File::options()
             .create(true)
             .truncate(false)
@@ -98,7 +104,7 @@ impl Places {
             .custom_flags(
                 (co::FILE_FLAG::DELETE_ON_CLOSE | co::FILE_FLAG::OPEN_REPARSE_POINT).raw(),
             )
-            .open(self.data.with_extension("installing"));
+            .open(ours);
         match file {
             Ok(file) => Ok(Some(file)),
             Err(e) if e.raw_os_error() == Some(co::ERROR::SHARING_VIOLATION.raw() as i32) => {
