@@ -2,6 +2,7 @@
 
 mod desktop;
 mod flathub;
+mod installing;
 mod log;
 mod paths;
 mod socket;
@@ -9,6 +10,7 @@ mod terminal;
 mod tray;
 
 use std::env;
+use std::io;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
@@ -47,25 +49,19 @@ pub struct Connected {
 pub type Connection = Result<Connected, String>;
 
 /// The whole program, from its arguments to its exit code: 0 if it worked, 1 if not, 2 if it was not understood.
-/// `connect` gives the Stremio, and `adjust` changes the options, for tests.
-pub fn run(connect: impl AsyncFnOnce(Texts) -> Connection, adjust: fn(&mut Options)) -> ExitCode {
+/// `connect` gives the Stremio, `ours_is_open` tells whether there is still one from before (`wt_stremio` has both), and
+/// `adjust` changes the options, for tests.
+pub fn run(
+    connect: impl AsyncFnOnce(Texts) -> Connection,
+    ours_is_open: fn() -> io::Result<bool>,
+    adjust: fn(&mut Options),
+) -> ExitCode {
     let args: Vec<String> = env::args_os()
         .skip(1)
         .map(|arg| arg.to_string_lossy().into_owned())
         .collect();
-    let command = match Command::parse(&args) {
-        Ok(Typed::Command(command)) => command,
-        Ok(Typed::Help) => {
-            say(HELP.trim_end());
-            return ExitCode::SUCCESS;
-        }
-        Ok(Typed::Version) => {
-            say(&format!(
-                "stremiowt-rs {} (StremioWT {PROTOCOL_VERSION})",
-                env!("CARGO_PKG_VERSION")
-            ));
-            return ExitCode::SUCCESS;
-        }
+    let typed = match Command::parse(&args) {
+        Ok(typed) => typed,
         Err(why) => {
             complain(&format!("{why}\nSee stremiowt-rs --help"));
             return ExitCode::from(2);
@@ -82,13 +78,35 @@ pub fn run(connect: impl AsyncFnOnce(Texts) -> Connection, adjust: fn(&mut Optio
             return ExitCode::FAILURE;
         }
     };
-    let start = Start {
-        reader: Reader::of(&command),
-        desktop: Arc::default(),
-        command,
-        args,
-    };
-    let result = runtime.block_on(start.run(connect, adjust));
+    let result = runtime.block_on(async {
+        let done = match typed {
+            Typed::Command(command) => {
+                let start = Start {
+                    reader: Reader::of(&command),
+                    desktop: Arc::default(),
+                    command,
+                    args,
+                };
+                return start.run(connect, adjust).await;
+            }
+            Typed::Install => installing::install().await,
+            Typed::Uninstall { yes, everything } => {
+                installing::uninstall(ours_is_open, yes, everything).await
+            }
+            Typed::Help => {
+                say(HELP.trim_end());
+                Ok(())
+            }
+            Typed::Version => {
+                say(&format!(
+                    "stremiowt-rs {} (StremioWT {PROTOCOL_VERSION})",
+                    env!("CARGO_PKG_VERSION")
+                ));
+                Ok(())
+            }
+        };
+        done.map_err(|why| complain(&why))
+    });
     // Nothing that still hangs somewhere may keep us.
     runtime.shutdown_background();
     match result {
@@ -139,12 +157,12 @@ impl Start {
         match role.map_err(|e| e.to_string())? {
             Role::Program(door) => self.be_the_program(places, door, connect, adjust).await,
             Role::Client(stream) => self.be_a_client(stream, &texts(&places)).await,
-            Role::Nothing if self.command == Command::Status { json: true } => {
+            Role::Nothing(_) if self.command == Command::Status { json: true } => {
                 let answer = Msg::new().with("running", false);
                 say(&json::write_msg(&answer).map_err(|e| e.to_string())?);
                 Err(String::new())
             }
-            Role::Nothing => Err(texts(&places).t("stremiowt-rs n'est pas lancé.")),
+            Role::Nothing(_) => Err(texts(&places).t("stremiowt-rs n'est pas lancé.")),
         }
     }
 
@@ -223,8 +241,11 @@ impl Start {
     }
 }
 
+/// For a command that is not the program itself: that one says what is wrong with the folder.
 fn texts(places: &Places) -> Texts {
-    Texts::for_user(Settings::load(&places.data.join("settings.json")).language())
+    let settings =
+        (places.is_ours().ok()).map(|()| Settings::load(&places.data.join("settings.json")));
+    Texts::for_user(settings.as_ref().and_then(Settings::language))
 }
 
 /// Ctrl+C, the end of the session, and a terminal that is closed end the program in order. A second one does not wait

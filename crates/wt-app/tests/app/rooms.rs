@@ -409,6 +409,36 @@ async fn a_full_room() {
     bea.is_at_the_start().await;
 }
 
+/// Before that the relay keeps nothing for the host, who would not hear what the first friend does.
+#[tokio::test]
+async fn the_invite_is_given_once_the_host_is_in_the_room() {
+    let ana = Person::start_with("Ana", "", |setup| {
+        setup.stremio.change(|now| now.by_itself = false);
+        setup.options.patience = Duration::from_millis(300);
+    })
+    .await;
+    // Stremio is open, but its page is still loading.
+    let printed = ana.types("host").await.unwrap();
+    assert!(
+        printed.last().unwrap().ends_with("· connecting…"),
+        "{printed:?}"
+    );
+    let has_invite = |lines: &[String]| lines.iter().any(|line| line.contains("WT-"));
+    assert!(!has_invite(&printed), "{printed:?}");
+    ana.clicks(r#""action":"copy-code""#);
+    let status = ana.types("status").await.unwrap();
+    assert!(!has_invite(&status), "{status:?}");
+    assert!(ana.remote.view.borrow().room().unwrap().hosted.is_none());
+    assert!(ana.desktop.shown().copied.is_empty());
+
+    ana.stremio.attach();
+    let invite = ana.invite().await;
+    ana.terminal_says(&invite).await;
+    let bea = Person::start("Bea", &format!("join {invite}")).await;
+    bea.is_with(2).await;
+    ana.is_with(2).await;
+}
+
 #[tokio::test]
 async fn nobody_answers() {
     let bea = Person::start_with("Bea", "", |setup| {

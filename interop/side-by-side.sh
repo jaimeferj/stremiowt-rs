@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The original and our program installed on the same made-up computer, in both orders. See "Next to each other" in docs/INTEROP.md.
-#   interop/side-by-side.sh              with a stand-in for our program, which can only be installed and removed
-#   interop/side-by-side.sh PROGRAM      with ours
+#   interop/side-by-side.sh              builds both
+#   interop/side-by-side.sh PROGRAM      with ours already built
 # The original's installer and program are the real ones. What they say stays in interop/out/side-by-side/.
 set -euo pipefail
 ours=${1:+$(realpath "$1")}
@@ -15,8 +15,8 @@ out=$PWD/out/linux
 nice "$dotnet" publish upstream/linux/StremioWT.Linux.csproj -c Release -r linux-x64 --self-contained true -p:PublishSingleFile=true \
   -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true --nologo -v q -m:2 -o "$out" "-p:BaseIntermediateOutputPath=$out/obj/"
 if [ -z "$ours" ]; then
-  nice cargo build --quiet --package wt-install --example stand-in
-  ours=$(cargo metadata --format-version 1 --no-deps | sed 's/.*"target_directory":"\([^"]*\)".*/\1/')/debug/examples/stand-in
+  nice cargo build --quiet --package wt-app
+  ours=$(cargo metadata --format-version 1 --no-deps | sed 's/.*"target_directory":"\([^"]*\)".*/\1/')/debug/stremiowt-rs
 fi
 # Its installer downloads this file from Stremio. The Stremio app has the same one.
 server=${SERVER_JS:-$(flatpak info --show-location com.stremio.Stremio)/files/libexec/stremio/server.js}

@@ -106,7 +106,10 @@
   // Sous Stremio 5, le lien complet (avec la source) voyage à part : seul un autre Stremio 5 sait l'ouvrir.
   const ids = () => V5 && !privateSource && inPlayer() ? { hash: sharedHash(), v5: noQuery(location.hash) } : { hash: sharedHash() };
   const hasSource = h => !!((h || '').split('/')[5]);
-  const sourceFor = msg => V5 ? (msg.v5 || null) : (hasSource(msg.hash) ? msg.hash : null);
+  // stremiowt-rs: only the player's address, and only with the episode that it came with. Else anybody in the room could open any page
+  // of Stremio here, such as the one that installs an addon.
+  const isSource = msg => typeof msg.v5 === 'string' && msg.v5.startsWith('#/player/') && videoKey(msg.v5) === msg.hash;
+  const sourceFor = msg => V5 ? (isSource(msg) ? msg.v5 : null) : (hasSource(msg.hash) ? msg.hash : null);
   let choosingSource = false;
   function showChooseSource(who) {
     choosingSource = true;
@@ -195,9 +198,17 @@
     // stremiowt-rs: this app never sends « mpv-event-video-ready », so a film that played counted as loading for ever and the
     // room waited for it. It is ready once mpv knows its length and its position.
     const isLoaded = () => ready || (FLATHUB && props.duration > 0 && typeof props['time-pos'] === 'number');
+    // stremiowt-rs: Stremio's own note of where the film is follows the clock only forwards. After a friend's step back it kept the
+    // furthest point, and the film went on from there once the person left the room or came back to it another day. So Stremio is
+    // told of a step back the way its own player tells it.
+    const noteBack = time => {
+      const args = { time, duration: dev.length, device: 'ShellVideo' };
+      Promise.resolve().then(() => window.core.dispatch({ action: 'Player', args: { action: 'Seek', args } }, 'player', location.hash))
+        .catch(e => debug('Stremio did not note the step back: ' + (e && e.message || e)));
+    };
     const dev = {
       get time() { return (props['time-pos'] || 0) * 1000; },
-      set time(ms) { props['time-pos'] = ms / 1000; send('mpv-set-prop', ['time-pos', ms / 1000]); },
+      set time(ms) { if (ms < dev.time) noteBack(ms); props['time-pos'] = ms / 1000; send('mpv-set-prop', ['time-pos', ms / 1000]); },
       get paused() { return !!props.pause; },
       set paused(v) { props.pause = !!v; send('mpv-set-prop', ['pause', !!v]); },
       get length() { return (props.duration || 0) * 1000; },
@@ -513,7 +524,14 @@
     if (resume) device().paused = false;
   };
 
+  const heard = new Set(); // stremiowt-rs: what must not be missed is said until we answer, so maybe twice
   W.onNode = msg => {
+    // In any other it would be from somebody in the room, who may also send a type that only looks like one of these.
+    if (msg.said && Object.hasOwn(msg, 'type') && ['open', 'wait', 'go'].includes(msg.type)) {
+      if (heard.has(msg.said)) return;
+      heard.add(msg.said);
+    }
+    if (/^subtitle/.test(msg.type)) return W.subtitle(msg); // stremiowt-rs: subtitles.js
     if (msg.type === 'status') { W.inRoom = true; return setStatus(msg); }
     if (msg.type === 'toast') return toast(msg.text);
     if (msg.type === 'chat') return addChatLine(msg.from, msg.text, msg.gif, msg.mine);
@@ -551,7 +569,9 @@
       fill = null;
       hideBanner();
       if (msg.hash && !sameVideo(msg.hash, location.hash)) return;
-      const go = { type: 'sync', force: true, exact: !!msg.exact, time: msg.time, paused: !!msg.paused, receivedAt: msg.receivedAt };
+      // stremiowt-rs: only for the film that is open. This was kept for whatever was opened next, also when none was.
+      if (!inPlayer()) return;
+      const go = { type: 'sync', force: true, exact: !!msg.exact, time: msg.time, paused: !!msg.paused, receivedAt: msg.receivedAt, film: videoKey(location.hash) };
       if (loading || !isReady(device())) { pending = go; return; }
       applyState(go);
       return;
@@ -786,7 +806,7 @@
     if (now() - readyAt < LOAD_QUIET_MS) return;
     loading = false;
     debug('vidéo prête (durée ' + fmt(d.length) + ')');
-    if (pending) { const p = pending; pending = null; applyState(p); }
+    if (pending) { const p = pending; pending = null; if (!p.film || p.film === videoKey(location.hash)) applyState(p); } // stremiowt-rs: `film`, see « go »
     // Toujours signalé quand on suit un autre : l'hôte attend ce signal pour lancer tout le monde ensemble.
     if (wasFollowing) toNode({ type: 'need-sync' });
     if (waiting) silentPause();
@@ -904,6 +924,7 @@
     leave: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/>',
     search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
     alert: '<circle cx="12" cy="12" r="10"/><path d="M12 8v4"/><path d="M12 16h.01"/>',
+    captions: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 15h4M15 15h2M7 11h2M13 11h4"/>', // stremiowt-rs
     shuffle: '<path d="M16 3h5v5"/><path d="M4 20 21 3"/><path d="M21 16v5h-5"/><path d="M15 15l6 6"/><path d="M4 4l5 5"/>'
   };
   const icon = (name, size) => '<svg width="' + (size || 18) + '" height="' + (size || 18) + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + ICONS[name] + '</svg>';
@@ -1421,6 +1442,7 @@
       panelEl.append(st);
       // stremiowt-rs: what the host has to know about the room, such as « friends cannot get in yet ».
       if (s.notice) { const n = make('div', 'wt-msg'); n.append(make('span', null, s.notice)); panelEl.append(n); }
+      if (player && V5 && W.subtitles) panelEl.append(W.subtitles()); // stremiowt-rs: subtitles.js
       // Roulette : un film tiré au sort selon les goûts de tout le salon (historique Stremio de chacun).
       const rou = section('shuffle', T('Roulette : un film pour le salon'));
       const big = make('button', 'wt-rbig');
@@ -2285,4 +2307,7 @@
   // Page ouverte (ou rechargée) directement sur le lecteur : le torrent est signalé tout de suite.
   if (V5 && inPlayer()) reportTorrent('');
   setInterval(() => { if (panelState) ensureFab(); }, 2000);
+  // stremiowt-rs: for subtitles.js, which takes it away again.
+  W.parts = { T, toast, toNode, debug, sharedHash, make, section, button, gone: () => gone, redraw: () => { if (panelOpen) renderPanel(); },
+    ready: () => inPlayer() && !loading && isReady(device()), readyAt: () => readyAt };
 })();

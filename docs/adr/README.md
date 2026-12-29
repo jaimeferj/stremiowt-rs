@@ -33,6 +33,7 @@ None at the moment.
 | [Everyone in the room can control playback, unless the host keeps it for themselves](guests-control-playback.md) | user and agent | partly: the room does it, also between ours and the original's, with the switch off, on and changed during a session; the switch is in the panel, the tray and the commands, on Linux |
 | [The host can pass their role to someone else in the room](pass-the-host.md) | user and agent | no |
 | [Between our own programs, the same messages travel a faster way](fast-protocol.md) | user and agent | no: being built on the branch `fast-protocol` |
+| [One person's subtitle can be used for everyone, from each one's own list if it is there](share-the-subtitle.md) | user and agent | yes, on Linux; seen between two real Stremio apps in a sandbox, and in rooms with the original |
 
 ### How people connect
 
@@ -46,12 +47,12 @@ None at the moment.
 | Decision | Who decided | Built |
 | --- | --- | --- |
 | [No window: a panel inside Stremio, a tray icon and commands](no-window.md) | agent | yes, on Linux |
+| [It installs and runs next to the original StremioWT](next-to-the-original.md) | user and agent | partly: on Linux, both can be installed and removed next to each other, and have a room each at the same time, tried in a sandbox; not on Windows |
+| [On Linux, the program is one file that installs and removes itself, and films and settings stay unless everything has to go](uninstall-keeps-films-and-settings.md) | user and agent | yes, on Linux; there is no file to download yet, it is built from the source |
 | [Our script gets into Stremio's own page through one added script tag](script-in-stremio-page.md) | agent | yes, on Linux |
 | [Our program opens a Stremio of its own, next to any other](own-stremio-next-to-others.md) | agent | yes, on Linux, and tried with the real Stremio app in a sandbox |
 | [One copy of the program runs, in the foreground, and the panel, the tray and the commands all go through it](one-copy-in-the-foreground.md) | agent | yes, on Linux; tried with the real Stremio app in a sandbox, without the Internet |
 | [Without a name of your own, the room sees your first name](default-name.md) | agent | yes, on Linux |
-| [It installs and runs next to the original StremioWT](next-to-the-original.md) | user and agent | partly: both can be installed and removed next to each other on Linux; running next to each other comes with the program, on another branch |
-| [On Linux, the program is one file that installs and removes itself](install-from-one-file.md) | user and agent | partly: installing and removing; the two commands come with the program, on another branch |
 | [If our program dies, the film goes on without us](film-goes-on-if-we-die.md) | agent | yes, on Linux |
 | [The screen stays on while a film plays, and for one minute after it stops](screen-on-while-a-film-plays.md) | agent | yes, on Linux; tried in a sandbox with GNOME's own service, not on a real desktop |
 | [Voice and camera run in our own program, without a browser](voice-without-a-browser.md) | user and agent | no |
@@ -67,8 +68,10 @@ None at the moment.
 
 | Decision | Who decided | Built |
 | --- | --- | --- |
-| [It runs on Windows too](windows.md) | user and agent | partly: rooms and invites, under Wine; the link to Stremio and the program are missing |
-| [Windows is tested from Linux, in a container with Wine and without a virtual machine](windows-tests-in-wine.md) | user and agent | yes, except with the real Stremio |
+| [It runs on Windows too](windows.md) | user and agent | partly: rooms, invites and the link to Stremio, under Wine; the program is missing |
+| [Windows is tested from Linux, in a container with Wine and without a virtual machine](windows-tests-in-wine.md) | user and agent | yes |
+| [The Windows tests can also run the real Stremio 5, as a step of its own](windows-real-stremio.md) | user and agent | yes |
+| [On Windows, our script gets into Stremio's page through a debugging port with a random number](windows-debugging-port.md) | agent | yes, tried under Wine only |
 
 ### How we work
 
@@ -90,6 +93,7 @@ No longer true. Kept to know why things changed.
 
 | Decision | Replaced by |
 | --- | --- |
+| [On Linux, the program is one file that installs and removes itself](install-from-one-file.md) | [On Linux, the program is one file that installs and removes itself, and films and settings stay unless everything has to go](uninstall-keeps-films-and-settings.md) |
 | [Voice and camera run in a browser page, directly between people, or through the host's computer](voice-and-camera.md) | [Voice and camera run in our own program, without a browser](voice-without-a-browser.md) |
 
 ## Adding or changing a decision

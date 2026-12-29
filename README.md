@@ -4,14 +4,15 @@ Watch Stremio together on Linux, in your normal Stremio app. This is a Rust vers
 [Stremio Watch Together](https://github.com/ilysay/stremio-watch-together) (StremioWT). It speaks the same protocol
 (3.6), so friends on StremioWT 4.2.x for Windows, Mac, Linux or Android can share a room with you.
 
-**Not ready yet.** The program is there and can be [installed](#install), but it has only been tried in tests without the Internet, and
-nobody has watched a film with it.
+**Try it, but keep the original at hand.** The program can be [installed](#install), and hosting and joining work with the real Stremio
+app for Linux in our tests. Nobody has watched a whole film with a friend over the Internet with it yet.
 
 - [docs/PROTOCOL.md](docs/PROTOCOL.md): what goes over the wire
 - [docs/VERTICALS.md](docs/VERTICALS.md): how the code is split
 - [docs/INTEROP.md](docs/INTEROP.md): how it is tested against the original
 - [docs/STREMIO.md](docs/STREMIO.md): how it reaches the Stremio app
 - [docs/APP.md](docs/APP.md): the program itself
+- [docs/SUBTITLES.md](docs/SUBTITLES.md): one person's subtitle for everyone in the room
 - [docs/SIDE-BY-SIDE.md](docs/SIDE-BY-SIDE.md): what it uses on a computer that also has StremioWT
 - [docs/WINDOWS.md](docs/WINDOWS.md): building and testing for Windows, from Linux
 - [docs/adr](docs/adr/README.md): what has been decided, why and by whom
@@ -26,7 +27,7 @@ These are all the outside services. Each of them sees your IP address, as any se
 | Service | When | What it gets |
 |---|---|---|
 | `github.com`, which redirects to `release-assets.githubusercontent.com` | the first time you host a room over the Internet, if `cloudflared` is not in the data folder | a request for Cloudflare's tunnel program |
-| `*.trycloudflare.com` | while you host over the Internet, or are in such a room | everything in the room passes through Cloudflare: names, chat, ratings, what you watch and where you are in it, stream addresses |
+| `*.trycloudflare.com` | while you host over the Internet, or are in such a room | everything in the room passes through Cloudflare: names, chat, ratings, what you watch and where you are in it, stream addresses, and the text of [a subtitle that someone shares](docs/SUBTITLES.md), if others do not have it |
 | `*.argotunnel.com` | while you host over the Internet; `cloudflared` contacts it | the same, from the host's side |
 | `sentry.io` | when `cloudflared` fails; it has no option against it | Cloudflare's own error report about `cloudflared` |
 | `v3-cinemeta.strem.io` | when the roulette is used | which genres, years and films it asks for. It is Stremio's catalogue |
@@ -48,18 +49,21 @@ to see whom they try to reach. That part needs Linux, `bwrap` and `strace`.
 ## Install
 
 You need Linux, the [Stremio app from Flathub](https://flathub.org/apps/com.stremio.Stremio) and [Rust](https://rustup.rs). It goes
-into your home, without `sudo`, and can be there together with the original StremioWT.
+into your home, without `sudo`, and can be there together with the original StremioWT: here is
+[how to try both at once](docs/SIDE-BY-SIDE.md#to-try-it-yourself).
 
 ```
-cargo build --release -p wt-app
-install -D target/release/stremiowt-rs ~/.local/bin/stremiowt-rs
-install -Dm644 crates/wt-app/linux/stremiowt-rs.svg ~/.local/share/icons/hicolor/scalable/apps/stremiowt-rs.svg
-install -Dm644 crates/wt-app/linux/stremiowt-rs.desktop ~/.local/share/applications/stremiowt-rs.desktop
+git clone https://github.com/jaimeferj/stremiowt-rs
+cd stremiowt-rs
+cargo run --release -p wt-app -- install
 ```
 
 It is then in the menu of your desktop as "Watch Together (stremiowt-rs)". If it is not there, or the command is not found, log out and
-in again: some systems only look into `~/.local/bin` if it was there at login. To remove it, delete those three files, and
-`~/.local/share/stremiowt-rs` for its settings and log.
+in again: some systems only look into `~/.local/bin` if it was there at login.
+
+- **A newer version:** `git pull` in that folder, and the last command again.
+- **To remove it:** `stremiowt-rs uninstall`. It shows what goes and asks. Your settings stay, and so does the folder where our Stremio kept
+  films to play them, which can be 2 GB. `--everything` removes those too.
 
 ## Use
 

@@ -1,11 +1,14 @@
 // Stremio's page without Stremio: the real page script against the real server of this crate, with as much of a document as the
 // script touches, and a player that answers like the app's. Every line on stdin is run in the page; what it gives goes to stdout.
 //   node page.mjs <address of page.js>
+//   node page.mjs <profile folder>: in Stremio 5 for Windows, whose browser is `browser.mjs`. Ends when the browser does.
 import readline from 'node:readline';
 import vm from 'node:vm';
+import { Browser } from './browser.mjs';
+import { Stremio } from './stremio.mjs';
 
-const [, , SCRIPT] = process.argv;
-const ORIGIN = 'http://127.0.0.1:11470', PATH = '/proxy/d=https%3A%2F%2Fweb.stremio.com/';
+const [, , SCRIPT] = process.argv, windows = !SCRIPT.startsWith('http');
+const ORIGIN = windows ? 'https://web.stremio.com' : 'http://127.0.0.1:11470', PATH = windows ? '/' : '/proxy/d=https%3A%2F%2Fweb.stremio.com/';
 
 class Target {
   listeners = {};
@@ -18,6 +21,7 @@ class Element extends Target {
   appendChild(item) { this.append(item); }
   remove() { if (this.parent) this.parent.children = this.parent.children.filter(c => c !== this); }
   contains(item) { return item === this || this.children.some(c => c.contains(item)); }
+  find(id) { return this.id === id ? this : this.children.map(c => c.find(id)).find(Boolean); }
   get childElementCount() { return this.children.length; }
   get textContent() { return this.text + this.children.map(c => c.textContent).join(''); }
   set textContent(text) { this.text = String(text); this.children = []; }
@@ -39,14 +43,15 @@ function makePlayer() {
 }
 
 const page = { loads: 0, clean: null, log: [] };
+const browser = windows && new Browser(js => vm.runInContext(js, page.context));
 async function load(hash) {
-  const timers = new Set(), sockets = [], player = makePlayer(), window = new Target();
+  const timers = new Set(), sockets = [], player = makePlayer(), window = new Target(), stremio = new Stremio();
   const document = Object.assign(new Target(), { readyState: 'loading', head: new Element('HEAD'), body: new Element('BODY'), activeElement: null,
-    createElement: tag => new Element(tag.toUpperCase()), createTextNode: text => text, getElementById: () => null, currentScript: { src: SCRIPT, remove() {} } });
+    createElement: tag => new Element(tag.toUpperCase()), createTextNode: text => text, getElementById: id => id === 'app' ? stremio.root : document.head.find(id) || document.body.find(id) || null, currentScript: { src: SCRIPT, remove() {} } });
   const leave = () => { timers.forEach(clearTimeout); sockets.forEach(s => { s.onclose = null; s.close(); }); };
   const timer = set => (...args) => { const t = set(...args); timers.add(t); return t; };
   const location = {
-    host: '127.0.0.1:11470', hostname: '127.0.0.1', pathname: PATH,
+    host: new URL(ORIGIN).host, hostname: new URL(ORIGIN).hostname, pathname: PATH,
     href: ORIGIN + PATH, origin: ORIGIN,
     get hash() { return hash; },
     set hash(to) { hash = to; setTimeout(() => window.tell('hashchange')); },
@@ -54,26 +59,40 @@ async function load(hash) {
     replace(to) { leave(); page.clean = to; },
   };
   page.context = vm.createContext({
-    document, location, player, console, URL, TextDecoder, clearTimeout, clearInterval: clearTimeout, setTimeout: timer(setTimeout), setInterval: timer(setInterval), cancelAnimationFrame() {},
+    document, location, player, stremio, console, URL, TextDecoder, TextEncoder, crypto, AbortSignal, fetch: stremio.fetch, clearTimeout, clearInterval: clearTimeout, setTimeout: timer(setTimeout), setInterval: timer(setInterval), cancelAnimationFrame() {},
     chrome: { webview: player.webview }, open: address => 'the app opens ' + address, addEventListener: window.addEventListener.bind(window),
-    WebSocket: class extends WebSocket { constructor(address) { super(address, { headers: { origin: ORIGIN } }); sockets.push(this); } },
+    WebSocket: class extends WebSocket {
+      constructor(address) {
+        super(address, { headers: { origin: ORIGIN } });
+        sockets.push(this);
+        // Every browser says `close` after a connection that failed. Node 22 only says `error`.
+        let closed = false;
+        this.addEventListener('close', () => (closed = true));
+        this.addEventListener('error', () => setTimeout(() => closed || this.dispatchEvent(new Event('close')), 20));
+      }
+    },
     // What the person does goes the same way as in the app: Stremio's page tells the player, and our script sees it pass.
     person: (what, ...args) => player.webview.postMessage(JSON.stringify({ id: 0, type: 6, args: [what, args] })),
     click: (href, download) => { let app = true; const link = { href, hasAttribute: () => !!download }; window.tell('click', { target: { closest: () => link }, preventDefault: () => (app = false) }); return app; },
-    drop: () => sockets.at(-1).close(), page,
+    button: text => { const at = e => e.onclick && e.textContent.includes(text) ? e : e.children.map(at).find(Boolean); at(document.body).onclick({ stopPropagation() {} }); },
+    drop: () => (windows ? browser.drop() : sockets.at(-1).close()), page, browser,
   });
-  page.context.window = page.context;
+  page.context.window = page.context.top = page.context;
   page.loads++;
-  const script = await fetch(SCRIPT, { headers: { origin: ORIGIN } });
-  vm.runInContext(await script.text(), page.context);
+  if (windows) page.clean = browser.load(page.context) ? null : PATH + hash;
+  else {
+    const script = await fetch(SCRIPT, { headers: { origin: ORIGIN } });
+    vm.runInContext(await script.text(), page.context);
+  }
   document.currentScript = null;
   document.readyState = 'complete';
   document.tell('DOMContentLoaded');
 }
 await load('#/');
+if (windows) await browser.listen(SCRIPT);
 for await (const line of readline.createInterface({ input: process.stdin })) {
   let answer;
   try { answer = vm.runInContext(line, page.context) ?? null; } catch (e) { answer = 'threw ' + e; }
   console.log(JSON.stringify(answer));
 }
-process.exit(0);
+if (!windows) process.exit(0);

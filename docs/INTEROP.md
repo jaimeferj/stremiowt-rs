@@ -15,7 +15,7 @@ cargo test -p wt-privacy --test rooms -- --ignored   # our rooms again, and whom
 `interop/performance.sh` compares nothing with the original: it measures [what our program costs the computer](PERFORMANCE.md).
 
 `interop/native/run.sh` is something else: it runs the real Stremio app for Linux, sealed off from this computer, to test
-[our link to it](STREMIO.md).
+[our link to it](STREMIO.md). `interop/native/proof.sh` puts both together: see "The whole program".
 
 ## Rules
 
@@ -23,11 +23,13 @@ cargo test -p wt-privacy --test rooms -- --ignored   # our rooms again, and whom
    processes by name, never open a real Stremio profile. Everything that runs the original code runs without a network:
 
    ```
-   bwrap --dev-bind / / --unshare-net --unshare-pid --proc /proc --die-with-parent <command>
+   interop/sandbox.sh <command>
    ```
 
-   Inside, only `127.0.0.1` exists and it is empty, so any port is free, 9333 included. Prove it first: in the sandbox,
-   `ip -brief addr` lists `lo` alone. A test must refuse to start when it sees another interface.
+   Inside, only `127.0.0.1` exists and it is empty, so any port is free, 9333 included. It is `bwrap --unshare-net` and one
+   thing more: `/run` is hidden, because `systemd-resolved` listens there on a file socket, which needs no network, and would
+   look up names outside. The script proves both before it starts the command; any other sandbox has to do the same.
+   A test must refuse to start when it sees another interface.
    `interop/dotnet/Sealed.cs` does that for every C# program, and `wt-privacy` checks the scripts.
 2. **No traffic to the original author's servers.** Set `Program.Config["telemetry"] = false` before anything else in any
    C# program, and give it its own `XDG_DATA_HOME`. The sandbox stops what is left.
@@ -46,6 +48,32 @@ The Windows program runs in containers instead, under the same rules: see "On Wi
 - Host controls, in both directions: with it off, a guest's `open`, `play`, `pause` and `seek` reach the host's page; with it
   on they do not; and again after each switch during one session. Someone who joins while it is on is told.
 
+## The whole program
+
+`interop/native/proof.sh` starts our release program as a person would, with the real Stremio for Linux and a film that plays,
+and puts it in a room with the original, or with another of ours. Before a merge to `main` it has to pass.
+
+```
+interop/native/proof.sh               # all three rooms, about four minutes each
+interop/native/proof.sh host          # ours hosts, the original is the guest
+interop/native/proof.sh guest         # the original hosts, ours is the guest
+interop/native/proof.sh both          # two of ours, each with a real Stremio
+interop/native/proof.sh numbers       # what we cost, and how far apart a film is: half an hour
+```
+
+- **Everybody has a computer of their own**, without a network: ours in the sandbox of `run.sh`, the original in
+  `interop/sandbox.sh`. File sockets stand in for the tunnel (`proof/net.mjs`), so neither the tunnel nor TLS is shown here.
+- **Our person has a mouse and a keyboard**, and nothing else: "Host a room", the invite typed letter by letter, space, the
+  arrow, a click on the seek bar, `T` and a line of chat, the switch for "Host controls". Only a film that is not the next
+  episode is opened by its address.
+- **The original's person** (`crates/wt-interop/src/bin/original.rs`) is one from "Rooms", with orders from outside.
+- **After each act both players are judged** (`proof/proof.mjs`), over six seconds and with what mpv itself says: exactly the
+  changes that were meant, once; no jump; the same place in the film; and nothing told back to the room by who followed. If a
+  step is wrong, everything that both said since then is printed, and `log.txt` always has all of it.
+- **`numbers`** (`proof/numbers.mjs`) plays a film of four minutes in full HD, from its start to its end: Stremio alone and
+  Stremio with ours, twice each and in turns, and then two of ours together, into the next episode. mpv counts the pictures, the
+  kernel the time and memory of every program. Only for a computer that does nothing else. The sound is decoded, but not heard.
+
 ## Rooms
 
 `interop/rooms.sh` puts people in a room, each with the original or with ours, does things in their Stremio or in their
@@ -56,6 +84,7 @@ interop/rooms.sh                      # the original on every side: the referenc
 interop/rooms.sh cs,rs rs,cs rs       # host first; the last one stands for everyone after
 interop/rooms.sh --list               # the scenarios
 interop/rooms.sh --only host_controls cs,rs
+interop/rooms.sh rs,cs,rs             # an original between two of ours, for what only ours have
 ```
 
 It ends with a count, and with 1 if something failed. `interop/out/rooms/<mix>/<scenario>/transcript.txt` has every message
@@ -95,8 +124,8 @@ Things that look like a failure and are not:
 notice: no file of it changed, its room and its service went on, and its links still open it.
 
 ```
-interop/side-by-side.sh                 # with a stand-in for our program, which can only be installed and removed
-interop/side-by-side.sh PROGRAM         # with ours
+interop/side-by-side.sh                 # builds both
+interop/side-by-side.sh PROGRAM         # with ours already built
 ```
 
 It is `bwrap` again, but with an empty `/home` and `/run` too, so the person's own StremioWT and session are out of reach. `inside.sh` refuses to
@@ -108,6 +137,9 @@ run anywhere else. The original's `install.sh`, its program and Stremio's `serve
 - `lan.py` is the network at home, because the original refuses an invite to `127.0.0.1`.
 
 What everyone said stays in `interop/out/side-by-side/`.
+
+There ours is only installed and removed. `interop/native/beside/original.sh` then runs both, each with a room and a film: see
+[the link to Stremio](STREMIO.md).
 
 ## On Windows
 
@@ -142,3 +174,5 @@ What it does not show:
 - **Its window.** These are the original's test modes. The normal window stopped at start, because the container has no fonts; nobody has
   tried again with them.
 - **The tunnel**, a real Stremio, and anything else that Wine cannot show ([WINDOWS.md](WINDOWS.md)).
+
+`interop/windows/stremio.sh` has nothing of the original in it: it runs the real Stremio 5, see [WINDOWS.md](WINDOWS.md#stremio-5-itself).

@@ -1,9 +1,9 @@
 # On Linux, the program is one file that installs and removes itself
 
-- **Status:** accepted
+- **Status:** replaced by [On Linux, the program is one file that installs and removes itself, and films and settings stay unless everything has to go](uninstall-keeps-films-and-settings.md)
 - **Date:** 2026-12-29
 - **Decided by:** user and agent
-- **Built:** partly: installing and removing; the two commands come with the program, on another branch
+- **Built:** yes, on Linux, and then changed as the new page says
 
 ## What the user asked
 

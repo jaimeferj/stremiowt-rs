@@ -179,11 +179,11 @@ impl Core {
             let state = self.page_state().await;
             let go = room::go(turn.paused_before, state.as_ref(), from);
             let _ = self.post(&go).await;
-            self.to_page(&page::received_at(go, unix_ms()));
+            self.surely_to_page(&page::received_at(go, unix_ms()));
         }
     }
 
-    pub fn on_wait(&self, msg: &Msg) -> Result<(), Unreadable> {
+    pub fn on_wait(self: &Arc<Self>, msg: &Msg) -> Result<(), Unreadable> {
         let names: Vec<String> = match msg.get("names").ok_or(Unreadable)? {
             Value::Arr(names) => names
                 .iter()
@@ -202,7 +202,7 @@ impl Core {
     }
 
     /// Our own name becomes `toi`; the page does not pause when it is us they wait for.
-    fn show_wait(&self, names: &[String], progress: &[(String, i32)]) {
+    fn show_wait(self: &Arc<Self>, names: &[String], progress: &[(String, i32)]) {
         let shown = |n: &String| if *n == self.name { "toi" } else { n }.to_owned();
         let names: Vec<String> = names.iter().map(shown).collect();
         let mine = names.iter().any(|n| n == "toi");
@@ -210,6 +210,6 @@ impl Core {
             .iter()
             .map(|(n, p)| (shown(n), Value::from(*p)))
             .collect();
-        self.to_page(&page::wait(&names, mine, progress));
+        self.surely_to_page(&page::wait(&names, mine, progress));
     }
 }
