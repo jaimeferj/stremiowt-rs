@@ -126,10 +126,16 @@ first page. The one without us that `release` asks for is asked for again too, b
 
 On Windows the browser in the app asks for the page itself, without the hook. Stremio's site has a service worker, so a browser that has been
 there before keeps the page and shows it without a network. If it has nothing to show, `devtools.rs` sees once a second that the page is not
-Stremio's, or came with an error, and asks for it again, with the same pauses and the same line in the log. Only if the page has been there once:
-until then the app asks by itself, after 2 and 5 seconds, and then shows a message with a button. It would put one more on top for every time that
-we ask as well. Nobody asks again for the page without us, because our program is gone by then. All this was read in the app's source and tried
-with a stand-in and with Chromium, not yet with the real Stremio.
+Stremio's, or came with a status of 500 or above, and asks for it again, with the same pauses and the same line in the log. A page that is on its
+way has a minute to come: a second order would end the first.
+
+It does so only after Stremio's page has told its app once that it is up (`app-ready`). Until then the app asks by itself, after 2 and 5 seconds,
+and then shows a message with a button, and would put one more on top for every time that we ask as well. A page that was there before our script
+counts as up if it shows anything. If Stremio's own server ends and starts again, the app waits for `app-ready` once more, and we don't notice:
+then both ask.
+
+Nobody asks again for the page without us, because our program is gone by then. All this was read in the app's source and tried with a stand-in and
+with Chromium, not yet with the real Stremio.
 
 **If the program dies**, [the film goes on](adr/film-goes-on-if-we-die.md). Within a few seconds the script hides, frees the controls and stops
 acting. The page loads itself again, without us, once no film is open.
