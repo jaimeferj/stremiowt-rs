@@ -91,8 +91,19 @@ fn shipped_files() -> Vec<PathBuf> {
             ours
         })
         .collect();
-    // So that a mistake in the search does not pass for a clean result.
-    assert!(ours.contains(&"crates/wt-session/src/chat.rs".into()));
+    // So that a mistake in the search does not pass for a clean result. All but the first are only for Windows: no other test
+    // here reads them.
+    for file in [
+        "crates/wt-session/src/chat.rs",
+        "crates/wt-app/src/windows/desktop.rs",
+        "crates/wt-app/src/windows/paths.rs",
+        "crates/wt-app/src/windows/pipe.rs",
+        "crates/wt-install/src/windows.rs",
+        "crates/wt-stremio/src/registry.rs",
+        "crates/wt-stremio/src/windows.rs",
+    ] {
+        assert!(ours.contains(&file.into()), "{file} was not read");
+    }
     ours
 }
 

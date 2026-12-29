@@ -6,7 +6,7 @@ use std::process::Command;
 use wt_privacy::{By, SERVICES, root};
 
 #[test]
-#[ignore = "takes two minutes, and needs the Stremio app from Flathub"]
+#[ignore = "takes three minutes, and needs the Stremio app from Flathub"]
 fn the_page_contacts_only_what_is_on_the_list() {
     let output = Command::new(root().join("interop/native/page.sh"))
         .output()
