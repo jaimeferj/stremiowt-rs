@@ -175,6 +175,8 @@ await until('Stremio opens the film again', () => p.state());
 await sleep(1000);
 r = await p.state();
 check(r.hash === episode('b') && r.time > 55000 && r.time < 70000, 'the page is new, and Stremio itself goes on with the film', r.time);
+const after = p.since(from, ACTIONS).map(m => m.type);
+check(after.length && after.every(type => type === 'need-sync'), 'and nobody is told that somebody chose it', after);
 await screenshot('after-reload');
 
 console.log('\n--- the person closes the window, and Stremio is opened again');

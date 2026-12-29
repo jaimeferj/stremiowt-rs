@@ -1,0 +1,6 @@
+#!/bin/sh
+# In place of the real one, which would open Stremio: its app is installed and never shows a page.
+case $1 in
+    info) echo app/com.stremio.Stremio/x86_64/stable ;;
+    run) exec sleep 60 ;;
+esac

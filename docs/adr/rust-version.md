@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-28
 - **Decided by:** user and agent
-- **Built:** partly: rooms, invites, the roulette and the link to Stremio; the program is on another branch
+- **Built:** yes, on Linux: the program itself, tried with the real Stremio app in a sandbox, not yet with a film and friends
 
 ## What the user asked
 

@@ -23,10 +23,10 @@ pub enum By {
     Cloudflared,
     /// Stremio's page, when it shows an image.
     Page,
-    /// The browser, when the user asks for it.
-    Browser,
     /// The Stremio app, as it does without us.
     Stremio,
+    /// The browser, when the user asks for it.
+    Browser,
 }
 
 pub struct Service {
@@ -96,16 +96,16 @@ pub const SERVICES: &[Service] = &[
         why: "a film's trailer",
     },
     Service {
+        host: "web.stremio.com",
+        path: "/",
+        by: By::Stremio,
+        why: "the page its app always shows. We only add a mark to its address, for the app's own server",
+    },
+    Service {
         host: "*.stremio.com",
         path: "/downloads",
         by: By::Browser,
         why: "named in the message for people without Stremio",
-    },
-    Service {
-        host: "web.stremio.com",
-        path: "",
-        by: By::Stremio,
-        why: "its own page, which our script has to recognise",
     },
 ];
 

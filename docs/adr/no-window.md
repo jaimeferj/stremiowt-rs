@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-28
 - **Decided by:** agent
-- **Built:** no: being built on the branch `app`
+- **Built:** yes, on Linux
 
 ## What the agent chose
 
@@ -15,6 +15,8 @@ Why: a window would repeat the panel, and bring GTK or a drawing library with it
 
 ## Not built or not tested
 
+- The tray icon and the notifications have only been tried on a message bus made for the test, not on a real desktop.
+- Not on Windows yet.
 - Not in the first version: the film diary and its ratings window, statistics, and choosing the language (it uses the system's; a settings file can say another).
 
 ## See also
