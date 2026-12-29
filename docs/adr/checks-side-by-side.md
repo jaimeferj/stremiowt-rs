@@ -1,6 +1,6 @@
 # The checks for a pull request run side by side on several of GitHub's computers, and end in about four minutes
 
-- **Status:** accepted
+- **Status:** replaced by [Start the longest checks first and share the builds they use](start-the-longest-checks-first.md)
 - **Date:** 2026-12-29
 - **Decided by:** user and agent
 - **Built:** yes, in `check` and the Check and Windows calls workflows

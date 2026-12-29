@@ -1,6 +1,6 @@
 # Aim for a tenfold shorter wait from an edit to a test result
 
-- **Status:** accepted
+- **Status:** replaced by [Use stand-ins while editing and run the full check on the ready pull request](stand-ins-while-editing.md)
 - **Date:** 2026-12-29
 - **Decided by:** user and agent
 - **Built:** partly, the tenfold goal was met for one of three measured crates
@@ -26,7 +26,7 @@ again to run them. It even did that for one small library. Instead:
 - `./check edit NAME` runs matching tests. When only a compiler answer is needed, `./check edit --check` uses `cargo check`
   for the affected packages instead of linking a test program. A compile-only result is not a test result.
 - Formatting, clippy, all the other test programs of the changed crates and their doc tests belong to `./check commit`.
-  Run `./check pr` before review or a pull request. The quick loop alone cannot catch a broken room or an address
+  [GitHub runs `./check pr` on the ready pull request](stand-ins-while-editing.md). The quick loop alone cannot catch a broken room or an address
   picked up by the privacy tests in another crate. No test or assertion changes for this target.
 
 Four files or sets of files also select tests outside their own crate. This is an agent decision. Check the decision index

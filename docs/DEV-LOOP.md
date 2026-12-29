@@ -2,15 +2,18 @@
 
 Batch related edits, then pick **one** command:
 
-- `./check edit` runs the affected unit tests and the integration test programs you edited.
 - `./check edit NAME` runs just the tests matching `NAME`.
+- `./check edit` runs the affected unit tests and the integration test programs you edited.
 - `./check edit --check` runs `cargo check` for affected packages instead of building tests.
 
-Avoid unrelated crates, integration test binaries and release builds. Use stand-ins for services and hardware,
-never the real Stremio, Internet, camera or microphone. Never skip or weaken a test to save time.
+Avoid unrelated crates, integration test binaries and release builds. Never skip or weaken a test to save time.
+Test a rule about time, a connection, a camera or a player with a stand-in and a made-up clock. Make a rare failure
+happen every time instead of repeating the test. No real Stremio, Internet, camera or microphone while developing.
+Save real-time trials (two programs calling, repeated Wine runs, all version pairs) for one pass after approval or for a release.
 
-Run `./check commit` before each commit. When the change is ready, run `./check pr` before review or a pull request:
-the quick loop alone misses rooms and privacy checks. See [how we test](TESTS.md#while-you-work).
+Run `./check commit` before committing and before review. Push once, after approval, when no other commit is planned.
+GitHub runs `./check pr` on the ready pull request. Run it locally only for an early answer on rooms, the original or
+Windows. To repeat a failed part, use `./check part NAME`. See [how we test](TESTS.md#while-you-work).
 
 ## Reuse builds
 

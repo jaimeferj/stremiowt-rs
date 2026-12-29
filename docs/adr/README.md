@@ -94,9 +94,10 @@ None at the moment.
 | [Each part is a crate built on its own branch, on the computer that has CPU to spare](one-crate-per-part.md) | user and agent | yes |
 | [Tests run sealed off from the Stremio and the room somebody may be using](tests-in-a-sandbox.md) | user and agent | yes |
 | [Most tests are small, whole rooms run on a made-up clock, and the real Stremio is tested only for a release](real-stremio-only-for-a-release.md) | user and agent | partly: everything but the small films of the Windows scripts |
-| [Aim for a tenfold shorter wait from an edit to a test result](ten-times-faster-edits.md) | user and agent | partly, the tenfold goal was met for one of three measured crates |
+| [Use stand-ins while editing and run the full check on the ready pull request](stand-ins-while-editing.md) | user and agent | partly: the commands and guidance are in place, not every test uses a made-up clock |
 | [Every change is measured on the network, and one that costs more than its limit does not pass](network-limits.md) | user and agent | yes, and it has run on GitHub |
-| [The checks for a pull request run side by side on several of GitHub's computers, and end in about four minutes](checks-side-by-side.md) | user and agent | yes, in `check` and the Check and Windows calls workflows |
+| [Start the longest checks first and share the builds they use](start-the-longest-checks-first.md) | user and agent | yes, 118 seconds for the median full Check with warm caches |
+| [GitHub's checks wait until a pull request is ready](checks-wait-until-ready.md) | user and agent | yes |
 
 ## Proposed
 
@@ -111,12 +112,14 @@ No longer true. Kept to know why things changed.
 | Decision | Replaced by |
 | --- | --- |
 | [While you work, only what you changed is compiled and tested, and everything runs once it is ready](quick-checks-while-you-work.md) | [Aim for a tenfold shorter wait from an edit to a test result](ten-times-faster-edits.md) |
+| [Aim for a tenfold shorter wait from an edit to a test result](ten-times-faster-edits.md) | [Use stand-ins while editing and run the full check on the ready pull request](stand-ins-while-editing.md) |
 | [On Linux, the program is one file that installs and removes itself](install-from-one-file.md) | [On Linux, the program is one file that installs and removes itself, and films and settings stay unless everything has to go](uninstall-keeps-films-and-settings.md) |
 | [Short codes, GIF search and the invite page are off, and no server is built in](short-codes-and-gifs-off.md) | [A room has a short code and a link, and iroh's public lookup keeps what they lead to](short-codes-in-irohs-lookup.md) |
 | [The repository is private, the code is MIT, and GPL code stays apart](private-and-mit.md) | [The repository is public, the code is MIT, and GPL code stays apart](public-repository.md) |
 | [The Linux download has voice but no cameras, and a build from source has both](linux-download-without-pictures.md) | [On Linux, cameras use Cisco's ready-made codec, which each person downloads by pressing a button](linux-cameras-with-ciscos-codec.md) |
 | [Voice and camera run in a browser page, directly between people, or through the host's computer](voice-and-camera.md) | [Voice and camera run in our own program, without a browser](voice-without-a-browser.md) |
 | [GitHub runs the checks for each pull request and each push to main](check-on-github.md) | [The checks for a pull request run side by side on several of GitHub's computers, and end in about four minutes](checks-side-by-side.md) |
+| [The checks for a pull request run side by side on several of GitHub's computers, and end in about four minutes](checks-side-by-side.md) | [Start the longest checks first and share the builds they use](start-the-longest-checks-first.md) |
 | [Speed and memory are measured first, and improved against numbers](performance.md) | [Measure typical messages in seconds instead of timing a whole film](message-costs.md) |
 
 ## Adding or changing a decision

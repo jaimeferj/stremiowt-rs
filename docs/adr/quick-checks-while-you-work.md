@@ -29,8 +29,8 @@ These are decisions of agents: how to make the ten rules above easy to follow. T
 | When | Command | What it looks at |
 | --- | --- | --- |
 | after some edits | `./check edit` | does it compile, also in the crates that use yours, and the quick tests of the crates you changed |
-| before a commit | `./check commit` | clippy and every test of the crates you changed: what `./check edit` did until now |
-| it is ready | `./check`, or a pull request | everything, as before |
+| before a commit or review | `./check commit` | clippy and every test of the crates you changed: what `./check edit` did until now |
+| it is ready | [GitHub runs `./check pr`](stand-ins-while-editing.md) | the full check on the ready pull request |
 
 - **`./check edit` says what it left out**, and that `./check commit` runs it. A test is left out because it is slow, never because it
   sometimes fails: such a test gets repaired. `./check edit NAME` runs only the tests with that name, in whatever crate they are.

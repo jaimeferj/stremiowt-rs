@@ -68,7 +68,7 @@ for crate in "${mine[@]}"; do
 done
 if [ "$mode" = commit ] || [ -n "$global" ]; then turn=(); fi
 if [ -z "${STREMIOWT_SLOT-}" ] && { [ -z "${STREMIOWT_BESIDE-}" ] || [ ${#turn[@]} = 0 ]; }; then
-  exec interop/slot.sh "${turn[@]}" ./check "$mode" ${name:+"$name"}
+  CHECK_STATE=$state exec interop/slot.sh "${turn[@]}" ./check "$mode" ${name:+"$name"}
 fi
 
 notes=target/check-$mode
@@ -81,6 +81,10 @@ if [ "$mode" = commit ]; then
     stage commit-call-clippy cargo clippy "${call[@]}" --all-targets -- -D warnings
   fi
   if [ -n "$global" ] || [ ${#crates[@]} -gt 0 ]; then stage commit-clippy cargo clippy --workspace --all-targets -- -D warnings; fi
+  if [ -n "$global" ]; then
+    stage commit-workspace interop/sandbox.sh interop/tests.sh
+    stage commit-workspace-doc interop/sandbox.sh cargo test --offline --workspace --doc
+  fi
 elif [ -n "$global" ] && { [ -z "$name" ] || [ "$action" = check ]; }; then
   stage edit-workspace cargo check --offline --workspace
 elif [ ${#mine[@]} = 0 ]; then
@@ -90,6 +94,7 @@ fi
 total=0
 later=()
 for crate in "${mine[@]}"; do
+  if [ "$mode" = commit ] && [ -n "$global" ] && [ "$crate" != wt-call ]; then continue; fi
   one=(-p "$crate")
   if [ "$crate" = wt-call ]; then one=("${call[@]}"); fi
   label=$mode-$crate
@@ -129,6 +134,6 @@ if [ "$mode" = edit ]; then
   elif [ -n "$name" ]; then echo "Only tests matching $name ran."
   elif [ "$total" = 0 ]; then echo 'No tests ran.'; fi
   if [ ${#later[@]} -gt 0 ]; then echo "Test programs not run: ${later[*]}"; fi
-  echo 'Before a commit: ./check commit for formatting, clippy and all tests of the changed crates.'
-  echo 'Before review or a pull request: ./check pr for the full check, including rooms and privacy tests.'
+  echo 'Before a commit or review: ./check commit for formatting, clippy and all tests of the changed crates.'
+  echo 'GitHub runs ./check pr on the ready pull request, including rooms and privacy tests.'
 fi

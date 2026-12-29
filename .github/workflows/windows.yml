@@ -2,7 +2,9 @@
 name: Windows calls
 
 on:
+  # A draft has no checks: see docs/adr/checks-wait-until-ready.md.
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths: &paths
       - "crates/wt-call/**"
       - "crates/wt-app/src/call.rs"
@@ -35,6 +37,7 @@ defaults:
 
 jobs:
   call:
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: windows-latest
     env:
       RUSTFLAGS: -C target-feature=+crt-static
@@ -66,6 +69,7 @@ jobs:
   # The same two people on Linux, with Cisco's codec and a virtual display.
   # The Check workflow has clippy for it.
   pictures:
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -84,9 +88,15 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -qq --no-install-recommends libasound2-dev libxkbcommon-x11-0 mesa-vulkan-drivers xvfb xauth
       - run: rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        env:
+          RUST_TEST_THREADS: 16
+        with:
+          workspaces: crates/wt-call
+          shared-key: call-part
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: bash downloads/check-codec.sh
         working-directory: .
-      - *built
       # Kept, so that not every run asks Cisco for it. Only for these tests: never put it in an artifact or a download.
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
@@ -108,6 +118,7 @@ jobs:
         run: ../../.github/without-openh264.sh
 
   app:
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: windows-latest
     env:
       RUSTFLAGS: -C target-feature=+crt-static
@@ -127,6 +138,7 @@ jobs:
 
   # The Check workflow has it for the crates that the app is made of.
   clippy:
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: windows-latest
     env:
       RUSTFLAGS: -C target-feature=+crt-static
