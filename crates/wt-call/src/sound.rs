@@ -11,6 +11,14 @@ use crate::wire::{Is, say};
 
 const TRY_AGAIN: Duration = Duration::from_secs(5);
 
+/// On Linux through ALSA, which PipeWire and PulseAudio answer too. Asked directly, both hand over a microphone in
+/// blocks of two seconds unless told otherwise, the library does not tell them, and a call throws such blocks away.
+const MICROPHONE: Option<&str> = if cfg!(target_os = "linux") {
+    Some("alsa:default")
+} else {
+    None
+};
+
 /// `None` while there is none. Without one we still are in the call, and the others hear us.
 pub type Speaker = watch::Receiver<Option<Engine>>;
 
@@ -59,7 +67,7 @@ impl Microphone {
             broadcast,
             source: match made_up {
                 Some(sound) => sound.parse()?,
-                None => AudioSourceSpec::Microphone(None),
+                None => AudioSourceSpec::Microphone(MICROPHONE.map(Into::into)),
             },
             speaker,
             options: OpenOptions::default(),

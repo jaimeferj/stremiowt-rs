@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-29
 - **Decided by:** user and agent
-- **Built:** no: being built on the branch `call`
+- **Built:** partly: voice on Linux
 
 No browser is the user's decision. The rest is the agents'.
 
@@ -52,15 +52,22 @@ Before that, and still valid:
 ## What it costs
 
 - **`iroh-live` is an early preview, written almost by one person.** We pin one exact version. Changing to the other library would stay inside `stremiowt-rs-call`.
-- **Size.** The ready-made app is 87 MB on Linux, and 95 MB on Windows with our tools. Ours should be smaller without its window.
+- **Size.** Ours is 52 MB on Linux with voice only. The ready-made app is 87 MB, and 95 MB on Windows with our tools.
 - **The patents on H.264**, the format of the pictures, are not covered by a licence when we build the encoder ourselves. It matters if we ever publish this for others. Voice uses Opus, which is free.
 
 ## Not built or not tested
 
-- Tested with the ready-made app in a sandbox: calls directly, through a relay only, through a real Cloudflare tunnel with two and four people, and between Linux and its Windows version under Wine. All with a test picture and a test tone.
-- Not tested, because it needs people: a real Windows 11, real microphones, speakers and cameras, and two real homes.
-- The film's sound comes from another program, so the echo canceller does not know it. In a simulation some of the film stayed audible to the others, 28 dB quieter instead of 52. Headphones are better.
-- In simulated networks, a call that lost its direct connection was silent for 15 seconds before it went through the host. It has to be under two.
+- **Our program, voice only,** with two people in one container, a made-up microphone each and speech from a file. Directly, through the relay, and with
+  PipeWire and PulseAudio: each heard the other 0.16 to 0.24 s later and never themselves. About 55 MB of memory and 10% of a processor core for
+  each, 11 MB for the relay. A third person who knew the room's code but was not named in the room heard nothing.
+- When the direct connection was cut in the middle of a sentence, nobody was silent for longer than 0.8 s. Until it came back the voices had small holes,
+  up to 0.7 s.
+- If both talk without a pause from the first second, the echo canceller cuts holes into both for about ten seconds. When they take turns, it does not.
+- With the ready-made app: through a real Cloudflare tunnel with two and four people, and between Linux and its Windows version under Wine, with a
+  test picture and a test tone.
+- **Not tested, because it needs people:** a real Windows 11, real microphones, speakers and cameras, and two real homes.
+- The film's sound comes from another program, so the echo canceller does not know it. In a simulation some of the film stayed audible to the others,
+  28 dB quieter instead of 52. Headphones are better.
 
 ## See also
 
