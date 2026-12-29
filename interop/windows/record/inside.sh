@@ -9,7 +9,8 @@ if [ "$(sed -n 's/^nameserver //p' /etc/resolv.conf)" != 127.0.0.1 ]; then refus
 
 export DISPLAY=:7
 Xvfb "$DISPLAY" -screen 0 1024x768x24 -nolisten tcp 2>/dev/null &
-until [ -e /tmp/.X11-unix/X7 ]; do sleep 0.1; done
+for _ in {1..100}; do [ ! -e /tmp/.X11-unix/X7 ] || break; sleep 0.1; done
+[ -e /tmp/.X11-unix/X7 ] || refuse "there is no screen"
 
 # The stand-in for the browser. Windows programs open it through Wine.
 export PATH=$PWD/crates/wt-privacy/tests/bin:$PATH WT_PRIVACY_BROWSER=Z:$HOME
