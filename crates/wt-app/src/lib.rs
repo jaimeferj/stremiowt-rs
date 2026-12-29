@@ -19,6 +19,7 @@ mod name;
 mod only_one;
 mod opened;
 mod page;
+mod pictures;
 mod program;
 mod real;
 pub mod settings;

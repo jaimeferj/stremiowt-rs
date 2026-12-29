@@ -642,6 +642,12 @@ impl App {
             },
             "camera" => Command::Camera(msg.flag("on")),
             "cameras" => Command::Cameras,
+            "close-camera" => {
+                if let (Some(&Value::Int(n)), Ok(call)) = (msg.get("n"), self.call()) {
+                    let _ = call.orders.send(Order::CloseCamera(n));
+                }
+                return;
+            }
             "preview" => Command::Preview(msg.flag("on")),
             "pass-host" => Command::PassHost(Some(text("to")).filter(|to| !to.is_empty())),
             "answer-host" => Command::AnswerHost(msg.flag("yes")),
@@ -1051,7 +1057,10 @@ impl App {
                 .is_some_and(|s| s.starts_with("http://"));
             let relay = ours.as_ref().map(|(opened, _)| opened.room.relay.clone());
             self.start_call(call::Setup {
-                places: options.data_dir.join("camera-pictures.json"),
+                // Not the room's own: when the room is left, the pictures still have to be taken away.
+                page: self.stremio.page(),
+                windows: (options.settings.camera_windows())
+                    .then(|| options.data_dir.join("camera-pictures.json")),
                 program: program.clone(),
                 texts: options.texts.clone(),
                 server,
@@ -1061,6 +1070,7 @@ impl App {
                 direct: (options.direct)(&options.settings),
                 name: name(options),
                 microphone: options.settings.microphone(),
+                preview: options.settings.preview(),
             })
         });
         let (session, events) = Session::start(config, page.clone(), page_events, roulette);
@@ -1299,6 +1309,7 @@ impl App {
                 let At::Room(room) = &mut self.at else { return };
                 match news {
                     CallNews::Keep(mic) => self.options.settings.set_microphone(mic.as_ref()),
+                    CallNews::KeepPreview(on) => self.options.settings.set_preview(on),
                     CallNews::Post(msg) => drop(room.session.post_call(&msg)),
                     CallNews::Now(now) => {
                         if let Some(call) = &mut room.call {

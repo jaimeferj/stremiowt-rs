@@ -3,7 +3,9 @@
 
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, channel};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -14,8 +16,18 @@ const PATIENCE: Duration = Duration::from_secs(60);
 struct Program {
     who: &'static str,
     child: Child,
-    input: Option<ChildStdin>,
-    output: Receiver<String>,
+    input: Input,
+    output: Receiver<Value>,
+    /// Whether they can see the pictures: Stremio is not minimized.
+    looks: Arc<AtomicBool>,
+}
+
+type Input = Arc<Mutex<Option<ChildStdin>>>;
+
+fn write(input: &Input, what: &Value) {
+    if let Some(input) = input.lock().unwrap().as_mut() {
+        let _ = writeln!(input, "{what}");
+    }
 }
 
 impl Program {
@@ -32,21 +44,31 @@ impl Program {
             .unwrap();
         let lines = BufReader::new(child.stdout.take().unwrap()).lines();
         let (send, output) = channel();
+        let input = Arc::new(Mutex::new(child.stdin.take()));
+        let looks = Arc::new(AtomicBool::new(true));
+        let (answers, seen) = (input.clone(), looks.clone());
         std::thread::spawn(move || {
             for line in lines.map_while(Result::ok) {
-                let _ = send.send(line);
+                let said: Value = serde_json::from_str(&line).unwrap();
+                if said["is"] == "picture" {
+                    let width = if seen.load(Ordering::Relaxed) { 426 } else { 0 };
+                    let drawn = json!({"do": "drawn", "id": said["id"], "width": width});
+                    write(&answers, &drawn);
+                }
+                let _ = send.send(said);
             }
         });
         Self {
             who,
-            input: child.stdin.take(),
             child,
+            input,
             output,
+            looks,
         }
     }
 
-    fn tell(&mut self, what: Value) {
-        writeln!(self.input.as_ref().unwrap(), "{what}").unwrap();
+    fn tell(&self, what: Value) {
+        write(&self.input, &what);
     }
 
     /// Reads on until it says something that is `like` this: with at least these fields.
@@ -58,11 +80,12 @@ impl Program {
         let end = Instant::now() + PATIENCE;
         loop {
             let left = end.saturating_duration_since(Instant::now());
-            let Ok(line) = self.output.recv_timeout(left) else {
+            let Ok(said) = self.output.recv_timeout(left) else {
                 panic!("{} never said {like}", self.who);
             };
-            println!("{}: {line}", self.who);
-            let said: Value = serde_json::from_str(&line).unwrap();
+            if said["is"] != "picture" {
+                println!("{}: {said}", self.who);
+            }
             check(&said);
             let mut fields = like.as_object().unwrap().iter();
             if fields.all(|(name, value)| said[name] == *value) {
@@ -73,7 +96,7 @@ impl Program {
 
     /// Closing its input is how `stremiowt-rs` ends it.
     fn ends(mut self) {
-        drop(self.input.take());
+        drop(self.input.lock().unwrap().take());
         let end = Instant::now() + Duration::from_secs(10);
         while self.child.try_wait().unwrap().is_none() {
             assert!(Instant::now() < end, "{} goes on", self.who);
@@ -104,23 +127,23 @@ fn call() -> Call {
 
 /// Ana has this program. Bea always has the one we test.
 fn call_from(program: &str) -> Call {
-    let mut relay = Program::start("relay", "relay");
+    let relay = Program::start("relay", "relay");
     relay.tell(json!({"token": TOKEN}));
     let port = &relay.says(json!({"is": "relay"}))["port"];
     let url = format!("http://127.0.0.1:{port}");
     let [ana, bea] = ["Ana", "Bea"].map(|who| {
-        let mut person = match who {
+        let person = match who {
             "Ana" => Program::start_from(program, who, "call"),
             _ => Program::start(who, "call"),
         };
         person.tell(json!({
             "do": "join", "direct": false, "relay": {"url": url, "token": TOKEN},
-            "title": "A call", "name": who, "sound": "test:tone", "picture": "test:bounce",
+            "name": who, "preview": true, "sound": "test:tone", "picture": "test:bounce",
         }));
         let id = person.says(json!({"is": "ready"}))["id"].clone();
         (person, id)
     });
-    let ((mut ana, ana_is), (mut bea, bea_is)) = (ana, bea);
+    let ((ana, ana_is), (bea, bea_is)) = (ana, bea);
     relay.tell(json!({"do": "people", "list": [ana_is, bea_is]}));
     ana.tell(json!({"do": "people", "list": [bea_is], "names": ["Bea"]}));
     bea.tell(json!({"do": "people", "list": [ana_is], "names": ["Ana"]}));
@@ -146,7 +169,7 @@ impl Call {
 #[test]
 #[ignore = "plays a tone if a speaker is available"]
 fn they_hear_each_other() {
-    let mut call = call();
+    let call = call();
     call.ana.tell(json!({"do": "mic", "on": true}));
     call.ana.says(json!({"is": "mic", "on": true}));
     call.bea
@@ -164,17 +187,17 @@ fn they_hear_each_other() {
 #[test]
 #[ignore = "needs a machine without an encoder"]
 fn without_an_encoder_voice_still_works() {
-    let mut call = call();
+    let call = call();
     call.ana.tell(json!({"do": "camera", "on": true}));
     let mut shown = false;
     let mut started = false;
     let off = call
         .ana
         .until(&json!({"is": "camera", "on": false}), |event| {
-            if event["is"] == "pictures" {
-                shown = event["shown"] == true;
+            if event["is"] == "picture" {
+                shown |= event["jpeg"].is_string();
             } else if event["is"] == "camera" && event["on"] == true {
-                assert!(shown, "camera started before its window opened");
+                assert!(shown, "camera started before its picture was shown");
                 started = true;
             }
         });
@@ -190,7 +213,7 @@ fn without_an_encoder_voice_still_works() {
 #[test]
 #[ignore = "needs STREMIOWT_CALL_WITH_PICTURES, a build with an encoder, and a program without a decoder"]
 fn without_a_decoder_voice_still_works() {
-    let mut call = call_from(&std::env::var("STREMIOWT_CALL_WITH_PICTURES").unwrap());
+    let call = call_from(&std::env::var("STREMIOWT_CALL_WITH_PICTURES").unwrap());
     call.ana.tell(json!({"do": "camera", "on": true}));
     call.ana.says(json!({"is": "camera", "on": true}));
     call.bea
@@ -212,20 +235,42 @@ fn without_a_decoder_voice_still_works() {
     call.ends();
 }
 
-/// Only where a window can open: two of them do. It does not look at the pictures that arrive.
 #[test]
-#[ignore = "needs a video encoder and opens two windows"]
+#[ignore = "needs a video encoder and a decoder"]
 fn both_cameras_start() {
-    let mut call = call();
+    let call = call();
+    // Stremio shows nothing, so her camera does not even open.
+    call.ana.looks.store(false, Ordering::Relaxed);
+    call.ana.tell(json!({"do": "camera", "on": true}));
+    let off = call.ana.until(&json!({"is": "camera"}), |event| {
+        assert!(event["jpeg"].is_null(), "it filmed");
+    });
+    let why = json!({"is": "camera", "on": false, "error": "unseen"});
+    assert_eq!(off, why);
+    call.ana.looks.store(true, Ordering::Relaxed);
+
     call.ana.tell(json!({"do": "camera", "on": true}));
     call.ana.says(json!({"is": "pictures", "shown": true}));
     call.bea
         .says(json!({"is": "person", "id": call.ana_is, "camera": true}));
     call.bea.tell(json!({"do": "camera", "on": true}));
-    call.bea.says(json!({"is": "pictures", "shown": true}));
     call.ana
         .says(json!({"is": "person", "id": call.bea_is, "camera": true}));
+    for (person, other) in [(&call.ana, "Bea"), (&call.bea, "Ana")] {
+        let theirs = person.says(json!({"is": "picture", "of": 1}));
+        assert_eq!(theirs["name"], other);
+        // How a JPEG begins.
+        assert!(theirs["jpeg"].as_str().unwrap().starts_with("/9j/"));
+    }
+    // Nobody could see that she films.
+    call.ana.looks.store(false, Ordering::Relaxed);
+    call.bea
+        .says(json!({"is": "person", "id": call.ana_is, "camera": false}));
+    call.ana.looks.store(true, Ordering::Relaxed);
+    call.bea
+        .says(json!({"is": "person", "id": call.ana_is, "camera": true}));
     call.ana.tell(json!({"do": "camera", "on": false}));
+    call.ana.says(json!({"is": "no-picture", "of": 0}));
     call.bea
         .says(json!({"is": "person", "id": call.ana_is, "camera": false}));
     call.ends();

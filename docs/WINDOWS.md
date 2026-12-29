@@ -99,8 +99,8 @@ check what happens when the camera cannot send a picture, not whether two people
 - `cloudflared` ends with us through a job object, not `setpriv` (`wt-invite/src/tunnel/windows.rs`).
 - Programs we start get our open sockets unless told otherwise. Rust says so for listeners, not for the connections they accept: any code that
   accepts connections has to do what `keep_from_programs` does in `wt-relay`. iroh (`wt-direct`) accepts none, and the sockets it opens are already kept.
-- The main program starts `stremiowt-rs-call.exe` without a console. In the source build the camera window asks to stay on top. Stremio 5's
-  `window_helper.rs` uses `HWND_NOTOPMOST` in full screen, so the pictures should stay above the film. That still needs a check on a desktop.
+- The main program starts `stremiowt-rs-call.exe` without a console. The cameras are [inside Stremio's page](adr/cameras-in-stremio.md), which nobody has seen
+  on Windows yet. The windows that `"cameraWindows": true` brings back ask to stay on top. Stremio 5's `window_helper.rs` uses `HWND_NOTOPMOST` in full screen, so they should stay above the film.
 - The workspace forbids `unsafe`, so Windows calls go through crates that wrap them: `win32job`, `netdev`, `socket2`.
 
 ## Reaching Stremio 5's page

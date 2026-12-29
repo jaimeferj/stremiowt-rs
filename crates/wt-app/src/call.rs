@@ -13,6 +13,7 @@
 
 use std::collections::BTreeMap;
 use std::io;
+use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
@@ -22,10 +23,12 @@ use tokio::sync::mpsc;
 use tokio::time::{Instant, sleep_until, timeout};
 use wt_i18n::Texts;
 use wt_install::CALL;
+use wt_ports::Page;
 use wt_protocol::{Msg, Value, json};
 use wt_relay::Relay;
 
 use crate::command::Talk;
+use crate::pictures::Pictures;
 use crate::view::{Call, Caller, DEFAULT_MIC, Input, Joined, LOST_MIC, Microphones, Way, one_line};
 
 const MISSING: &str = "L'appel ne peut pas démarrer : « {0} » ne se lance pas ({1}).";
@@ -38,6 +41,7 @@ const BUSY: &str = "un autre programme l'utilise";
 const NOT_FOUND: &str = "introuvable";
 const NO_ANSWER: &str = "pas de réponse";
 const BLOCKED: &str = "accès bloqué dans les paramètres de confidentialité de Windows";
+const UNSEEN: &str = "Stremio n'affiche pas ton image";
 const NO_ENCODER: &str = "pas d'encodeur H.264 disponible, tu peux toujours parler";
 const NO_DECODER: &str = "Les caméras des autres ne peuvent pas s'afficher ici : pas de décodeur H.264 disponible. Tu peux toujours parler.";
 const NO_WINDOW: &str = "La fenêtre des caméras ne s'ouvre pas ({0}).";
@@ -149,7 +153,10 @@ fn run(mut command: tokio::process::Command) -> io::Result<Program> {
 
 /// What a call in this room needs to know.
 pub struct Setup {
-    pub places: std::path::PathBuf,
+    /// Shows the cameras.
+    pub page: Arc<dyn Page>,
+    /// Or they have windows of their own, which keep their places in this file.
+    pub windows: Option<PathBuf>,
     pub program: CallProgram,
     pub texts: Texts,
     /// Where we reach the room's server.
@@ -165,6 +172,8 @@ pub struct Setup {
     /// What is written on our own picture.
     pub name: String,
     pub microphone: Option<Input>,
+    /// Whether we see ourselves when our camera is on.
+    pub preview: bool,
 }
 
 /// What each turns on for themselves.
@@ -181,8 +190,10 @@ pub enum Order {
     Turn(Own, bool, Talk),
     Microphones(Talk),
     UseMic(Option<String>, Talk),
-    /// Show the window with the cameras again.
+    /// Show the cameras that were closed again.
     Cameras(Talk),
+    /// Do not show this one any more, by its number on the page.
+    CloseCamera(i64),
     Preview(bool, Talk),
     /// An `rs-call…` message from the room.
     Heard(Msg),
@@ -197,6 +208,7 @@ pub enum CallNews {
     Say(String),
     Now(Call),
     Keep(Option<Input>),
+    KeepPreview(bool),
 }
 
 /// Until the other end of `orders` is gone. Then the programs end too.
@@ -215,6 +227,7 @@ pub async fn follow(
         said_at: None,
     });
     let mut state = State {
+        pictures: Pictures::new(setup.page.clone()),
         setup,
         report: Box::new(report),
         members: Vec::new(),
@@ -232,6 +245,9 @@ pub async fn follow(
             },
             line = says(state.mine.as_mut().map(|mine| &mut mine.program)) => state.on_mine(line),
             line = says(state.host.as_mut().and_then(|host| host.program.as_mut())) => state.on_relay(line),
+            drawn = state.pictures.answer() => if let Some(mine) = &state.mine {
+                tell(&mine.program, &drawn);
+            },
             () = async {
                 match next {
                     Some(next) => sleep_until(next).await,
@@ -279,6 +295,7 @@ struct State {
     people: BTreeMap<String, Person>,
     /// Our own end, if we are in the call.
     mine: Option<Mine>,
+    pictures: Pictures,
     host: Option<Host>,
 }
 
@@ -404,6 +421,11 @@ impl State {
                 }
                 None => Err(self.setup.texts.t(NOT_IN_CALL)),
             }),
+            Order::CloseCamera(n) => {
+                if let Some(mine) = &self.mine {
+                    tell(&mine.program, &Msg::new().with("do", "close").with("of", n));
+                }
+            }
             Order::Preview(on, talk) => talk.done(match &self.mine {
                 Some(mine) => {
                     tell(
@@ -503,17 +525,17 @@ impl State {
             .with("do", "join")
             .with("finders", Value::Arr(finders.collect()))
             .with("direct", direct.is_some())
-            .with("title", self.setup.texts.t("Caméras"))
             .with("name", &self.setup.name)
-            .with("filming", self.setup.texts.t("caméra activée"))
-            .with(
-                "hide",
-                self.setup
-                    .texts
-                    .t("Masquer mon image. Les autres me voient toujours."),
-            );
-        if let Some(path) = self.setup.places.to_str() {
-            join.set("places", path.to_owned());
+            .with("preview", self.setup.preview);
+        if let Some(places) = &self.setup.windows {
+            let texts = &self.setup.texts;
+            let hide = "Masquer mon image. Les autres me voient toujours.";
+            let windows = Msg::new()
+                .with("title", texts.t("Caméras"))
+                .with("filming", texts.t("caméra activée"))
+                .with("hide", texts.t(hide))
+                .with("places", places.to_str());
+            join.set("windows", windows);
         }
         if let Some(ip) = direct.and_then(|direct| direct.listen_on) {
             join.set("listen_on", ip.to_string());
@@ -533,7 +555,7 @@ impl State {
             listed: false,
             camera: Switch::default(),
             has_window: false,
-            preview: true,
+            preview: self.setup.preview,
             asked: Vec::new(),
             has_relay: false,
             patience: now + PATIENCE,
@@ -548,6 +570,7 @@ impl State {
 
     fn leave(&mut self) {
         let Some(mine) = self.mine.take() else { return };
+        self.pictures.end();
         for asked in &mine.asked {
             asked.talk.done(Err(self.setup.texts.t(NOT_IN_CALL)));
         }
@@ -664,7 +687,13 @@ impl State {
                 self.on_turned(Own::Mic, on, error);
             }
             Some("camera") => self.on_turned(Own::Camera, msg.flag("on"), error),
-            Some("preview") => mine.preview = msg.flag("shown"),
+            Some("preview") => {
+                mine.preview = msg.flag("shown");
+                self.setup.preview = mine.preview;
+                (self.report)(CallNews::KeepPreview(mine.preview));
+            }
+            Some("picture") => self.pictures.show(&msg),
+            Some("no-picture") => self.pictures.hide(&msg),
             Some("pictures") => {
                 mine.has_window = msg.flag("shown");
                 let texts = &self.setup.texts;
@@ -702,6 +731,7 @@ impl State {
                 "missing" => texts.t(NOT_FOUND),
                 "blocked" => texts.t(BLOCKED),
                 "no-encoder" => texts.t(NO_ENCODER),
+                "unseen" => texts.t(UNSEEN),
                 _ => why,
             };
             own.unavailable(texts, &why)
@@ -1014,6 +1044,7 @@ fn is_id(text: &str) -> bool {
 mod tests {
     use super::*;
     use crate::command::Line;
+    use wt_ports::PageError;
 
     /// A part of the program, played by the test.
     struct Fake {
@@ -1035,6 +1066,31 @@ mod tests {
         }
     }
 
+    struct NoPage;
+
+    #[async_trait::async_trait]
+    impl Page for NoPage {
+        async fn eval(&self, _: &str) -> Result<Value, PageError> {
+            Err(PageError::Detached)
+        }
+    }
+
+    /// Everything is seen, 426 pixels wide.
+    struct OnPage(mpsc::UnboundedSender<String>);
+
+    #[async_trait::async_trait]
+    impl Page for OnPage {
+        async fn eval(&self, js: &str) -> Result<Value, PageError> {
+            let what = js.strip_prefix("window.__wt && window.__wt.cameras ? window.__wt.cameras.");
+            let what = what.and_then(|js| js.strip_suffix(" : 0")).unwrap();
+            let _ = self.0.send(what.to_owned());
+            Ok(match what.starts_with("off") {
+                true => Value::Null,
+                false => Value::Int(426),
+            })
+        }
+    }
+
     /// Bea, a guest. No time passes unless there is nothing else to do.
     struct Bea {
         orders: mpsc::UnboundedSender<Order>,
@@ -1049,7 +1105,8 @@ mod tests {
     fn bea(change: impl FnOnce(&mut Setup)) -> Bea {
         let (start, started) = mpsc::unbounded_channel();
         let mut setup = Setup {
-            places: "camera-pictures.json".into(),
+            page: Arc::new(NoPage),
+            windows: None,
             program: Arc::new(move |part| {
                 let (tell, told) = mpsc::unbounded_channel();
                 let (say, says) = mpsc::unbounded_channel();
@@ -1064,6 +1121,7 @@ mod tests {
             direct: None,
             name: "Bea".to_owned(),
             microphone: None,
+            preview: true,
         };
         change(&mut setup);
         let (orders, to_do) = mpsc::unbounded_channel();
@@ -1160,7 +1218,7 @@ mod tests {
                         assert!(kind != "rs-call-here" || msg.str("id") == Some(&id('b')));
                         return;
                     }
-                    CallNews::Now(_) | CallNews::Keep(_) => {}
+                    CallNews::Now(_) | CallNews::Keep(_) | CallNews::KeepPreview(_) => {}
                     CallNews::Say(text) => panic!("{text}"),
                 }
             }
@@ -1209,7 +1267,7 @@ mod tests {
         assert_eq!(answer.unwrap_err(), "You are not in the call.");
         bea.order(Order::Join);
         let mut call = bea.starts(Part::Call).await;
-        let join = r#"{"do":"join","finders":[],"direct":false,"title":"Cameras","name":"Bea","filming":"camera on","hide":"Hide my picture. Others still see me.","places":"camera-pictures.json"}"#;
+        let join = r#"{"do":"join","finders":[],"direct":false,"name":"Bea","preview":true}"#;
         call.is_told(join).await;
         assert_eq!(bea.sees(|_| true).await.joined, Joined::Joining);
         call.says(&format!(r#"{{"is":"ready","id":"{}"}}"#, id('b')));
@@ -1544,13 +1602,57 @@ mod tests {
         let answer = bea.turns(Own::Camera, true);
         assert_eq!(answer.await.unwrap_err(), "No camera (no answer).");
         bea.reads("No camera (no answer)").await;
-        call.says(r#"{"is":"pictures","shown":false,"error":"no screen"}"#);
-        bea.reads("does not open (no screen)").await;
+        let answer = bea.turns(Own::Camera, true);
+        call.says(r#"{"is":"camera","on":false,"error":"unseen"}"#);
+        let why = "No camera (Stremio does not show your picture).";
+        assert_eq!(answer.await.unwrap_err(), why);
+        bea.reads(why).await;
         call.says(r#"{"is":"pictures","shown":false,"error":"no-decoder"}"#);
         bea.reads("no H.264 decoder available").await;
         bea.order(Order::Leave);
         let now = bea.sees(|call| call.joined == Joined::No).await;
         assert!(!now.camera && !now.has_window && !now.people[0].camera);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn pictures_go_to_the_page() {
+        let (send, mut page) = mpsc::unbounded_channel();
+        let mut bea = bea(|setup| (setup.page, setup.preview) = (Arc::new(OnPage(send)), false));
+        let mut call = bea.joins().await;
+        call.says(r#"{"is":"picture","id":7,"of":1,"name":"A\"na","jpeg":"/9j="}"#);
+        assert_eq!(page.recv().await.unwrap(), r#"draw(1,"A\"na","/9j=")"#);
+        call.is_told(r#"{"do":"drawn","id":7,"width":426}"#).await;
+        call.says(r#"{"is":"picture","id":8,"of":0,"name":"Bea"}"#);
+        assert_eq!(page.recv().await.unwrap(), "hidden()");
+        call.is_told(r#"{"do":"drawn","id":8,"width":426}"#).await;
+        bea.order(Order::CloseCamera(1));
+        call.is_told(r#"{"do":"close","of":1}"#).await;
+        call.says(r#"{"is":"no-picture","of":1}"#);
+        assert_eq!(page.recv().await.unwrap(), "off(1)");
+        bea.order(Order::Leave);
+        assert_eq!(page.recv().await.unwrap(), "off()");
+
+        // And when the room is left with the call in it.
+        let call = bea.joins().await;
+        call.says(r#"{"is":"picture","id":1,"of":1,"name":"Ana","jpeg":"/9j="}"#);
+        assert!(page.recv().await.unwrap().starts_with("draw(1"));
+        drop(bea);
+        assert_eq!(page.recv().await.unwrap(), "off()");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_way_back_to_windows() {
+        let mut bea = bea(|setup| setup.windows = Some("places.json".into()));
+        bea.order(Order::Join);
+        let mut call = bea.starts(Part::Call).await;
+        let join = call.told.recv().await.unwrap();
+        assert!(
+            join.contains(r#""windows":{"title":"Cameras","filming":"#),
+            "{join}"
+        );
+        assert!(join.contains(r#""places":"places.json"}"#), "{join}");
+        call.says(r#"{"is":"pictures","shown":false,"error":"no screen"}"#);
+        bea.reads("(no screen)").await;
     }
 
     #[tokio::test(start_paused = true)]
