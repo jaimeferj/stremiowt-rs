@@ -338,9 +338,9 @@ impl View {
                     .with("admin", room.state.admin)
                     .with("members", members)
                     // As they are, unlike in `members`.
-                    .with("names", room.state.members.as_slice())
                     .with("loading", room.state.loading.as_slice())
-                    .with("notWaited", room.state.not_waited.as_slice());
+                    .with("notWaited", room.state.not_waited.as_slice())
+                    .with("names", room.state.members.as_slice());
                 if let Some(role) = &room.state.role {
                     state = state
                         .with("hostName", role.host.as_str())
