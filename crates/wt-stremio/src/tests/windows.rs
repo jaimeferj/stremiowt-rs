@@ -9,9 +9,10 @@ use tempfile::TempDir;
 use wt_i18n::LANGUAGES;
 use wt_ports::{Page, PageError};
 
+use super::hook::Log;
 use super::page::{FILM, Room};
 use super::*;
-use crate::devtools::Script;
+use crate::devtools::{Script, pause_after};
 use crate::launch::{Stremio, StremioError};
 
 /// A folder with a Stremio 5. Files in it say what state it is in.
@@ -207,6 +208,54 @@ async fn a_page_that_gave_up() {
     room.page.until(HEARS).await;
     let wait = async { while room.link.eval("1").await.is_err() {} };
     timeout(SOON, wait).await.unwrap();
+}
+
+/// The network was away for a moment while the page loaded again. Nobody can load it once more in the app.
+#[tokio::test]
+async fn a_page_that_did_not_come_is_asked_for_again() {
+    let (log, _guard) = Log::start();
+    let mut room = Room::on_windows().await;
+    let home = room.page.run("location.hash").await;
+    // Without an answer, and with one from a server on the way.
+    for status in [0, 502] {
+        room.page.run("page.loads = 0").await;
+        room.page
+            .run(&format!("browser.status = {status}; location.reload()"))
+            .await;
+        assert_eq!(room.event().await, "detached false");
+        room.page.until("page.loads === 2").await;
+        room.page.run("browser.status = 200").await;
+        assert_eq!(room.event().await, "attached");
+        assert_eq!(room.page.run("page.loads").await, "3");
+        assert_eq!(room.page.run("location.hash").await, home);
+    }
+    let lines = log.text();
+    for pause in ["1 s", "2 s"] {
+        let line = format!("Stremio's page did not come (asked for again in {pause})");
+        assert_eq!(lines.matches(&line).count(), 2, "{lines}");
+    }
+}
+
+/// Stremio does it by itself then, and would show one message more for every time that we ask.
+#[tokio::test]
+async fn a_page_that_was_never_there_is_left_to_stremio() {
+    let (log, _guard) = Log::start();
+    let place = Place::new(&[]);
+    let mut page = place.page().await;
+    page.run("browser.status = 0; location.reload()").await;
+    let (link, mut events) = link_on(no_desktop()).await;
+    place.stremio().start_with(&link, script()).await.unwrap();
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert_eq!(page.run("page.loads").await, "2");
+    assert!(!log.text().contains("did not come"), "{}", log.text());
+    page.run("browser.status = 200; location.reload()").await;
+    assert_eq!(next(&mut events).await, PageEvent::Attached);
+}
+
+#[test]
+fn it_is_not_asked_for_for_ever() {
+    let pauses = (0..14).map(pause_after).collect::<Vec<_>>();
+    assert_eq!(pauses, [1, 2, 4, 8, 16, 30, 30, 30, 30, 30, 30, 30, 0, 0]);
 }
 
 #[test]

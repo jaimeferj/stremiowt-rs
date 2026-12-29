@@ -23,7 +23,9 @@ use crate::random_name;
 use crate::script::{self, STOPPED};
 
 const PAGE: &str = include_str!("../page/windows.js");
-const SITE: &str = "https://web.stremio.com/";
+/// Whether a document is Stremio's page. If it did not come, the browser puts one of its own there, or shows what a server on the way
+/// has said, with its status.
+const IS_STREMIO: &str = "location.origin === 'https://web.stremio.com' && !(performance.getEntriesByType('navigation')[0]?.responseStatus >= 500)";
 /// The browser writes it into its profile once it listens, and leaves it there when it ends.
 pub const PORT_FILE: &str = "DevToolsActivePort";
 
@@ -50,7 +52,7 @@ impl Script {
         let page = script::page(&system, texts);
         // It runs in every page and frame of the window, before their own scripts.
         let text = format!(
-            "if (window !== top || location.origin + '/' !== '{SITE}') delete window.{say};\nelse {{\n{page}\n}}"
+            "if (window !== top || !({IS_STREMIO})) delete window.{say};\nelse {{\n{page}\n}}"
         );
         Script { text, say, hear }
     }
@@ -88,6 +90,9 @@ pub async fn follow(shared: &Shared, script: &Script, profile: &Path) {
                 pages: VecDeque::new(),
                 page: None,
                 is_reloading: false,
+                was_there: false,
+                missed: 0,
+                pause: None,
                 talk: None,
             };
             if let Err(why) = session.run().await {
@@ -109,6 +114,12 @@ struct Session<'a> {
     page: Option<Attached>,
     /// The page is on its way out, because we said so.
     is_reloading: bool,
+    /// Stremio's page has come once. Until then Stremio asks for it again by itself, and ends with a message, one more for every
+    /// time that we would ask as well.
+    was_there: bool,
+    /// How often in a row it did not come, and the seconds until we ask for it again. None are left after the last time.
+    missed: u32,
+    pause: Option<u32>,
     talk: Option<Talk>,
 }
 
@@ -223,23 +234,51 @@ impl Session<'_> {
         }
         // A new connection puts the function back that our script had taken away.
         let (say, hear) = (&self.script.say, &self.script.hear);
-        let has_ours = format!(
-            "location.origin + '/' !== '{SITE}' || !!window.{hear} && (delete window.{say}, true)"
-        );
+        let has_ours =
+            format!("{IS_STREMIO} ? !!window.{hear} && (delete window.{say}, true) : null");
         let question = Msg::new()
             .with("expression", has_ours)
             .with("returnByValue", true);
         let answer = self.call("Runtime.evaluate", question).await?;
-        let has_ours = answer
-            .as_ref()
-            .and_then(|answer| answer.obj("result"))
-            .map(|result| result.flag("value"));
-        if has_ours == Some(false) && self.page.is_some() {
+        if self.page.is_none() || self.talk.is_some() {
+            return Ok(());
+        }
+        let result = answer.as_ref().and_then(|answer| answer.obj("result"));
+        let has_ours = result.and_then(|result| result.get("value"));
+        if has_ours == Some(&Value::Null) && self.was_there {
+            return self.ask_again().await;
+        }
+        if has_ours == Some(&Value::Bool(false)) {
             self.is_reloading = true;
+            self.was_there = true;
             // A film can be open in a Stremio that was there before us.
             let again = format!("({STOPPED})().finally(() => location.reload())");
             let again = Msg::new().with("expression", again);
             self.tell("Runtime.evaluate", again).await?;
+        }
+        Ok(())
+    }
+
+    /// Every second while Stremio's page is not there: nobody can load a page again in the app.
+    async fn ask_again(&mut self) -> Result<(), Ended> {
+        match &mut self.pause {
+            None => {
+                let pause = pause_after(self.missed);
+                self.missed += 1;
+                self.pause = Some(pause);
+                let what = match pause {
+                    0 => "not asked for again".to_owned(),
+                    _ => format!("asked for again in {pause} s"),
+                };
+                warn!("Stremio's page did not come ({what})");
+            }
+            Some(0) => {}
+            Some(1) => {
+                self.pause = None;
+                self.is_reloading = true;
+                self.tell("Page.reload", Msg::new()).await?;
+            }
+            Some(pause) => *pause -= 1,
         }
         Ok(())
     }
@@ -345,6 +384,9 @@ impl Session<'_> {
     async fn said(&mut self, context: i64, text: &str) -> Result<(), Ended> {
         match text {
             "hello" | "hello again" => {
+                self.was_there = true;
+                self.missed = 0;
+                self.pause = None;
                 if let Some((number, orders)) = self.shared.attach(text != "hello") {
                     self.talk = Some(Talk {
                         number,
@@ -368,6 +410,15 @@ impl Session<'_> {
         if let Some(talk) = self.talk.take() {
             self.shared.detach(talk.number);
         }
+    }
+}
+
+/// The seconds to wait after the page did not come, as in `hook.mjs`: for about four minutes in all, then 0 for no more.
+pub fn pause_after(missed: u32) -> u32 {
+    match missed {
+        0..5 => 1 << missed,
+        5..12 => 30,
+        _ => 0,
     }
 }
 

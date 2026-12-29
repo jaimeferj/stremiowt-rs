@@ -122,8 +122,14 @@ before.
 **If the page does not come**, because the server cannot reach Stremio's site, the server answers with an error, and nobody can load a page again
 in the app: Stremio stayed empty until it was started again. So the hook adds `Refresh` to that error, and the app asks again: after 1 second,
 then 2, 4, 8, 16, and then every 30, twelve times in about four minutes. Our log says "Stremio's page did not come". It is the same for the
-first page. The one without us that `release` asks for is asked for again too, but our program is leaving by then and logs nothing. On Windows
-the browser in the app asks for the page itself, without the hook, and what it does then has not been tried.
+first page. The one without us that `release` asks for is asked for again too, but our program is leaving by then and logs nothing.
+
+On Windows the browser in the app asks for the page itself, without the hook. Stremio's site has a service worker, so a browser that has been
+there before keeps the page and shows it without a network. If it has nothing to show, `devtools.rs` sees once a second that the page is not
+Stremio's, or came with an error, and asks for it again, with the same pauses and the same line in the log. Only if the page has been there once:
+until then the app asks by itself, after 2 and 5 seconds, and then shows a message with a button. It would put one more on top for every time that
+we ask as well. Nobody asks again for the page without us, because our program is gone by then. All this was read in the app's source and tried
+with a stand-in and with Chromium, not yet with the real Stremio.
 
 **If the program dies**, [the film goes on](adr/film-goes-on-if-we-die.md). Within a few seconds the script hides, frees the controls and stops
 acting. The page loads itself again, without us, once no film is open.

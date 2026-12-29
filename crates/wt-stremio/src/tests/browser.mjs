@@ -9,6 +9,8 @@ export class Browser {
   #socket = null;
   /** A list here holds up what the browser is told. */
   held = null;
+  /** What a page is answered with. Without any, the browser shows a page of its own. */
+  status = 200;
 
   constructor(run) { this.run = run; this.#forget(); }
 
@@ -18,6 +20,9 @@ export class Browser {
   /** A new document. True if a script came into it. */
   load(page) {
     this.#page = page;
+    const responseStatus = this.status;
+    page.performance = { ...page.performance, getEntriesByType: () => [{ responseStatus }] };
+    if (!responseStatus) page.location.origin = 'null';
     this.#context += 7;
     if (this.hasContexts) this.#tell('Runtime.executionContextsCleared', {});
     for (const name of this.names) this.#bind(name);
@@ -103,6 +108,7 @@ export class Browser {
         try { return answer({ result: params.returnByValue ? { value: this.run(params.expression) } : (this.run(params.expression), {}) }); }
         catch (e) { return answer({ result: {}, exceptionDetails: { text: String(e) } }); }
       }
+      case 'Page.reload': this.#page.location.reload(); return answer({});
       case 'Page.enable': case 'Emulation.setDefaultBackgroundColorOverride': return answer({});
       default: return refuse(`'${method}' wasn't found`);
     }
