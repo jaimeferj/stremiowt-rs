@@ -412,3 +412,34 @@ fn without_the_script_the_page_says_nothing() {
     page.script.eval(page.now, "somethingElse()");
     assert_eq!(page.script.unknown, ["somethingElse()"]);
 }
+
+#[test]
+fn only_our_mpv_makes_a_reserve_when_waited_for() {
+    for ours in [true, false] {
+        let mut page = Page::playing(Shell::Five, V5);
+        page.script.ours = ours;
+        page.script.stall(page.now, true);
+        page.later(2000);
+        page.hears(r#"{"type":"wait","mine":true,"names":["toi"]}"#);
+        page.script.ahead(page.now, 1500.0);
+        page.script.stall(page.now, false);
+        if ours {
+            says(
+                &page.later(500),
+                &[r#"{"type":"buffer","on":true,"progress":50,…"#],
+            );
+            assert!(page.script.paused());
+            page.script.ahead(page.now, 3000.0);
+            says(
+                &page.later(500),
+                &[r#"{"type":"buffer","on":false,"time":…"#],
+            );
+        } else {
+            says(
+                &page.later(500),
+                &[r#"{"type":"buffer","on":false,"hash":…"#],
+            );
+            assert!(!page.script.paused());
+        }
+    }
+}

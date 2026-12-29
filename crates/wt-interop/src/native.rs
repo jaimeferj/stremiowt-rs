@@ -66,7 +66,6 @@ impl NativePage {
         }
         page.script(|s| {
             s.install_plain("native");
-            s.ours = true;
         });
 
         let link = script

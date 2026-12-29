@@ -18,7 +18,7 @@ const FAR_FROM_THE_START: [&str; 5] = [
 
 async fn first_film(room: &str, more: &str) -> Msg {
     let script = concat!(env!("CARGO_MANIFEST_DIR"), "/page/inject.js");
-    let mut node = Node::start("room.mjs", script, "");
+    let mut node = Node::start("first_film.mjs", script, "");
     let went = node.run(&format!("{{{room}{more}}}")).await;
     let went = json::parse_msg(&went).unwrap().unwrap();
     assert!(went.flag("begun"), "{room}");

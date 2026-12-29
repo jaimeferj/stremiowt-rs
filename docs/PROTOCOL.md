@@ -163,7 +163,7 @@ unchanged.
 | `play`, `pause` | anyone (page) | `time, hash, v5?` | |
 | `seek` | anyone (page) | `time, paused, hash, v5?` | |
 | `need-sync` | guest; anyone (page) | | a guest joins or its Stremio is back; or the page asks. A host posts its own page's too, and nobody answers |
-| `buffer` | guest (page) | `on: true, progress, hash, v5?` or `on: false, time?, hash, v5?` | loading starts, moves on, ends |
+| `buffer` | guest (page) | `on: true, progress, hash, v5?` or `on: false, time?, hash, v5?` | loading starts, moves on, ends (`time` after a reserve) |
 | `sync` | host | page state (`hash, v5?, paused, time, length`), then `force` | every 5 s (`force: false`); answering `need-sync` (`true`) |
 | `wait` | host | `names, progress: {name: 0–100}` | the people waited for, or their progress, changed |
 | `go` | host | `paused, time?, hash?, exact?` | nobody is waited for any more |
@@ -203,6 +203,9 @@ Times are milliseconds. `hash` is Stremio's address (`#/player/…`); `v5` is th
 - When the last one is ready, `go` is posted. `paused` is how the host's page was when the wait began. `time` and
   `hash` come from the host's page, but if the last person waited for sent a `time` with `buffer off`, that is used,
   with `exact: true`.
+- After a stall Stremio Web, and in our program also mpv in Stremio 5, can [load a reserve](adr/reserve-after-a-stall.md)
+  while waited for. This uses the same `progress` and `time` as the original. The host can stop waiting for a person
+  or wait again in the panel. No timeout makes that choice.
 - The 5 s `sync` can read the host's page while a `go` is on its way there. It then says `paused: true`, and guests stop
   until the next one.
 - It can also cross a guest's `pause`, `play` or `seek`. That guest then does as it says, against everyone else, until

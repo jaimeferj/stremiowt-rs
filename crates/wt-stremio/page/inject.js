@@ -40,7 +40,9 @@
   let lastLockToast = 0;
   const BUFFER_REPORT_MS = 800;
   let bufSince = 0, bufReported = false, bufReportedAt = 0, bufStall = false;
+  let bufJump = false; // stremiowt-rs: it loads because of a jump
   let waiting = false;
+  let waitText = '', waitSince = 0, waitTimer = null; // stremiowt-rs: see `showWaitBanner`
   let held = false; // stremiowt-rs: the film stands still because we paused it for someone, see `W.quiet`
   let gone = false; // stremiowt-rs: the program is gone, see `W.quiet`
   let acted = -Infinity; // stremiowt-rs: when the person last did something that the others were told, by `steady`
@@ -50,6 +52,7 @@
   // on repartait avec une seconde d'avance et on recoupait aussitôt : tout le salon s'arrêtait toutes les 2 secondes.
   const FILL_MARGINS = [3000, 8000, 15000, 30000];
   const STALL_MEMORY_MS = 5 * 60000;
+  const WAIT_HINT_MS = 30000; // stremiowt-rs
   let stalls = [];        // moments des coupures récentes
   let waitedFor = false;  // l'hôte attend notre chargement
   let fill = null;        // réserve en cours : { margin, since, best, grewAt, sent, sentAt }
@@ -222,11 +225,21 @@
   const mpv = (() => {
     let props = {}, ready = false, post = null;
     const send = (ev, args) => { if (post) post(JSON.stringify({ id: 0, type: 6, args: [ev, args] })); };
+    // stremiowt-rs: how far the film is loaded. After a jump mpv's last word on it is still about the old place. The next one is about
+    // the new one, and comes within 0.25 s, even before the jump is over. None comes if nothing more is being loaded: then the old one holds.
+    let loadedTo = null, ofOldPlace = false, movedAt = -Infinity;
+    const OLD_PLACE_MS = 500;
+    const jumped = () => { ofOldPlace = true; movedAt = now(); };
+    const onLoaded = (name, data) => {
+      if (name === 'seeking') { if (data) jumped(); else if (movedAt !== -Infinity) movedAt = now(); }
+      if (name === 'demuxer-cache-time' && typeof data === 'number') { loadedTo = data; ofOldPlace = false; }
+    };
     const onIn = data => {
       let m = data; try { if (typeof m === 'string') m = JSON.parse(m); } catch (e) { return; }
       const a = m && m.args; if (!Array.isArray(a)) return;
       if (a[0] === 'mpv-prop-change' && a[1]) {
         props[a[1].name] = a[1].data;
+        onLoaded(a[1].name, a[1].data);
         // stremiowt-rs
         if (['time-pos', 'pause', 'seeking', 'paused-for-cache'].includes(a[1].name)) moved = steady();
         check();
@@ -269,15 +282,22 @@
       get time() { return (props['time-pos'] || 0) * 1000; },
       // stremiowt-rs: `time` is the last picture's, and the film goes on until the next.
       get now() { return dev.time + (dev.state === 3 ? (props.speed || speed) * Math.min(steady() - moved, PICTURE_MS) : 0); },
-      set time(ms) { ownSpeed(); if (ms < dev.time) noteBack(ms); moved = steady(); props['time-pos'] = ms / 1000; send('mpv-set-prop', ['time-pos', ms / 1000]); },
+      set time(ms) { ownSpeed(); if (ms < dev.time) noteBack(ms); jumped(); moved = steady(); props['time-pos'] = ms / 1000; send('mpv-set-prop', ['time-pos', ms / 1000]); },
       get paused() { return !!props.pause; },
       set paused(v) { ownSpeed(); moved = steady(); props.pause = !!v; send('mpv-set-prop', ['pause', !!v]); },
       get length() { return (props.duration || 0) * 1000; },
       get state() { return !isLoaded() ? 1 : props['paused-for-cache'] || props.seeking ? 2 : props.pause ? 4 : 3; },
+      // A short jump can finish between two looks at the player.
+      get jumping() { return !!props.seeking || now() - movedAt < 250; },
+      // Milliseconds, like the browser's player below. Without a number yet, `updateFill` goes by time.
+      get ahead() {
+        if (loadedTo === null) return null;
+        return props.seeking || (ofOldPlace && now() - movedAt < OLD_PLACE_MS) ? 0 : Math.max(0, loadedTo * 1000 - dev.time);
+      },
     };
     return {
       device: () => dev,
-      reset: () => { ownSpeed(); host = null; props = {}; ready = false; },
+      reset: () => { ownSpeed(); host = null; props = {}; ready = false; loadedTo = null; ofOldPlace = false; movedAt = -Infinity; },
       // stremiowt-rs: what follows is ours, up to `install`.
       check,
       quiet: ownSpeed,
@@ -625,6 +645,15 @@
     if (resume) device().paused = false;
   };
 
+  // stremiowt-rs: how long the room waits for somebody is up to people. So the host is told, after a while, where to end it.
+  function showWaitBanner() {
+    const left = waitSince + WAIT_HINT_MS - now();
+    clearTimeout(waitTimer);
+    if (left > 0) waitTimer = setTimeout(() => { if (waiting) showWaitBanner(); }, left);
+    const hint = left <= 0 && panelState && panelState.host;
+    showBanner(waitText + (hint ? ' ' + T("Tu peux arrêter d'attendre dans le panneau Watch Together.") : ''));
+  }
+
   const heard = new Set(); // stremiowt-rs: what must not be missed is said until we answer, so maybe twice
   W.onNode = msg => {
     // In any other it would be from somebody in the room, who may also send a type that only looks like one of these.
@@ -657,14 +686,17 @@
         showWaitedBanner();
         return;
       }
+      if (!waiting) waitSince = now();
       waiting = true;
       waitedFor = false;
       fill = null;
-      showBanner(T('En attente de {0} (chargement)…', (msg.names || []).map(pct).join(', ')));
+      waitText = T('En attente de {0} (chargement)…', (msg.names || []).map(pct).join(', '));
+      showWaitBanner();
       silentPause();
       return;
     }
     if (msg.type === 'go') {
+      clearTimeout(waitTimer);
       waiting = false;
       waitedFor = false;
       fill = null;
@@ -774,14 +806,16 @@
   function reportBuffering() {
     if (fill) return updateFill();
     if (isBuffering()) {
-      if (!bufSince) bufSince = now();
+      if (!bufSince) { bufSince = now(); const d = device(); bufJump = !!(d && d.jumping); }
       if (!bufReported && now() - bufSince >= BUFFER_REPORT_MS) {
         bufReported = true;
         bufReportedAt = now();
         // Coupure en pleine lecture (pas l'ouverture d'un épisode) : elle compte pour la taille de la réserve.
         bufStall = !loading && !noVideoSince;
-        if (bufStall) { stalls = stalls.filter(t => now() - t < STALL_MEMORY_MS); stalls.push(now()); }
-        debug('chargement en cours, signalé aux autres' + (bufStall ? ' (coupure ' + stalls.length + ' en 5 min)' : ''));
+        // stremiowt-rs: a jump to where nothing is loaded says nothing about the line, so it does not make the next reserves longer.
+        const cut = bufStall && !bufJump;
+        if (cut) { stalls = stalls.filter(t => now() - t < STALL_MEMORY_MS); stalls.push(now()); }
+        debug('chargement en cours, signalé aux autres' + (cut ? ' (coupure ' + stalls.length + ' en 5 min)' : ''));
         toNode(Object.assign({ type: 'buffer', on: true, progress: 0 }, ids()));
       }
       return;
@@ -789,8 +823,9 @@
     bufSince = 0;
     if (!bufReported) return;
     // Taille du salon inconnue (statut pas encore reçu après un rechargement) : on fait comme si on n'était pas seul.
-    // Stremio Web seulement : Chrome repart avec presque rien d'avance ; mpv (applis Windows) attend déjà un peu de cache.
-    if (WEB && bufStall && roomSize !== 1 && inPlayer()) {
+    // Chrome repart avec presque rien d'avance. stremiowt-rs: mpv with one second, so that player makes a reserve too
+    // (docs/adr/reserve-after-a-stall.md).
+    if (V5 && bufStall && roomSize !== 1 && inPlayer()) {
       if (waitedFor) return startFill();
       // L'ordre d'attente de l'hôte peut arriver juste après la reprise : on lui laisse un instant.
       if (now() - bufReportedAt < 2000) return;
@@ -803,7 +838,7 @@
     if (bufReported || fill) return;
     bufReported = true;
     bufReportedAt = now();
-    bufStall = true;
+    bufStall = true; bufJump = false;
     stalls = stalls.filter(t => now() - t < STALL_MEMORY_MS); stalls.push(now());
     debug('en retard de ' + (behind / 1000).toFixed(1) + ' s sur l\'hôte, suite pas encore chargée : les autres nous attendent (coupure ' + stalls.length + ' en 5 min)');
     toNode(Object.assign({ type: 'buffer', on: true, progress: 0 }, ids()));
@@ -816,7 +851,7 @@
   }
 
   function startFill() {
-    const margin = FILL_MARGINS[Math.min(stalls.length, FILL_MARGINS.length) - 1];
+    const margin = bufJump ? FILL_MARGINS[0] : FILL_MARGINS[Math.min(stalls.length, FILL_MARGINS.length) - 1];
     fill = { margin, since: now(), best: -1, grewAt: now(), sent: 0, sentAt: 0 };
     silentPause();
     debug('réserve de ' + margin / 1000 + ' s avant de repartir');
@@ -831,7 +866,12 @@
     const ahead = typeof d.ahead === 'number' ? d.ahead : null;
     const need = Math.min(fill.margin, Math.max(0, d.length - d.time - 1000));
     let progress;
-    if (ahead === null) progress = (now() - fill.since) / Math.max(1, fill.margin); // pas de mesure : on attend le temps de la réserve
+    // stremiowt-rs: a jump during a reserve leaves the old place's growth timer behind. Neither timeout means mpv can play yet.
+    if (!WEB && (d.jumping || d.state === 2)) {
+      fill.since = fill.grewAt = now();
+      fill.best = -1;
+      progress = 0;
+    } else if (ahead === null) progress = (now() - fill.since) / Math.max(1, fill.margin); // pas de mesure : on attend le temps de la réserve
     else {
       if (ahead > fill.best + 300) { fill.best = ahead; fill.grewAt = now(); }
       progress = need <= 0 ? 1 : ahead / need;

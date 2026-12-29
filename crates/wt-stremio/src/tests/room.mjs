@@ -1,14 +1,17 @@
-// A room of several of Stremio's pages, each with the real page script and a player that loads and jumps as slowly as it is told to. The
+// A room of several of Stremio's pages, each with the real page script and a player whose film comes in as fast as its line lets it. The
 // host's part of a session is played here, as in `waiting.rs`. All goes by one clock that nobody waits for, so a minute takes no time and
-// the same room always ends the same. Every line on stdin is a room, how its first film went goes to stdout.
+// the same room always ends the same. Every line on stdin is a room, how it went goes to stdout.
 //   node room.mjs <inject.js>
 import fs from 'node:fs';
 import readline from 'node:readline';
 import vm from 'node:vm';
 
-const SCRIPT = new vm.Script(fs.readFileSync(process.argv[2], 'utf8').replaceAll('__WT_I18N__', '{}').replaceAll('__WT_VERSION__', ''));
+const source = fs.readFileSync(process.argv[2], 'utf8').replaceAll('__WT_I18N__', '{}').replaceAll('__WT_VERSION__', '');
+const SCRIPT = new vm.Script(source);
+// Keep everything but the reserve equal between runs.
+const ONE_SECOND = new vm.Script(source.replace(/const FILL_MARGINS = \[.*?\];/, 'const FILL_MARGINS = [1000];'));
 const FILM = '#/player/source/addon/addon/series/tt0000009/tt0000009%3A1%3A1';
-const DAY = 1e12, OPENS_MS = 70, PICTURE_MS = 40, WAY_MS = 20, REGULAR_MS = 5000, CLOSE = 100;
+const DAY = 1e12, OPENS_MS = 70, WAY_MS = 40, REGULAR_MS = 5000;
 
 class Clock {
   ms = 0;
@@ -27,38 +30,51 @@ class Clock {
   }
 }
 
-// mpv, as far as the page can tell. It says where the film is with every picture.
+// mpv, as far as the page can tell, with the times measured with mpv 0.41 (docs/adr/reserve-after-a-stall.md). `line` is how many
+// seconds of film come in per second. `cuts` are the times at which nothing comes, as [from, to].
+const STEP_MS = 10, PICTURE_MS = 40, SAYS_LOADED_MS = 250, STANDS_AT = 400, GOES_ON_AT = 1460, LENGTH = 7200e3, MEMORY = 150e3;
 class Player {
-  speed = 1; paused = false; loaded = false; jumps = 0;
-  #busy = false; #at = 0; #since = 0; #heard = new Set();
-  constructor(clock, { loads, jump }) { Object.assign(this, { clock, loads, jump }); }
-  get plays() { return this.loaded && !this.paused && !this.#busy; }
-  get time() { return this.#at + (this.plays ? (this.clock.ms - this.#since) * this.speed : 0); }
-  #change(what) { this.#at = this.time; this.#since = this.clock.ms; what(); }
-  #says(...args) { this.#heard.forEach(l => l({ data: JSON.stringify({ id: 1, type: 1, args }) })); }
-  #tells(name, data) { this.#says('mpv-prop-change', { name, data }); }
+  skipped = 0; replayed = 0;
+  at = 0; paused = false; loaded = false; jumping = false; short = false; stalls = [];
+  #from = 0; #to = 0; #heard = new Set();
+  constructor(clock, { line = 20, cuts = [], opens = 100 }) { Object.assign(this, { clock, line, cuts, opens }); }
+  get plays() { return this.loaded && !this.paused && !this.short && !this.jumping; }
+  get ahead() { return this.#to - this.at; }
+  tells(name, data) { this.#heard.forEach(l => l({ data: JSON.stringify({ id: 1, type: 1, args: ['mpv-prop-change', { name, data }] }) })); }
+  #step() {
+    const { ms } = this.clock, comes = !this.cuts.some(([from, to]) => ms >= from && ms < to);
+    if (comes) this.#to = Math.max(this.#to, Math.min(this.#to + this.line * STEP_MS, LENGTH, this.at + MEMORY));
+    if (this.jumping && this.ahead >= 100) this.tells('seeking', (this.jumping = false));
+    if (this.plays) this.at += STEP_MS;
+    if (this.plays && this.ahead <= STANDS_AT && this.#to < LENGTH) { this.stalls.push(ms); this.tells('paused-for-cache', (this.short = true)); }
+    if (this.short && this.ahead >= GOES_ON_AT) this.tells('paused-for-cache', (this.short = false));
+    if (this.plays && ms % PICTURE_MS === 0) this.tells('time-pos', this.at / 1000);
+    // Not when the page looks, which it does at every full quarter of a second.
+    if (comes && ms % SAYS_LOADED_MS === 130) this.tells('demuxer-cache-time', this.#to / 1000);
+  }
   #set = {
-    speed: v => this.#change(() => (this.speed = v)),
-    pause: v => this.#change(() => (this.paused = v)),
-    // The film stands until it has the picture of the new place.
+    pause: v => { this.paused = v; this.tells('pause', v); },
     'time-pos': v => {
-      this.jumps++;
-      this.#change(() => (this.#busy = true));
-      this.#at = v * 1000;
-      this.#tells('seeking', true);
-      this.clock.in(this.jump, () => { this.#change(() => (this.#busy = false)); this.#tells('seeking', false); });
+      this.skipped += Math.max(0, v * 1000 - this.at);
+      this.replayed += Math.max(0, this.at - v * 1000);
+      this.at = v * 1000;
+      this.tells('time-pos', v);
+      this.tells('seeking', (this.jumping = true));
+      if (this.at < this.#from || this.at > this.#to) this.#from = this.#to = this.at;
+      if (this.short) this.tells('paused-for-cache', (this.short = false));
     },
   };
   webview = {
     addEventListener: (_, listener) => this.#heard.add(listener), removeEventListener: (_, listener) => this.#heard.delete(listener),
     postMessage: text => {
       const [what, [name, value]] = JSON.parse(text).args;
-      if (name === 'loadfile') this.clock.in(this.loads, () => {
-        this.#change(() => (this.loaded = true));
-        for (const p of [['pause', false], ['duration', 7200], ['time-pos', 0]]) this.#tells(...p);
-        this.clock.in(PICTURE_MS, () => this.plays && this.#tells('time-pos', this.time / 1000), PICTURE_MS);
+      if (name === 'loadfile') this.clock.in(this.opens, () => {
+        this.loaded = true;
+        for (const p of [['pause', false], ['duration', LENGTH / 1000], ['time-pos', 0]]) this.tells(...p);
+        this.#to = GOES_ON_AT;
+        this.clock.in(STEP_MS - (this.clock.ms % STEP_MS), () => this.#step(), STEP_MS);
       });
-      else if (what === 'mpv-set-prop') { this.#set[name](value); this.clock.in(1, () => this.#tells(name, value)); }
+      else if (what === 'mpv-set-prop') this.clock.in(1, () => this.#set[name]?.(value));
     },
   };
 }
@@ -67,10 +83,11 @@ class Player {
 const anything = () => new Proxy(function () {}, { get: (_, key) => (key === Symbol.toPrimitive ? () => '' : key === 'children' ? [] : anything()), set: () => true, apply: anything });
 
 class Page {
-  constructor(clock, options, hears) {
-    this.player = new Player(clock, options);
+  constructor(clock, player, hears, script = SCRIPT) {
+    this.player = new Player(clock, player);
     const shown = [], later = every => (run, ms = 0) => clock.in(ms, run, every ? Math.max(ms, 1) : 0);
     let hash = '#/';
+    const { does } = this;
     const location = {
       host: '127.0.0.1:11470', hostname: '127.0.0.1', pathname: '/proxy/d=https%3A%2F%2Fweb.stremio.com/', origin: 'http://127.0.0.1:11470', href: '',
       get hash() { return hash; },
@@ -78,7 +95,7 @@ class Page {
       set hash(to) {
         hash = to;
         clock.in(0, () => shown.forEach(listener => listener({})));
-        clock.in(OPENS_MS, () => webview.postMessage(JSON.stringify({ id: 0, type: 6, args: ['mpv-command', ['loadfile', 'http://127.0.0.1:11470/film/0']] })));
+        clock.in(OPENS_MS, () => does('mpv-command', 'loadfile', 'http://127.0.0.1:11470/film/0'));
       },
     };
     const { webview } = this.player;
@@ -92,68 +109,143 @@ class Page {
       __wtSend: text => hears(JSON.parse(text)),
     });
     this.context.window = this.context.top = this.context;
-    SCRIPT.runInContext(this.context);
+    script.runInContext(this.context);
   }
+  // Stremio's own page tells the player, by a click of the person or by itself.
+  does = (what, ...args) => this.player.webview.postMessage(JSON.stringify({ id: 0, type: 6, args: [what, args] }));
   opens(film) { this.context.location.hash = film; }
   get state() { return this.context.__wt.state(); }
   hears(msg) { this.context.__wt.onNode(JSON.parse(JSON.stringify(msg))); }
 }
 
-// `loads`: how long each player needs for the film, the host's first. `starts`: when each page began, and with it when it looks, which it
-// does every 250 ms. `opener` is who opens the film. `jump`: how long a film stands after a jump. `timed`: whether the guests know when
-// something was said. The answer: how `far` a guest was from the host when the film had begun for everybody, after how many seconds all were
-// `close` to stay, how far `apart` the two furthest were at the end, and how often a film has jumped since it had begun.
-function firstFilm({ loads, starts = loads.map((_, i) => i * 90), opener = 0, jump = 100, timed = true, minutes = 2 }) {
-  const clock = new Clock(), opening = new Set(), buffering = new Set();
-  let waits = null, shown = '', begins = null;
-  const pages = [];
-  const names = loads.map((_, i) => 'P' + i), others = who => loads.map((_, i) => i).filter(i => i !== who);
-  loads.forEach((ms, i) => clock.in(starts[i], () => (pages[i] = new Page(clock, { loads: ms, jump }, msg => said(i, msg)))));
-  clock.runs(1000);
-  const tell = (to, msg) => { const at = clock.ms, known = timed && !!to; clock.in(to ? WAY_MS : 0, () => pages[to].hears({ ...msg, timed: known, receivedAt: DAY + (known ? at : clock.ms) })); };
-  const post = msg => others(0).forEach(i => tell(i, msg));
-  function said(who, msg) {
+// The first is the host. `skipped` are those the host does not wait for.
+class Room {
+  clock = new Clock();
+  heard = []; stops = [];
+  #opening = new Set(); #buffering = new Map(); #skipped; #waits = null; #shown = ''; #from = null;
+  constructor(players, skipped = [], script) {
+    this.#skipped = new Set(skipped);
+    this.pages = players.map((player, i) => new Page(this.clock, player, msg => this.#said(i, msg), script));
+    this.clock.in(REGULAR_MS, () => this.#sync(false), REGULAR_MS);
+  }
+  get stands() { return !!this.#waits; }
+  #others = who => this.pages.map((_, i) => i).filter(i => i !== who);
+  #tell(to, msg, delay = to ? WAY_MS : 0) { this.clock.in(delay, () => this.pages[to].hears({ ...msg, receivedAt: DAY + this.clock.ms })); }
+  #said(who, msg) {
     if (!['open', 'buffer', 'need-sync', 'play', 'pause', 'seek'].includes(msg.type)) return;
-    if (['open', 'play', 'pause', 'seek'].includes(msg.type)) others(who).forEach(i => tell(i, { ...msg, from: names[who] }));
-    clock.in(who ? WAY_MS : 0, () => {
-      if (msg.type === 'open') others(who).forEach(i => opening.add(i));
-      if (msg.type === 'buffer') { if (msg.on) buffering.add(who); else { buffering.delete(who); opening.delete(who); } }
-      if (msg.type === 'need-sync') { opening.delete(who); sync(true); }
-      look();
+    this.heard.push({ who, ...msg });
+    if (['open', 'play', 'pause', 'seek'].includes(msg.type)) this.#others(who).forEach(i => this.#tell(i, { ...msg, from: 'P' + who }, WAY_MS));
+    this.clock.in(who ? WAY_MS : 0, () => {
+      if (msg.type === 'open') this.#others(who).forEach(i => this.#opening.add(i));
+      if (msg.type === 'buffer' && msg.on) this.#buffering.set(who, msg.progress);
+      if (msg.type === 'buffer' && !msg.on) {
+        this.#opening.delete(who);
+        if (this.#buffering.delete(who) && this.#waits && !this.#skipped.has(who) && typeof msg.time === 'number') this.#from = msg.time;
+      }
+      if (msg.type === 'need-sync') { this.#opening.delete(who); this.#sync(true); }
+      this.#look();
     });
   }
-  const sync = force => { const state = pages[0].state; if (state) post({ ...state, type: 'sync', force, from: names[0] }); };
-  function look() {
-    const late = [...new Set([...opening, ...buffering])].sort(), state = pages[0].state;
+  #sync(force) { const { state } = this.pages[0]; if (state) this.#others(0).forEach(i => this.#tell(i, { ...state, type: 'sync', force, from: 'P0' })); }
+  #look() {
+    const late = [...new Set([...this.#opening, ...this.#buffering.keys()])].filter(i => !this.#skipped.has(i)).sort(), { state } = this.pages[0];
     if (late.length) {
-      waits ??= { paused: !!state?.paused };
-      // Also when only somebody's progress is new. That pauses a host whose own film is there by then.
-      const news = JSON.stringify([late, [...buffering].sort()]);
-      if (shown === news) return;
-      shown = news;
-      const called = (l, i) => (l === i ? 'toi' : names[l]);
-      pages.forEach((_, i) => tell(i, { type: 'wait', names: late.map(l => called(l, i)), mine: late.includes(i), progress: Object.fromEntries([...buffering].map(l => [called(l, i), 0])) }));
-    } else if (waits) {
-      const go = { type: 'go', paused: waits.paused, time: state?.time ?? null, hash: state?.hash ?? null };
-      waits = null;
-      shown = '';
-      pages.forEach((_, i) => tell(i, go));
+      if (!this.#waits) { this.#waits = { paused: !!state?.paused }; this.stops.push({ from: this.clock.ms }); }
+      const news = JSON.stringify(late.map(i => [i, this.#buffering.get(i)]));
+      if (this.#shown === news) return;
+      this.#shown = news;
+      this.pages.forEach((_, i) => {
+        const called = l => (l === i ? 'toi' : 'P' + l);
+        this.#tell(i, { type: 'wait', names: late.map(called), mine: late.includes(i), progress: Object.fromEntries(late.map(l => [called(l), this.#buffering.get(l) ?? 0])) });
+      });
+    } else if (this.#waits) {
+      const at = this.#from === null ? { time: state?.time ?? null } : { time: this.#from, exact: true };
+      this.pages.forEach((_, i) => this.#tell(i, { type: 'go', paused: this.#waits.paused, ...at, hash: state?.hash ?? null }));
+      this.stops.at(-1).to = this.clock.ms;
+      this.#waits = this.#from = null;
+      this.#shown = '';
     }
   }
-  clock.in(0, () => pages[opener].opens(FILM));
-  clock.in(REGULAR_MS, () => sync(false), REGULAR_MS);
-
-  const jumped = () => pages.reduce((sum, p) => sum + p.player.jumps, 0);
-  let far = 0, close = 0, apart = 0, before = 0;
-  for (const end = clock.ms + minutes * 60000; clock.ms < end; ) {
-    clock.runs(10);
-    if (waits || !pages.every(p => p.player.plays)) continue;
-    const at = pages.map(p => p.player.time), widest = Math.max(...at.map(ms => Math.abs(ms - at[0])));
-    if (begins === null) [begins, far, before] = [clock.ms, Math.round(widest), jumped()];
-    if (widest > CLOSE) close = Math.ceil((clock.ms - begins) / 1000);
-    apart = Math.round(Math.max(...at) - Math.min(...at));
+  // The film of the first is open everywhere and plays.
+  opens() {
+    this.pages[0].opens(FILM);
+    for (let ms = 0; ms < 3000 || this.stands || !this.pages.every(p => p.player.plays); ms += 10) {
+      if (ms > 60000) throw new Error('the film does not play');
+      this.clock.runs(10);
+    }
+    Object.assign(this, { heard: [], stops: [] });
   }
-  return { begun: begins !== null, far, close, apart, jumps: jumped() - before };
 }
 
-for await (const line of readline.createInterface({ input: process.stdin })) console.log(JSON.stringify(firstFilm(JSON.parse(line))));
+// A film that plays for so many minutes, and somebody whose line does not carry it, or not all the time. `does`: what the person at that
+// page does, as [ms, what, …]. The answer: how often each player ran `dry`; how often the room stood for somebody (`stops`), and for how
+// long at most; how much film that person had each time it went on (`reserves`); how far `apart` the films were a second later, at most;
+// what the pages `said`, how far they `advanced` and how much they `skipped` or `replayed` by seeking. All in ms.
+function reserve({ players, skipped, oneSecond, minutes = 5, who = 1, does = [] }) {
+  const room = new Room(players, skipped, oneSecond ? ONE_SECOND : SCRIPT), { clock, pages } = room;
+  room.opens();
+  const start = pages.map(({ player: p }) => {
+    p.skipped = p.replayed = 0;
+    return p.at;
+  });
+  const { player } = pages[who], dry = pages.map(p => p.player.stalls.length), reserves = [];
+  for (const [ms, ...args] of does) clock.in(ms, () => pages[who].does(...args));
+  let apart = 0, stood = false, check = Infinity;
+  for (const end = clock.ms + minutes * 60000; clock.ms < end; ) {
+    clock.runs(10);
+    if (stood && !room.stands) { reserves.push(player.ahead); check = clock.ms + 1000; }
+    if (room.stands) check = Infinity;
+    stood = room.stands;
+    if (clock.ms < check) continue;
+    check = Infinity;
+    const at = pages.map(p => p.player.at);
+    apart = Math.max(apart, Math.max(...at) - Math.min(...at));
+  }
+  const word = m => `${m.who} ${m.type}` + (m.type === 'buffer' ? (m.on ? ` ${m.progress} %` : ' off') : '') + ('time' in m ? ` at ${Math.round(m.time)}` : '');
+  return {
+    advanced: pages.map((p, i) => p.player.at - start[i]), skipped: pages.map(p => p.player.skipped), replayed: pages.map(p => p.player.replayed),
+    dry: pages.map((p, i) => p.player.stalls.length - dry[i]), stops: room.stops.length, longest: Math.max(0, ...room.stops.map(s => (s.to ?? clock.ms) - s.from)),
+    stood: room.stops.reduce((sum, s) => sum + (s.to ?? clock.ms) - s.from, 0), reserves, apart, said: room.heard.map(word),
+  };
+}
+
+// A stalled film jumps back before it goes on. mpv has not said how much of the new place is loaded yet.
+function afterJump({ fresh, again }) {
+  const clock = new Clock(), sent = [];
+  const page = new Page(clock, { cuts: [[3000, 35000]] }, m => { if (m.type === 'buffer' && !m.on) sent.push(clock.ms); });
+  page.opens(FILM);
+  clock.runs(3000);
+  sent.length = 0;
+  const player = page.player;
+  player.paused = true; // Stop the model stepping: these notifications are under the test’s control.
+  player.tells('paused-for-cache', true);
+  clock.runs(1500);
+  page.hears({ type: 'wait', mine: true, names: ['toi'] });
+  player.tells('time-pos', 1);
+  player.tells('seeking', true);
+  player.tells('paused-for-cache', false);
+  clock.runs(500);
+  player.tells('seeking', false);
+  clock.runs(300);
+  if (fresh) player.tells('demuxer-cache-time', 2.5);
+  clock.runs(700);
+  if (again) {
+    player.tells('seeking', true);
+    player.tells('time-pos', 0.5);
+    clock.runs(21000);
+    player.tells('paused-for-cache', true);
+    player.tells('seeking', false);
+    player.tells('demuxer-cache-time', 2);
+    clock.runs(1000);
+    player.tells('paused-for-cache', false);
+    clock.runs(1000);
+  }
+  player.tells('demuxer-cache-time', 4);
+  clock.runs(300);
+  return { sent };
+}
+
+for await (const line of readline.createInterface({ input: process.stdin })) {
+  const test = JSON.parse(line);
+  console.log(JSON.stringify(test.jump ? afterJump(test) : reserve(test)));
+}

@@ -37,6 +37,7 @@ None at the moment.
 | [Start together on the relay’s clock and meet at the person behind](stay-close.md) | user and agent | partly: speed and pause tried with simulated players; not yet the common start |
 | [With no acknowledgements, protect a guest’s action for 1.5 seconds](own-action-counts.md) | agent | yes, tried with simulated players only; not yet with the real Stremio app |
 | [One person's subtitle can be used for everyone, from each one's own list if it is there](share-the-subtitle.md) | user and agent | yes, on Linux; seen between two real Stremio apps in a sandbox, and in rooms with the original |
+| [After a stall, mpv too loads a reserve while the others wait](reserve-after-a-stall.md) | agent | yes, with a model of mpv |
 
 ### How people connect
 

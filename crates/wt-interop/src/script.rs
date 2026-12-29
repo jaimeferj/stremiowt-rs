@@ -78,7 +78,7 @@ struct Device {
     paused: bool,
     /// Out of data in the middle of the video.
     stalled: bool,
-    /// Loaded beyond the current position; only Stremio Web can tell.
+    /// Loaded beyond the current position in Stremio Web and Stremio 5.
     ahead: f64,
     /// How much faster than normal the film plays.
     faster: f64,
@@ -134,7 +134,7 @@ impl Order {
     }
 }
 
-/// Stremio Web making a reserve of video while the others wait.
+/// A reserve of video while the others wait.
 #[derive(Clone, Debug)]
 struct Fill {
     margin: f64,
@@ -170,7 +170,7 @@ pub struct Script {
     pub local_files: bool,
     /// Our own script, and not the original's: it closes small gaps too (`docs/adr/stay-close.md`), and what the person did
     /// here is not undone by what the host said before (`docs/adr/own-action-counts.md`).
-    pub ours: bool,
+    ours: bool,
     /// What Stremio remembers as watched: the JSON the original's history script would return.
     pub history: String,
     /// Expressions the page did not understand. A test should end with none.
@@ -302,6 +302,7 @@ impl Script {
 
     /// The script in the page, as if whoever links to it had put it there from the start.
     pub fn install_plain(&mut self, version: &str) {
+        self.ours = true;
         self.version = Some(version.to_owned());
     }
 
@@ -315,6 +316,7 @@ impl Script {
             .and_then(|(_, rest)| rest.split_once('\''));
         if let Some((version, _)) = version {
             self.version = Some(version.to_owned());
+            self.ours = source.contains("stremiowt-rs:");
             self.needs_reload = late && self.shell == Shell::Five;
         }
     }
@@ -1029,7 +1031,8 @@ impl Script {
         if !self.buf_reported {
             return;
         }
-        if self.shell == Shell::Web && self.buf_stall && self.room_size != 1 && self.in_player() {
+        let fills = self.shell == Shell::Web || (self.shell == Shell::Five && self.ours);
+        if fills && self.buf_stall && self.room_size != 1 && self.in_player() {
             if self.waited_for {
                 return self.start_fill();
             }

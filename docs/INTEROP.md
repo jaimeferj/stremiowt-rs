@@ -144,6 +144,10 @@ without it, a guest on a stream gets round neither the flood limit nor the host-
 or out of order when streams break. The rules themselves are one function for both ways (`flood` and `host_only` in
 `scenarios/relay.rs`). Where a scenario expects something else of two programs of ours (`Person::fast`), it says why.
 
+`mpv_makes_a_reserve` checks both ways a Stremio 5 guest can go on after a stall. Our page, like Stremio Web, sends
+progress and its position, also to an original host. The original's mpv page sends neither. The stand-in is told how much
+is loaded. For the real page script with a line slower than the film, see `wt-stremio`'s `reserve` tests.
+
 Things that look like a failure and are not:
 
 - Two chat messages of one person within 700 ms: the second is lost. The program's own ("Mon Stremio s'est fermé…", and on

@@ -9,6 +9,7 @@ mod host;
 mod link;
 mod own_action;
 mod page;
+mod reserve;
 mod start;
 mod streaming;
 mod subtitles;
