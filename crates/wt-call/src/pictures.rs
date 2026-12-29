@@ -2,64 +2,120 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use iroh::EndpointId;
 use iroh_live::media::VideoFrames;
-use tokio::sync::{Notify, watch};
+use tokio::sync::{oneshot, watch};
+use tokio::time::{Instant, sleep_until};
 
 use crate::layout::Layout;
-use crate::wire::{Is, Join, say};
+use crate::own::Request;
+use crate::wire::{Is, Join, Windows, say};
+
+/// If our picture is not seen for so long, or the sign that our camera is on, nobody can see that we film.
+const UNSEEN: Duration = Duration::from_secs(3);
+
+/// One of those who film.
+#[derive(Clone)]
+pub struct Film {
+    /// What the page knows it by. Ours is 0. The page remembers places by it, so it does not change.
+    pub slot: u64,
+    /// Counted: what was drawn of an old one says nothing about the new one.
+    pub turn: u64,
+    /// Our camera has none while it is closed because nobody could see its sign.
+    pub frames: Option<VideoFrames>,
+}
 
 #[derive(Clone, Default)]
 pub struct Seen {
-    pub title: String,
-    pub filming: String,
-    pub hide: String,
     pub me: Option<EndpointId>,
     pub names: BTreeMap<EndpointId, String>,
-    pub frames: BTreeMap<EndpointId, VideoFrames>,
+    films: BTreeMap<EndpointId, Film>,
+    turns: u64,
     pub preview: bool,
     wanted: bool,
     closed: BTreeSet<EndpointId>,
-    pub previewed: Option<Arc<Notify>>,
+    /// The pictures are in windows of our own, not on Stremio's page.
+    pub windows: Option<Windows>,
     pub is_over: bool,
 }
 
 impl Seen {
+    /// Someone else's.
     pub fn shown(&self, id: EndpointId) -> bool {
-        self.wanted
-            && self.frames.contains_key(&id)
-            && if Some(id) == self.me {
-                self.preview
-            } else {
-                !self.closed.contains(&id)
-            }
+        self.wanted && self.films.contains_key(&id) && !self.closed.contains(&id)
     }
 
-    pub fn filming(&self) -> bool {
-        self.me.is_some_and(|id| self.frames.contains_key(&id))
+    /// Our own.
+    pub fn own(&self) -> Option<&Film> {
+        self.films.get(&self.me?)
+    }
+
+    /// All that is to be shown, and whether that is only the sign that our camera is on.
+    pub fn visible(&self) -> BTreeMap<EndpointId, (Film, bool)> {
+        let films = self.films.iter().filter_map(|(&id, film)| {
+            let own = self.me == Some(id);
+            let is_sign = own && (!self.preview || film.frames.is_none());
+            (own || self.shown(id)).then(|| (id, (film.clone(), is_sign)))
+        });
+        films.collect()
+    }
+
+    fn has_something(&self) -> bool {
+        self.own().is_some() || self.films.keys().any(|&id| self.shown(id))
     }
 
     pub fn has_window(&self) -> bool {
-        // If only our hidden camera is on, we still need the sign.
-        self.wanted
-            && !self.is_over
-            && (self.filming() || self.frames.keys().any(|&id| self.shown(id)))
+        self.windows.is_some() && !self.is_over && self.wanted && self.has_something()
     }
 
     pub fn all_shown(&self) -> bool {
-        self.has_window() && !self.closed.iter().any(|id| self.frames.contains_key(id))
+        self.wanted
+            && self.has_something()
+            && !self.closed.iter().any(|id| self.films.contains_key(id))
     }
+
+    fn close(&mut self, id: EndpointId) {
+        if self.me != Some(id) && self.films.contains_key(&id) {
+            self.closed.insert(id);
+            self.wanted &= self.has_something();
+        }
+    }
+
+    fn put(&mut self, id: EndpointId, frames: Option<VideoFrames>) -> u64 {
+        let slot = match self.films.get(&id) {
+            Some(film) => film.slot,
+            None if self.me == Some(id) => 0,
+            None => (1..)
+                .find(|slot| self.films.values().all(|film| film.slot != *slot))
+                .expect("fewer people than numbers"),
+        };
+        self.turns += 1;
+        let turn = self.turns;
+        self.films.insert(id, Film { slot, turn, frames });
+        turn
+    }
+}
+
+/// What the page has not answered yet.
+#[derive(Default)]
+struct Asked {
+    last: u64,
+    waiting: BTreeMap<u64, oneshot::Sender<u32>>,
 }
 
 #[derive(Clone, Default)]
 pub struct Pictures {
     seen: watch::Sender<Seen>,
-    layout: Arc<Mutex<Layout>>,
     /// Both the panel and the windows can turn the camera off, including while it is opening.
-    pub camera: watch::Sender<Option<crate::own::Request>>,
+    pub camera: watch::Sender<Option<Request>>,
     /// Changes with each [`crate::wire::Do::Codec`].
     pub codec: watch::Sender<()>,
+    layout: Arc<Mutex<Layout>>,
+    asked: Arc<Mutex<Asked>>,
+    /// Which turn of our own camera was seen last, and when.
+    drawn: watch::Sender<Option<(u64, Instant)>>,
 }
 
 impl Pictures {
@@ -67,95 +123,102 @@ impl Pictures {
         self.seen.subscribe()
     }
 
+    fn asked(&self) -> MutexGuard<'_, Asked> {
+        self.asked.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     pub fn layout(&self) -> MutexGuard<'_, Layout> {
         self.layout.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     pub fn start(&self, join: &Join, me: EndpointId) {
-        let layout = Layout::load(join.places.clone());
-        let shown = !layout.hidden;
-        *self.layout() = layout;
+        if let Some(windows) = &join.windows {
+            *self.layout() = Layout::load(windows.places.clone());
+        }
         self.seen.send_modify(|seen| {
-            seen.title.clone_from(&join.title);
-            seen.filming.clone_from(&join.filming);
-            seen.hide.clone_from(&join.hide);
+            seen.windows.clone_from(&join.windows);
             seen.me = Some(me);
             seen.names.insert(me, join.name.clone());
-            seen.preview = shown;
+            seen.preview = join.preview;
         });
-        say(&Is::Preview { shown });
     }
 
     pub fn preview(&self, shown: bool) {
-        let mut layout = self.layout();
-        layout.hidden = !shown;
-        layout.save();
-        drop(layout);
         self.seen.send_modify(|seen| seen.preview = shown);
         say(&Is::Preview { shown });
     }
 
-    /// `None` is the sign.
-    pub fn close(&self, id: Option<EndpointId>) {
+    /// The person closed this one on the page, which shows nothing with this number until it hears that it is gone.
+    pub fn close(&self, slot: u64) {
+        self.seen.send_modify(|seen| {
+            let id = seen.films.iter().find(|(_, film)| film.slot == slot);
+            if let Some((&id, _)) = id {
+                seen.close(id);
+            }
+        });
+        // Also if it was gone already.
+        say(&Is::NoPicture { of: slot });
+    }
+
+    /// The person closed this window. `None` is the one that has only the sign.
+    pub fn close_window(&self, id: Option<EndpointId>) {
         let Some(id) = id else {
             return self.want(false);
         };
         let seen = self.seen.borrow();
-        let own = seen.me == Some(id);
-        if own || !seen.filming() || seen.previewed.is_some() {
+        if seen.me == Some(id) || seen.own().is_none_or(|own| !self.was_seen(own)) {
             self.camera.send_replace(None);
         }
         drop(seen);
-        if !own {
-            self.seen.send_modify(|seen| {
-                if seen.frames.contains_key(&id) {
-                    seen.closed.insert(id);
-                    if !seen.has_window() {
-                        seen.wanted = false;
-                    }
-                }
-            });
+        self.seen.send_modify(|seen| seen.close(id));
+    }
+
+    /// Those that were closed too.
+    pub fn want(&self, wanted: bool) {
+        if !wanted {
+            self.camera.send_replace(None);
         }
+        self.seen.send_modify(|seen| {
+            // With no camera on, the next one must not open by itself.
+            seen.wanted = wanted && !seen.films.is_empty();
+            seen.closed.clear();
+        });
+    }
+
+    /// The call has ended.
+    pub fn end(&self) {
+        self.seen.send_modify(|seen| seen.is_over = true);
     }
 
     pub fn has(&self, id: EndpointId) -> bool {
-        self.seen.borrow().frames.contains_key(&id)
+        self.seen.borrow().films.contains_key(&id)
     }
 
     pub fn all_shown(&self) -> bool {
         self.seen.borrow().all_shown()
     }
 
-    /// Each attempt needs its own acknowledgement: a late paint must not start a later camera.
-    pub async fn before_sending(&self, id: EndpointId, frames: VideoFrames) {
-        let previewed = Arc::new(Notify::new());
+    /// Our own camera, or without `frames` only the sign for it. Gives its turn.
+    pub fn film(&self, me: EndpointId, frames: Option<VideoFrames>) -> u64 {
+        let mut turn = 0;
         self.seen.send_modify(|seen| {
-            seen.frames.insert(id, frames);
-            seen.previewed = Some(previewed.clone());
+            turn = seen.put(me, frames);
             seen.wanted = true;
-            seen.closed.clear();
         });
-        previewed.notified().await;
-        self.seen.send_modify(|seen| seen.previewed = None);
+        turn
     }
 
     /// `None` when that camera is off.
     pub fn set(&self, id: EndpointId, frames: Option<VideoFrames>) {
-        self.seen.send_if_modified(|seen| match frames {
-            Some(frames) => {
-                seen.frames.insert(id, frames);
-                true
+        self.seen.send_if_modified(|seen| {
+            if frames.is_some() {
+                seen.put(id, frames);
+                return true;
             }
-            None => {
-                if seen.me == Some(id) {
-                    seen.previewed = None;
-                }
-                let removed = seen.frames.remove(&id).is_some();
-                if removed && !seen.has_window() {
-                    seen.wanted = false;
-                }
-                removed
-            }
+            let removed = seen.films.remove(&id).is_some();
+            // Someone else's comes back by itself, for example when their Stremio was minimized for a moment.
+            seen.wanted &= seen.me != Some(id) || seen.has_something();
+            removed
         });
     }
 
@@ -168,26 +231,73 @@ impl Pictures {
     }
 
     pub fn name(&self, id: EndpointId, name: String) {
+        // The next picture has it.
         self.seen.send_if_modified(|seen| {
-            let old = seen.names.insert(id, name);
-            old.as_ref() != seen.names.get(&id)
+            seen.names.insert(id, name);
+            false
         });
     }
 
-    pub fn want(&self, wanted: bool) {
-        if !wanted {
-            self.camera.send_replace(None);
+    pub fn name_of(&self, id: EndpointId) -> String {
+        self.seen
+            .borrow()
+            .names
+            .get(&id)
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    /// Has the page draw it, or without a `jpeg` the sign that our camera is on. Gives how many pixels wide it is shown,
+    /// or 0 if it cannot be seen.
+    pub async fn draw(&self, of: u64, name: String, jpeg: Option<String>) -> u32 {
+        let (answer, answered) = oneshot::channel();
+        let id = {
+            let mut asked = self.asked();
+            asked.last += 1;
+            let id = asked.last;
+            asked.waiting.insert(id, answer);
+            id
+        };
+        say(&Is::Picture { id, of, name, jpeg });
+        answered.await.unwrap_or(0)
+    }
+
+    pub fn answer(&self, id: u64, width: u32) {
+        if let Some(waiting) = self.asked().waiting.remove(&id) {
+            let _ = waiting.send(width);
         }
-        self.seen.send_modify(|seen| {
-            // With no camera on, the next one must not open by itself.
-            seen.wanted = wanted && !seen.frames.is_empty();
-            seen.closed.clear();
-        });
     }
 
-    /// The call has ended.
-    pub fn end(&self) {
-        self.seen.send_modify(|seen| seen.is_over = true);
+    /// The person can see it. Only our own matters.
+    pub fn is_drawn(&self, film: &Film) {
+        if film.slot == 0 {
+            self.drawn.send_replace(Some((film.turn, Instant::now())));
+        }
+    }
+
+    pub fn was_seen(&self, film: &Film) -> bool {
+        (self.drawn.borrow()).is_some_and(|(turn, _)| turn == film.turn)
+    }
+
+    /// Waits until the person can see our own.
+    pub async fn seen(&self, turn: u64) {
+        let mut drawn = self.drawn.subscribe();
+        let is_seen = |drawn: &Option<(u64, Instant)>| drawn.is_some_and(|(of, _)| of == turn);
+        // It cannot end: we have the other side.
+        let _ = drawn.wait_for(is_seen).await;
+    }
+
+    /// Waits until our picture, which was seen, is not seen any more. A window of our own does not know when it is covered.
+    pub async fn unseen(&self) {
+        if self.seen.borrow().windows.is_some() {
+            return std::future::pending().await;
+        }
+        let since = || self.drawn.borrow().map_or_else(Instant::now, |(_, at)| at);
+        let mut last = since();
+        while last.elapsed() < UNSEEN {
+            sleep_until(last + UNSEEN).await;
+            last = since();
+        }
     }
 }
 
@@ -198,26 +308,31 @@ mod tests {
 
     use super::*;
 
-    #[test]
-    fn a_picture_that_cannot_be_shown_leaves_the_closed_one_closed() {
+    fn frames() -> VideoFrames {
         let format = VideoFormat {
             size: video::Size::new(640, 360),
             rate: video::FrameRate::new(15, 1).unwrap(),
         };
-        let frames = VideoSource::push(format).1.frames();
+        VideoSource::push(format).1.frames()
+    }
+
+    #[test]
+    fn a_picture_that_cannot_be_shown_leaves_the_closed_one_closed() {
+        let frames = frames();
         let [bea, ana, cem] = [(); 3].map(|()| SecretKey::generate().public());
         let pictures = Pictures::default();
         pictures.seen.send_modify(|seen| seen.me = Some(bea));
-        for id in [bea, ana, cem] {
+        pictures.film(bea, Some(frames.clone()));
+        for id in [ana, cem] {
             pictures.set(id, Some(frames.clone()));
         }
-        pictures.want(true);
         assert!(pictures.all_shown());
-        pictures.close(Some(cem));
+        pictures.close(2);
         pictures.set(ana, None);
-        assert!(pictures.seen.borrow().has_window() && !pictures.all_shown());
+        let seen = pictures.seen.borrow().clone();
+        assert!(seen.visible().keys().eq([&bea]) && !seen.all_shown());
         // Or it would still be sent to us, for nobody.
-        assert!(!pictures.seen.borrow().shown(ana));
+        assert!(!seen.shown(ana));
 
         // With our own camera on we go on wanting pictures. Or a "no thanks" to the codec would bring its offer back.
         pictures.cannot_show(ana);
@@ -225,5 +340,60 @@ mod tests {
         assert!(!pictures.seen.borrow().shown(ana));
         pictures.want(true);
         assert!(pictures.seen.borrow().shown(ana));
+    }
+
+    #[test]
+    fn nothing_opens_by_itself() {
+        let frames = frames();
+        let [bea, ana] = [(); 2].map(|()| SecretKey::generate().public());
+        let pictures = Pictures::default();
+        pictures.seen.send_modify(|seen| seen.me = Some(bea));
+        let count = || pictures.seen.borrow().visible().len();
+        pictures.want(true);
+        pictures.set(ana, Some(frames.clone()));
+        assert_eq!(count(), 0);
+        pictures.want(true);
+        assert_eq!(count(), 1);
+        pictures.set(ana, None);
+        assert_eq!(count(), 0);
+        pictures.set(ana, Some(frames.clone()));
+        assert_eq!(count(), 1);
+        // Closing the last one is not wanting to see any.
+        pictures.close(1);
+        pictures.set(ana, None);
+        pictures.set(ana, Some(frames.clone()));
+        assert_eq!(count(), 0);
+        // Our own camera brings the others, but not those that were closed. Without our picture there is still the sign.
+        pictures.film(bea, Some(frames));
+        let seen = pictures.seen.borrow().clone();
+        assert!(seen.visible().keys().eq([&bea]) && seen.visible()[&bea].1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_camera_that_nobody_sees_is_noticed() {
+        let pictures = Pictures::default();
+        let drawn = |slot, turn| {
+            pictures.is_drawn(&Film {
+                slot,
+                turn,
+                frames: None,
+            });
+        };
+        drawn(0, 1);
+        drawn(1, 2);
+        tokio::select! {
+            () = pictures.seen(2) => panic!("that was the one before, and someone else's"),
+            () = sleep_until(Instant::now() + UNSEEN / 2) => {}
+        }
+        drawn(0, 2);
+        pictures.seen(2).await;
+        let start = Instant::now();
+        tokio::join!(pictures.unseen(), async {
+            sleep_until(start + UNSEEN / 2).await;
+            drawn(0, 2);
+            sleep_until(start + UNSEEN).await;
+            drawn(1, 3);
+        });
+        assert_eq!(start.elapsed(), UNSEEN * 3 / 2);
     }
 }

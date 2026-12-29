@@ -21,7 +21,7 @@ use crate::pictures::Pictures;
 use crate::sound::{self, Microphone};
 use crate::way::Way;
 use crate::wire::{self, Do, Is, Join, Relay, say};
-use crate::{microphones, own};
+use crate::{microphones, own, show};
 
 /// How long saying goodbye may take.
 const GOODBYE: Duration = Duration::from_secs(1);
@@ -53,6 +53,11 @@ pub async fn run(pictures: Pictures) -> Result<(), Box<dyn Error + Send + Sync>>
     let me = key.public();
     let join = *join;
     pictures.start(&join, me);
+    let on_page = join.windows.is_none();
+    let _shown = on_page.then(|| {
+        let shown = tokio::spawn(show::follow(pictures.clone()));
+        AbortOnDropHandle::new(shown)
+    });
     say(&Is::Ready { id: me.to_string() });
     let wanted = Wanted {
         relay: join.relay.clone().map(|relay| (0, relay)),
@@ -91,6 +96,8 @@ pub async fn run(pictures: Pictures) -> Result<(), Box<dyn Error + Send + Sync>>
             }
             Some(Do::Preview { shown }) => pictures.preview(shown),
             Some(Do::Pictures) => pictures.want(true),
+            Some(Do::Close { of }) => pictures.close(of),
+            Some(Do::Drawn { id, width }) => pictures.answer(id, width),
             Some(Do::Codec) => pictures.codec.send_replace(()),
             Some(Do::People { list, names }) => {
                 let mut people = BTreeSet::new();
@@ -120,10 +127,7 @@ async fn follow(
     pictures: Pictures,
 ) -> Result<(), Box<dyn Error + Send + Sync>> {
     let mut leaving = wanted.clone();
-    let way = tokio::select! {
-        way = Way::open(&join, key) => way?,
-        () = async { while leaving.changed().await.is_ok() {} } => return Ok(()),
-    };
+    let way = Way::open(&join, key).await?;
     // Whoever is not in the call can neither connect nor hear.
     let known = Watchable::new(BTreeSet::<EndpointId>::new());
     let layout = LiveLayout::default();
@@ -151,17 +155,16 @@ async fn follow(
     let microphone = Microphone::new(ours.clone(), heard_on.clone(), join.sound.as_deref(), list)?;
     let (mic, mic_wanted) = watch::channel(None);
     let _microphone = AbortOnDropHandle::new(tokio::spawn(own::follow(microphone, mic_wanted)));
-    let camera = Camera::new(
-        node.id(),
-        ours.clone(),
-        pictures.clone(),
-        join.picture.as_deref(),
-    )?;
+    let camera = Camera::new(node.id(), ours.clone(), pictures.clone(), &join)?;
     let cam_wanted = pictures.camera.subscribe();
     let _camera = AbortOnDropHandle::new(tokio::spawn(own::follow(camera, cam_wanted)));
     let mut relay = None;
     let mut people = BTreeMap::new();
-    loop {
+    let mut here = tokio::select! {
+        () = way.learn_address() => true,
+        () = async { while leaving.changed().await.is_ok() {} } => false,
+    };
+    while here {
         let now = wanted.borrow_and_update().clone();
         if let Some((count, new)) = now.relay.filter(|(count, _)| relay != Some(*count)) {
             way.set_relay(&new).await?;
@@ -185,9 +188,7 @@ async fn follow(
             });
         }
         mic.send_if_modified(|on| std::mem::replace(on, now.mic.clone()) != now.mic);
-        if wanted.changed().await.is_err() {
-            break;
-        }
+        here = wanted.changed().await.is_ok();
     }
     ours.clear_audio();
     ours.clear_video();

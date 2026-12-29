@@ -240,6 +240,9 @@ async fn two_people_call() {
         .await;
     bea.clicks(r#""action":"cameras""#);
     b.is_told("pictures").await;
+    bea.clicks(r#""action":"close-camera","n":1"#);
+    let told = b.is_told("close").await;
+    assert_eq!(told.get("of"), Some(&Value::Int(1)));
     bea.view("Ana talks", |view| {
         let call = view.room().and_then(|room| room.call.as_ref());
         call.is_some_and(|call| call.people.iter().any(|who| who.talks))
