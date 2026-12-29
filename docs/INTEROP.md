@@ -8,6 +8,7 @@ interop/golden.sh              # vectors from its JSON code, on .NET 9 and on .N
 interop/relay.sh               # both relays side by side, 2 min; --record → crates/wt-relay/tests/golden/
 interop/rooms.sh               # both programs in the same rooms, 3 min for each mix; see "Rooms"
 interop/windows/room.sh        # its real Windows program in a room, under Wine; see "On Windows"
+cargo test -p wt-privacy --test rooms -- --ignored   # our rooms again, and whom they try to reach: nobody, 3 min
 ```
 
 `interop/native/run.sh` is something else: it runs the real Stremio app for Linux, sealed off from this computer, to test

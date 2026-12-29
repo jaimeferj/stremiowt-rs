@@ -1,6 +1,7 @@
 // Prototype of the route in docs/adr/own-stremio-next-to-others.md, to be replaced by wt-stremio.
 // Runs in the server of the Stremio we start, before it (NODE_OPTIONS). That server takes any free port instead of 11470, and a
 // proxy on 127.0.0.1:WT_PROXY, which only this Stremio uses, answers for 127.0.0.1:11470 with this very server.
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
 
@@ -10,6 +11,19 @@ let main = null; // Stremio's server
 
 // The server itself asks for things without the proxy. `ffmpeg`, which it may start, does not know this name and uses it.
 process.env.NO_PROXY = '*';
+
+// A folder of our own for films and settings: with one folder, two servers delete each other's films and undo each other's
+// settings (folder.mjs). It begins with the settings of the person's own Stremio, except where that keeps its films.
+const folder = `${process.env.XDG_DATA_HOME}/stremiowt-rs`;
+const settings = `${folder}/server-settings.json`;
+try {
+  mkdirSync(folder, { recursive: true });
+  process.env.APP_PATH = folder;
+  if (!existsSync(settings)) {
+    const { appPath, cacheRoot, cacheRootVersion, cacheRootsToClean, ...rest } = JSON.parse(readFileSync(`${process.env.HOME}/.stremio-server/server-settings.json`, 'utf8'));
+    writeFileSync(settings, JSON.stringify(rest));
+  }
+} catch {} // no folder, or Stremio was never open: its server makes its own settings
 
 const listen = http.Server.prototype.listen;
 http.Server.prototype.listen = function (port, ...rest) {

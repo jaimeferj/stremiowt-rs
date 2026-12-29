@@ -17,9 +17,9 @@ wt-ports = { path = "crates/wt-ports" }
 wt-relay = { path = "crates/wt-relay" }
 wt-session = { path = "crates/wt-session" }
 wt-roulette = { path = "crates/wt-roulette" }
+wt-interop = { path = "crates/wt-interop" }
 wt-invite = { path = "crates/wt-invite" }
 wt-i18n = { path = "crates/wt-i18n" }
-wt-interop = { path = "crates/wt-interop" }
 wt-fast = { path = "crates/wt-fast" }
 
 async-trait = "0.1"
