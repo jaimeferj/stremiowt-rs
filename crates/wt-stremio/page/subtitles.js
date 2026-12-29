@@ -12,7 +12,8 @@
   const LOAD_MS = 5000;
   const SAME_LENGTH_MS = 2000;
   const TICK_MS = 400;
-  const CANDIDATES = 4;
+  const CANDIDATES = 4;         // of the add-ons, for each time they list something new
+  const MAX_FILES = 20;         // from the room for one film: Stremio keeps each until that is closed
 
   const sleep = ms => new Promise(done => setTimeout(done, ms));
   async function until(ready, ms) {
@@ -95,9 +96,9 @@
     try {
       if (file) v.addLocalSubtitles(file, data);
       else if (!choose(key)) return null;
-      const done = () => loaded === false || (key && inUse() === key && (loaded || key[0] === 'i'));
-      await until(done, LOAD_MS);
-      return loaded !== false && key && inUse() === key ? key : null;
+      const there = () => key && inUse() === key && (loaded || key[0] === 'i');
+      await until(() => loaded === false || there(), LOAD_MS);
+      return there() ? key : null;
     } finally {
       listen.forEach(([name, f]) => v.events.off(name, f));
     }
@@ -121,9 +122,9 @@
   const tidy = text => text.replace(/^﻿/, '').split(/\r\n|\r|\n/).map(line => line.trimEnd()).join('\n').replace(/\n{3,}/g, '\n\n').trim();
   function format(text) {
     if (text.includes('\0')) return null;
-    if (/^WEBVTT(\s|$)/.test(text)) return text.includes('-->') ? 'vtt' : null;
-    if (/^[ \t]*\[(Script Info|V4\+? Styles|Events)\]/im.test(text)) return /^[ \t]*Dialogue[ \t]*:/im.test(text) ? 'ass' : null;
-    return /^[ \t]*(\d+:)?\d{1,2}:\d{2}[,.]\d{1,3}[ \t]*-->/m.test(text) ? 'srt' : null;
+    if (/^[ \t]*\[(Script Info|V4\+? Styles|Events)\]/im.test(text)) return /^[ \t]*Dialogue[ \t]*:[^,\n]*,[ \t]*\d+:\d{2}:\d{2}[.:]\d+[ \t]*,/im.test(text) ? 'ass' : null;
+    if (!/^[ \t]*(\d+:)?\d{1,2}:\d{2}[,.]\d{1,3}[ \t]*-->/m.test(text)) return null;
+    return /^WEBVTT(\s|$)/.test(text) ? 'vtt' : 'srt';
   }
   const bytes = text => new TextEncoder().encode(text);
   async function sha256(text) {
@@ -141,15 +142,13 @@
     } catch (e) {}
   }
 
-  // An address is never told to anybody: it may hold the key of an account. These few digits only find it in a list.
-  function hashes(track) {
-    let url = track.fallbackUrl || track.url;
-    try { url = new URL(url).searchParams.get('from') || url; } catch (e) {}
-    const short = async text => text ? (await sha256(text)).slice(0, 4) : undefined;
-    return Promise.all([short(url), short(track.addonSubtitleId && [track.origin, track.addonSubtitleId, track.lang].join('\n'))]);
+  // An address is never told to anybody: it may hold the key of an account. Not even as a hash, which lets others try keys.
+  const clean = text => typeof text === 'string' && !/(:|%(25)*3a)(\/|%(25)*2f){2}/i.test(text) ? text.replace(/\p{Cc}/gu, '').trim() : '';
+  // A few digits to find it in the list of someone with the same add-on.
+  async function itemHash(track) {
+    const id = clean(track.addonSubtitleId);
+    return id ? (await sha256([track.origin, id, track.lang].join('\n'))).slice(0, 4) : undefined;
   }
-
-  const clean = text => typeof text === 'string' && !text.includes('://') ? text.replace(/\p{Cc}/gu, '').trim() : '';
   const title = track => ([track.filename, track.label, track.addonTransportUrl && track.origin].map(clean).find(Boolean) || '').replace(/\.(srt|vtt|ass|ssa|sub|txt)$/i, '').slice(0, 80);
   const language = track => track.local ? '' : clean(track.lang).slice(0, 20);
 
@@ -178,8 +177,7 @@
       if (track) for await (const t of texts(track)) if (format(t)) { text = t; break; }
       if (text == null) return toast(reason('format'));
       if (bytes(text).length > MAX_BYTES) return toast(reason('big'));
-      const [urlHash, itemHash] = await hashes(track);
-      Object.assign(what, { kind: 'text', name: title(track), lang: language(track), urlHash, itemHash, textHash: await sha256(text), text });
+      Object.assign(what, { kind: 'text', name: title(track), lang: language(track), itemHash: await itemHash(track), textHash: await sha256(text), text });
     }
     offered = { stream, key };
     toNode(what);
@@ -244,7 +242,7 @@
       if (before != null) return;
       before = inUse();
       if (!given || given.stream !== stream || given.key !== before) own = { stream, key: before };
-    });
+    }, stream);
     if (!got || !still()) {
       // Another film, or none: from the start when this one is back.
       my.stream = null;
@@ -265,6 +263,7 @@
   async function fromVideo(my, still, remember) {
     const like = track => title(track) === my.name && language(track) === my.lang;
     for (;;) {
+      if (!still()) return null;
       const tracks = inside(), all = tracks.filter(like);
       const track = tracks.length === my.of && all.includes(tracks[my.at]) ? tracks[my.at] : all.length === 1 ? all[0] : null;
       if (track) {
@@ -272,26 +271,25 @@
         const key = await show('i' + track.id);
         return key ? { how: 'inside', key } : no('player');
       }
-      if (!still()) return null;
       if (!listing()) return no('inside');
       await sleep(TICK_MS);
     }
   }
 
-  async function fromList(my, still, remember) {
+  const received = new WeakMap(); // for each film, how many files Stremio got from here
+  async function fromList(my, still, remember, stream) {
     const same = async track => { for await (const text of texts(track)) if (await sha256(text) === my.textHash) return text; };
-    // First each one's own list, as the user asked. The hashes only say where to look, the contents decide.
+    // First each one's own list, as the user asked. The hash only says where to look, the contents decide.
     const seen = new Set();
     for (;;) {
-      const found = [];
+      const files = [], items = [];
       for (const [key, track] of listed()) {
         if (seen.has(key)) continue;
         seen.add(key);
-        const [url, item] = track.buffer ? [] : await hashes(track);
-        const rank = track.buffer ? 0 : url && url === my.urlHash ? 1 : item && item === my.itemHash ? 2 : 3;
-        if (rank < 3) found.push({ rank, key, track });
+        if (track.buffer) files.push({ key, track });
+        else if (my.itemHash && await itemHash(track) === my.itemHash) items.push({ key, track });
       }
-      found.sort((a, b) => a.rank - b.rank).splice(CANDIDATES);
+      const found = [...files, ...items.slice(0, CANDIDATES)];
       const contents = await Promise.all(found.map(f => same(f.track)));
       for (const [i, text] of contents.entries()) {
         if (text === undefined) continue;
@@ -305,6 +303,8 @@
       await sleep(TICK_MS);
     }
 
+    const count = received.get(stream) || 0;
+    if (count >= MAX_FILES) return no('player');
     if (my.text == null) {
       my.lost = false;
       my.asking = true;
@@ -322,6 +322,7 @@
     }
     if (!still()) return null;
     remember();
+    received.set(stream, count + 1);
     const file = (my.name.replace(/[\\/]/g, ' ') || 'subtitle') + '.' + kind;
     const key = await show(null, file, bytes(text).buffer);
     return key ? { how: 'file', key } : no('player');
@@ -335,7 +336,8 @@
     P.redraw();
   }
   function backToOwn() {
-    if (own && own.stream === job.stream && !choose(own.key)) choose('');
+    const v = video();
+    if (own && v && own.stream === v.state.stream && !choose(own.key)) choose('');
     back();
   }
   function again() {

@@ -24,14 +24,15 @@ Nothing here waits for anything: the film goes on in all cases.
 
 ## Finding the same subtitle
 
-- `urlHash`: the first 16 bits of the SHA-256 of its original address. Stremio's server gives a converted copy at another address, whose
-  `from` is the original one.
-- `itemHash`: the same of the add-on's name, the subtitle's id in it, and the language. For add-ons that put a key in every address.
+- `itemHash`: the first 16 bits of the SHA-256 of the add-on's name, the subtitle's id in it, and the language. Left out for a file from disk, and
+  for an add-on whose ids are addresses.
 - `textHash`: the whole SHA-256 of the text as UTF-8, without a mark at the start, blanks at the end of lines, or more than one empty line in a
   row.
 
-The two short ones only say which of the list to read, four at most each time the list grows. The text decides. The page keeps looking until 6 s
-after the film is ready, because add-ons answer late.
+The short one only says which of the list to read, four at most each time the list grows. Files that Stremio already has are all compared. The text
+decides. The page keeps looking until 6 s after the film is ready, because add-ons answer late.
+
+There is no hash of the subtitle's address. It may hold the key of somebody's account, and others could try keys until the hash is the same.
 
 If nobody's list has it, or it cannot be loaded, the text comes from the room, and it has to have the same `textHash`.
 
@@ -42,20 +43,21 @@ Four messages of our own. The original hands them to its page, whose script pass
 
 | Type | Fields | Sent when |
 |---|---|---|
-| `rs-subtitle` | `id, seq, by, to, video, length, name, lang, kind`, then `urlHash, itemHash, textHash` for `kind: "text"` or `at, of` for `kind: "track"` | somebody shares; and again, with `to`, for each person who joins |
+| `rs-subtitle` | `id, seq, by, to, video, length, name, lang, kind`, then `itemHash, textHash` for `kind: "text"` or `at, of` for `kind: "track"` | somebody shares; and again, with `to`, for each person who joins |
 | `rs-subtitle-get` | `id, to, next` | `to` is asked for the pieces from `next` on |
 | `rs-subtitle-part` | `id, n, of, data` | one piece of the text |
 | `rs-subtitle-got` | `id, how, why` | `how` is `heard` at once, and later `list`, `file`, `inside` or `no`. Only `no` has a `why`: `format`, `lost`, `inside`, `player` |
 
 - **`id`** is 16 random hexadecimal digits. **`seq`** says which of two is the later one, then `id` does, so that everybody ends with the same one
-  when two people share at once. It is the clock in seconds, or the last one plus one if that is higher.
+  when two people share at once. It is the clock in seconds, or the last one plus one if that is higher. More than a day ahead of our own clock,
+  the message is dropped: nobody could share anything after it.
 - **`video`** is the film or episode as the page names it in `open`. A film from a private source is `#/player/other/prive` for everyone, so for
   those the length has to be the same too.
 - **The text** goes as zlib, in base64url without `=`, cut into pieces of 7920 characters: the relay takes 8192 bytes. An ordinary subtitle is 5 to
   15 pieces.
 - **The receiver sets the pace.** The holder sends 16 pieces for each `rs-subtitle-get`, one after the other, and stops. The receiver asks again
-  with the first one it lacks. So a pause has at most one piece in front of it, and the 200 messages that the relay keeps for a person are never
-  used up.
+  with the first one it lacks. So the 200 messages that the relay keeps for a person are never used up.
+- **The pieces travel beside the other messages**, not in their queue. A pause does not wait for any of them.
 - **Pieces go to everyone**, because the relay knows no other way. Two people who need the text at once share them.
 - **Without news for 5 s** the receiver asks the next person who has it, up to three times.
 - **Someone who joins** is told by whoever shared it, or by the first of those who have it if that person has left.
@@ -80,9 +82,12 @@ The room keeps only the last subtitle, and only in the memory of our programs.
 
 ## What comes from others is not trusted
 
-- **No address goes out or in.** The hashes are the only trace of one. A name with `://` in it is left out, in the page and again in the session.
+- **No address goes out or in**, not even as a hash. A name with `://` in it, also when it is written with `%`, is left out, in the page and again
+  in the session.
+- **What only our session says to our page** (`subtitle-text` and the others) is dropped when it comes from the room.
 - **1 MiB of text at most**, counted while it is unpacked.
-- **Only SRT, VTT and ASS**, recognised by their contents and not by their name.
+- **Only SRT, VTT and ASS**, recognised by their contents and not by their name: there has to be a line with times in it.
+- **20 files for each film at most.** Stremio keeps every file until the film is closed, and has no way to remove one.
 - **The page checks the text against `textHash`** before Stremio sees it. The session gives a text to others only after its own page has used it.
 - **Long runs of blanks are taken out**: a search in the text can take minutes on those.
 

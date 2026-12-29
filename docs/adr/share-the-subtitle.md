@@ -18,10 +18,10 @@ Asked whether it should apply at once or be accepted first, and how it should re
 ## What the agent chose
 
 - **Anyone in the room can share, also when only the host controls playback.** It does not touch the playback of others.
-- **Two short hashes find the subtitle in the other's list**: one of its original address, one of the add-on's name and the subtitle's id. The second is for add-ons that give each person a different address.
+- **A short hash finds the subtitle in the other's list**: of the add-on's name, the subtitle's id in it and its language. These are the same for everyone, also when the add-on gives each person a different address.
 - **The contents confirm it before it is shown.** If the text is not the same, or cannot be loaded, the file is asked for.
-- **No address leaves the computer**, because it may hold the key of somebody's account. The hashes are cut to 16 bits: enough to find one subtitle in a list, too little to check a guess of a key.
-- **The file is sent only when somebody asks for it**, as text, compressed and in small pieces, sixteen for each time the receiver asks, so that a pause never waits behind the whole file.
+- **No address leaves the computer**, not even as a hash, because it may hold the key of somebody's account.
+- **The file is sent only when somebody asks for it**, as text, compressed and in small pieces, sixteen for each time the receiver asks. They travel beside the other messages, so that a pause never waits behind them.
 - **What arrives is not trusted.** Only SRT, VTT and ASS, up to 1 MiB, and never an address to open. Stremio's own functions load it, as if the user had picked a file.
 - **A subtitle inside the video is chosen by its place, language and name.** Its text cannot be read, so there is no file to fall back to: both sides are told when it does not work.
 - **It belongs to one film or episode.** Whoever joins later or reloads the page gets it from the person who shared it, or from someone else who has it if that person left.
@@ -32,6 +32,7 @@ Asked whether it should apply at once or be accepted first, and how it should re
 
 - Always sending the file: the agent's first idea. The user prefers the subtitle of each one's own add-on.
 - Sending the address: it may hold an account key, and a message would make another computer open an address.
+- A hash of the address, which the user suggested as one way. The agent built it and took it out after a review: with the hash, others in the room could try keys or passwords until one gives the same. Nothing is lost, because the text is compared anyway.
 - Keeping the subtitle in the relay for those who join later: the relay would no longer behave as the original's.
 
 ## Not built or not tested

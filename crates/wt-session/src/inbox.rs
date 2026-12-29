@@ -32,6 +32,8 @@ impl Core {
             }
             _ if kind.starts_with("roulette-") => self.roulette().on_room(&kind, msg),
             _ if kind.starts_with("rs-subtitle") => return self.on_subtitle_room(&kind, &msg),
+            // What only we tell our page.
+            _ if kind.starts_with("subtitle") => {}
             // Playback, and whatever a later version may add: the page decides.
             _ => {
                 if kind == "open" {

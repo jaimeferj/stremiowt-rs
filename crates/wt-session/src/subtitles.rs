@@ -11,6 +11,7 @@ use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use miniz_oxide::deflate::compress_to_vec_zlib;
 use miniz_oxide::inflate::decompress_to_vec_zlib_with_limit;
+use tokio::task::spawn_blocking;
 use tokio::time::{Instant, sleep};
 use tracing::{info, warn};
 use wt_protocol::room::{Subtitle, SubtitleSource};
@@ -34,6 +35,8 @@ const TRIES: usize = 3;
 /// Several people may ask for the same piece at about the same time. Everyone gets every piece.
 const JUST_SENT: Duration = Duration::from_secs(3);
 const HEARD_WITHIN: Duration = Duration::from_secs(15);
+/// Seconds. A number from further ahead would win over all that is shared after it.
+const CLOCKS_DIFFER: i64 = 24 * 60 * 60;
 
 /// The last subtitle that was shared.
 pub(crate) struct Shared {
@@ -256,6 +259,9 @@ impl Core {
         let by = to.and(msg.str("by")).unwrap_or(msg.from_name());
         let mut what = read(msg, id.to_owned(), name(by, 32))?;
         what.seq = msg.get("seq").ok_or(Unreadable)?.to_f64()? as i64;
+        if what.seq > unix_ms() / 1000 + CLOCKS_DIFFER {
+            return Err(Unreadable);
+        }
         let for_me = to.is_none_or(|to| to == self.name);
         let answer = {
             let mut state = self.state();
@@ -437,36 +443,42 @@ impl Core {
     }
 
     fn send_text(self: &Arc<Self>, id: &str, from: usize) {
-        let start = self.with_subtitle(id, |shared| {
+        let text = self.with_subtitle(id, |shared| {
             // Of what we got ourselves, only what our page has checked.
             let checked = shared.has.contains(&self.name);
-            let Some(text) = shared.text.as_ref().filter(|_| checked) else {
-                return false;
-            };
-            let pieces = shared.pieces.get_or_insert_with(|| pack(text));
-            for n in from..pieces.len().min(from.saturating_add(WINDOW)) {
+            let text = shared.text.clone().filter(|_| checked)?;
+            for n in from..MAX_PIECES.min(from.saturating_add(WINDOW)) {
                 let sent = shared.sent.get(&n);
                 if sent.is_none_or(|at| at.elapsed() >= JUST_SENT) {
                     shared.to_send.insert(n);
                 }
             }
-            !shared.to_send.is_empty() && !std::mem::replace(&mut shared.sending, true)
+            let start = !shared.to_send.is_empty() && !std::mem::replace(&mut shared.sending, true);
+            start.then_some(text)
         });
-        if start == Some(true) {
-            let (core, id) = (self.clone(), id.to_owned());
-            self.begin(async move {
-                // One waits for the other, so that a pause has at most one of them in front of it.
-                while let Some(piece) = core.next_piece(&id) {
-                    let _ = core.post(&piece).await;
-                }
-            });
-        }
+        let Some(text) = text.flatten() else { return };
+        let (core, id) = (self.clone(), id.to_owned());
+        self.begin(async move {
+            let known = core.with_subtitle(&id, |shared| shared.pieces.is_some());
+            if known == Some(false) {
+                // Beside the session's loop, which has a pause to pass on meanwhile.
+                let Ok(pieces) = spawn_blocking(move || pack(&text)).await else {
+                    return;
+                };
+                core.with_subtitle(&id, |shared| shared.pieces = Some(pieces));
+            }
+            while let Some(piece) = core.next_piece(&id) {
+                let _ = core.post_long(&piece).await;
+            }
+        });
     }
 
     fn next_piece(&self, id: &str) -> Option<Msg> {
         self.with_subtitle(id, |shared| {
             let pieces = shared.pieces.as_ref()?;
-            let Some(n) = shared.to_send.pop_first() else {
+            let Some(n) = shared.to_send.pop_first().filter(|n| *n < pieces.len()) else {
+                // Nothing left, or only what lies behind the end.
+                shared.to_send.clear();
                 shared.sending = false;
                 return None;
             };
@@ -479,15 +491,13 @@ impl Core {
 
 /// Both our page's and someone else's: only what is known, and nothing longer than it has to be.
 fn read(msg: &Msg, id: String, by: String) -> Result<Subtitle, Unreadable> {
-    let hash = |key: &str| {
-        let hash = msg.str(key).filter(|h| h.len() == 4 && is_hex(h));
-        hash.map(str::to_owned)
-    };
     let number = |key: &str| msg.get(key).ok_or(Unreadable)?.to_i32().or(Err(Unreadable));
     let source = match msg.str("kind") {
         Some("text") => SubtitleSource::Text {
-            url_hash: hash("urlHash"),
-            item_hash: hash("itemHash"),
+            item_hash: msg
+                .str("itemHash")
+                .filter(|h| h.len() == 4 && is_hex(h))
+                .map(str::to_owned),
             text_hash: msg
                 .str("textHash")
                 .filter(|h| h.len() == 64 && is_hex(h))
@@ -518,11 +528,21 @@ fn read(msg: &Msg, id: String, by: String) -> Result<Subtitle, Unreadable> {
 
 /// Never an address: the page leaves them out, this is the second lock.
 fn name(text: &str, max: usize) -> String {
-    if text.contains("://") {
+    let text: String = text.chars().filter(|c| !c.is_control()).collect();
+    let text = cut_utf16(&text, max);
+    let mut plain = text.to_lowercase();
+    // Escaped, perhaps more than once.
+    while plain.contains("%25") {
+        plain = plain.replace("%25", "%");
+    }
+    if plain
+        .replace("%3a", ":")
+        .replace("%2f", "/")
+        .contains("://")
+    {
         return String::new();
     }
-    let text: String = text.chars().filter(|c| !c.is_control()).collect();
-    cut_utf16(&text, max)
+    text
 }
 
 fn outcome(msg: &Msg) -> Result<(String, Option<String>), Unreadable> {
@@ -609,7 +629,14 @@ mod tests {
 
     #[test]
     fn no_address_gets_into_a_name() {
-        assert_eq!(name("https://user:key@a.example/s.srt", 80), "");
+        for address in [
+            "https://user:key@a.example/s.srt",
+            "https%3A%2f%2Fuser:key@a.example",
+            "https%25253A%252F/a.example",
+        ] {
+            assert_eq!(name(address, 80), "");
+        }
+        assert_eq!(name("Ana :/ 100%25", 80), "Ana :/ 100%25");
         assert_eq!(name("Some\u{7} film\n.srt", 80), "Some film.srt");
         assert_eq!(name("abcdef", 3), "abc");
     }

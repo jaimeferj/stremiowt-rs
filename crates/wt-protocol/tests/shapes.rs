@@ -159,8 +159,7 @@ fn a_shared_subtitle() {
         name: "Some subtitle.srt".into(),
         lang: "spa".into(),
         source: SubtitleSource::Text {
-            url_hash: Some("1f2e".into()),
-            item_hash: None,
+            item_hash: Some("1f2e".into()),
             text_hash: text_hash.clone(),
         },
     };
@@ -169,8 +168,7 @@ fn a_shared_subtitle() {
             r##"{{"type":"{kind}","id":"0123456789abcdef","seq":1798500000,"by":"Zo\u00E9","to":{to},"video":"#/player/series/tt0000009/tt0000009:1:1","length":2700000,"name":"Some subtitle.srt","lang":"spa","##
         )
     };
-    let hashes =
-        format!(r#""kind":"text","urlHash":"1f2e","itemHash":null,"textHash":"{text_hash}""#);
+    let hashes = format!(r#""kind":"text","itemHash":"1f2e","textHash":"{text_hash}""#);
     assert_eq!(
         text(&room::subtitle(&subtitle, None)),
         format!("{}{hashes}}}", start("rs-subtitle", "null"))

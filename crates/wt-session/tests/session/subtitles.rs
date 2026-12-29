@@ -4,7 +4,7 @@ use wt_protocol::{Msg, json};
 
 use crate::harness::*;
 
-const HASHES: &str = r#""urlHash":"1f2e","itemHash":null"#;
+const HASHES: &str = r#""itemHash":"1f2e""#;
 
 /// What our page says when somebody shares `text`.
 fn share(text: &str) -> String {
@@ -14,7 +14,7 @@ fn share(text: &str) -> String {
         .with("name", "Un film.srt")
         .with("lang", "fre")
         .with("kind", "text")
-        .with("urlHash", "1f2e")
+        .with("itemHash", "1f2e")
         .with("textHash", "ab".repeat(32))
         .with("text", text);
     json::write_msg(&msg).unwrap()
@@ -178,14 +178,12 @@ async fn a_pause_does_not_wait_for_the_whole_text() {
     host.server
         .say(&[&from(&get("Hote", 0).replace('*', &id), "Invite")]);
     assert!(host.posted().await.contains(r#""n":0,"#));
+    // Not even for one piece that gets stuck.
+    host.server.next_posts(&[PostFate::NeverAnswered]);
+    assert!(host.posted().await.contains(r#""n":1,"#));
     let pause = r#"{"type":"pause","time":1}"#;
     host.page_says(pause);
-    let next = [
-        host.posted().await,
-        host.posted().await,
-        host.posted().await,
-    ];
-    assert!(next.iter().any(|msg| msg == pause));
+    assert_eq!(host.posted().await, pause);
 }
 
 #[tokio::test(start_paused = true)]
@@ -409,6 +407,8 @@ async fn what_is_not_a_subtitle_is_dropped() {
     for (part, bad) in [
         ("0123456789abcdef", "../../x"),
         (r#""seq":5"#, r#""seq":"x""#),
+        // Nobody could share anything after this one.
+        (r#""seq":5"#, r#""seq":7e28"#),
         ("#/player/movie/tt9/tt9", "https://elsewhere.example/"),
         (r#""kind":"text""#, r#""kind":"program""#),
         (r#""length":60000"#, r#""length":"x""#),
@@ -416,6 +416,11 @@ async fn what_is_not_a_subtitle_is_dropped() {
     ] {
         assert!(good.contains(part), "{part}");
         me.server.say(&[&from(&good.replace(part, bad), "Hote")]);
+    }
+    // What our page believes, because only we say it.
+    for kind in ["subtitle", "subtitle-text", "subtitle-lost", "subtitle-got"] {
+        let msg = good.replace("rs-subtitle", kind);
+        me.server.say(&[&from(&msg, "Hote")]);
     }
     me.page_says(r#"{"type":"subtitle-share","text":"x"}"#);
     me.page_says(&share(&"x".repeat((1 << 20) + 1)));
@@ -425,8 +430,8 @@ async fn what_is_not_a_subtitle_is_dropped() {
     let odd = good
         .replace("Un film.srt", "https://user:key@elsewhere.example/a.srt")
         .replace(
-            r#""urlHash":"1f2e""#,
-            r#""urlHash":"https://elsewhere.example/""#,
+            r#""itemHash":"1f2e""#,
+            r#""itemHash":"https://elsewhere.example/""#,
         )
         .replace(r#""by":"Hote""#, r#""by":"Zoe""#);
     me.server.say(&[&from(&odd, "Hote")]);

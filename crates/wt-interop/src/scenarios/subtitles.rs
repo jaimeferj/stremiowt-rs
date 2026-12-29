@@ -28,7 +28,7 @@ fn share(text: &str) -> Msg {
         .with("name", "Un film")
         .with("lang", "fre")
         .with("kind", "text")
-        .with("urlHash", "1f2e")
+        .with("itemHash", "1f2e")
         .with("textHash", "ab".repeat(32))
         .with("text", text)
 }

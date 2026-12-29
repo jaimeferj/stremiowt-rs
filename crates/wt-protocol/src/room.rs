@@ -309,10 +309,9 @@ pub struct Subtitle {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum SubtitleSource {
-    /// Short hashes to look for it in a list, and the full one of its text to be sure. A file from the disk is in
+    /// A short hash to look for it in a list, and the full one of its text to be sure. A file from the disk is in
     /// no list.
     Text {
-        url_hash: Option<String>,
         item_hash: Option<String>,
         text_hash: String,
     },
@@ -333,12 +332,10 @@ pub fn subtitle(subtitle: &Subtitle, to: Option<&str>) -> Msg {
         .with("lang", subtitle.lang.as_str());
     match &subtitle.source {
         SubtitleSource::Text {
-            url_hash,
             item_hash,
             text_hash,
         } => msg
             .with("kind", "text")
-            .with("urlHash", url_hash.as_deref())
             .with("itemHash", item_hash.as_deref())
             .with("textHash", text_hash.as_str()),
         SubtitleSource::Track { at, of } => {

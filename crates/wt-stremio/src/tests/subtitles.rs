@@ -101,7 +101,7 @@ async fn sharing_each_kind() {
         (
             "stremio.pick(stremio.lists[0])",
             "https://key-of-an-account@subs.example/manifest.json_7",
-            r#""kind":"text","name":"Subs","lang":"spa","urlHash":"844f","itemHash":"8b28","textHash":"206d23f40fc452894d678f44c34a2d4ab96dfdb626cbcb9ff73fd7adddcbc31d","text":"WEBVTT\n\n00:01.000 --> 00:02.000\nHola"}"#,
+            r#""kind":"text","name":"Subs","lang":"spa","itemHash":"8b28","textHash":"206d23f40fc452894d678f44c34a2d4ab96dfdb626cbcb9ff73fd7adddcbc31d","text":"WEBVTT\n\n00:01.000 --> 00:02.000\nHola"}"#,
         ),
         // Made on Windows, in the old letters of Western Europe.
         (
@@ -149,6 +149,10 @@ async fn the_same_one_in_their_own_list() {
     let lists = [listed("8", SRT), listed("7", VTT), listed("9", SRT)].join(",");
     // The add-ons answer while the film already plays.
     let mut room = Room::watching("", "").await;
+    // More files of their own than are read of the add-ons.
+    room.run("for (const n of '12345') stremio.drop(n + '.srt', []); 0")
+        .await;
+    room.page.until("stremio.inUse === 'LOCAL_4'").await;
     room.gets(&msg).await;
     sleep(Duration::from_secs(1)).await;
     room.run(&format!(
@@ -163,8 +167,8 @@ async fn the_same_one_in_their_own_list() {
     assert_eq!(text, VTT.replace(r"\n", "\n"));
     let seven = "stremio.inUse.endsWith('_7')";
     assert_eq!(
-        room.run(&format!("[{seven}, stremio.local]")).await,
-        "[true,[]]"
+        room.run(&format!("[{seven}, stremio.local.length]")).await,
+        "[true,5]"
     );
     // The others in the list have nothing to do with it.
     let asked = "[...new Set(stremio.asked.map(a => a.slice(-1)))]";
@@ -243,14 +247,17 @@ async fn the_file_when_it_is_in_no_list() {
 #[tokio::test]
 async fn the_file_when_their_add_on_does_not_give_it() {
     let msg = shared("7", VTT).await;
-    let mut room = Room::watching("", &listed("7", VTT)).await;
-    room.run("stremio.files = {}").await;
-    room.gets(&msg).await;
-    room.says("subtitle-need").await;
-    room.gets_text(VTT).await;
-    assert_eq!(room.done().await, "file");
-    assert_eq!(room.run("stremio.inUse").await, "\"LOCAL_0\"");
-    room.silence().await;
+    // To us, or to Stremio.
+    for trouble in ["stremio.files = {}", "stremio.hangs = true"] {
+        let mut room = Room::watching("", &listed("7", VTT)).await;
+        room.run(trouble).await;
+        room.gets(&msg).await;
+        room.says("subtitle-need").await;
+        room.gets_text(VTT).await;
+        assert_eq!(room.done().await, "file");
+        assert_eq!(room.run("stremio.inUse").await, "\"LOCAL_0\"");
+        room.silence().await;
+    }
 }
 
 #[tokio::test]
@@ -326,6 +333,8 @@ async fn what_is_no_subtitle_is_not_used() {
             "'<script src=http://127.0.0.1:11470/x></script>'".into(),
             true,
         ),
+        (r"'WEBVTT\n\nNOTE no time -->'".into(), true),
+        (r"'[Events]\nDialogue: nothing to say'".into(), true),
         (format!("'{SRT}\\n\\n\\n\\n'"), true),
         (format!("'{SRT}\\0'"), true),
         (format!("'{SRT}' + 'x'.repeat(1 << 20)"), true),
