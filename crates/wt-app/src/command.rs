@@ -53,7 +53,7 @@ The first one stays in the foreground, and the others talk to it. All of it is a
 stremiowt-rs install                   put this program in your home and in the menu, also over an older version
 stremiowt-rs uninstall [--yes] [--everything]
                                        show what would go, ask, and take it away (--yes: without asking;
-                                       --everything: settings and kept films too)
+                                       --everything: settings and kept films too, not on Windows)
 ";
 
 /// What was typed in the terminal.

@@ -185,8 +185,13 @@ pub fn strangers(text: &str) -> Vec<String> {
         "com", "net", "org", "io", "dev", "app", "me", "tv", "cc", "co", "space", "xyz", "cloud",
         "ai",
     ];
-    // The name of a format, which nobody opens.
-    const NAMESPACE: &str = "http://www.w3.org/2000/svg";
+    // Names of formats and the version of a Windows library, which nobody opens.
+    const NAMES: [&str; 4] = [
+        "http://www.w3.org/2000/svg",
+        "http://schemas.microsoft.com/SMI/2005/WindowsSettings",
+        "http://schemas.microsoft.com/SMI/2024/WindowsSettings",
+        "6.0.0.0",
+    ];
     let text = text
         .replace(r"\d?", "")
         .replace('\\', "")
@@ -208,7 +213,7 @@ pub fn strangers(text: &str) -> Vec<String> {
             let known = SERVICES
                 .iter()
                 .any(|s| s.covers_host(&host) && path.starts_with(s.path));
-            (!local && !known && &found[0] != NAMESPACE).then(|| found[0].to_owned())
+            (!local && !known && !NAMES.contains(&&found[0])).then(|| found[0].to_owned())
         })
         .collect()
 }

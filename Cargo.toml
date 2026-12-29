@@ -28,8 +28,10 @@ wt-app = { path = "crates/wt-app" }
 arboard = { version = "3.7", default-features = false, features = ["wayland-data-control"] }
 async-trait = "0.1"
 base64 = "0.22"
+filedescriptor = "0.8"
 futures-util = { version = "0.3", default-features = false, features = ["std", "sink"] }
 icu_collator = { version = "2", features = ["compiled_data"] }
+interprocess = { version = "2.4", features = ["tokio"] }
 jiff = "0.2"
 ksni = "0.4"
 miniz_oxide = "0.9"
@@ -39,6 +41,7 @@ proc-macro2 = { version = "1", features = ["span-locations"] }
 rand = "0.9"
 regex = "1"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "http2", "charset"] }
+self-replace = "1.5"
 socket2 = { version = "0.6", features = ["all"] }
 tempfile = "3"
 thiserror = "2"
@@ -46,8 +49,13 @@ tokio = { version = "1", features = ["full"] }
 tokio-tungstenite = "0.28"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+whoami = { version = "2", default-features = false, features = ["std"] }
+widestring = "1.0.2"
 win32job = "2"
 windows-registry = "0.101"
+winresource = { version = "0.1", default-features = false }
+# raw-dylib: it uses functions that MinGW's own lists of user32.dll do not have yet.
+winsafe = { version = "0.0.29", features = ["raw-dylib", "shell"] }
 zbus = { version = "6", default-features = false, features = ["tokio", "proxy"] }
 
 [workspace.lints.rust]
@@ -55,3 +63,9 @@ unsafe_code = "forbid"
 
 [profile.dev]
 debug = "line-tables-only"
+
+# docs/adr/optimized-as-a-whole.md
+[profile.release]
+lto = "fat"
+codegen-units = 1
+strip = true
