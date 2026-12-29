@@ -175,6 +175,11 @@ scenarios! {
         ana.posts(r#"{"type":"info","shell":"4"}"#).await?;
         ana.hears(r#"{"type":"pause","time":*,"hash":*,"from":"Bea"}"#).await?;
         ana.page.is("paused", |s| s.paused()).await?;
+        // The pause may cross a `sync` that still says "playing". The next one sets everyone right.
+        let sync = format!(r#"{{"hash":"{FILM}","paused":true,"time":*,"length":7200000,"type":"sync","force":false,"from":"Ana","receivedAt":*}}"#);
+        for guest in [&bea, &cleo] {
+            guest.sees(&sync).await?;
+        }
         room.wait(1500).await;
         // The host leads: they do not ask.
         ana.tap.posts().never(r#"{"type":"need-sync"}"#)?;
