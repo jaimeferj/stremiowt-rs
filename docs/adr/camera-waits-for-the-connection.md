@@ -22,7 +22,7 @@ A made-up line shows both, and a third case: the smallest picture fits, but what
 
 **The smallest picture gets more time while the delay falls.** We look at the shortest delay of every 3 seconds. That is what always waits in
 the line, without the peak that each whole picture makes. If it is shorter than in the 3 seconds before, we go on. If it stays or grows, the picture doesn't fit.
-That is still 6 seconds at the earliest. If the delay is short and packets get lost all the same, there is nothing to drain, and the camera waits after those 6 seconds.
+That is still 6 seconds at the earliest. If the delay was short already and packets get lost all the same, there is nothing to drain, and the camera waits after those 6 seconds.
 
 **Then the camera waits instead of going off.** It sends nothing, and stays on offer. A program with v0.2.0 stops looking for a camera that
 ended, so an end would be for good there. The panel says that the camera waits for the connection.
@@ -31,7 +31,7 @@ ended, so an end would be for good there. The panel says that the camera waits f
 next try, up to about 2 minutes. That is the rule we already have for going back to a larger picture.
 
 **Such a try is short if it fails.** Nothing waited in the line before it, so a long delay is the picture's own doing. After one second with a delay of
-250 ms or more, or with 15 % of the packets lost, the camera waits again. The voice is late only for that moment.
+250 ms or more, or with 15 % of the packets lost, the camera waits again. The voice is late only for that moment. After 30 seconds it is no longer a try.
 
 **If the person turned the camera off, it stays off.** Only our own pause ends by itself.
 

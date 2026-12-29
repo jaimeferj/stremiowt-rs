@@ -89,6 +89,8 @@ const PROVEN: Duration = Duration::from_secs(30);
 /// A connection that is full.
 struct Full {
     since: Instant,
+    /// Since when it is much too full, without a break.
+    severe: Option<Instant>,
     /// What always waits in it: the shortest delay since then, without the peaks that whole pictures make.
     waiting: Duration,
     /// The same for the time before that.
@@ -184,30 +186,35 @@ impl Uplink {
             let waiting = delay.unwrap_or_default();
             let full = self.full.get_or_insert(Full {
                 since: now,
+                severe: None,
                 waiting,
                 before: None,
             });
             full.waiting = full.waiting.min(waiting);
+            full.severe = severe.then(|| full.severe.unwrap_or(now));
             let elapsed = now.duration_since(full.since);
-            let after_waiting = self.raised.is_some_and(|(_, before)| before == 0);
-            let target = if severe && after_waiting && elapsed >= Duration::from_secs(1) {
+            let a_try = self
+                .raised
+                .is_some_and(|(since, before)| before == 0 && now.duration_since(since) < PROVEN);
+            let too_much = full
+                .severe
+                .is_some_and(|since| now.duration_since(since) >= Duration::from_secs(1));
+            let target = if a_try && too_much {
                 // Nothing was in the connection before, so this is the picture's own doing.
                 0
             } else if active <= LADDER[0].kbps {
                 if elapsed < SETTLE {
                     return;
                 }
-                // Less and less waits, so it fits: that is still from the larger picture. If little waits and packets get lost
-                // all the same, it says nothing that it is less.
+                // Less and less waits, so it fits: that is still from the larger picture. If little waited before too and packets
+                // get lost all the same, it says nothing that it is less. Not what waits now: when a connection gets free,
+                // nothing does, and what it lost just before still counts for a moment.
                 if full
                     .before
                     .is_none_or(|before| before >= LATE && full.waiting + SHORTER <= before)
                 {
-                    *full = Full {
-                        since: now,
-                        waiting,
-                        before: Some(full.waiting),
-                    };
+                    (full.since, full.before) = (now, Some(full.waiting));
+                    full.waiting = waiting;
                     return;
                 }
                 0
@@ -403,8 +410,20 @@ mod tests {
         assert_eq!(apply(47, sample(50, 0.0), 0), (48, true));
         assert_eq!(apply(48, sample(50, 0.0), 0), (48, false));
         // It was free, so what waits in it now is only from the picture.
+        assert_eq!(apply(49, sample(160, 0.0), 48), (48, false));
         assert_eq!(apply(50, sample(400, 0.0), 48), (48, false));
         assert_eq!(apply(51, sample(400, 0.0), 48), (48, true));
+
+        // After it went well for long, it gets as much time as any other.
+        let mut uplink = Uplink {
+            raised: Some((start, 0)),
+            ..Uplink::default()
+        };
+        for seconds in 30..36 {
+            let now = start + Duration::from_secs(seconds);
+            uplink.record(now, sample(400, 0.0), Some(100_000), 128, 48, 48);
+            assert!(!uplink.waits());
+        }
     }
 
     #[test]
