@@ -554,7 +554,8 @@
       fill = null;
       hideBanner();
       if (msg.hash && !sameVideo(msg.hash, location.hash)) return;
-      const go = { type: 'sync', force: true, exact: !!msg.exact, time: msg.time, paused: !!msg.paused, receivedAt: msg.receivedAt };
+      // stremiowt-rs: `film`, because this was kept for whatever was opened next, also when it came without a film open.
+      const go = { type: 'sync', force: true, exact: !!msg.exact, time: msg.time, paused: !!msg.paused, receivedAt: msg.receivedAt, film: videoKey(location.hash) };
       if (loading || !isReady(device())) { pending = go; return; }
       applyState(go);
       return;
@@ -789,7 +790,7 @@
     if (now() - readyAt < LOAD_QUIET_MS) return;
     loading = false;
     debug('vidéo prête (durée ' + fmt(d.length) + ')');
-    if (pending) { const p = pending; pending = null; applyState(p); }
+    if (pending) { const p = pending; pending = null; if (!p.film || p.film === videoKey(location.hash)) applyState(p); } // stremiowt-rs: `film`, see « go »
     // Toujours signalé quand on suit un autre : l'hôte attend ce signal pour lancer tout le monde ensemble.
     if (wasFollowing) toNode({ type: 'need-sync' });
     if (waiting) silentPause();
