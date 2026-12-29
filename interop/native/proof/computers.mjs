@@ -1,7 +1,7 @@
 // The people of proof.mjs and their computers: one with our program and the real Stremio (ours.mjs), one with the original's
 // program and a player that keeps time (original.mjs). Both kinds do the same things and tell the same things.
 import { spawn, spawnSync } from 'node:child_process';
-import { copyFileSync, createWriteStream, linkSync, mkdirSync } from 'node:fs';
+import { copyFileSync, createWriteStream, linkSync, mkdirSync, readFileSync } from 'node:fs';
 import readline from 'node:readline';
 import { film, player } from '../clips.mjs';
 
@@ -21,7 +21,8 @@ process.on('uncaughtException', e => { console.log('WRONG ' + e.stack); stopAll(
 
 class Person {
   events = []; // { at, what: 'film' | 'clip' | 'pause' | 'time', value }, and `jump` where the time is not what it should be
-  posted = []; heard = []; // { at, msg }: to the relay and from it, as far as we can see that
+  posted = []; heard = []; // { at, msg, how }: to the relay and from it, as far as we can see that, and which way it went
+  streams = []; // when one opened, or did not
   log = [];
   faults = [];
   #last = {};
@@ -48,9 +49,11 @@ class Person {
     this.note(at, `${log} ${text}`);
     const [, way] = /relay (..)/.exec(log) ?? [];
     if (!way) return;
+    if (way === '==') return this.streams.push(text);
     let msgs = [];
     try { msgs = [JSON.parse(text)].flat(); } catch {}
-    (way === '->' ? this.posted : this.heard).push(...msgs.map(msg => ({ at, msg })));
+    const how = way.includes('=') ? 'one stream' : way.includes('+') ? 'numbered requests' : way.includes('-') ? 'plain requests' : 'requests with numbers on one side';
+    (way[1] === '>' ? this.posted : this.heard).push(...msgs.map(msg => ({ at, msg, how })));
   }
   // What the player does, noted when it changes.
   event(at, what, value) {
@@ -137,9 +140,9 @@ export class Ours extends Person {
     await this.do('close_panel');
     return room;
   }
-  async joins(room, file) {
+  async joins(room, file, streams = true) {
     this.posts = true;
-    await this.do('start', { address: ADDRESS, file });
+    await this.do('start', { address: ADDRESS, file, streams });
     const invite = 'WT-' + Buffer.from(JSON.stringify({ s: 'http://' + ADDRESS, r: room })).toString('base64url');
     await this.do('press', { selector: '#wt-panel input[data-key="code"]' });
     await this.do('keys', { names: [...invite] });
@@ -173,6 +176,13 @@ export class Ours extends Person {
     await this.do('press', { selector: '#wt-panel button', text: 'Quit' });
   }
   picture(as) { return this.do('screenshot', { as }); }
+  // A crash of Stremio itself is not a fault of the room, but without its name the room only looks as if it had timed out.
+  async ends() {
+    await super.ends();
+    let log = '';
+    try { log = readFileSync(this.dir + '/app-data/stremiowt-rs/stremiowt-rs.log', 'utf8'); } catch {} // it has not even started
+    for (const [, how] of log.matchAll(/Stremio has ended: (signal.*)/g)) this.faults.push('Stremio itself has ended: ' + how);
+  }
 }
 
 // The original's own session, from its C# sources.

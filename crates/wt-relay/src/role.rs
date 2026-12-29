@@ -308,7 +308,7 @@ mod tests {
         };
         let theirs = is("home", r#""you":false,"admin":false"#);
         assert_eq!(room.hears("home"), [mine(r#""bea""#)]);
-        assert_eq!(room.hears("bea"), [theirs.clone()]);
+        assert_eq!(room.hears("bea"), std::slice::from_ref(&theirs));
         room.come("cleo", 2);
         assert_eq!(room.hears("home"), [mine(r#""bea","cleo""#)]);
         assert!(room.is_silent("bea"), "nothing is new for them");

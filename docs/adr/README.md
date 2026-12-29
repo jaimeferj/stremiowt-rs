@@ -61,7 +61,7 @@ None at the moment.
 
 | Decision | Who decided | Built |
 | --- | --- | --- |
-| [No telemetry, and nothing goes to the original author's servers](no-telemetry.md) | user and agent | yes, for what is on `main` |
+| [No telemetry, and nothing goes to the original author's servers](no-telemetry.md) | user and agent | yes, on Linux; the page's script and Windows are not recorded |
 | [Short codes, GIF search and the invite page are off, and no server is built in](short-codes-and-gifs-off.md) | user and agent | yes |
 
 ### Windows

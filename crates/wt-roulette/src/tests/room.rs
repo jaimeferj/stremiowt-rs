@@ -6,13 +6,14 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
-use tokio::sync::mpsc;
+use tokio::sync::{Semaphore, mpsc};
 use tokio::time::{Instant, sleep, timeout};
 use wt_i18n::Texts;
 use wt_ports::{PageError, RoomPort, RoulettePort};
 use wt_protocol::{HOST_ONLY_TYPES, Msg, Value, json, room};
 
 use super::{FakeCatalogue, Known};
+use crate::game::ANSWERS;
 use crate::{Roulette, RouletteConfig};
 
 mod host;
@@ -515,4 +516,74 @@ async fn draws_differ_without_a_seed() {
         winners.insert(chosen(&seat.sees("roulette-spin", 1).await));
     }
     assert!(winners.len() > 1);
+}
+
+/// Someone whose page hangs until it may go on.
+struct Hangs {
+    questions: Mutex<usize>,
+    goes_on: Semaphore,
+    posted: mpsc::UnboundedSender<Msg>,
+}
+
+#[async_trait::async_trait]
+impl RoomPort for Hangs {
+    fn is_host(&self) -> bool {
+        false
+    }
+    fn is_home(&self) -> bool {
+        false
+    }
+    fn my_name(&self) -> String {
+        "Bob".to_owned()
+    }
+    fn members(&self) -> Vec<String> {
+        vec!["Ana".to_owned(), "Bob".to_owned()]
+    }
+    fn post(&self, msg: Msg) {
+        self.posted.send(msg).unwrap();
+    }
+    fn to_page(&self, _: Msg) {}
+    async fn eval(&self, _: &str) -> Result<Value, PageError> {
+        *self.questions.lock().unwrap() += 1;
+        let _on = self.goes_on.acquire().await.unwrap();
+        Ok(Value::Null)
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_host_who_asks_a_lot_does_not_fill_a_page_that_hangs() {
+    let data = tempfile::tempdir().unwrap();
+    let (posted, mut answers) = mpsc::unbounded_channel();
+    let bob = Arc::new(Hangs {
+        questions: Mutex::new(0),
+        goes_on: Semaphore::new(0),
+        posted,
+    });
+    let config = RouletteConfig {
+        data_dir: data.path().to_owned(),
+        catalog: FakeCatalogue::start().await.url.clone(),
+        texts: Texts::new("fr"),
+        open_url: Arc::new(|url| panic!("nobody asked for {url}")),
+    };
+    let app = Roulette::with_rng(config, bob.clone(), Box::new(Known(1)));
+    let ask = |round| {
+        app.on_room("roulette-ask", room::roulette_ask(round, "Ana"));
+        app.on_room(
+            "roulette-check",
+            Msg::typed("roulette-check").with("round", round),
+        );
+    };
+    (1..=100).for_each(ask);
+    sleep(Duration::from_secs(1)).await;
+    assert_eq!(*bob.questions.lock().unwrap(), ANSWERS);
+
+    bob.goes_on.add_permits(ANSWERS);
+    for _ in 0..ANSWERS {
+        answers.recv().await.unwrap();
+    }
+    sleep(Duration::from_secs(1)).await;
+    ask(101);
+    for _ in 0..2 {
+        assert_eq!(number(&answers.recv().await.unwrap(), "round"), 101);
+    }
 }

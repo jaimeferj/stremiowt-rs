@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-28
 - **Decided by:** user and agent
-- **Built:** yes, for what is on `main`
+- **Built:** yes, on Linux; the page's script and Windows are not recorded
 
 ## What the user asked
 
@@ -21,6 +21,7 @@ And later, about the error reports of `cloudflared`:
 - **The author's addresses are not in the code.** Short codes and GIF search need a server and have none: see [that decision](short-codes-and-gifs-off.md).
 - **Every outside service is listed**, with its reason, in the README and in the checks. A new one has to be added there first.
 - **Tests watch over it.** They read the code, and run a host and a guest without a network to record whom they try to reach.
+  The program itself is recorded too: installed, started, used from other terminals, and removed.
 - **The original's code only runs without a network** in our tests, because it reports by default. `/run` is hidden there too:
   through it, `systemd-resolved` looked up names outside from a sandbox without a network, on two of our computers.
 - **Every room we compare with the original is recorded too**, with our program only. It takes three minutes, so it has its
@@ -34,7 +35,8 @@ And later, about the error reports of `cloudflared`:
 
 ## Not built or not tested
 
-- The link to Stremio and the program are not on `main` yet. Each has to be added to the checks when it gets there.
+- The program is recorded without a session bus and without Stremio's window. Its tray icon, its notifications and the clipboard
+  talk to the desktop of this computer.
 - What our script contacts while it runs in Stremio's page is not recorded yet.
 - The checks run on Linux only. They read the code for Windows too, but nothing records what the program contacts there.
 - The tests use a stand-in for `cloudflared`. What the real one contacts was read in its source, not recorded.

@@ -435,6 +435,8 @@ pub struct FakePage {
     pub hangs: Mutex<Option<Vec<String>>>,
     /// Like the real one, it does not act twice on what is `said` twice.
     pub heard: Mutex<HashSet<String>>,
+    /// How many there were before it.
+    older: Mutex<u32>,
 }
 
 impl FakePage {
@@ -447,6 +449,7 @@ impl FakePage {
     pub fn is_new(&self) {
         *self.hangs.lock().unwrap() = None;
         self.heard.lock().unwrap().clear();
+        *self.older.lock().unwrap() += 1;
     }
 
     fn hear(&self, msg: &str) {
@@ -468,11 +471,15 @@ impl Page for FakePage {
         if !*self.attached.lock().unwrap() {
             return Err(PageError::Detached);
         }
+        let older = *self.older.lock().unwrap();
         drop(self.frozen.lock().await);
         let trip = *self.trip.lock().unwrap();
         tokio::time::sleep(trip).await;
         // As a real one: the answer takes a trip.
         tokio::task::yield_now().await;
+        if *self.older.lock().unwrap() != older {
+            return Err(PageError::Detached);
+        }
         let told = js
             .strip_prefix("window.__wt && window.__wt.onNode(")
             .and_then(|js| js.strip_suffix(")"));
@@ -608,6 +615,7 @@ impl Someone {
             trip: Mutex::default(),
             hangs: Mutex::default(),
             heard: Mutex::default(),
+            older: Mutex::default(),
         });
         let relay = Arc::new(FakeRelay::default());
         let (link, link_out) = unbounded_channel();
