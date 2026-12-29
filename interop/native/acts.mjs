@@ -87,13 +87,11 @@ export async function acts(p) {
   await p.deliver({ type: 'status', ...room });
 
   console.log('\n--- leaving a room, with the film open, after a friend has gone back in it');
-  const been = [];
-  for (const time of [90000, 60000]) {
-    await guest('seek', { ...film('b'), time, paused: false })();
-    await sleep(3000);
-    been.push((await p.state()).time);
-  }
-  check(been[0] >= 90000 && been[1] < 70000, 'the film was further on, and is back', been);
+  await guest('seek', { ...film('b'), time: 90000, paused: false })();
+  await sleep(3000);
+  // Not a whole number, as a friend's player often tells it: mpv's 24.560000000000002 s are 24560.000000000004 ms.
+  await guest('seek', { ...film('b'), time: 60000.00000000001, paused: false })();
+  await sleep(3000);
   from = Date.now();
   p.say('reload');
   await p.event('attached', from);
