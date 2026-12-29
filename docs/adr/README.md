@@ -47,7 +47,6 @@ None at the moment.
 | --- | --- | --- |
 | [No window: a panel inside Stremio, a tray icon and commands](no-window.md) | agent | yes, on Linux |
 | [It installs and runs next to the original StremioWT](next-to-the-original.md) | user and agent | partly: on Linux, both can be installed and removed next to each other, and have a room each at the same time, tried without the Internet; not on Windows |
-| [On Linux, the program is one file that installs and removes itself](install-from-one-file.md) | user and agent | yes, on Linux; there is no file to download yet, it is built from the source |
 | [It installs and runs next to the original StremioWT](next-to-the-original.md) | user and agent | partly: on Linux both can be installed and removed next to each other; both with a room at the same time has not been tried |
 | [On Linux, the program is one file that installs and removes itself, and films and settings stay unless everything has to go](uninstall-keeps-films-and-settings.md) | user and agent | yes, on Linux; there is no file to download yet, it is built from the source |
 | [Our script gets into Stremio's own page through one added script tag](script-in-stremio-page.md) | agent | yes, on Linux |

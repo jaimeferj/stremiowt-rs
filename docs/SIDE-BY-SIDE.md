@@ -100,6 +100,6 @@ After [installing ours](../README.md#install), and with a friend who has the ori
 6. Close the second Stremio, and `stremiowt-rs quit`. The original should still be going.
 
 If something goes wrong, `stremiowt-rs quit` ends ours and `stremiowt-rs uninstall` removes the program; [settings and films
-stay](adr/install-from-one-file.md#removing) unless you add `--everything`. While both are open, what you change in the library of one can be
+stay](adr/uninstall-keeps-films-and-settings.md#removing) unless you add `--everything`. While both are open, what you change in the library of one can be
 [lost in the other](adr/own-stremio-next-to-others.md#two-stremio-open-at-once-share-one-profile). This is about a normal Stremio, or Stremio
 4: the original's browser window has a library of its own.
