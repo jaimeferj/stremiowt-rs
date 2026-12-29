@@ -97,6 +97,7 @@ does through Chromium's debugging port. `page/subtitles.js` is ours, for [a subt
 | "Next episode": what the player asked mpv a moment before the old film ended is asked again | Stremio's own fault, with or without us. The app forgets it when a film ends, and the next one showed nothing about every second time: 4 of 9 and 5 of 12 tries, and 0 of 20 with the change |
 | No button for the original's window, no forced "host controls", a line for the program's notices | [the program has no window](APP.md) |
 | The page copies the code and the link by itself | it has the click that WebKit wants. `navigator.clipboard` works in the app, and so does the other way if that is refused |
+| The film the page was loaded with is not told as chosen | Stremio opens it again by itself after `reload`, below |
 | `quiet()` | for when our program is gone, below |
 
 Also good to know:
@@ -107,7 +108,8 @@ Also good to know:
 
 **Leaving a room** (`reload`) and **ending the program** (`release`) load the page again, so nothing of the room stays in it. A film that is open is
 stopped first, or Stremio would show the new page without a picture, and then Stremio opens it again by itself. It goes back to the furthest
-point the film had reached, also when somebody in the room had gone back since: that is how Stremio remembers it.
+point the film had reached, also when somebody in the room had gone back since: that is how Stremio remembers it. Nobody chose that film, so
+the page sends no `open` for it, only `need-sync`: else a room joined a moment later would be taken to the film of the one before.
 
 **If the program dies**, [the film goes on](adr/film-goes-on-if-we-die.md). Within a few seconds the script hides, frees the controls and stops
 acting. The page loads itself again, without us, once no film is open.
@@ -148,9 +150,11 @@ LIMIT=580 WT_NATIVE_DIR=/tmp/x interop/native/beside/run.sh ports.mjs
 WT_NATIVE_DIR=/tmp/x interop/native/beside/run.sh folder.mjs
 # Two Stremios and one profile.
 LIMIT=900 WT_NATIVE_DIR=/tmp/x interop/native/beside/run.sh profile.mjs
+# The whole program: a room from the panel, the switch, the invite, leaving, closing Stremio, `quit`. The tunnel is a stand-in.
+interop/native/app.sh
 ```
 
-For the last three the folder needs a film, `film.mp4`, of at least 30 seconds (H.264), and `server.js`, the streaming server the original
+For the three in `beside` the folder needs a film, `film.mp4`, of at least 30 seconds (H.264), and `server.js`, the streaming server the original
 installs: `https://dl.strem.io/server/v4.20.12/desktop/server.js`. Neither goes in the repository. All of them end with an error if something
 is wrong, except `profile.mjs`, which only shows what is lost.
 

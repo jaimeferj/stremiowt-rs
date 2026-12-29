@@ -123,6 +123,10 @@ async fn is_one_of_ours_open() {
             .spawn()
             .unwrap();
         let place = PathBuf::from(format!("/proc/{}", process.id().unwrap()));
+        // `spawn` is back a moment before the new process has its command line.
+        while fs::read(place.join("cmdline")).unwrap().is_empty() {
+            tokio::task::yield_now().await;
+        }
         assert_eq!(is_ours(&place, us), ours, "{address}");
         // The other tests, and whoever runs them, may have one open too, so only this answer is certain.
         if ours {

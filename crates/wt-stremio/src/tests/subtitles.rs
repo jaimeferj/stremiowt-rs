@@ -21,6 +21,10 @@ impl Room {
 
     async fn watch(&mut self, film: &str, inside: &str, lists: &str) {
         self.play(film).await;
+        // The second after a reload, which nobody chose.
+        let told = self.event().await;
+        assert!(matches!(&*told, "open" | "need-sync"), "{told}");
+        self.page.until("window.__wt.state()").await;
         let js = format!("stremio.lists = [{lists}]; stremio.open([{inside}]); 0");
         self.run(&js).await;
     }

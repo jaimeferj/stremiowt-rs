@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-28
 - **Decided by:** user and agent
-- **Built:** partly: the room does it, also between ours and the original's, with the switch off, on and changed during a session; the switch itself comes with the program, on another branch
+- **Built:** partly: the room does it, also between ours and the original's, with the switch off, on and changed during a session; the switch is in the panel, the tray and the commands, on Linux
 
 ## What the user asked
 

@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-28
 - **Decided by:** agent
-- **Built:** yes, on Linux; the program that uses it is on another branch
+- **Built:** yes, on Linux
 
 This page is about Linux. It was only proposed until there was [a way to open Stremio next to another one](own-stremio-next-to-others.md): without it, the script does not arrive when something else has Stremio's port.
 

@@ -10,6 +10,7 @@ mod tunnel;
 use std::net::Ipv4Addr;
 use std::path::PathBuf;
 use std::sync::{Arc, LazyLock};
+use std::time::Duration;
 
 use base64::Engine;
 use base64::alphabet;
@@ -125,34 +126,68 @@ pub struct HostedRoom {
     /// What friends use.
     pub invite: Invite,
     /// Whether friends can get in: false until the invite's address has answered. With a tunnel that can take
-    /// minutes on a bad day, and the host should be told. It closes without a `true` if the tunnel ends first.
+    /// minutes on a bad day, and the host should be told. If the tunnel ends by itself it is false again and closes.
     pub reachable: watch::Receiver<bool>,
     /// What the host's own session uses.
     pub local_server: String,
+}
+
+/// What opening a room is busy with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Step {
+    /// `cloudflared` is being downloaded, which happens once. In percent, when its size is known.
+    Downloading(Option<u8>),
+    /// Waiting for Cloudflare to give the room an address.
+    OpeningTunnel,
 }
 
 pub async fn host(options: HostOptions) -> Result<HostedRoom, InviteError> {
     host_with(options, &tunnel::Settings::default()).await
 }
 
+/// [`host`] for an app that shows what is happening. It tells `on_step`, and returns as soon as there is an
+/// invite: with a tunnel, [`HostedRoom::reachable`] is usually still false then, and the host can already use
+/// the room. Dropping the future gives up, and stops `cloudflared`.
+pub async fn host_early(
+    options: HostOptions,
+    on_step: impl Fn(Step) + Send + Sync + 'static,
+) -> Result<HostedRoom, InviteError> {
+    let settings = tunnel::Settings {
+        works_within: Duration::ZERO,
+        on_step: Box::new(on_step),
+        ..tunnel::Settings::default()
+    };
+    host_with(options, &settings).await
+}
+
+/// On the local network, at this address of this computer: for one with several, and for tests without a network.
+pub async fn host_at(ip: Ipv4Addr, port: u16) -> Result<HostedRoom, InviteError> {
+    let relay = open_relay(port, true).await?;
+    let server = format!("http://{ip}:{}", relay.port());
+    Ok(room_on(relay, server, watch::channel(true).1, None))
+}
+
 async fn host_with(
     options: HostOptions,
     settings: &tunnel::Settings,
 ) -> Result<HostedRoom, InviteError> {
-    let relay = open_relay(options.port, options.lan).await?;
-    let (server, reachable, tunnel) = if options.lan {
+    if options.lan {
         let ip = lan::address().ok_or(InviteError::NoNetwork)?;
-        let server = format!("http://{ip}:{}", relay.port());
-        (server, watch::channel(true).1, None)
-    } else {
-        let tunnel = Tunnel::open(relay.port(), &options.data_dir, settings).await?;
-        (
-            tunnel.address.clone(),
-            tunnel.reachable.clone(),
-            Some(tunnel),
-        )
-    };
-    Ok(HostedRoom {
+        return host_at(ip, options.port).await;
+    }
+    let relay = open_relay(options.port, false).await?;
+    let tunnel = Tunnel::open(relay.port(), &options.data_dir, settings).await?;
+    let (server, reachable) = (tunnel.address.clone(), tunnel.reachable.clone());
+    Ok(room_on(relay, server, reachable, Some(tunnel)))
+}
+
+fn room_on(
+    relay: Relay,
+    server: String,
+    reachable: watch::Receiver<bool>,
+    tunnel: Option<Tunnel>,
+) -> HostedRoom {
+    HostedRoom {
         _tunnel: tunnel,
         invite: Invite {
             server,
@@ -161,7 +196,7 @@ async fn host_with(
         reachable,
         local_server: format!("http://127.0.0.1:{}", relay.port()),
         relay: Arc::new(relay),
-    })
+    }
 }
 
 /// Something else, such as what is left of an earlier session, can hold the port and still let us listen.
@@ -325,6 +360,16 @@ mod tests {
         for reason in [tunnel::STOPPED, tunnel::SILENT] {
             assert_ne!(english.t(reason), reason);
         }
+    }
+
+    #[tokio::test]
+    async fn hosts_a_room_at_an_address_of_the_local_network() {
+        let room = host_at(Ipv4Addr::new(10, 1, 2, 3), 0).await.unwrap();
+        let port = room.relay.port();
+        assert_eq!(room.invite.server, format!("http://10.1.2.3:{port}"));
+        assert_eq!(room.local_server, format!("http://127.0.0.1:{port}"));
+        assert!(*room.reachable.borrow());
+        assert!(wt_relay::answers(port).await);
     }
 
     #[tokio::test]

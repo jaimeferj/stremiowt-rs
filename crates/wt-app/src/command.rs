@@ -1,0 +1,245 @@
+//! What the program can be asked to do, wherever it comes from, and the way back for the answer.
+
+use tokio::sync::mpsc;
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Command {
+    /// Start, or open Stremio again.
+    Open,
+    Host {
+        name: Option<String>,
+        lan: bool,
+    },
+    Join {
+        /// The invite is somewhere in it.
+        text: String,
+        name: Option<String>,
+    },
+    /// "Host controls".
+    Controls(bool),
+    Status {
+        json: bool,
+    },
+    Leave,
+    Quit,
+    /// Only in the tray's menu, like the next one.
+    CopyInvite,
+    /// Whether the room waits for someone who is loading.
+    WaitFor {
+        who: String,
+        on: bool,
+    },
+}
+
+pub const HELP: &str = "\
+Watch together with the Stremio app: rooms that work with StremioWT.
+
+stremiowt-rs                           start; if it is already running, open Stremio again
+stremiowt-rs host [--name N] [--lan]   open a room (--lan: for the local network, without a tunnel)
+stremiowt-rs join <invite> [--name N]  join a room; the invite may be anywhere in the text
+stremiowt-rs controls on|off           \"Host controls\": only the host can play, pause and seek
+stremiowt-rs status [--json]           the room, who is in it, the invite
+stremiowt-rs leave                     leave the room, or give up opening it
+stremiowt-rs quit                      end the program; Stremio stays open
+
+The first one stays in the foreground, and the others talk to it. All of it is also in the panel inside Stremio.
+";
+
+/// What was typed in the terminal.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Typed {
+    Command(Command),
+    Help,
+    Version,
+}
+
+impl Command {
+    /// The arguments, without the program's name. The error is for the terminal, in English like the help.
+    pub fn parse(args: &[String]) -> Result<Typed, String> {
+        let mut words = Vec::new();
+        let (mut name, mut lan, mut json) = (None, false, false);
+        let mut args = args.iter().map(String::as_str);
+        while let Some(arg) = args.next() {
+            match arg {
+                "-h" | "--help" => return Ok(Typed::Help),
+                "-V" | "--version" => return Ok(Typed::Version),
+                "--lan" => lan = true,
+                "--json" => json = true,
+                "--name" => name = Some(args.next().ok_or("--name needs a name")?.to_owned()),
+                _ => match arg.strip_prefix("--name=") {
+                    Some(given) => name = Some(given.to_owned()),
+                    None if arg.starts_with("--") => return Err(format!("unknown option {arg}")),
+                    None => words.push(arg),
+                },
+            }
+        }
+        let command = match words.as_slice() {
+            [] => Command::Open,
+            ["help"] => return Ok(Typed::Help),
+            ["host"] => Command::Host {
+                name: name.take(),
+                lan: std::mem::take(&mut lan),
+            },
+            ["join"] => return Err("join needs an invite".to_owned()),
+            ["join", text @ ..] => Command::Join {
+                text: text.join(" "),
+                name: name.take(),
+            },
+            ["controls", "on"] => Command::Controls(true),
+            ["controls", "off"] => Command::Controls(false),
+            ["controls", ..] => return Err("controls needs on or off".to_owned()),
+            ["status"] => Command::Status {
+                json: std::mem::take(&mut json),
+            },
+            ["leave"] => Command::Leave,
+            ["quit"] => Command::Quit,
+            [first, ..] => return Err(format!("unknown command {first}")),
+        };
+        // Those that were meant for it have been taken.
+        for (given, option) in [(name.is_some(), "--name"), (lan, "--lan"), (json, "--json")] {
+            if given {
+                return Err(format!("{option} does not go with this command"));
+            }
+        }
+        Ok(Typed::Command(command))
+    }
+
+    /// Whether it makes sense to start the program for it.
+    pub fn starts_the_program(&self) -> bool {
+        matches!(
+            self,
+            Command::Open | Command::Host { .. } | Command::Join { .. }
+        )
+    }
+}
+
+/// One step of the answer to a command.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Line {
+    Say(String),
+    Done(Result<(), String>),
+}
+
+/// Whoever waits for the answer to a command.
+#[derive(Clone, Debug)]
+pub struct Talk {
+    lines: Option<mpsc::UnboundedSender<Line>>,
+    /// The terminal the program runs in, which is told everything anyway.
+    is_home: bool,
+}
+
+impl Talk {
+    /// For what comes from the panel, the tray or a notification: they are redrawn instead.
+    pub fn nobody() -> Talk {
+        Talk {
+            lines: None,
+            is_home: false,
+        }
+    }
+
+    pub fn client() -> (Talk, mpsc::UnboundedReceiver<Line>) {
+        let (lines, out) = mpsc::unbounded_channel();
+        let talk = Talk {
+            lines: Some(lines),
+            is_home: false,
+        };
+        (talk, out)
+    }
+
+    /// For the terminal the program runs in.
+    pub fn home() -> (Talk, mpsc::UnboundedReceiver<Line>) {
+        let (talk, out) = Talk::client();
+        (
+            Talk {
+                is_home: true,
+                ..talk
+            },
+            out,
+        )
+    }
+
+    pub fn is_nobody(&self) -> bool {
+        self.lines.is_none()
+    }
+
+    pub fn is_home(&self) -> bool {
+        self.is_home
+    }
+
+    pub fn say(&self, text: impl Into<String>) {
+        self.send(Line::Say(text.into()));
+    }
+
+    /// The last thing it hears.
+    pub fn done(&self, result: Result<(), String>) {
+        self.send(Line::Done(result));
+    }
+
+    fn send(&self, line: Line) {
+        if let Some(lines) = &self.lines {
+            let _ = lines.send(line);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(line: &str) -> Result<Typed, String> {
+        let args: Vec<String> = line.split(' ').map(str::to_owned).collect();
+        Command::parse(if line.is_empty() { &[] } else { &args })
+    }
+
+    #[test]
+    fn reads_every_command() {
+        let host = |name: Option<&str>, lan| Command::Host {
+            name: name.map(str::to_owned),
+            lan,
+        };
+        let join = |text: &str, name: Option<&str>| Command::Join {
+            text: text.to_owned(),
+            name: name.map(str::to_owned),
+        };
+        for (line, command) in [
+            ("", Command::Open),
+            ("host", host(None, false)),
+            ("host --lan --name Ana", host(Some("Ana"), true)),
+            ("--name=Ana host", host(Some("Ana"), false)),
+            ("join WT-abc", join("WT-abc", None)),
+            ("join --name Bea WT-abc", join("WT-abc", Some("Bea"))),
+            (
+                "join come and see: WT-abc",
+                join("come and see: WT-abc", None),
+            ),
+            ("controls on", Command::Controls(true)),
+            ("controls off", Command::Controls(false)),
+            ("status", Command::Status { json: false }),
+            ("status --json", Command::Status { json: true }),
+            ("leave", Command::Leave),
+            ("quit", Command::Quit),
+        ] {
+            assert_eq!(parse(line), Ok(Typed::Command(command)), "{line}");
+        }
+        assert_eq!(parse("host --help"), Ok(Typed::Help));
+        assert_eq!(parse("-V"), Ok(Typed::Version));
+    }
+
+    #[test]
+    fn refuses_what_it_does_not_know() {
+        for line in [
+            "party",
+            "host now",
+            "join",
+            "controls",
+            "controls maybe",
+            "leave --lan",
+            "quit --json",
+            "--name Ana",
+            "host --name",
+            "host --port=1",
+        ] {
+            assert!(parse(line).is_err(), "{line}");
+        }
+    }
+}

@@ -185,9 +185,14 @@ pub fn strangers(text: &str) -> Vec<String> {
         "com", "net", "org", "io", "dev", "app", "me", "tv", "cc", "co", "space", "xyz", "cloud",
         "ai",
     ];
-    let text = text.replace(r"\d?", "").replace('\\', "");
-    // An address inside another one: Stremio's page comes through its own server.
-    let text = text.replace("%3A", ":").replace("%2F", "/");
+    // The name of a format, which nobody opens.
+    const NAMESPACE: &str = "http://www.w3.org/2000/svg";
+    let text = text
+        .replace(r"\d?", "")
+        .replace('\\', "")
+        // An address inside another one.
+        .replace("%3A", ":")
+        .replace("%2F", "/");
     ADDRESS
         .captures_iter(&text)
         .filter_map(|found| {
@@ -203,7 +208,7 @@ pub fn strangers(text: &str) -> Vec<String> {
             let known = SERVICES
                 .iter()
                 .any(|s| s.covers_host(&host) && path.starts_with(s.path));
-            (!local && !known).then(|| found[0].to_owned())
+            (!local && !known && &found[0] != NAMESPACE).then(|| found[0].to_owned())
         })
         .collect()
 }

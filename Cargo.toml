@@ -22,12 +22,15 @@ wt-interop = { path = "crates/wt-interop" }
 wt-invite = { path = "crates/wt-invite" }
 wt-i18n = { path = "crates/wt-i18n" }
 wt-install = { path = "crates/wt-install" }
+wt-app = { path = "crates/wt-app" }
 
+arboard = { version = "3.7", default-features = false, features = ["wayland-data-control"] }
 async-trait = "0.1"
 base64 = "0.22"
 futures-util = { version = "0.3", default-features = false, features = ["std", "sink"] }
 icu_collator = { version = "2", features = ["compiled_data"] }
 jiff = "0.2"
+ksni = "0.4"
 miniz_oxide = "0.9"
 netdev = { version = "0.48", default-features = false, features = ["gateway"] }
 nix = { version = "0.32", features = ["net"] }
