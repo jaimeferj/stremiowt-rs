@@ -2,7 +2,7 @@
 
 What each program uses on the computer, and what happens where both want the same thing. The decisions are in
 [next to the original](adr/next-to-the-original.md), [a Stremio of our own](adr/own-stremio-next-to-others.md) and
-[installing and removing](adr/install-from-one-file.md).
+[installing and removing](adr/uninstall-keeps-films-and-settings.md).
 
 The original's names were read in its source, version 4.2.1 at `c29683a`. The names in these tables are also in
 `crates/wt-privacy/tests/names.rs`, which fails if our code uses one of the original's.
@@ -37,8 +37,8 @@ Ours does not exist there yet. These are the names it should have.
 | Exports | `StremioWT\` in the documents folder | none |
 | Links | `HKCU\Software\Classes\stremiowt`, written again at each start | none |
 | Only one copy | the mutex `Local\StremioWatchTogether` | one with `stremiowt-rs` in its name |
-| Stremio | the installed Stremio 5 or 4, closed and started again with port 9333 | [not decided](WINDOWS.md#reaching-stremio-5s-page) |
-| For the whole computer | as administrator only, and only while Stremio starts: the value `stremio-shell-ng.exe` in `HKLM\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments` | nothing |
+| Stremio | the installed Stremio 5 or 4, closed and started again with port 9333 | the installed Stremio 5, with [any free port](adr/windows-debugging-port.md). It is never closed for the person |
+| For the whole computer | as administrator only, and only while Stremio starts: the value `stremio-shell-ng.exe` in `HKLM\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments` | the same value, in the same case only, and never over one that is there |
 
 There is only one Stremio 5 per person on Windows, and the original closes it to start it in its own way. So both programs can be installed,
 but it is not known yet whether both can have a room open at the same time.
@@ -63,7 +63,7 @@ Ours must never install anything called `stremio` either: the original takes `~/
 ## Tried
 
 [`interop/side-by-side.sh`](INTEROP.md#next-to-each-other) installs both on a made-up computer, in both orders, and removes one of them. The
-original's installer, program, service and room are the real ones; of ours there is only installing and removing so far.
+original's installer, program, service and room are the real ones. Ours is the real program too, but there it is only installed and removed.
 
 - Installing and removing ours changes no file of the original, not even its date. Its links, service and rooms still work.
 - Installing and removing the original changes no file of ours.
@@ -72,8 +72,35 @@ original's installer, program, service and room are the real ones; of ours there
 - Removing the original in the way its README says leaves `~/.net/stremiowt/`, `~/.stremio-server/` and its line in `~/.config/mimeapps.list`.
   Ours leaves them alone too.
 
+[`interop/native/beside/original.sh`](STREMIO.md) runs both at the same time, sealed off from the Internet except for `web.stremio.com`, where
+Stremio's own page comes from: ours with the real Stremio app and a film, the original's real program with its streaming server, and people
+who join each room. Whichever is there first:
+
+- Both have a room, with a port of its own, and people can join either one all the time.
+- Ours comes and goes: nobody leaves the original's room, and who watches through port 11470 misses nothing.
+- The original comes and goes: the film in ours plays on, and nobody leaves our room.
+- Ours asks nobody at port 11470 for anything.
+
+There the original's page is a stand-in in which nothing plays, and the film through port 11470 is a program that keeps asking for it.
+
 ## Not tried yet
 
-- Both programs running at the same time, each with its room and film. The original's streaming server and our Stremio have been tried
-  together.
+- A film in the original's own browser window while ours plays another one.
+- A real login, the Internet with its tunnels, and friends on other computers. [Only you can try that](#to-try-it-yourself).
 - Everything about Windows, and Stremio 4 on Linux.
+
+## To try it yourself
+
+After [installing ours](../README.md#install), and with a friend who has the original. Nothing of the original has to be closed or removed.
+
+1. Open the original as always, host a room, and play a film.
+2. In a terminal, `stremiowt-rs host`. A second Stremio opens. Wait until the terminal says "Your friends can get in", and leave it open.
+3. Look at the second Stremio: if you are logged in in the Stremio app, you should be here too, with your library. Play a film there too.
+4. Your friend pastes our invite into their StremioWT. Pause, skip, and write something in the chat, from both sides.
+5. Look at the original: its film should have gone on, and its room should still be there.
+6. Close the second Stremio, and press Ctrl+C in that terminal. The original should still be going.
+
+If something goes wrong, `stremiowt-rs quit` ends ours and `stremiowt-rs uninstall` removes the program; [settings and films
+stay](adr/uninstall-keeps-films-and-settings.md#removing) unless you add `--everything`. While both are open, what you change in the library of one can be
+[lost in the other](adr/own-stremio-next-to-others.md#two-stremio-open-at-once-share-one-profile). This is about a normal Stremio, or Stremio
+4: the original's browser window has a library of its own.

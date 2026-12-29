@@ -2625,7 +2625,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "54a351c59c9045dfd196da7bc84279dbe6d891c2fc0bb19b988de169dd60f1c9"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -3256,7 +3256,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -5052,6 +5052,7 @@ dependencies = [
  "tracing-subscriber",
  "wt-direct",
  "wt-i18n",
+ "wt-install",
  "wt-invite",
  "wt-ports",
  "wt-protocol",
@@ -5263,6 +5264,7 @@ dependencies = [
  "tokio-tungstenite",
  "tracing",
  "tracing-subscriber",
+ "windows-registry",
  "wt-i18n",
  "wt-ports",
  "wt-protocol",

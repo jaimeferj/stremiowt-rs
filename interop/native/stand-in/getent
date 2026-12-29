@@ -1,0 +1,3 @@
+#!/bin/sh
+# The account of whoever this computer is of: the program takes its name from there, and the real one is not for a test.
+echo "$USER:*:1000:1000:$USER:/home:/bin/sh"

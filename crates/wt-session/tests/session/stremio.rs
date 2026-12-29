@@ -155,6 +155,28 @@ async fn a_page_that_was_only_slow_hears_it_once() {
     me.nothing_more().await;
 }
 
+/// What comes after it would wait for each of them.
+#[tokio::test(start_paused = true)]
+async fn a_hanging_page_that_comes_back_often_has_it_in_the_queue_once() {
+    let me = Someone::guest().await;
+    *me.page.hangs.lock().unwrap() = Some(Vec::new());
+    let go = r#"{"type":"go","paused":false,"time":5,"exact":true,"from":"Hote"}"#;
+    me.server.say(&[go]);
+    pass(secs(1.0)).await;
+    for _ in 0..5 {
+        me.detach(false);
+        me.attach();
+    }
+    pass(secs(1.0)).await;
+    me.server
+        .say(&[r#"{"type":"chat","text":"hi","from":"Hote"}"#]);
+    pass(secs(200.0)).await;
+    let missed = me.page.hangs.lock().unwrap().take().unwrap();
+    let chat = missed.iter().position(|msg| msg.contains("chat")).unwrap();
+    let is_go = |msg: &&String| msg.contains(r#""type":"go""#);
+    assert_eq!(missed[..chat].iter().filter(is_go).count(), 2);
+}
+
 /// The page would stay paused, or go on alone.
 #[tokio::test(start_paused = true)]
 async fn a_page_that_was_away_waits_and_goes_with_the_room() {

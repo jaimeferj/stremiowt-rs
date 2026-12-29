@@ -55,6 +55,7 @@ tokio-tungstenite = "0.28"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 win32job = "2"
+windows-registry = "0.101"
 zbus = { version = "6", default-features = false, features = ["tokio", "proxy"] }
 
 [workspace.lints.rust]

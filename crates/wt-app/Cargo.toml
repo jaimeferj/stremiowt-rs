@@ -32,6 +32,7 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
+wt-install.workspace = true
 wt-stremio.workspace = true
 arboard.workspace = true
 ksni.workspace = true

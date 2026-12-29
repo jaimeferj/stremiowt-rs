@@ -15,7 +15,7 @@ cargo test -p wt-privacy --test rooms -- --ignored   # our rooms again, and whom
 ```
 
 `interop/native/run.sh` is something else: it runs the real Stremio app for Linux, sealed off from this computer, to test
-[our link to it](STREMIO.md).
+[our link to it](STREMIO.md). `interop/native/proof.sh` puts both together: see "The whole program".
 
 ## Rules
 
@@ -47,6 +47,32 @@ The Windows program runs in containers instead, under the same rules: see "On Wi
 - Wrong version, full room, flood, oversized body, host-only types from a guest.
 - Host controls, in both directions: with it off, a guest's `open`, `play`, `pause` and `seek` reach the host's page; with it
   on they do not; and again after each switch during one session. Someone who joins while it is on is told.
+
+## The whole program
+
+`interop/native/proof.sh` starts our release program as a person would, with the real Stremio for Linux and a film that plays,
+and puts it in a room with the original, or with another of ours. Before a merge to `main` it has to pass.
+
+```
+interop/native/proof.sh               # all three rooms, about four minutes each
+interop/native/proof.sh host          # ours hosts, the original is the guest
+interop/native/proof.sh guest         # the original hosts, ours is the guest
+interop/native/proof.sh both          # two of ours, each with a real Stremio
+interop/native/proof.sh numbers       # what we cost, and how far apart a film is: half an hour
+```
+
+- **Everybody has a computer of their own**, without a network: ours in the sandbox of `run.sh`, the original in
+  `interop/sandbox.sh`. File sockets stand in for the tunnel (`proof/net.mjs`), so neither the tunnel nor TLS is shown here.
+- **Our person has a mouse and a keyboard**, and nothing else: "Host a room", the invite typed letter by letter, space, the
+  arrow, a click on the seek bar, `T` and a line of chat, the switch for "Host controls". Only a film that is not the next
+  episode is opened by its address.
+- **The original's person** (`crates/wt-interop/src/bin/original.rs`) is one from "Rooms", with orders from outside.
+- **After each act both players are judged** (`proof/proof.mjs`), over six seconds and with what mpv itself says: exactly the
+  changes that were meant, once; no jump; the same place in the film; and nothing told back to the room by who followed. If a
+  step is wrong, everything that both said since then is printed, and `log.txt` always has all of it.
+- **`numbers`** (`proof/numbers.mjs`) plays a film of four minutes in full HD, from its start to its end: Stremio alone and
+  Stremio with ours, twice each and in turns, and then two of ours together, into the next episode. mpv counts the pictures, the
+  kernel the time and memory of every program. Only for a computer that does nothing else. The sound is decoded, but not heard.
 
 ## Rooms
 
@@ -114,8 +140,8 @@ Things that look like a failure and are not:
 notice: no file of it changed, its room and its service went on, and its links still open it.
 
 ```
-interop/side-by-side.sh                 # with a stand-in for our program, which can only be installed and removed
-interop/side-by-side.sh PROGRAM         # with ours
+interop/side-by-side.sh                 # builds both
+interop/side-by-side.sh PROGRAM         # with ours already built
 ```
 
 It is `bwrap` again, but with an empty `/home` and `/run` too, so the person's own StremioWT and session are out of reach. `inside.sh` refuses to
@@ -127,6 +153,9 @@ run anywhere else. The original's `install.sh`, its program and Stremio's `serve
 - `lan.py` is the network at home, because the original refuses an invite to `127.0.0.1`.
 
 What everyone said stays in `interop/out/side-by-side/`.
+
+There ours is only installed and removed. `interop/native/beside/original.sh` then runs both, each with a room and a film: see
+[the link to Stremio](STREMIO.md).
 
 ## On Windows
 

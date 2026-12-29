@@ -35,6 +35,9 @@ its page changes. The daily tests don't need it.
 - `interop/windows/stremio.sh COMMAND…` runs a command there instead, with the way to `web.stremio.com` and the film ready.
 - To remove it: `docker image rm stremiowt-stremio-windows`.
 
+`interop/windows/link.sh` tries [our link](STREMIO.md#on-windows) there, in about ten minutes: starting Stremio, a film that both sides act on, leaving a
+room, closing and quitting Stremio, and our program dying in the middle of the film. The part with the film is the same test as on Linux.
+
 **Shown:** the app starts, plays through its own streaming server and mpv, and does what its page is asked to. **Not shown:** how smooth the film is, its
 sound, the graphics card, a login. It is WebView2 without a graphics card: Wine 11 lacks a part of DirectComposition, so the browser's process for
 drawing ends every few seconds and is started again.
@@ -83,8 +86,9 @@ How the app works:
   On Linux the page comes through that local server; here it does not, and the login belongs to `https://web.stremio.com`.
 - One instance for each Windows user. Starting it again only hands over the link and ends, so options and variables given then are ignored:
   Stremio has to be closed first.
-- The window's cross only hides it. It ends from its icon next to the clock, and `lockfile` in its browser's profile is there until then.
-  `DevToolsActivePort` stays behind, with the number of last time.
+- The window's cross only hides it, and then its page ends the app: "Quit on close" in Stremio's settings, which is on unless the person changes
+  it. If it is off, the app ends from its icon next to the clock. Until it has ended, `lockfile` is in its browser's profile. `DevToolsActivePort`
+  stays behind, with the number of last time.
 - mpv draws the film behind a transparent page.
 
 | Route | |
@@ -94,7 +98,7 @@ How the app works:
 | **One script tag, as on Linux** | Does not work as it is: no local server is between the app and the page. `--webui-url` with the server's proxy would bring it back, but it is another address: a second login and separate settings. |
 | A fork of the app (GPL-3.0) | A second Stremio to install and keep up to date. |
 
-What the original had to learn about the port, for whoever builds this:
+What the original had to learn about the port:
 
 - Connecting a debugger turns the page's background white, which hides the film. It asks for a transparent one again every 3 s
   (`Emulation.setDefaultBackgroundColorOverride`), and reloads the page when it leaves.

@@ -53,18 +53,21 @@ to see whom they try to reach. That part needs Linux, `bwrap` and `strace`.
 ## Install
 
 You need Linux, the [Stremio app from Flathub](https://flathub.org/apps/com.stremio.Stremio) and [Rust](https://rustup.rs). It goes
-into your home, without `sudo`, and can be there together with the original StremioWT.
+into your home, without `sudo`, and can be there together with the original StremioWT: here is
+[how to try both at once](docs/SIDE-BY-SIDE.md#to-try-it-yourself).
 
 ```
-cargo build --release -p wt-app
-install -D target/release/stremiowt-rs ~/.local/bin/stremiowt-rs
-install -Dm644 crates/wt-app/linux/stremiowt-rs.svg ~/.local/share/icons/hicolor/scalable/apps/stremiowt-rs.svg
-install -Dm644 crates/wt-app/linux/stremiowt-rs.desktop ~/.local/share/applications/stremiowt-rs.desktop
+git clone https://github.com/jaimeferj/stremiowt-rs
+cd stremiowt-rs
+cargo run --release -p wt-app -- install
 ```
 
 It is then in the menu of your desktop as "Watch Together (stremiowt-rs)". If it is not there, or the command is not found, log out and
-in again: some systems only look into `~/.local/bin` if it was there at login. To remove it, delete those three files, and
-`~/.local/share/stremiowt-rs` for its settings and log.
+in again: some systems only look into `~/.local/bin` if it was there at login.
+
+- **A newer version:** `git pull` in that folder, and the last command again.
+- **To remove it:** `stremiowt-rs uninstall`. It shows what goes and asks. Your settings stay, and so does the folder where our Stremio kept
+  films to play them, which can be 2 GB. `--everything` removes those too.
 
 ## Use
 

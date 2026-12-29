@@ -5,6 +5,7 @@
 mod commands;
 mod desktop;
 mod ending;
+mod installing;
 
 use std::fs;
 use std::io::{BufRead, BufReader, Write};

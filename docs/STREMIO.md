@@ -1,7 +1,8 @@
-# The link to Stremio for Linux
+# The link to Stremio
 
 How stremiowt-rs reaches the page inside the Stremio app from Flathub (`com.stremio.Stremio`, GTK + WebKitGTK), and why this way.
-The crate is `wt-stremio`. Checked on 2026-12-29 with version 1.3.1 and the app's source at `1b6d262`.
+The crate is `wt-stremio`. Checked on 2026-12-29 with version 1.3.1 and the app's source at `1b6d262`. Windows has [a part of its own](#on-windows);
+the page script and what the program says to it are the same there.
 
 ## How the app works
 
@@ -99,6 +100,7 @@ does through Chromium's debugging port. `page/subtitles.js` is ours, for [a subt
 | Stremio 5 is recognised by the proxied address too | the original looks for the host name `stremio.com`, which is `127.0.0.1` here |
 | A film is ready once mpv gives a duration and a position | this app never sends `mpv-event-video-ready`, so a film that played counted as loading and the room waited for it |
 | "Next episode": what the player asked mpv a moment before the old film ended is asked again | Stremio's own fault, with or without us. The app forgets it when a film ends, and the next one showed nothing about every second time: 4 of 9 and 5 of 12 tries, and 0 of 20 with the change |
+| Stremio is told when somebody in the room goes back | its own note of where the film is follows the clock only forwards. After a friend's step back, leaving the room or coming back another day took the person to the furthest point again |
 | No button for the original's window, no forced "host controls", a line for the program's notices | [the program has no window](APP.md) |
 | The page copies the code and the link by itself | it has the click that WebKit wants. `navigator.clipboard` works in the app, and so does the other way if that is refused |
 | The film the page was loaded with is not told as chosen | Stremio opens it again by itself after `reload`, below |
@@ -112,13 +114,43 @@ Also good to know:
 - `eval` waits for a promise and gives what it becomes. The original gets an empty object for one.
 
 **Leaving a room** (`reload`) and **ending the program** (`release`) load the page again, so nothing of the room stays in it. A page that comes
-back after a lost connection says that it does (`?again`), and if it has missed the order it gets it once more. A film that is open is
-stopped first, or Stremio would show the new page without a picture, and then Stremio opens it again by itself. It goes back to the furthest
-point the film had reached, also when somebody in the room had gone back since: that is how Stremio remembers it. Nobody chose that film, so
-the page sends no `open` for it, only `need-sync`: else a room joined a moment later would be taken to the film of the one before.
+back after a lost connection says that it does (`?again`, or `hello again` on Windows), and if it has missed the order it gets it once more. A
+film that is open is stopped first, or Stremio would show the new page without a picture, and then Stremio opens it again by itself. Nobody
+chose that film, so the page sends no `open` for it, only `need-sync`: else a room joined a moment later would be taken to the film of the one
+before.
 
 **If the program dies**, [the film goes on](adr/film-goes-on-if-we-die.md). Within a few seconds the script hides, frees the controls and stops
 acting. The page loads itself again, without us, once no film is open.
+
+## On Windows
+
+Stremio 5 (`stremio-shell-ng`) opens `https://web.stremio.com/` itself, so there is no server to add our tag. The script comes in through the
+debugging port of the browser in the app: [why, and who else can use it](adr/windows-debugging-port.md). How the app works is in
+[WINDOWS.md](WINDOWS.md#reaching-stremio-5s-page).
+
+`launch.rs` finds and starts Stremio:
+
+- It asks for port 0 in `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`. The browser picks a free one and writes it to `DevToolsActivePort` in its profile. A
+  file left from last time is deleted first.
+- `start` returns when the browser answers there, after a minute at most. It is `AlreadyOpen` if Stremio says goodbye at once, as a second one
+  does, and there is no port. If there is one, most likely left open by an earlier run of ours, we go on with it.
+- Closing the window ends Stremio, or only hides it if the person has set it so. It has ended when its process, the browser's `lockfile` and the
+  port are all gone.
+
+`devtools.rs` keeps the script in the page. It uses one connection to the browser, with these calls:
+
+- `Page.addScriptToEvaluateOnNewDocument` puts the script before the page's own ones. If the page was there first, it is loaded again, once.
+- `Runtime.addBinding` gives the page a function to call us with, and `Runtime.evaluate` calls one in the page. Both names are random and new in
+  every run, and the script takes the first one away before the page's own scripts can see it. When a debugger connects again it is there for a
+  moment. That is against accidents, not against Stremio's own scripts: those can do all that ours can.
+- `Emulation.setDefaultBackgroundColorOverride` keeps the page transparent, at once and every three seconds. The film is behind the page.
+
+`page/windows.js` makes a WebSocket out of that for `page/bridge.js`. A page is not told when a debugger leaves, so the program sends a beat every
+second. After five without one the page asks once more, and two seconds later it takes the program for gone. So if the debugger's connection breaks
+while the program lives, what the person does in those seconds is not told to the room.
+
+Not needed here: the proxy, the folder for a second server, keeping the screen on and opening links, because the app does those itself or there is
+only one of it.
 
 ## Guests who play, pause and seek
 
@@ -156,17 +188,27 @@ LIMIT=580 WT_NATIVE_DIR=/tmp/x interop/native/beside/run.sh ports.mjs
 WT_NATIVE_DIR=/tmp/x interop/native/beside/run.sh folder.mjs
 # Two Stremios and one profile.
 LIMIT=900 WT_NATIVE_DIR=/tmp/x interop/native/beside/run.sh profile.mjs
+# The original and ours, each with a room and people in it, whichever is there first. `interop/side-by-side.sh` builds the original.
+WT_NATIVE_DIR=/tmp/x interop/native/beside/original.sh
 # The whole program: a room from the panel, the switch, the invite, leaving, closing Stremio, `quit`. The tunnel is a stand-in.
 interop/native/app.sh
+# The whole program in rooms with others: see "The whole program" in INTEROP.md.
+interop/native/proof.sh
 ```
 
-For the three in `beside` the folder needs a film, `film.mp4`, of at least 30 seconds (H.264), and `server.js`, the streaming server the original
+On Windows' side, `interop/windows/link.sh` does with the real Stremio 5 what `film.sh` does with this app: [WINDOWS.md](WINDOWS.md#stremio-5-itself).
+
+For the four in `beside` the folder needs a film, `film.mp4`, of at least four minutes (H.264), and `server.js`, the streaming server the original
 installs: `https://dl.strem.io/server/v4.20.12/desktop/server.js`. Neither goes in the repository. All of them end with an error if something
 is wrong, except `profile.mjs`, which only shows what is lost.
 
 `ports.mjs` passed on 2026-12-29: ours alone, with the original's streaming server or another Stremio there first, with either of them opened
 later, with a film from an `https` address, and with bad requests to the proxy. Each time ours played, and whoever used 11470 did not lose
 one answer when ours came and went.
+
+`original.sh` passed on 2026-12-29. The original finds a stand-in for Stremio's page at port 9333, so it opens no Stremio of its own, and its
+service is one more real streaming server. The tunnel and the network at home are stand-ins too: `cloudflared` only says an address, and
+`lan.py` is there because the original refuses an invite to `127.0.0.1`.
 
 `profile.mjs` shows what gets lost when two Stremios are open. Stremio keeps two blocks in memory, `library_recent`/`library` (with how far
 each film got) and `profile` (login, add-ons and settings), and each save writes the whole block from memory. How far a film got is saved
@@ -190,8 +232,8 @@ opens a torrent: beyond the limit it deletes the files read longest ago, whole, 
 
 - Never close a Stremio, never wait for one to close, and never take port 11470. If a Stremio app is open at the start, say once that the
   two share one profile.
-- Started from its usual icon, Stremio is untouched. The one thing of ours in its data is the folder for our server, and removing our program
-  removes it.
+- Started from its usual icon, Stremio is untouched. The one thing of ours in its data is the folder for our server, and `stremiowt-rs uninstall
+  --everything` removes it.
 - Whatever goes wrong in our lines, Stremio starts and works.
 
 ## Not tested yet
@@ -203,3 +245,8 @@ opens a torrent: beyond the limit it deletes the files read longest ago, whole, 
   and other distributions.
 - The screen lock of a real desktop. GNOME's own service for it runs in the sandbox, and was asked and let go as it should.
 - Accents typed in the chat, the dark theme and the mouse pointer. They may depend on the session bus.
+- **On Windows: a person without administrator rights**, which is the usual case. For Wine every program is one of an administrator,
+  so there our link goes through the policy. The variable for everybody else is only covered by tests with a stand-in for Stremio. It is what the
+  original uses too.
+- **On Windows: a real PC**: see [what passing under Wine means](WINDOWS.md#what-passing-there-means). One thing to look at there: nobody keeps the
+  page transparent after our program has died. Under Wine the film stays to be seen, but the page is in no picture there, with or without us.

@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-28
 - **Decided by:** user and agent
-- **Built:** partly: rooms and invites, under Wine; the link to Stremio and the program are missing
+- **Built:** partly: rooms, invites and the link to Stremio, under Wine; the program is missing
 
 ## What the user asked
 
@@ -23,7 +23,8 @@ Asked whether it has to work with Stremio 4 on Windows too, or Stremio 5 is enou
 
 ## Not built or not tested
 
-- **How our script reaches Stremio's page on Windows:** [through a debugging port](windows-debugging-port.md), not built yet.
+- **The program itself**: its panel, icon and commands. Our script already reaches Stremio's page there, [through a debugging port](windows-debugging-port.md).
+- **A real Windows PC.** Everything so far ran under Wine.
 
 ## See also
 
