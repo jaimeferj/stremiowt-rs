@@ -1,18 +1,24 @@
 //! `install` and `uninstall`. `wt-install` does the work; here is what it gets, and when it may.
 //! In English, like the help.
 
+use std::env;
 use std::io::{self, IsTerminal, stdin, stdout};
 
 use wt_i18n::Texts;
-use wt_install::{Consent, Program};
+use wt_install::{CALL, Consent, Program};
 
 use super::paths::Places;
 use super::socket::{self, Role};
 use super::terminal::say;
 
 pub async fn install() -> Result<(), String> {
+    let call = env::current_exe()
+        .map(|us| us.with_file_name(CALL))
+        .ok()
+        .filter(|call| call.is_file());
     let program = Program {
         file: "/proc/self/exe".as_ref(),
+        call: call.as_deref(),
         icon: include_str!("../../linux/stremiowt-rs.svg"),
         menu: include_str!("../../linux/stremiowt-rs.desktop"),
     };

@@ -20,6 +20,8 @@ pub use uninstall::{Consent, uninstall};
 
 /// All our files have it, and nothing of the original does.
 const NAME: &str = "stremiowt-rs";
+/// The program for calls. Ours looks for it next to itself.
+pub const CALL: &str = "stremiowt-rs-call";
 const USUAL: &str = ".local/share";
 const STREMIO: &str = ".var/app/com.stremio.Stremio";
 /// The folders of the original and of the person's streaming servers. We only look there for links into ours.
@@ -82,6 +84,10 @@ impl Places {
 
     fn program(&self) -> PathBuf {
         self.bin.join(NAME)
+    }
+
+    fn call(&self) -> PathBuf {
+        self.bin.join(CALL)
     }
 }
 
