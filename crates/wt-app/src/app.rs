@@ -636,6 +636,17 @@ impl App {
             "call" => Command::Call(msg.flag("on")),
             "mic" => Command::Mic(msg.flag("on")),
             "camera" => Command::Camera(msg.flag("on")),
+            "camera-quality" => {
+                if let Ok(call) = self.call()
+                    && call.now.quality.is_some()
+                {
+                    let orders = call.orders.clone();
+                    if let Some(limits) = self.options.settings.set_camera_limits(msg) {
+                        let _ = orders.send(Order::Quality(limits));
+                    }
+                }
+                return;
+            }
             "cameras" => Command::Cameras,
             "pass-host" => Command::PassHost(Some(text("to")).filter(|to| !to.is_empty())),
             "answer-host" => Command::AnswerHost(msg.flag("yes")),
@@ -1044,6 +1055,7 @@ impl App {
                 room: invite.room.clone(),
                 relay,
                 direct: (options.direct)(&options.settings),
+                limits: options.settings.camera_limits(),
                 name: name(options),
             })
         });

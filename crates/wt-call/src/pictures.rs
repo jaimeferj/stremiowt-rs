@@ -15,6 +15,7 @@ pub struct Seen {
     pub frames: BTreeMap<EndpointId, VideoFrames>,
     /// Pictures that nobody looks at are not even sent.
     pub are_wanted: bool,
+    pub retry: u64,
     pub is_over: bool,
     pub previewed: Option<Arc<Notify>>,
 }
@@ -44,10 +45,6 @@ impl Pictures {
             seen.me = Some(me);
             seen.names.insert(me, name);
         });
-    }
-
-    pub fn has(&self, id: EndpointId) -> bool {
-        self.seen.borrow().frames.contains_key(&id)
     }
 
     /// Each attempt needs its own acknowledgement: a late paint must not start a later camera.
@@ -94,7 +91,10 @@ impl Pictures {
             self.camera.send_replace(None);
         }
         self.seen.send_if_modified(|seen| {
-            std::mem::replace(&mut seen.are_wanted, are_wanted) != are_wanted
+            if are_wanted {
+                seen.retry += 1;
+            }
+            std::mem::replace(&mut seen.are_wanted, are_wanted) != are_wanted || are_wanted
         });
     }
 

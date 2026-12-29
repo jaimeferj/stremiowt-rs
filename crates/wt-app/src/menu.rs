@@ -257,6 +257,7 @@ mod tests {
                 joined,
                 mic,
                 camera: false,
+                quality: None,
                 has_window: false,
                 shows_address: true,
                 people: vec![caller],

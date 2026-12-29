@@ -26,6 +26,7 @@ use wt_protocol::{Msg, Value, json};
 use wt_relay::Relay;
 
 use crate::command::Talk;
+use crate::settings::CallLimits;
 use crate::view::{Call, Caller, Joined, Way, one_line};
 
 const MISSING: &str = "L'appel ne peut pas démarrer : « {0} » ne se lance pas ({1}).";
@@ -158,6 +159,7 @@ pub struct Setup {
     pub relay: Option<Arc<Relay>>,
     /// How to connect directly, if that is wanted.
     pub direct: Option<wt_direct::Settings>,
+    pub limits: CallLimits,
     /// What is written on our own picture.
     pub name: String,
 }
@@ -176,6 +178,7 @@ pub enum Order {
     Turn(Own, bool, Talk),
     /// Show the window with the cameras again.
     Cameras(Talk),
+    Quality(CallLimits),
     /// An `rs-call…` message from the room.
     Heard(Msg),
     /// Who is in the room now, us included. Only when that has changed, or when we are back in it.
@@ -281,6 +284,7 @@ struct Person {
     way: Way,
     talks: bool,
     camera: bool,
+    paused: bool,
 }
 
 struct Mine {
@@ -290,6 +294,8 @@ struct Mine {
     told: Vec<(String, String)>,
     mic: Switch,
     camera: Switch,
+    supports_limits: bool,
+    sending: Option<String>,
     /// Whether its window with the cameras is there.
     has_window: bool,
     /// What it was told and has not done yet.
@@ -346,6 +352,14 @@ impl State {
         match order {
             Order::Join => self.join(),
             Order::Leave => self.leave(),
+            Order::Quality(limits) => {
+                self.setup.limits = limits;
+                if let Some(mine) = &self.mine
+                    && mine.supports_limits
+                {
+                    tell(&mine.program, &limits.message().with("do", "quality"));
+                }
+            }
             Order::Turn(own, on, talk) => {
                 let Some(mine) = &mut self.mine else {
                     return talk.done(Err(self.setup.texts.t(NOT_IN_CALL)));
@@ -415,6 +429,7 @@ impl State {
             .with("direct", direct.is_some())
             .with("title", self.setup.texts.t("Caméras"))
             .with("name", &self.setup.name);
+        join.set("quality", self.setup.limits.message());
         if let Some(ip) = direct.and_then(|direct| direct.listen_on) {
             join.set("listen_on", ip.to_string());
         }
@@ -426,6 +441,8 @@ impl State {
             told: Vec::new(),
             mic: Switch::default(),
             camera: Switch::default(),
+            supports_limits: false,
+            sending: None,
             has_window: false,
             asked: Vec::new(),
             has_relay: false,
@@ -449,6 +466,7 @@ impl State {
         }
         for person in self.people.values_mut() {
             (person.way, person.talks, person.camera) = (Way::None, false, false);
+            person.paused = false;
         }
     }
 
@@ -501,6 +519,7 @@ impl State {
             way: Way::None,
             talks: false,
             camera: false,
+            paused: false,
         });
         person.until = Instant::now() + FORGOTTEN_AFTER;
         let is_new = is_known.is_none();
@@ -525,12 +544,16 @@ impl State {
         };
         let error = msg.str("error").map(str::to_owned);
         match msg.str("is") {
-            Some("ready") => mine.id = msg.str("id").map(str::to_owned),
+            Some("ready") => {
+                mine.id = msg.str("id").map(str::to_owned);
+                mine.supports_limits = msg.flag("quality");
+            }
             Some("person") => {
                 let id = msg.str("id").unwrap_or_default();
                 if let Some(person) = self.people.get_mut(id) {
                     person.talks = msg.flag("talks");
                     person.camera = msg.flag("camera");
+                    person.paused = msg.flag("paused");
                     person.way = match msg.str("way") {
                         Some("direct") => Way::Direct,
                         Some("relay") => Way::Relay,
@@ -539,7 +562,18 @@ impl State {
                 }
             }
             Some("mic") => self.on_turned(Own::Mic, msg.flag("on"), error),
-            Some("camera") => self.on_turned(Own::Camera, msg.flag("on"), error),
+            Some("camera") => {
+                if !msg.flag("on") {
+                    mine.sending = None;
+                }
+                self.on_turned(Own::Camera, msg.flag("on"), error);
+            }
+            Some("sending") => {
+                mine.sending = msg
+                    .str("profile")
+                    .filter(|text| !text.is_empty())
+                    .map(str::to_owned);
+            }
             Some("pictures") => {
                 mine.has_window = msg.flag("shown");
                 if let Some(why) = error {
@@ -567,6 +601,7 @@ impl State {
                 "missing" => texts.t(NOT_FOUND),
                 "blocked" => texts.t(BLOCKED),
                 "no-encoder" => texts.t(NO_ENCODER),
+                "budget" => texts.t("caméra désactivée ou débit d'envoi insuffisant"),
                 _ => why,
             };
             match own {
@@ -738,6 +773,20 @@ impl State {
             },
             mic: self.mine.as_ref().is_some_and(|mine| mine.mic.is_on),
             camera: self.mine.as_ref().is_some_and(|mine| mine.camera.is_on),
+            quality: self
+                .mine
+                .as_ref()
+                .filter(|mine| mine.supports_limits)
+                .map(|mine| {
+                    let mut panel = self.setup.limits.panel(
+                        self.people.len(),
+                        self.people.values().any(|person| person.paused),
+                    );
+                    if let Some(profile) = &mine.sending {
+                        panel.set("sending", profile);
+                    }
+                    panel
+                }),
             has_window: self.mine.as_ref().is_some_and(|mine| mine.has_window),
             shows_address: self.setup.direct.is_some() && !self.setup.is_lan,
             people,
@@ -870,6 +919,7 @@ mod tests {
             room: "A1B2C3".to_owned(),
             relay: None,
             direct: None,
+            limits: CallLimits::default(),
             name: "Bea".to_owned(),
         };
         change(&mut setup);
@@ -1016,7 +1066,7 @@ mod tests {
         assert_eq!(answer.unwrap_err(), "You are not in the call.");
         bea.order(Order::Join);
         let mut call = bea.starts(Part::Call).await;
-        let join = r#"{"do":"join","finders":[],"direct":false,"title":"Cameras","name":"Bea"}"#;
+        let join = r#"{"do":"join","finders":[],"direct":false,"title":"Cameras","name":"Bea","quality":{"upload":256,"download":256,"height":240,"fps":15,"bitrate":0,"hevc":false,"adaptive":true,"receive":true}}"#;
         call.is_told(join).await;
         assert_eq!(bea.sees(|_| true).await.joined, Joined::Joining);
         call.says(&format!(r#"{{"is":"ready","id":"{}"}}"#, id('b')));

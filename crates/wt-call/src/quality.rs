@@ -1,0 +1,354 @@
+//! How much of the connection a picture may take: what we offer, when to offer less, and what we accept.
+
+use std::time::{Duration, Instant};
+
+use iroh_live::media::NetworkSample;
+
+use crate::wire::Quality;
+
+const VOICE_KBPS: u64 = 64;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Rung {
+    pub width: u32,
+    pub height: u32,
+    pub kbps: u64,
+}
+
+const LADDER: [Rung; 5] = [
+    Rung {
+        width: 256,
+        height: 144,
+        kbps: 48,
+    },
+    Rung {
+        width: 320,
+        height: 180,
+        kbps: 60,
+    },
+    Rung {
+        width: 426,
+        height: 240,
+        kbps: 75,
+    },
+    Rung {
+        width: 640,
+        height: 360,
+        kbps: 225,
+    },
+    Rung {
+        width: 854,
+        height: 480,
+        kbps: 300,
+    },
+];
+
+pub fn send(settings: Quality, people: usize) -> Vec<Rung> {
+    let share = u64::from(settings.upload) / people.max(1) as u64;
+    let available = if people == 0 {
+        u64::MAX
+    } else {
+        share.saturating_sub(VOICE_KBPS) * 4 / 5
+    };
+    let mut rungs = Vec::<Rung>::new();
+    for mut rung in LADDER
+        .into_iter()
+        .take_while(|rung| rung.height <= settings.height)
+    {
+        if rung.height == settings.height && settings.bitrate != 0 {
+            rung.kbps = u64::from(settings.bitrate.clamp(48, 500)).min(available);
+            rungs.retain(|lower| lower.kbps < rung.kbps);
+        }
+        if (LADDER[0].kbps..=available).contains(&rung.kbps) {
+            rungs.push(rung);
+        }
+    }
+    rungs
+}
+
+/// Sends less while the connection to the one other person is full, and slowly more again.
+#[derive(Default)]
+pub struct Uplink {
+    /// In kbit/s for the picture. With 0 not even the smallest one fits.
+    pub limit: Option<u64>,
+    pressure: Option<Instant>,
+    clear: Option<Instant>,
+}
+
+impl Uplink {
+    pub fn apply(&self, rungs: &mut Vec<Rung>) {
+        let Some(limit) = self.limit else { return };
+        while let Some(top) = rungs.last_mut() {
+            if top.kbps <= limit {
+                break;
+            }
+            let minimum = match top.height {
+                480 => 225,
+                360 => 150,
+                240 => 75,
+                180 => 60,
+                _ => 48,
+            };
+            if limit >= minimum {
+                top.kbps = limit;
+                let height = top.height;
+                rungs.retain(|rung| rung.height == height || rung.kbps < limit);
+                break;
+            }
+            rungs.pop();
+        }
+    }
+
+    /// `active` is what the picture takes now, 0 while nobody watches. Then a full connection is not our doing.
+    pub fn record(
+        &mut self,
+        now: Instant,
+        link: NetworkSample,
+        estimate: Option<u64>,
+        upload: u32,
+        ceiling: u64,
+        active: u64,
+    ) {
+        if active == 0 {
+            (self.pressure, self.clear) = (None, None);
+            return;
+        }
+        let delay = link
+            .rtt
+            .zip(link.min_rtt)
+            .map(|(rtt, base)| rtt.saturating_sub(base));
+        let severe = link.loss.is_some_and(|loss| loss >= 0.15)
+            || delay.is_some_and(|queue| queue >= Duration::from_millis(250));
+        let congested = severe
+            || link.loss.is_some_and(|loss| loss >= 0.05)
+            || delay.is_some_and(|queue| queue >= Duration::from_millis(100))
+            || link.send_rate.is_some_and(|rate| {
+                rate > u64::from(upload) * 1000
+                    || estimate.is_some_and(|capacity| capacity > 0 && rate > capacity)
+            });
+        if congested {
+            self.clear = None;
+            let elapsed = now.duration_since(*self.pressure.get_or_insert(now));
+            if active <= LADDER[0].kbps {
+                // The camera then goes off, so not for a short trouble.
+                if elapsed >= Duration::from_secs(6) {
+                    self.limit = Some(0);
+                }
+            } else if elapsed >= Duration::from_millis(if severe { 500 } else { 1000 }) {
+                let target = if severe {
+                    48
+                } else if active == 75 {
+                    60
+                } else {
+                    (active * 3 / 4).max(48)
+                };
+                self.limit = Some(target);
+                self.pressure = None;
+            }
+        } else {
+            self.pressure = None;
+            if link.loss.is_none() && delay.is_none() {
+                self.clear = None;
+            } else if let Some(limit) = self.limit
+                && now.duration_since(*self.clear.get_or_insert(now)) >= Duration::from_secs(8)
+            {
+                let next = (limit * 4).div_ceil(3);
+                self.limit = (next < ceiling).then_some(next);
+                self.clear = None;
+            }
+        }
+    }
+}
+
+pub fn receive(download: u32, people: usize, cameras: usize) -> u64 {
+    let voice = VOICE_KBPS.saturating_mul(people as u64);
+    let remaining = u64::from(download).saturating_sub(voice) * 1000;
+    remaining.checked_div(cameras as u64).unwrap_or(0)
+}
+
+pub fn with_overhead(bps: u64) -> u64 {
+    bps.saturating_add(bps.div_ceil(4))
+}
+
+/// What the smallest picture takes, in bit/s.
+pub fn smallest() -> u64 {
+    with_overhead(LADDER[0].kbps * 1000)
+}
+
+#[derive(Default)]
+pub struct Overload {
+    since: Option<Instant>,
+    pub paused: bool,
+}
+
+impl Overload {
+    pub fn record(&mut self, over: bool, now: Instant) {
+        if over {
+            let since = self.since.get_or_insert(now);
+            self.paused |= now.duration_since(*since) >= Duration::from_secs(2);
+        } else {
+            self.since = None;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn send(upload: u32, people: usize, height: u32) -> Vec<Rung> {
+        super::send(
+            Quality {
+                upload,
+                height,
+                ..Quality::default()
+            },
+            people,
+        )
+    }
+
+    #[test]
+    fn manual_targets_replace_only_the_top_and_never_overspend() {
+        for height in [144, 180, 240, 360, 480] {
+            for bitrate in [48, 60, 75, 100, 150, 225, 300, 500] {
+                let settings = Quality {
+                    height,
+                    bitrate,
+                    upload: 768,
+                    ..Quality::default()
+                };
+                let choices = super::send(settings, 1);
+                let top = choices.last().unwrap();
+                assert_eq!((top.height, top.kbps), (height, u64::from(bitrate)));
+                for people in 1..=7 {
+                    let choices = super::send(settings, people);
+                    assert!(choices.windows(2).all(|pair| pair[0].kbps < pair[1].kbps));
+                    assert!(
+                        choices
+                            .iter()
+                            .all(
+                                |rung| (with_overhead(rung.kbps) + VOICE_KBPS) * people as u64
+                                    <= 768
+                            )
+                    );
+                }
+            }
+        }
+        assert!(
+            super::send(
+                Quality {
+                    bitrate: 300,
+                    upload: 64,
+                    ..Quality::default()
+                },
+                1
+            )
+            .is_empty()
+        );
+    }
+
+    #[test]
+    fn sustained_pressure_steps_down_and_a_quiet_picture_is_not_congestion() {
+        let mut uplink = Uplink::default();
+        let start = Instant::now();
+        let sample = |millis, loss| NetworkSample {
+            rtt: Some(Duration::from_millis(millis)),
+            min_rtt: Some(Duration::from_millis(50)),
+            send_rate: Some(12_000),
+            loss: Some(loss),
+            ..NetworkSample::default()
+        };
+        let mut apply = |seconds, sample, active| {
+            uplink.record(
+                start + Duration::from_secs(seconds),
+                sample,
+                Some(100_000),
+                256,
+                75,
+                active,
+            );
+            let mut rungs = send(256, 1, 240);
+            uplink.apply(&mut rungs);
+            rungs.last().map(|top| top.kbps)
+        };
+        assert_eq!(apply(0, sample(160, 0.0), 75), Some(75));
+        assert_eq!(apply(1, sample(160, 0.0), 75), Some(60));
+        assert_eq!(apply(2, sample(50, 0.0), 60), Some(60));
+        assert_eq!(apply(9, sample(50, 0.0), 60), Some(60));
+        assert_eq!(apply(10, sample(50, 0.0), 60), Some(75));
+        assert_eq!(apply(11, sample(50, 0.2), 75), Some(75));
+        assert_eq!(apply(12, sample(50, 0.2), 75), Some(48));
+        assert_eq!(apply(13, sample(50, 0.2), 48), Some(48));
+        assert_eq!(apply(18, sample(50, 0.2), 48), Some(48));
+        assert_eq!(apply(19, sample(50, 0.2), 48), None);
+    }
+
+    #[test]
+    fn while_nobody_watches_a_full_connection_is_not_our_doing() {
+        let mut uplink = Uplink::default();
+        let start = Instant::now();
+        let link = NetworkSample {
+            loss: Some(0.5),
+            ..NetworkSample::default()
+        };
+        for seconds in 0..30 {
+            uplink.record(start + Duration::from_secs(seconds), link, None, 256, 75, 0);
+        }
+        assert_eq!(uplink.limit, None);
+    }
+
+    #[test]
+    fn never_round_up_or_multiply_the_upload_limit() {
+        for people in 1..=7 {
+            for (index, cost) in [124, 139, 158, 346, 439].into_iter().enumerate() {
+                let total = cost * people as u32;
+                assert_eq!(send(total - 1, people, 480).len(), index);
+                assert_eq!(send(total, people, 480).len(), index + 1);
+            }
+        }
+        assert!(send(2048, usize::MAX, 360).is_empty());
+        assert!(send(2048, 1, 0).is_empty());
+        assert_eq!(send(64, 0, 180).len(), 2);
+        assert_eq!(send(256, 1, 180).len(), 2);
+        assert_eq!(send(256, 2, 180).len(), 1);
+        assert!(send(256, 3, 180).is_empty());
+        assert_eq!(send(1024, 7, 360).len(), 2);
+        assert_eq!(send(2048, 1, 144).len(), 1);
+    }
+
+    #[test]
+    fn small_picture_defaults_and_an_explicit_240p_ceiling() {
+        assert_eq!(send(256, 1, 180).last(), Some(&LADDER[1]));
+        assert_eq!(send(192, 1, 240), &LADDER[..3]);
+        assert_eq!(send(384, 2, 240), &LADDER[..3]);
+        assert_eq!(send(1024, 7, 240), &LADDER[..2]);
+        assert_eq!(send(128, 1, 240), &LADDER[..1]);
+        assert_eq!(send(256, 1, 240), &LADDER[..3]);
+        assert_eq!(send(512, 1, 360), &LADDER[..4]);
+        assert_eq!(send(512, 1, 480), LADDER);
+    }
+
+    #[test]
+    fn split_download_only_among_pictures_but_reserve_every_voice() {
+        assert_eq!(receive(256, 1, 0), 0);
+        assert_eq!(receive(256, 2, 1), 128_000);
+        assert_eq!(receive(256, 2, 2), 64_000);
+        assert_eq!(receive(256, 4, 1), 0);
+        assert_eq!(receive(256, usize::MAX, 1), 0);
+        assert_eq!(receive(124, 1, 1), with_overhead(48_000));
+        assert!(receive(123, 1, 1) < with_overhead(48_000));
+    }
+
+    #[test]
+    fn a_spike_is_not_a_stop_and_a_stop_needs_a_retry() {
+        let start = Instant::now();
+        let mut overload = Overload::default();
+        for (seconds, over) in [(0, true), (1, false), (2, true), (3, true)] {
+            overload.record(over, start + Duration::from_secs(seconds));
+            assert!(!overload.paused);
+        }
+        overload.record(true, start + Duration::from_secs(4));
+        overload.record(false, start + Duration::from_secs(5));
+        assert!(overload.paused);
+    }
+}

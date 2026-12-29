@@ -1,16 +1,25 @@
 //! One other person in the call: reaching them, hearing and seeing them, and saying how that goes.
 
+use std::collections::BTreeMap;
 use std::error::Error;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use iroh::{EndpointId, TransportAddr};
 use iroh_live::layout::LiveLayout;
-use iroh_live::media::{AudioMode, Delay, Player, PlayerConfig, RenditionMode, SubscriptionExt};
+use iroh_live::media::{
+    Adaptation, AudioMode, Delay, NetworkSample, Player, PlayerConfig, RenditionMode, SlotState,
+    SubscriptionExt,
+};
+use iroh_live::node::{LinkId, ServingLink};
 use iroh_live::{Node, Reach};
 use n0_watcher::Watcher;
+use tokio::sync::watch as channel;
 
+use crate::call::Wanted;
+use crate::codec::{self, Codecs};
 use crate::pictures::Pictures;
+use crate::quality::{self, Overload};
 use crate::sound::Speaker;
 use crate::wire::{Is, Way, say};
 
@@ -35,40 +44,232 @@ const STILL_TALKS: Duration = Duration::from_millis(600);
 const FIRST_WAIT: Duration = Duration::from_millis(200);
 const LONGEST_WAIT: Duration = Duration::from_secs(2);
 
-/// Until it is dropped, it calls them again whenever the connection is lost.
-pub async fn hear(node: Node, id: EndpointId, speaker: Speaker, pictures: Pictures) {
-    let _gone = Gone(id, &pictures);
-    let player = Mutex::new(None);
-    tokio::join!(
-        listen(&node, id, speaker, &player, &pictures),
-        watch(&node, id, &player, &pictures)
-    );
+fn adaptation() -> Adaptation {
+    let mut settings = Adaptation::default();
+    settings.loss_step_down = 0.05;
+    settings.loss_emergency = 0.15;
+    settings.upgrade_hold = Duration::from_secs(8);
+    settings.post_downgrade_cooldown = Duration::from_secs(8);
+    settings
 }
 
-struct Gone<'a>(EndpointId, &'a Pictures);
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Incoming {
+    camera: bool,
+    paused: bool,
+    link: Option<(LinkId, u64)>,
+    /// What an old picture takes, in bit/s.
+    old: u64,
+}
 
-impl Drop for Gone<'_> {
-    fn drop(&mut self) {
-        self.1.set(self.0, None);
+/// The camera that somebody offers.
+#[derive(Clone, Copy)]
+struct Offered {
+    /// What its smallest picture takes, in bit/s.
+    least: u64,
+    /// From a program that knows one size only, whatever our limits are.
+    is_old: bool,
+}
+
+impl Offered {
+    fn new(sizes: impl Iterator<Item = (Option<u32>, Option<u64>)>) -> Option<Self> {
+        let sizes: Vec<_> = sizes.collect();
+        if sizes.is_empty() {
+            return None;
+        }
+        let least = sizes.iter().filter_map(|(_, bps)| *bps).min();
+        Some(Self {
+            least: least.map_or(u64::MAX, quality::with_overhead),
+            is_old: sizes == [(Some(360), Some(500_000))],
+        })
     }
+}
+
+pub(crate) type Downloads = Arc<Mutex<BTreeMap<EndpointId, Incoming>>>;
+
+struct Viewer {
+    id: EndpointId,
+    pictures: Pictures,
+    wanted: channel::Receiver<Wanted>,
+    downloads: Downloads,
+    codecs: Codecs,
+    retry: u64,
+    overload: Overload,
+}
+
+impl Viewer {
+    fn allowance(
+        &mut self,
+        camera: Option<Offered>,
+        link: Option<&ServingLink>,
+        requested: bool,
+        retry: u64,
+    ) -> u64 {
+        if self.retry != retry {
+            self.retry = retry;
+            self.overload = Overload::default();
+        }
+        let (limits, people) = {
+            let wanted = self.wanted.borrow_and_update();
+            (wanted.quality, wanted.people.len())
+        };
+        let mut downloads = self
+            .downloads
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let incoming = downloads.entry(self.id).or_default();
+        incoming.camera = camera.is_some();
+        incoming.old = camera.map_or(0, |camera| if camera.is_old { camera.least } else { 0 });
+        incoming.link = link.and_then(|link| Some((link.id, link.sample.throughput?)));
+        let cameras = downloads.values().filter(|other| other.camera).count();
+        let old = downloads
+            .values()
+            .map(|other| other.old)
+            .fold(0_u64, u64::saturating_add);
+        let mut share = quality::receive(limits.download, people, cameras);
+        let links: BTreeMap<_, _> = downloads.values().filter_map(|other| other.link).collect();
+        let total = links.values().copied().fold(0_u64, u64::saturating_add);
+        if let Some(camera) = camera.filter(|camera| camera.is_old) {
+            share = share.max(camera.least);
+        }
+        let fits = camera.is_some_and(|camera| camera.least <= share);
+        let slow = link
+            .and_then(|link| link.sample.delivery)
+            .is_some_and(|bps| bps < quality::smallest());
+        let over = total > (u64::from(limits.download) * 1000).saturating_add(old);
+        let watching = camera.is_some() && requested && limits.receive;
+        self.overload
+            .record(watching && fits && (slow || over), Instant::now());
+        let paused = limits.receive && camera.is_some() && (self.overload.paused || !fits);
+        downloads.entry(self.id).or_default().paused = paused;
+        if watching && !paused { share } else { 0 }
+    }
+
+    fn clear(&self) {
+        self.codecs.forget(self.id);
+        self.downloads
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&self.id);
+        self.pictures.set(self.id, None);
+    }
+}
+
+impl Drop for Viewer {
+    fn drop(&mut self) {
+        self.clear();
+    }
+}
+
+#[test]
+fn video_requires_demand_a_budget_and_a_retry_after_overload() {
+    let id = iroh::SecretKey::generate().public();
+    let (orders, wanted) = channel::channel(Wanted::default());
+    orders.send_modify(|current| {
+        current.people.insert(id);
+    });
+    let mut viewer = Viewer {
+        id,
+        pictures: Pictures::default(),
+        wanted,
+        downloads: Downloads::default(),
+        codecs: Codecs::default(),
+        retry: 0,
+        overload: Overload::default(),
+    };
+    let offers = |height, bps| Offered::new([(Some(height), bps)].into_iter());
+    let small = offers(144, Some(48_000));
+    assert_eq!(viewer.allowance(None, None, true, 0), 0);
+    assert_eq!(viewer.allowance(small, None, false, 0), 0);
+    assert_eq!(viewer.allowance(offers(144, None), None, true, 0), 0);
+    let large = offers(144, Some(500_000));
+    assert_eq!(viewer.allowance(large, None, true, 0), 0);
+    assert_eq!(viewer.allowance(small, None, true, 0), 192_000);
+    orders.send_modify(|current| current.quality.download = 64);
+    assert_eq!(viewer.allowance(small, None, true, 0), 0);
+    orders.send_modify(|current| current.quality.download = 128);
+    viewer.overload.paused = true;
+    assert_eq!(viewer.allowance(small, None, true, 0), 0);
+    assert_eq!(viewer.allowance(small, None, true, 1), 64_000);
+    orders.send_modify(|current| current.quality.receive = false);
+    assert_eq!(viewer.allowance(small, None, true, 2), 0);
+    assert!(!viewer.downloads.lock().unwrap()[&id].paused);
+}
+
+/// Such a program has one picture of 360 lines and 500 kbit/s, which is more than the usual download.
+#[test]
+fn the_only_picture_of_an_older_program_is_shown_beside_the_others() {
+    let [old, new] = [(); 2].map(|()| iroh::SecretKey::generate().public());
+    let (orders, wanted) = channel::channel(Wanted::default());
+    orders.send_modify(|current| {
+        current.people.extend([old, new]);
+    });
+    let downloads = Downloads::default();
+    let [mut old, mut new] = [old, new].map(|id| Viewer {
+        id,
+        pictures: Pictures::default(),
+        wanted: wanted.clone(),
+        downloads: downloads.clone(),
+        codecs: Codecs::default(),
+        retry: 0,
+        overload: Overload::default(),
+    });
+    let single = Offered::new([(Some(360), Some(500_000))].into_iter());
+    let ladder = [(144, 48_000), (360, 500_000)];
+    let ladder = Offered::new(
+        ladder
+            .map(|(height, bps)| (Some(height), Some(bps)))
+            .into_iter(),
+    );
+    assert_eq!(old.allowance(single, None, true, 0), 625_000);
+    assert_eq!(new.allowance(ladder, None, true, 0), 64_000);
+    assert_eq!(old.allowance(single, None, true, 0), 625_000);
+    orders.send_modify(|current| current.quality.receive = false);
+    assert_eq!(old.allowance(single, None, true, 0), 0);
+}
+
+/// Until it is dropped, it calls them again whenever the connection is lost.
+pub async fn hear(
+    node: Node,
+    id: EndpointId,
+    speaker: Speaker,
+    pictures: Pictures,
+    wanted: channel::Receiver<Wanted>,
+    downloads: Downloads,
+    codecs: Codecs,
+) {
+    let mut viewer = Viewer {
+        id,
+        pictures,
+        wanted,
+        downloads: downloads.clone(),
+        codecs,
+        retry: 0,
+        overload: Overload::default(),
+    };
+    let player = Mutex::new(None);
+    tokio::join!(
+        listen(&node, speaker, &player, &mut viewer),
+        watch(&node, id, &player, &downloads)
+    );
 }
 
 async fn listen(
     node: &Node,
-    id: EndpointId,
     mut speaker: Speaker,
     player: &Mutex<Option<Arc<Player>>>,
-    pictures: &Pictures,
+    viewer: &mut Viewer,
 ) {
     let mut wait = FIRST_WAIT;
     loop {
         let started = Instant::now();
-        let ended = listen_once(node, id, &mut speaker, player, pictures).await;
+        let ended = listen_once(node, &mut speaker, player, viewer).await;
+        viewer.codecs.forget(viewer.id);
         set(player, None);
         if let Err(error) = ended {
             tracing::debug!(%error, "not connected");
             // Not at once: over a short interruption, the last picture stays.
-            pictures.set(id, None);
+            viewer.clear();
         }
         if started.elapsed() > LONGEST_WAIT * 5 {
             wait = FIRST_WAIT;
@@ -80,46 +281,88 @@ async fn listen(
 
 async fn listen_once(
     node: &Node,
-    id: EndpointId,
     speaker: &mut Speaker,
     shared: &Mutex<Option<Arc<Player>>>,
-    pictures: &Pictures,
+    viewer: &mut Viewer,
 ) -> Result<(), Box<dyn Error + Send + Sync>> {
+    let id = viewer.id;
     let path = LiveLayout::default().path(id, CALL)?;
     let subscription = node.subscribe(path, Reach::Direct(id)).await?;
+    let codecs = viewer.codecs.clone();
+    let offers = codecs.read(id, &subscription);
+    tokio::pin!(offers);
+    let mut reading = true;
     let theirs = subscription.remote_broadcast();
     let mut catalog = theirs.catalog();
-    let mut seen = pictures.follow();
+    let mut seen = viewer.pictures.follow();
+    let (signals, sample) = channel::channel(NetworkSample::default());
+    theirs.set_network(move || *sample.borrow());
+    let mut path = None;
+    let mut generation = 0;
+    let mut tick = tokio::time::interval(LOOK_EVERY);
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         let engine = speaker.borrow_and_update().clone();
         let config = PlayerConfig::default()
             .with_latency(DELAY)
+            .with_adaptation(adaptation())
             .with_audio(AudioMode::play_or_decode(engine))
             .with_rendition(RenditionMode::Off);
         let player = Arc::new(theirs.play(config)?);
+        let status = player.status();
         set(shared, Some(player.clone()));
-        let mut had_camera = None;
+        let mut showing = None;
         loop {
-            let has_camera = (catalog.borrow_and_update().as_ref())
-                .map(|catalog| !catalog.video.renditions.is_empty());
-            if let Some(has_camera) = has_camera
-                && had_camera != Some(has_camera)
-            {
-                had_camera = Some(has_camera);
-                pictures.set(id, has_camera.then(|| player.video_frames()));
+            let (camera, hevc) =
+                catalog
+                    .borrow_and_update()
+                    .as_ref()
+                    .map_or((None, false), |catalog| {
+                        let video = &catalog.video.renditions;
+                        let sizes = video.values().map(|size| (size.coded_height, size.bitrate));
+                        let hevc = video.keys().any(|name| name.contains(codec::HEVC));
+                        (Offered::new(sizes), hevc)
+                    });
+            let (requested, retry) = {
+                let seen = seen.borrow_and_update();
+                (seen.are_wanted, seen.retry)
+            };
+            let link = subscription.serving_link();
+            let share = viewer.allowance(camera, link.as_ref(), requested, retry);
+            let current = link
+                .as_ref()
+                .map(|link| (link.id, link.sample.path_generation, share));
+            if current != path {
+                path = current;
+                generation += 1;
             }
-            // Pictures that nobody looks at are not sent.
-            let are_wanted = seen.borrow_and_update().are_wanted;
-            player.set_rendition(match are_wanted {
-                true => RenditionMode::Auto,
-                false => RenditionMode::Off,
-            });
+            let mut network = link.map(|link| link.sample).unwrap_or_default();
+            network.path_generation = generation;
+            let least = camera.map_or(0, |camera| camera.least);
+            network.delivery = Some(network.delivery.unwrap_or(least).min(share));
+            signals.send_replace(network);
+            let show = share > 0;
+            if show && hevc && matches!(status.borrow().video, SlotState::Failed(_)) {
+                codecs.decoder_failed();
+            }
+            if showing != Some(show) {
+                player.set_rendition(if show {
+                    RenditionMode::Auto
+                } else {
+                    RenditionMode::Off
+                });
+                viewer.pictures.set(id, show.then(|| player.video_frames()));
+                showing = Some(show);
+            }
             tokio::select! {
+                () = &mut offers, if reading => reading = false,
                 () = theirs.closed() => return Ok(()),
                 // The loudspeaker appeared.
                 Ok(()) = speaker.changed() => break,
                 Ok(()) = catalog.changed() => {}
-                Ok(_) = seen.wait_for(|seen| seen.are_wanted != are_wanted) => {}
+                Ok(_) = seen.wait_for(|seen| seen.are_wanted != requested || seen.retry != retry) => {}
+                Ok(()) = viewer.wanted.changed() => {}
+                _ = tick.tick() => {}
             }
         }
     }
@@ -138,7 +381,7 @@ async fn watch(
     node: &Node,
     id: EndpointId,
     player: &Mutex<Option<Arc<Player>>>,
-    pictures: &Pictures,
+    downloads: &Downloads,
 ) {
     let mut said = None;
     let mut last_voice = None;
@@ -151,11 +394,18 @@ async fn watch(
         if level.is_some_and(|level| level > VOICE_LEVEL) {
             last_voice = Some(Instant::now());
         }
+        let incoming = downloads
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&id)
+            .copied()
+            .unwrap_or_default();
         let now = Is::Person {
             id: id.to_string(),
             way: way(node, id),
             talks: last_voice.is_some_and(|at| at.elapsed() < STILL_TALKS),
-            camera: pictures.has(id),
+            camera: incoming.camera,
+            paused: incoming.paused,
         };
         if said.as_ref() != Some(&now) {
             say(&now);

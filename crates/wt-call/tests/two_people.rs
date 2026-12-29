@@ -187,8 +187,16 @@ fn both_cameras_start() {
     call.bea.says(json!({"is": "pictures", "shown": true}));
     call.ana
         .says(json!({"is": "person", "id": call.bea_is, "camera": true}));
-    call.ana.tell(json!({"do": "camera", "on": false}));
+    call.ana
+        .tell(json!({"do":"quality", "upload":64, "download":256, "height":180, "receive":true}));
+    call.ana
+        .says(json!({"is":"camera", "on":false, "error":"budget"}));
     call.bea
         .says(json!({"is": "person", "id": call.ana_is, "camera": false}));
+    call.ana
+        .tell(json!({"do":"quality", "upload":256, "download":256, "height":180, "receive":true}));
+    call.ana.tell(json!({"do":"mic", "on":true}));
+    call.bea
+        .says(json!({"is":"person", "id":call.ana_is, "talks":true, "camera":false}));
     call.ends();
 }

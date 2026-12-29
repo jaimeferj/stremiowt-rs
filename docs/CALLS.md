@@ -19,6 +19,18 @@ Everybody who wants to join a call needs that program, and so does whoever opens
   else turns theirs on, the panel shows that and has a button "Show the cameras". When the last camera turns off, the window closes.
   It stays closed until you ask again or turn on your camera. Pictures that you don't look at are not even sent to you.
 - **Closing that window turns your camera off**, so that nobody is filmed without seeing it.
+- **For a slow connection**, start with the call panel's targets of 256 kbit/s up and 256 kbit/s down, and at most 240p for your camera.
+  Lower the upload if your picture interferes with speech. If the film stalls when you watch others, lower the download or untick **Receive cameras**.
+  Choose **Off** for the resolution to disable your own camera. The choices are saved on this computer. They never turn on your microphone or camera.
+- **Under "Camera settings" you can tune the rest yourself**: 10, 15 or 30 frames per second, the bitrate of the largest picture you send (or "By resolution"),
+  "Prefer H.265 for my camera", and "Reduce video when upload is congested". Everything takes effect during the call, without turning the camera off.
+  "Active video targets" shows what is being sent while somebody watches. "Restore call defaults" brings everything back.
+- **H.265** gives a better face at the same bitrate, but it needs a graphics card that can encode it, and everybody else in the call must be able to show it.
+  If not, your camera sends H.264, and nobody has to do anything. It is off until you turn it on.
+- With "Reduce video when upload is congested" (on by default) your picture gets smaller while your connection is full, and slowly better again. If even the
+  smallest one is too much for 6 seconds, your camera turns off and the voice goes on. For now this works only in a call of two.
+- If your upload target cannot fit a picture for everyone, your camera turns off. Raise the target or wait for fewer people, then turn it on again.
+  **Show the cameras** retries incoming video after a sustained slowdown. If even voice may exceed your target, the panel warns you rather than cutting people off.
 - Each picture has its person's name on it. The window has letters for European languages only: a name in Chinese, Hindi, Arabic or Bengali shows as squares.
 - **The people in the call can see each other's IP address**, except with "Always use the tunnel" in the icon's menu. The panel says so before you
   join. The computer that opened the room sees every address either way: see [direct connections](DIRECT.md#with-real-servers).
@@ -109,7 +121,46 @@ leaves to you), `default` is the bare hardware: install it if the microphone doe
 With more than one camera, it takes the one with the largest picture: many laptops have a second one that only sees infrared, to recognise a face. Only one
 program at a time can use a camera. If another one has it, the panel says so, and the voice goes on.
 
-Both systems send 640 by 360 at up to 15 pictures a second, as H.264. More would cost each computer in the call more work while it plays the film.
+### How much the call sends
+
+The [slow connection settings](adr/call-quality.md) are targets, **not measured network traffic**. Each direction has its own total, in kbit/s.
+Allow 64 per other person for voice and its overhead, plus a quarter extra on top of each video rate. Microphones send mono Opus at a target of
+20 kbit/s in 40 ms frames, with silence suppression. Camera decisions assume everyone is talking, even when they are not.
+
+| Picture | Video target "By resolution", kbit/s | Planned with voice and overhead, kbit/s per other person |
+|---|---:|---:|
+| 256 × 144 | 48 | 124 |
+| 320 × 180 | 60 | 139 |
+| 426 × 240 (default) | 75 | 158 |
+| 640 × 360 | 225 | 346 |
+| 854 × 480 | 300 | 439 |
+
+These are for 15 frames/s, the default. With 30 frames/s the bitrate stays the same, so each frame gets less of it. A bitrate you choose yourself replaces
+the target of the largest picture only, and never goes over what the upload target leaves. H.265 uses the same targets.
+
+The sender counts distinct other people admitted to the call, even if they have hidden the pictures. Nobody watching means no frames sent.
+The camera opens once, requesting 360p or, if already selected, 480p. Raising the ceiling while live does not reopen it or add detail the source lacks.
+Only requested sizes are encoded and the ceiling applies to what goes out.
+At the defaults, two people can send 240p, three can send 144p (two copies at 124 each), and four or more keep voice only for outgoing media.
+The receiver splits what is left after voice among the other cameras. It starts small without a capacity estimate. A camera with no affordable
+size is skipped. Two seconds with more incoming traffic than the download target, or on a line that could not even carry the smallest picture, stop
+the camera too, until **Show the cameras**.
+
+Programs from before these settings send one picture only, 640 × 360 at 500 kbit/s. That is shown as before, over the download target, because the
+receiver has nothing smaller to choose. **Receive cameras** turns it off. They see our picture as any other.
+
+The targets do not limit retries, bursts, the film, or forwarding other people's calls through the room relay. Measure those separately.
+
+In a call of two, the sender looks at its connection five times a second. It takes the bitrate down when 5% of the packets get lost, when they queue for
+100 ms more than usual, or when it sends more than the upload target or the connection's estimated capacity, for a second (half a second if it is
+much worse). It goes up again by a third after 8 calm seconds. This has been tried only with made-up numbers, not on a real full connection.
+
+Whether a program can show H.265 is said on a track of its own in the call, `wt-hevc-v1`. Programs that do not say it get H.264.
+H.265 only comes from the graphics card or from Windows: VA-API (Intel, AMD) or NVIDIA on Linux, Media Foundation on Windows. There is no software
+H.265 in the program. On a computer without it the setting does nothing: it sends H.264, tells the others that it cannot show H.265, and so gets H.264.
+
+The settings are under `callQuality` in `settings.json`, not in room messages: `upload`, `download`, `height` (0 means off), `fps`, `bitrate` (0 means by
+resolution), `hevc`, `adaptive` and `receive`. [Why they are like this](adr/camera-tuning.md).
 
 ## Building it
 
@@ -122,7 +173,7 @@ cargo build --release --manifest-path crates/wt-call/Cargo.toml --target-dir tar
 ```
 
 That puts it next to our other programs, where `stremiowt-rs` looks for it and `install` takes it from. Without `--release` it is too slow for live
-sound. The Linux result is 50 MB. In a sandbox without a graphics card, each person's took 50 to 55 MB of memory and 10% of a processor core with voice only,
+sound. Before the slow connection settings, the Linux result was 50 MB. In a sandbox without a graphics card, each person's took 50 to 55 MB of memory and 10% of a processor core with voice only,
 and 183 to 206 MB and up to 54% of a core with two cameras on.
 
 On 64-bit Windows, install Rust for `x86_64-pc-windows-msvc` and Visual Studio Build Tools with **Desktop development with C++**. In PowerShell:

@@ -58,6 +58,8 @@ None at the moment.
 | [If our program dies, the film goes on without us](film-goes-on-if-we-die.md) | agent | yes, on Linux |
 | [The screen stays on while a film plays, and for one minute after it stops](screen-on-while-a-film-plays.md) | agent | yes, on Linux; tried in a sandbox with GNOME's own service, not on a real desktop |
 | [Voice and camera run in our own program, without a browser](voice-without-a-browser.md) | user and agent | partly: voice and cameras on Linux and Windows; on Windows only voice and a missing video encoder tested |
+| [On a slow connection, give speech priority over the camera](call-quality.md) | user and agent | partly, controls and media policy; real traffic not measured |
+| [Camera tuning is local to each Linux or Windows computer](camera-tuning.md) | user and agent | partly, native hardware and network tests still needed |
 
 ### Privacy
 

@@ -5,9 +5,11 @@
 
 mod call;
 mod camera;
+mod codec;
 mod own;
 mod person;
 mod pictures;
+mod quality;
 mod relay;
 mod sound;
 mod way;

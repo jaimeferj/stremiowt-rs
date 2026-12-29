@@ -91,7 +91,7 @@ Participants (untick someone to stop waiting for them) / Join or leave the call 
 | `link` | only if an invite page is configured. Without it the page offers the code alone |
 | `shortCodes`, `gifs` | only sent, as `true`, when the settings name a server for them. Without them the page has no GIF button and does not speak of 8 characters |
 | `notice` | in a room, lines under its status: "friends cannot get in yet, the address is still being set up", who can see whose IP address, and so on |
-| `call` | in a room that can have one: `joined` (`no`, `joining`, `yes`), `mic`, `camera`, `hiddenCameras` (somebody's camera is on, and the window that shows it is not there), `people` (`name`, `lost`, `talks`, `camera`) and `hint`, what to know before joining. See [CALLS.md](CALLS.md) |
+| `call` | in a room that can have one: `joined` (`no`, `joining`, `yes`), `mic`, `camera`, `hiddenCameras` (pictures can be shown or retried), `people` (`name`, `lost`, `talks`, `camera`) and `hint`, what to know before joining. A compatible helper adds `quality` for the local `camera-quality` action (`key`, `value`). See [CALLS.md](CALLS.md) |
 | `adminLocked`, `adminHint` | never sent |
 
 `copy-link` and `copy-code`: the page copies by itself, because it has the click that browsers ask for, and says `"done": true`. The program only

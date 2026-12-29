@@ -4,7 +4,9 @@ use std::time::Duration;
 
 use iroh_live::media::audio::playback::{Config, Engine};
 use iroh_live::media::spec::ParseSpecError;
-use iroh_live::media::{AudioSourceSpec, LocalBroadcast, MediaSpec, OpenOptions};
+use iroh_live::media::{
+    AudioEncoding, AudioSourceSpec, LocalBroadcast, MediaSpec, OpenOptions, Rate, audio,
+};
 use tokio::sync::watch;
 
 use crate::own::{self, Own};
@@ -77,6 +79,15 @@ impl Microphone {
     }
 }
 
+fn speech() -> AudioEncoding {
+    let frame = Duration::from_millis(40);
+    let mut encoding = AudioEncoding::voice().with_group_span(frame);
+    encoding.config.kind = Some(audio::encode::Kind::Voice);
+    encoding.config.bitrate = Some(Rate::from_kbps(20));
+    encoding.config.frame_duration = frame;
+    encoding
+}
+
 impl Own for Microphone {
     async fn run(&mut self) -> Option<String> {
         if !self.cancels_echo {
@@ -95,6 +106,7 @@ impl Own for Microphone {
         }
         let spec = MediaSpec::default()
             .with_audio(self.source.clone())
+            .with_audio_encoding(speech())
             .with_options(self.options.clone());
         if let Err(error) = self.broadcast.set_media(spec).await {
             return Some(own::why(&error));
@@ -110,4 +122,29 @@ impl Own for Microphone {
     fn say(on: bool, error: Option<String>) {
         say(&Is::Mic { on, error });
     }
+}
+
+#[test]
+fn speech_allows_silence_and_one_frame_per_group() {
+    let encoding = speech();
+    assert_eq!(encoding.config.kind, Some(audio::encode::Kind::Voice));
+    assert_eq!(encoding.config.bitrate, Some(Rate::from_kbps(20)));
+    assert_eq!(encoding.config.frame_duration, Duration::from_millis(40));
+    assert_eq!(encoding.group_span, encoding.config.frame_duration);
+}
+
+#[test]
+fn opus_detects_silence_and_encodes_the_first_frame_back() {
+    let mut encoder = audio::encode::Encoder::new(&speech().config).unwrap();
+    let silence = vec![0.0; encoder.frame_size()];
+    let tone: Vec<_> = (0..encoder.frame_size())
+        .map(|sample| 0.4 * (sample as f32 * std::f32::consts::TAU / 96.0).sin())
+        .collect();
+    let mut silent = |samples: &[f32]| {
+        encoder.encode(samples).unwrap();
+        encoder.receive().unwrap().unwrap().activity.is_dtx()
+    };
+    assert!(!silent(&tone));
+    assert!((0..50).filter(|_| silent(&silence)).count() > 25);
+    assert!(!silent(&tone));
 }

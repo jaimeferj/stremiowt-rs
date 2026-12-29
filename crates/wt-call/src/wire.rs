@@ -26,6 +26,7 @@ pub enum Do {
     Camera {
         on: bool,
     },
+    Quality(Quality),
     /// Show the window again.
     Pictures,
     /// The same as closing our input.
@@ -34,6 +35,8 @@ pub enum Do {
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct Join {
+    #[serde(default)]
+    pub quality: Quality,
     pub relay: Option<Relay>,
     /// Servers that only tell us our public address.
     #[serde(default)]
@@ -51,6 +54,34 @@ pub struct Join {
     pub sound: Option<String>,
     /// For tests: a made-up picture instead of the camera.
     pub picture: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct Quality {
+    pub upload: u32,
+    pub download: u32,
+    pub height: u32,
+    pub fps: u32,
+    pub bitrate: u32,
+    pub hevc: bool,
+    pub adaptive: bool,
+    pub receive: bool,
+}
+
+impl Default for Quality {
+    fn default() -> Self {
+        Self {
+            upload: 256,
+            download: 256,
+            height: 240,
+            fps: 15,
+            bitrate: 0,
+            hevc: false,
+            adaptive: true,
+            receive: true,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
@@ -78,12 +109,14 @@ pub enum Is {
     /// Our name in this call. The others need it to call us.
     Ready {
         id: String,
+        quality: bool,
     },
     Person {
         id: String,
         way: Way,
         talks: bool,
         camera: bool,
+        paused: bool,
     },
     Mic {
         on: bool,
@@ -92,6 +125,9 @@ pub enum Is {
     Camera {
         on: bool,
         error: Option<String>,
+    },
+    Sending {
+        profile: String,
     },
     /// The window.
     Pictures {
@@ -163,6 +199,21 @@ mod tests {
             panic!("not read");
         };
         assert!(join.direct && join.relay.is_none() && join.sound.is_none());
+        assert_eq!(join.quality, Quality::default());
+        let quality = r#"{"do":"quality","upload":64,"download":128,"height":144,"receive":false}"#;
+        assert!(matches!(
+            serde_json::from_str(quality),
+            Ok(Do::Quality(Quality {
+                upload: 64,
+                download: 128,
+                height: 144,
+                receive: false,
+                fps: 15,
+                bitrate: 0,
+                hevc: false,
+                adaptive: true,
+            }))
+        ));
         assert_eq!(join.finders[0].udp_port, 7842);
         let relay = r#"{"do":"relay","url":"http://127.0.0.1:8787/call/","token":"t"}"#;
         assert!(matches!(serde_json::from_str(relay), Ok(Do::Relay(relay)) if relay.token == "t"));
@@ -195,10 +246,11 @@ mod tests {
             way: Way::Direct,
             talks: false,
             camera: true,
+            paused: false,
         };
         assert_eq!(
             text(person),
-            r#"{"is":"person","id":"ab","way":"direct","talks":false,"camera":true}"#
+            r#"{"is":"person","id":"ab","way":"direct","talks":false,"camera":true,"paused":false}"#
         );
         let mic = Is::Mic {
             on: false,

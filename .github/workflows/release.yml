@@ -23,7 +23,7 @@ jobs:
       matrix:
         include:
           - { artifact: linux, program: stremiowt-rs, package: wt-app, manifest: Cargo.toml }
-          - { artifact: linux-call, program: stremiowt-rs-call, package: wt-call, manifest: crates/wt-call/Cargo.toml }
+          - { artifact: linux-call, program: stremiowt-rs-call, package: wt-call, manifest: crates/wt-call/Cargo.toml, flags: --no-default-features }
     runs-on: ubuntu-24.04
     # A program needs the C library it was built with, or a newer one. This is the oldest Ubuntu that still gets updates.
     container: ubuntu:22.04
@@ -42,8 +42,8 @@ jobs:
           ./rustup-init -y --profile minimal --default-toolchain "$version"
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       - if: matrix.package == 'wt-call'
-        run: bash downloads/check-codec.sh
-      - run: cargo build --release --locked --manifest-path ${{ matrix.manifest }} -p ${{ matrix.package }} --target-dir target
+        run: bash downloads/check-codec.sh ${{ matrix.flags }}
+      - run: cargo build --release --locked --manifest-path ${{ matrix.manifest }} -p ${{ matrix.package }} ${{ matrix.flags }} --target-dir target
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.artifact }}
@@ -79,8 +79,8 @@ jobs:
           version=$(sed -n 's/^FROM rust:\([0-9.]*\)-.*/\1/p' windows/Dockerfile)
           rustup toolchain install "$version-x86_64-pc-windows-msvc" --profile minimal
           echo "RUSTUP_TOOLCHAIN=$version-x86_64-pc-windows-msvc" >> "$GITHUB_ENV"
-      - run: bash downloads/check-codec.sh
-      - run: cargo build --release --locked --manifest-path crates/wt-call/Cargo.toml
+      - run: bash downloads/check-codec.sh --no-default-features
+      - run: cargo build --release --locked --manifest-path crates/wt-call/Cargo.toml --no-default-features
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-call
