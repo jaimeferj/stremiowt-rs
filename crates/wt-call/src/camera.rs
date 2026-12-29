@@ -171,7 +171,7 @@ async fn best() -> Option<String> {
 }
 
 impl Own for Camera {
-    async fn run(&mut self) -> Option<String> {
+    async fn run(&mut self, _: Option<&str>) -> Option<String> {
         let (settings, people) = self.wanted();
         if quality::send(settings, people.len()).is_empty() {
             return Some("budget".into());
@@ -220,7 +220,7 @@ impl Own for Camera {
                         continue;
                     }
                     Err(error) => return Some(own::why(&error)),
-                    Ok(()) if live.is_none() => Self::say(true, None),
+                    Ok(()) if live.is_none() => Self::say(true, None, None),
                     Ok(()) => {}
                 }
                 live = Some(plan.clone());
@@ -273,7 +273,7 @@ impl Own for Camera {
         self.broadcast.clear_video();
     }
 
-    fn say(on: bool, error: Option<String>) {
+    fn say(on: bool, _: Option<&str>, error: Option<String>) {
         say(&Is::Camera { on, error });
     }
 }

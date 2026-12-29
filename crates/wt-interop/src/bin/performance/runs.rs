@@ -1,21 +1,18 @@
 //! What is measured, and in which order.
 
-use std::fs;
-use std::io::{BufRead, BufReader};
-use std::path::{Path, PathBuf};
-use std::process::{Child, Command, ExitCode, Stdio};
+use std::path::PathBuf;
+use std::process::ExitCode;
+use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::time::{Instant, sleep};
-use wt_interop::log::Outcome;
-use wt_protocol::json;
+use wt_interop::log::{Book, Outcome};
+use wt_interop::whole::{Bus, FILM, Person, Running, only_made_up_network};
+use wt_protocol::Msg;
 
 use crate::measure::{Table, Used, load, used};
-use crate::people::{Person, Running};
 
 const NAMES: [&str; 5] = ["Ana", "Bea", "Carla", "Dani", "Eva"];
-const FILM: &str =
-    "#/player/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/addon/meta/movie/tt0111161/tt0111161";
 /// What just happened is over by then, such as an answer that is still on its way.
 const SETTLE: Duration = Duration::from_secs(5);
 const PANEL: &str = "start: until the page has the panel";
@@ -90,7 +87,8 @@ async fn measure() -> Outcome {
     let args = args()?;
     only_made_up_network()?;
     let bus = Bus::start(&args.dir)?;
-    let person = |name| Person::new(name, &args.dir, &args.program, &bus.address);
+    let book = Arc::new(Book::new());
+    let person = |name| Person::new(name, &args.dir, &args.program, &bus.address, &book);
     let people = NAMES.map(person).into_iter().collect::<Outcome<Vec<_>>>()?;
 
     let mut table = Table::default();
@@ -123,18 +121,6 @@ async fn measure() -> Outcome {
     Ok(())
 }
 
-/// The program looks for its own address, and whatever it sends must not leave this machine.
-fn only_made_up_network() -> Outcome {
-    let devices = fs::read_to_string("/proc/net/dev").map_err(|e| e.to_string())?;
-    let names = devices.lines().filter_map(|line| line.split_once(':'));
-    let mut names: Vec<_> = names.map(|(name, _)| name.trim()).collect();
-    names.sort_unstable();
-    match names == ["home0", "lo"] {
-        true => Ok(()),
-        false => Err("start this with interop/performance.sh, which takes the network away".into()),
-    }
-}
-
 async fn start(person: &Person, table: &mut Table) -> Outcome {
     let mut running = person.starts("host --lan").await?;
     table.add_time("start: until it asks for Stremio", running.asked);
@@ -161,7 +147,11 @@ async fn evening(people: &[Person], args: &Args, table: &mut Table) -> Outcome {
     for guest in guests {
         all.push(guest.starts(&format!("join {invite}")).await?);
     }
-    everybody_is_there(host, people.len()).await?;
+    let all_here = |status: &Msg| {
+        let here = status.arr("people");
+        here.is_some_and(|here| here.len() == people.len())
+    };
+    host.says("that everybody is there", all_here).await?;
     watch(&all, "in a room", window, table).await?;
 
     all[0].page.go(FILM);
@@ -204,21 +194,6 @@ async fn watch(all: &[Running], when: &str, window: Duration, table: &mut Table)
     Ok(())
 }
 
-async fn everybody_is_there(host: &Person, count: usize) -> Outcome {
-    for _ in 0..100 {
-        let status = host.tells("status --json").await?;
-        let status = json::parse_msg(&status).ok().flatten().unwrap_or_default();
-        if status
-            .arr("people")
-            .is_some_and(|people| people.len() == count)
-        {
-            return Ok(());
-        }
-        sleep(Duration::from_millis(100)).await;
-    }
-    Err("not everybody got into the room".to_owned())
-}
-
 async fn everybody_watches(all: &[Running]) -> Outcome {
     for running in all {
         let plays = running
@@ -249,51 +224,4 @@ async fn pause(
     }
     table.add_time(name, slowest);
     Ok(())
-}
-
-/// A session bus with nothing on it. The usual one also starts programs of the person when somebody asks for them.
-struct Bus {
-    daemon: Child,
-    address: String,
-}
-
-impl Bus {
-    fn start(dir: &Path) -> Outcome<Bus> {
-        let config = dir.join("bus.conf");
-        let text = format!(
-            r#"<busconfig>
-                <type>session</type>
-                <listen>unix:path={}/bus</listen>
-                <auth>EXTERNAL</auth>
-                <policy context="default">
-                    <allow send_destination="*"/>
-                    <allow receive_sender="*"/>
-                    <allow own="*"/>
-                </policy>
-            </busconfig>"#,
-            dir.display()
-        );
-        fs::write(&config, text).map_err(|e| e.to_string())?;
-        let mut daemon = Command::new("dbus-daemon")
-            .args(["--nofork", "--print-address"])
-            .arg(format!("--config-file={}", config.display()))
-            .stdout(Stdio::piped())
-            .spawn()
-            .map_err(|e| format!("dbus-daemon: {e}"))?;
-        let mut address = String::new();
-        let stdout = daemon.stdout.take().ok_or("no output")?;
-        let read = BufReader::new(stdout).read_line(&mut address);
-        read.map_err(|e| e.to_string())?;
-        Ok(Bus {
-            daemon,
-            address: address.trim().to_owned(),
-        })
-    }
-}
-
-impl Drop for Bus {
-    fn drop(&mut self) {
-        let _ = self.daemon.kill();
-        let _ = self.daemon.wait();
-    }
 }

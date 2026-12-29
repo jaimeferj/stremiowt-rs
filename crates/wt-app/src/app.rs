@@ -15,7 +15,7 @@ use tokio::time::{sleep, timeout};
 use wt_i18n::Texts;
 use wt_invite::{HostOptions, HostedRoom, Invite, InviteError, ShortCodes, Step};
 use wt_ports::{BoxStream, Fatal, PageEvent, RelayControl, SessionEvent};
-use wt_protocol::{DEFAULT_NAME, MAX_NAME, Msg, PROTOCOL_VERSION, page, text};
+use wt_protocol::{DEFAULT_NAME, MAX_NAME, Msg, PROTOCOL_VERSION, Value, page, text};
 use wt_roulette::{Roulette, RouletteConfig};
 use wt_session::{Session, SessionConfig};
 
@@ -635,6 +635,11 @@ impl App {
             "admin" => Command::Controls(msg.flag("on")),
             "call" => Command::Call(msg.flag("on")),
             "mic" => Command::Mic(msg.flag("on")),
+            "use-mic" => match msg.get("name") {
+                Some(Value::Null) => Command::UseMic(None),
+                Some(Value::Str(name)) => Command::UseMic(Some(name.clone())),
+                _ => return,
+            },
             "camera" => Command::Camera(msg.flag("on")),
             "camera-quality" => {
                 if let Ok(call) = self.call()
@@ -650,6 +655,11 @@ impl App {
             "cameras" => Command::Cameras,
             "pass-host" => Command::PassHost(Some(text("to")).filter(|to| !to.is_empty())),
             "answer-host" => Command::AnswerHost(msg.flag("yes")),
+            // The name as it is, or nobody would be found.
+            "wait-for" => Command::WaitFor {
+                who: msg.str("who").unwrap_or_default().to_owned(),
+                on: msg.flag("on"),
+            },
             "leave" => Command::Leave,
             // It has the click browsers ask for, so it usually can do it by itself.
             "copy-link" | "copy-code" if !msg.flag("done") => {
@@ -741,6 +751,8 @@ impl App {
                 }
                 Err(why) => Err(why),
             }),
+            Command::Microphones => self.in_call(talk, Order::Microphones),
+            Command::UseMic(name) => self.in_call(talk, |talk| Order::UseMic(name, talk)),
             Command::Mic(on) => self.in_call(talk, |talk| Order::Turn(Own::Mic, on, talk)),
             Command::Camera(on) => self.in_call(talk, |talk| Order::Turn(Own::Camera, on, talk)),
             Command::Cameras => self.in_call(talk, Order::Cameras),
@@ -1057,6 +1069,7 @@ impl App {
                 direct: (options.direct)(&options.settings),
                 limits: options.settings.camera_limits(),
                 name: name(options),
+                microphone: options.settings.microphone(),
             })
         });
         let (session, events) = Session::start(config, page.clone(), page_events, roulette);
@@ -1294,6 +1307,7 @@ impl App {
             RoomNews::Call(news) => {
                 let At::Room(room) = &mut self.at else { return };
                 match news {
+                    CallNews::Keep(mic) => self.options.settings.set_microphone(mic.as_ref()),
                     CallNews::Post(msg) => drop(room.session.post_call(&msg)),
                     CallNews::Now(now) => {
                         if let Some(call) = &mut room.call {

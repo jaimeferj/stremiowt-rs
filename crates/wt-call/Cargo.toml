@@ -36,6 +36,7 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+pulseaudio = "0.3.2"
 iroh-live = { git = "https://github.com/n0-computer/iroh-live", rev = "f17a5d50", default-features = false, features = ["vaapi", "nvidia"] }
 moq-ext-publisher = { git = "https://github.com/n0-computer/iroh-live", rev = "f17a5d50", default-features = false, features = ["openh264"], optional = true }
 winit = { version = "0.30", default-features = false, features = ["x11"] }

@@ -1,9 +1,10 @@
-//! The settings file. The program writes the name, `alwaysTunnel` and `callQuality`.
+//! The settings file. The program itself writes the name, `microphone`, `alwaysTunnel` and `callQuality`.
 
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
+use crate::view::Input;
 use wt_direct::MeetingServer;
 use wt_protocol::{MAX_NAME, Msg, Value, json, text};
 
@@ -89,8 +90,8 @@ impl CallLimits {
     }
 }
 
-/// A JSON object: `name`, `language`, `shortCodeServer`, `gifServer`, `invitePage`, `alwaysTunnel`, `meetingServers`,
-/// `openPort`, `callQuality`. Keys we do not know are kept.
+/// A JSON object: `name`, `microphone`, `language`, `shortCodeServer`, `gifServer`, `invitePage`, `alwaysTunnel`,
+/// `meetingServers`, `openPort`, `callQuality`. Keys we do not know are kept.
 ///
 /// The three addresses are for somebody who runs a server of their own. They are only there if the person wrote them,
 /// and what depends on a missing one is off and not offered. The connection settings control direct connections, which are on
@@ -158,6 +159,18 @@ impl Settings {
 
     pub fn name(&self) -> Option<&str> {
         self.text("name")
+    }
+
+    pub(crate) fn microphone(&self) -> Option<Input> {
+        Input::read(self.all.obj("microphone")?)
+    }
+
+    pub(crate) fn set_microphone(&mut self, mic: Option<&Input>) {
+        self.all.set(
+            "microphone",
+            mic.map(|d| Msg::new().with("id", &d.id).with("name", &d.name)),
+        );
+        self.keep();
     }
 
     pub fn language(&self) -> Option<&str> {
@@ -439,6 +452,26 @@ mod tests {
         let saved = Settings::load(&file);
         assert_eq!(saved.camera_limits(), CallLimits::default());
         assert!(saved.all.obj("callQuality").unwrap().contains("future"));
+    }
+
+    #[test]
+    fn a_microphone_is_remembered_until_the_system_default_is_chosen() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("settings.json");
+        let mut settings = Settings::load(&file);
+        assert_eq!(settings.microphone(), None);
+        settings.set_name("Ana");
+        let input = Input {
+            id: "input-1".into(),
+            name: "Desk Mic".into(),
+        };
+        settings.set_microphone(Some(&input));
+        let mut settings = Settings::load(&file);
+        assert_eq!(settings.microphone(), Some(input));
+        settings.set_microphone(None);
+        let settings = Settings::load(&file);
+        assert_eq!(settings.microphone(), None);
+        assert_eq!(settings.name(), Some("Ana"));
     }
 
     #[test]

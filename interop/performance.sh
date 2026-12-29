@@ -7,8 +7,7 @@
 # Fails when the program is bigger than its limit. The other numbers have none: they depend on what else the computer does.
 # docs/PERFORMANCE.md says what the numbers mean. The machine should have nothing else to do.
 #
-# Everybody gets a home of their own and a Stremio that is not real. The network is one that leads nowhere: `unshare` and not
-# `bwrap` as in the other scripts, because `bwrap` cannot add the address that a room in the home network needs.
+# Everybody gets a home of their own and a Stremio that is not real. The network is made up, see home-network.sh.
 set -euo pipefail
 limit=25000000
 program=
@@ -26,7 +25,10 @@ fi
 
 # On the disk, as an installed program is, and with a short name, because a socket's path has to be short.
 work=$(mktemp -d /var/tmp/stremiowt-performance.XXXXXX)
-trap 'rm -rf "$work"' EXIT
+# If only this script is stopped, the others end first: the first process of their network takes all of them with it. Before there is one,
+# the script that makes the network ends.
+network=
+trap '[ -z "$network" ] || pkill -KILL -P "$network" || kill -KILL "$network" 2>/dev/null || true; wait; rm -rf "$work"' EXIT
 
 echo "$(sed -n 's/^model name\s*: //p' /proc/cpuinfo | head -1), $(nproc) threads, Linux $(uname -r)"
 strip -o "$work/stripped" "$program"
@@ -56,11 +58,7 @@ else
 fi
 echo
 
-unshare --user --map-root-user --net --pid --fork --kill-child --mount-proc bash -c '
-  ip link set lo up
-  ip link add home0 type dummy
-  ip address add 192.168.7.2/24 dev home0
-  ip link set home0 up
-  ip route add default via 192.168.7.1
-  exec "$@"' performance "$target/debug/performance" "$@" "${ours[@]}"
+./home-network.sh "$target/debug/performance" "$@" "${ours[@]}" &
+network=$!
+wait "$network"
 fits

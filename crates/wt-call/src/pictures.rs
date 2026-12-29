@@ -31,7 +31,7 @@ impl Seen {
 pub struct Pictures {
     seen: watch::Sender<Seen>,
     /// Both the panel and the window can turn the camera off, including while it is opening.
-    pub camera: watch::Sender<Option<u64>>,
+    pub camera: watch::Sender<Option<crate::own::Request>>,
 }
 
 impl Pictures {

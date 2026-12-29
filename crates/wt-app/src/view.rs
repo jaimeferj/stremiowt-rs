@@ -62,6 +62,7 @@ pub struct Call {
     pub id: Option<String>,
     /// Whether the others can hear us.
     pub mic: bool,
+    pub microphones: Option<Box<Microphones>>,
     /// Whether the others can see us.
     pub camera: bool,
     pub quality: Option<Msg>,
@@ -150,6 +151,51 @@ impl Hosted {
     }
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct Input {
+    pub id: String,
+    pub name: String,
+}
+
+impl Input {
+    pub fn read(msg: &Msg) -> Option<Self> {
+        let id = msg.str("id")?.to_owned();
+        let name = one_line(msg.str("name")?.trim());
+        (!id.is_empty() && !name.is_empty()).then_some(Self { id, name })
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Microphones {
+    pub list: Vec<Input>,
+    pub chosen: Option<Input>,
+}
+
+pub const DEFAULT_MIC: &str = "Micro par défaut du système";
+pub const LOST_MIC: &str = "« {0} » est indisponible. Le micro est coupé. Vérifie le branchement ou choisis un autre micro.";
+
+impl Microphones {
+    pub fn selected(&self) -> Option<usize> {
+        match &self.chosen {
+            None => Some(0),
+            Some(mic) => self.list.iter().position(|d| d.id == mic.id).map(|i| i + 1),
+        }
+    }
+
+    pub fn names(&self, texts: &Texts) -> Vec<String> {
+        std::iter::once(texts.t(DEFAULT_MIC))
+            .chain(self.list.iter().map(|d| d.name.clone()))
+            .collect()
+    }
+
+    pub fn missing(&self, texts: &Texts) -> Option<String> {
+        self.chosen
+            .as_ref()
+            .filter(|_| self.selected().is_none())
+            .map(|d| texts.f(LOST_MIC, &[&d.name]))
+    }
+}
+
 impl Call {
     /// What somebody should know before they join.
     pub fn hints(&self, texts: &Texts) -> Vec<String> {
@@ -190,6 +236,12 @@ impl Call {
             .with("people", Value::Arr(people.collect()));
         if let Some(quality) = &self.quality {
             call.set("quality", quality.clone());
+        }
+        if let Some(mics) = &self.microphones {
+            // Names only. A device identifier may contain a serial number, which the page does not need.
+            call.set("microphones", mics.names(texts).as_slice());
+            call.set("selectedMic", mics.selected());
+            call.set("missingMic", mics.missing(texts));
         }
         match self.joined {
             Joined::No => call.with("hint", self.hints(texts).join(" ")),
@@ -363,10 +415,13 @@ impl View {
                     .with("host", room.state.is_host)
                     .with("connected", room.state.connected)
                     .with("admin", room.state.admin)
-                    .with("members", members);
+                    .with("members", members)
+                    // As they are, unlike in `members`.
+                    .with("loading", room.state.loading.as_slice())
+                    .with("notWaited", room.state.not_waited.as_slice())
+                    .with("names", room.state.members.as_slice());
                 if let Some(role) = &room.state.role {
                     state = state
-                        .with("names", room.state.members.as_slice())
                         .with("hostName", role.host.as_str())
                         .with("asksMe", role.asks_me)
                         .with("canHost", role.can.as_slice())
@@ -625,12 +680,17 @@ mod tests {
     #[test]
     fn the_panel_in_a_room() {
         let mut room = hosting();
+        room.state.loading = vec!["Bea".into()];
+        room.state.not_waited = vec!["Carla".into()];
         let told = in_room(room.clone()).panel(&Texts::new("en"));
         assert_eq!(told.str("mode"), Some("room"));
         assert_eq!(told.str("code"), Some("WT-longlonglong"));
         assert!(!told.contains("link") && !told.contains("notice"));
         // What the original's Linux version sends to keep the switch on.
         assert!(!told.contains("adminLocked") && !told.contains("adminHint"));
+        assert_eq!(told.arr("names").unwrap()[1].as_str(), Some("Bea"));
+        assert_eq!(told.arr("loading").unwrap()[0].as_str(), Some("Bea"));
+        assert_eq!(told.arr("notWaited").unwrap()[0].as_str(), Some("Carla"));
         let members: Vec<_> = told.arr("members").unwrap().iter().collect();
         assert_eq!(
             members

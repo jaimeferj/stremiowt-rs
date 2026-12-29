@@ -14,6 +14,10 @@ Everybody who wants to join a call needs that program, and so does whoever opens
   menu has the same, and so has a terminal: `stremiowt-rs call on|off`, `mic on|off` and `camera on|off|show`.
 - **The microphone and the camera are off** when you join, each time, until you turn them on. Off means closed: your system's own sign for them goes
   out too.
+- **Choose a microphone** below the microphone switch or in the icon's menu. In a terminal, `stremiowt-rs mic list` marks your choice with `*`.
+  Use the full name, for example `stremiowt-rs mic use Desk Mic`. Use `stremiowt-rs mic use` without a name to go back to the system default.
+  The choice stays on this computer for future calls. Change it while talking or while muted. If a chosen microphone goes away, you stay in the
+  call with the microphone off. Plug it back in or choose another, then turn the microphone on yourself.
 - **Only people who can be seen in the room** and who joined the call can hear and see you.
 - **The cameras are in a small window of their own**, which stays above the film. It opens when you turn your camera on. When somebody
   else turns theirs on, the panel shows that and has a button "Show the cameras". When the last camera turns off, the window closes.
@@ -112,7 +116,13 @@ Keep `stremiowt-rs-call.exe` next to `stremiowt-rs.exe`. Start only `stremiowt-r
 
 ### The microphone on Linux
 
-It is opened through ALSA's `default`, which PipeWire and PulseAudio answer on every usual desktop. Asked directly, both hand over the sound in blocks of
+[Choosing by name](adr/choose-the-microphone.md) needs PipeWire with `pipewire-pulse` for names and `pipewire-alsa` for recording. No `pactl` is needed.
+If PipeWire groups several inputs under one source, such as a headset jack and a built-in microphone, they are not listed separately or as a group:
+unplugging the headset could otherwise turn on the built-in microphone. The system default still follows your computer's choice.
+The call uses a private ALSA configuration, not the computer's settings. Plain PulseAudio can move a stream to another microphone on unplug, so on
+plain PulseAudio and plain ALSA there is only the system default.
+
+The system default opens through ALSA's `default`, which PipeWire and PulseAudio answer on every usual desktop. Asked directly, both hand over the sound in blocks of
 two seconds unless told otherwise, and the library does not tell them. On a system with PipeWire but without its ALSA part (`pipewire-alsa`, which Arch
 leaves to you), `default` is the bare hardware: install it if the microphone does not open.
 
@@ -153,7 +163,8 @@ The targets do not limit retries, bursts, the film, or forwarding other people's
 
 In a call of two, the sender looks at its connection five times a second. It takes the bitrate down when 5% of the packets get lost, when they queue for
 100 ms more than usual, or when it sends more than the upload target or the connection's estimated capacity, for a second (half a second if it is
-much worse). It goes up again by a third after 8 calm seconds. This has been tried only with made-up numbers, not on a real full connection.
+much worse). It goes up again by a third after 8 calm seconds. A bitrate that failed within 30 seconds of going up to it is tried again after 16, then
+32, and at most 128 calm seconds, until it holds. This has been tried only with made-up numbers, not on a real full connection.
 
 Whether a program can show H.265 is said on a track of its own in the call, `wt-hevc-v1`. Programs that do not say it get H.264.
 H.265 only comes from the graphics card or from Windows: VA-API (Intel, AMD) or NVIDIA on Linux, Media Foundation on Windows. There is no software
