@@ -11,10 +11,12 @@ mod http;
 mod inbox;
 mod line;
 mod ratings;
+mod role;
 mod shells;
 mod subtitles;
 mod waiting;
 
+use std::future::Future;
 use std::sync::Arc;
 
 use tokio::sync::{mpsc, oneshot};
@@ -35,7 +37,7 @@ pub struct SessionConfig {
     pub streams: Option<mpsc::UnboundedReceiver<BoxStream>>,
     pub room: String,
     pub name: String,
-    /// The relay in this process, for a host. `None` makes this session a guest.
+    /// The relay in this process, for whoever opened the room: they are the host first. `None` for everyone else.
     pub relay: Option<Arc<dyn RelayControl>>,
     /// 16 hexadecimal characters, drawn at random when `None`.
     pub client_id: Option<String>,
@@ -83,7 +85,7 @@ impl Session {
         self.core.send_chat(text, gif)
     }
 
-    /// "Host controls". Does nothing for a guest.
+    /// "Host controls". Does nothing unless we are the host.
     pub fn set_admin(&self, on: bool) {
         let _context = self.core.runtime.enter();
         self.core.set_admin(on);
@@ -100,6 +102,26 @@ impl Session {
     pub fn post_call(&self, msg: &Msg) -> oneshot::Receiver<()> {
         let _context = self.core.runtime.enter();
         self.core.post(msg)
+    }
+
+    /// Host only: asks one of [`Role::can`](wt_ports::Role::can) to be the host, or with `None` takes the question back.
+    /// Once they say yes, the role goes to them as soon as nobody is waited for and the wheel is still.
+    pub fn pass_host(&self, to: Option<&str>) {
+        let _context = self.core.runtime.enter();
+        self.core.pass_host(to);
+    }
+
+    /// When we are [asked](wt_ports::Role::asks_me).
+    pub fn answer_host(&self, yes: bool) {
+        let _context = self.core.runtime.enter();
+        self.core.answer_host(yes);
+    }
+
+    /// Gives the role to whoever opened the room, at once. Does nothing unless we have it and they are someone else.
+    /// Wait for the future before leaving, or the room only notices after 45 s.
+    pub fn give_back(&self) -> impl Future<Output = ()> + Send + use<> {
+        let _context = self.core.runtime.enter();
+        self.core.give_back()
     }
 
     pub fn share_rating(&self, imdb: &str, title: &str, rating: f64) {

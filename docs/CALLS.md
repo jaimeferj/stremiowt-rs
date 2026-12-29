@@ -13,7 +13,7 @@ in a room that was opened on Windows nobody can talk.
 - **The microphone is off** when you join, each time, until you turn it on. Off means closed: your system's own sign for it goes out too.
 - **Only people who can be seen in the room** and who joined the call can hear you.
 - **The people in the call can see each other's IP address**, except with "Always use the tunnel" in the icon's menu. The panel says so before you
-  join. The host's computer sees every address either way: see [direct connections](DIRECT.md#with-real-servers).
+  join. The computer that opened the room sees every address either way: see [direct connections](DIRECT.md#with-real-servers).
 - **Use headphones.** Without them your microphone also hears the film. The echo filter knows the voices, but not the film, which comes from another
   program: some of it stays audible to the others.
 - Friends with the original StremioWT stay in the room, and notice nothing. A room that one of them opened has no calls, because their computer has no relay
@@ -24,7 +24,8 @@ in a room that was opened on Windows nobody can talk.
 ## How it works
 
 `stremiowt-rs` starts `stremiowt-rs-call` when its person joins, and ends it when they leave the call or the room. Nothing of it runs while nobody
-calls. On the host's computer a second one runs as soon as anybody is in the call: the relay.
+calls. On the computer that opened the room a second one runs as soon as anybody is in the call: the relay. It stays there when
+[somebody else becomes the host](FAST.md#8-passing-the-host), and the call goes on.
 
 ### Who is in it
 
@@ -34,20 +35,20 @@ The room says who is in the call, with messages that only our own programs know.
 |---|---|---|---|
 | `rs-call-here` | anyone in the call | `id`, `asks` | when they join, every 20 s, and after somebody new was heard. With `asks`, every 5 s, until they have heard of the relay |
 | `rs-call-gone` | the same | `id` | when they leave |
-| `rs-call-relay` | host | | the relay for calls is there: when it starts, and when somebody new comes or asks |
+| `rs-call-relay` | whoever opened the room | | the relay for calls is there: when it starts, and when somebody new comes or asks |
 
 `id` is a public key in 64 hexadecimal digits, made for that one call. An `id` counts only if whoever sent it is in the room, and nobody else there has it.
 Two people in a room may have the same name, so people in the call are told apart by their `id`. The room's server, which knows who sent what, watches
 over it: each person has one `id`, and as long as it is theirs nobody else can say `rs-call-here` or `rs-call-gone` for it. When they take another
-one or leave the room without a word, the server says `rs-call-gone` for them. It passes on `rs-call-relay` only from the host. Somebody who has not said
+one or leave the room without a word, the server says `rs-call-gone` for them. It passes on `rs-call-relay` only from whoever opened the room. Somebody who has not said
 `rs-call-here` for 70 s is not in the call any more.
 
 Once somebody has left the call or the room, the server forgets their `id`, and anybody in the room may say it as their own. So a person in the room can
 let somebody back in who left, under their own name. That takes both of them, because only the one who left has the key. It helps nobody: a person in
 the room can just as well pass on what they hear.
 
-What is said is encrypted between those keys, so neither the tunnel nor the relay can listen. But the keys come through the room, so **whoever hosts the
-room could hand out keys of their own and listen in**. You trust the host with that, as with the rest of the room.
+What is said is encrypted between those keys, so neither the tunnel nor the relay can listen. But the keys come through the room, so **whoever opened the
+room could hand out keys of their own and listen in**. You trust them with that, as with the rest of the room.
 
 ### How the sound travels
 
@@ -55,10 +56,10 @@ Everybody sends their voice to everybody else, over [iroh](https://github.com/n0
 
 1. **Directly**, if "Always use the tunnel" is off and both networks allow it. For that, a computer needs to know its own public address. It asks one of
    iroh's free servers, once, before it calls anybody, and then forgets that server. So no call goes through them.
-2. **Through the host's relay** otherwise. That is iroh's own relay, in `stremiowt-rs-call`. It listens only on the host's computer; the room's server passes on
-   to it whatever comes for `/call/`, so it goes the same way as the room: through the tunnel, or over the local network. It lets in only
-   who knows the room's code and is in the call: `stremiowt-rs` tells it their `id`s, and it cuts off whoever is not there any more. It stops when the
-   call is over, and starts again after 5 s at the earliest.
+2. **Through the relay of whoever opened the room** otherwise. That is iroh's own relay, in `stremiowt-rs-call`. It listens only on their computer;
+   the room's server passes on to it whatever comes for `/call/`, so it goes the same way as the room: through the tunnel, or over the local network.
+   It lets in only who knows the room's code and is in the call: `stremiowt-rs` tells it their `id`s, and it cuts off whoever is not there any more.
+   It stops when the call is over, and starts again after 5 s at the earliest.
 
 A direct connection that gives no answer for 1.5 s is given up, and the call goes on through the relay. If the direct one works again, the call
 goes back to it. But the public address is asked for only once: if yours changes during a call, because you go from Wi-Fi to the phone's network,

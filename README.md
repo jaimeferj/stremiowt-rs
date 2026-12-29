@@ -107,6 +107,8 @@ stremiowt-rs call on          talk to the others in it
   `stremiowt-rs controls on`.
 - **Talk to each other** with "Voice call" in the panel. Your microphone stays off until you turn it on. Use headphones. It needs the second program,
   `stremiowt-rs-call`: see [docs/CALLS.md](docs/CALLS.md).
+- **Someone else can be the host**: "Make host" next to their name in the panel. They have to accept, and they need this program, not the
+  original. The room stays on your computer and still ends when you leave it.
 - **A Stremio you already have open** stays open, and ours opens next to it. Both have the same library and settings, and what you change
   in one can get lost when the other saves, so it is better to close one.
 - Leave with `stremiowt-rs leave`, and end the program with Ctrl+C or `stremiowt-rs quit`. The room ends with it. Stremio stays open;

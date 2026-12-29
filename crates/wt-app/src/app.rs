@@ -26,7 +26,9 @@ use crate::opened::{self, Opened};
 use crate::page::{Offers, RoomPage, keep_panel};
 use crate::settings::Settings;
 use crate::stremio::Stremio;
-use crate::view::{self, Friends, Hosted, Joined, Place, Start, StremioIs, View};
+use crate::view::{
+    self, Friends, Hosted, Joined, NO_ANSWER_YET, Place, SOON_HOST, Start, StremioIs, View, WHO_CAN,
+};
 
 /// Opens a room and says what it is busy with. [`wt_invite::host_early`], except in tests.
 pub type OpenRoom = Arc<
@@ -210,9 +212,6 @@ impl Drop for Room {
     }
 }
 
-/// How long leaving may take because of the call.
-const GOODBYE: Duration = Duration::from_secs(1);
-
 const NO_ROOM: &str = "Aucun salon en cours.";
 const NO_CALL: &str =
     "Pas d'appel dans ce salon : son invitation ne marche que par une connexion directe.";
@@ -227,6 +226,9 @@ const IS_CLOSED: &str = "Stremio a été fermé. Fin du Watch Together.";
 const LOOK_EVERY: Duration = Duration::from_secs(1);
 /// The original gives up after about as long.
 const ATTACHES_WITHIN: Duration = Duration::from_secs(60);
+
+/// How long leaving may take because of a relay that does not answer.
+const GOODBYE: Duration = Duration::from_secs(1);
 
 pub struct App {
     options: Options,
@@ -633,6 +635,8 @@ impl App {
             "admin" => Command::Controls(msg.flag("on")),
             "call" => Command::Call(msg.flag("on")),
             "mic" => Command::Mic(msg.flag("on")),
+            "pass-host" => Command::PassHost(Some(text("to")).filter(|to| !to.is_empty())),
+            "answer-host" => Command::AnswerHost(msg.flag("yes")),
             "leave" => Command::Leave,
             // It has the click browsers ask for, so it usually can do it by itself.
             "copy-link" | "copy-code" if !msg.flag("done") => {
@@ -687,6 +691,20 @@ impl App {
                     } else {
                         "Désactivé : tout le monde peut mettre pause, avancer ou changer d'épisode."
                     }));
+                }
+                talk.done(result);
+            }
+            Command::PassHost(to) => {
+                let result = self.pass_host(to.as_deref());
+                if let (Ok(()), Some(to)) = (&result, &to) {
+                    talk.say(self.options.texts.f(NO_ANSWER_YET, &[to]));
+                }
+                talk.done(result);
+            }
+            Command::AnswerHost(yes) => {
+                let result = self.answer_host(yes);
+                if result.is_ok() && yes {
+                    talk.say(self.t(SOON_HOST));
                 }
                 talk.done(result);
             }
@@ -793,6 +811,36 @@ impl App {
                 |_| self.t(NO_CALL),
             )
         })
+    }
+
+    fn pass_host(&self, to: Option<&str>) -> Result<(), String> {
+        let At::Room(room) = &self.at else {
+            return Err(self.t(NO_ROOM));
+        };
+        let state = room.session.state();
+        if !state.is_host {
+            return Err(self.t("Seul l'hôte peut changer ça."));
+        }
+        let can = |name: &str| {
+            let role = state.role.as_ref();
+            role.is_some_and(|role| role.can.iter().any(|can| can == name))
+        };
+        if to.is_some_and(|to| !can(to)) {
+            return Err(self.t(WHO_CAN));
+        }
+        room.session.pass_host(to);
+        Ok(())
+    }
+
+    fn answer_host(&self, yes: bool) -> Result<(), String> {
+        let At::Room(room) = &self.at else {
+            return Err(self.t(NO_ROOM));
+        };
+        if !(room.session.state().role).is_some_and(|role| role.asks_me) {
+            return Err(self.t("Personne ne te propose de devenir l'hôte."));
+        }
+        room.session.answer_host(yes);
+        Ok(())
     }
 
     /// The link if there is one and it is wanted, else the code.
@@ -1366,11 +1414,19 @@ impl App {
 }
 
 impl Room {
+    /// Says goodbye first: the relay only notices after a while who is gone. Until then the others would be without a host,
+    /// if that was us in somebody else's room, and would still see us in the call.
     async fn leave(self) {
-        if let Some(id) = self.call.as_ref().and_then(|call| call.now.id.as_ref()) {
-            // The room itself only notices after a while who is gone.
-            let _ = timeout(GOODBYE, self.session.post_call(&call::goodbye(id))).await;
-        }
+        let back = self.session.give_back();
+        let id = self.call.as_ref().and_then(|call| call.now.id.as_ref());
+        let hung_up = id.map(|id| self.session.post_call(&call::goodbye(id)));
+        let said = async {
+            back.await;
+            if let Some(hung_up) = hung_up {
+                let _ = hung_up.await;
+            }
+        };
+        let _ = timeout(GOODBYE, said).await;
     }
 
     /// What there is to give to friends, once they can be given it.

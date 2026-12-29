@@ -93,7 +93,8 @@ not ours. `Link::streaming_server()` gives an address on our own small server, w
 ## The page
 
 `page/inject.js` is the original's script. Each change has a comment that starts with `stremiowt-rs:`, and `page/bridge.js` is what the original
-does through Chromium's debugging port. `page/subtitles.js` is ours, for [a subtitle shared with the room](SUBTITLES.md). What had to change:
+does through Chromium's debugging port. Two files are ours: `page/host.js`, the part of the panel that
+[passes the host](FAST.md#8-passing-the-host), and `page/subtitles.js`, for [a subtitle shared with the room](SUBTITLES.md). What had to change:
 
 | | Why |
 |---|---|

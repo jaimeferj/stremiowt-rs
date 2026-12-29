@@ -84,6 +84,26 @@ check(said.status === 0 && status().controls, 'controls on', said.out + said.err
 said = types('status');
 console.log(said.out);
 screenshot('app-2-room');
+
+console.log('--- the friend is the host for a while');
+const clicks = msg => friend.stdin.write(JSON.stringify(msg) + '\n');
+await until('a friend who can be the host', () => status().canHost?.join() === 'Bea');
+said = types('pass', 'Bea');
+check(said.status === 0, 'pass Bea', said.out + said.err);
+now = await until('her yes', () => { clicks({ type: 'answer-host', yes: true }); const now = status(); return now.host === false && now; });
+check(now.hostName === 'Bea' && now.controls && now.invite, 'Bea is the host, and the room stays here', JSON.stringify(now));
+said = types('controls', 'off');
+check(said.status === 1 && status().controls, 'only she decides about the controls', said.out + said.err);
+screenshot('app-2-friend-is-host');
+clicks({ type: 'pass-host', to: 'Ana' });
+await until('her question', () => status().asksMe);
+await sleep(1000);
+screenshot('app-2-question');
+said = types('accept');
+check(said.status === 0, 'accept', said.out + said.err);
+now = await until('the role is back', () => { const now = status(); return now.host && now; });
+check(now.hostName === 'Ana' && now.controls && now.people.length === 2, 'and back, with everyone still there', JSON.stringify(now));
+
 said = types('leave');
 check(said.status === 0 && status().place === 'start', 'leave', said.out + said.err);
 wine(['taskkill', '/F', '/IM', 'without-stremio.exe']);

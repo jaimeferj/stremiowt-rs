@@ -21,6 +21,10 @@ pub enum Command {
     Call(bool),
     /// Whether the others in the call can hear us.
     Mic(bool),
+    /// Asks someone to be the host instead of us, or takes the question back.
+    PassHost(Option<String>),
+    /// Yes or no, when we are asked.
+    AnswerHost(bool),
     Status {
         json: bool,
     },
@@ -46,6 +50,8 @@ stremiowt-rs join <invite> [--name N]  join a room; the invite may be anywhere i
 stremiowt-rs controls on|off           \"Host controls\": only the host can play, pause and seek
 stremiowt-rs call on|off               join or leave the room's voice call; the microphone starts off
 stremiowt-rs mic on|off                whether the others in the call hear you
+stremiowt-rs pass [name]               ask someone to be the host; without a name, take the question back
+stremiowt-rs accept|decline            the answer, when you are asked
 stremiowt-rs status [--json]           the room, who is in it, the invite
 stremiowt-rs leave                     leave the room, or give up opening it
 stremiowt-rs quit                      end the program; Stremio stays open
@@ -122,6 +128,10 @@ impl Command {
             ["mic", "on"] => Typed::Command(Command::Mic(true)),
             ["mic", "off"] => Typed::Command(Command::Mic(false)),
             ["mic", ..] => return Err("mic needs on or off".to_owned()),
+            ["pass"] => Typed::Command(Command::PassHost(None)),
+            ["pass", name @ ..] => Typed::Command(Command::PassHost(Some(name.join(" ")))),
+            ["accept"] => Typed::Command(Command::AnswerHost(true)),
+            ["decline"] => Typed::Command(Command::AnswerHost(false)),
             ["status"] => Typed::Command(Command::Status {
                 json: std::mem::take(&mut json),
             }),
@@ -258,6 +268,10 @@ mod tests {
             ("call off", Command::Call(false)),
             ("mic on", Command::Mic(true)),
             ("mic off", Command::Mic(false)),
+            ("pass", Command::PassHost(None)),
+            ("pass Bea B", Command::PassHost(Some("Bea B".to_owned()))),
+            ("accept", Command::AnswerHost(true)),
+            ("decline", Command::AnswerHost(false)),
             ("status", Command::Status { json: false }),
             ("status --json", Command::Status { json: true }),
             ("leave", Command::Leave),
@@ -288,6 +302,7 @@ mod tests {
             "call",
             "call Bea",
             "mic",
+            "accept it",
             "leave --lan",
             "quit --json",
             "--name Ana",

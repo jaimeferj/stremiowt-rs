@@ -8,6 +8,8 @@
 //!   somebody is new. `asks` if I have not heard of the relay yet.
 //! - `rs-call-gone {id}`: not any more.
 //! - `rs-call-relay`: the host's relay for calls is there. It is behind the room's own address, so no more is needed.
+//!
+//! The host here is the computer that opened the room. It stays that when its person passes the role to somebody else.
 
 use std::collections::BTreeMap;
 use std::io;
