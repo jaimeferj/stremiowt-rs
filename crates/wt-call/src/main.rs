@@ -8,6 +8,8 @@ mod camera;
 mod codec;
 mod controls;
 mod layout;
+#[cfg(test)]
+mod line;
 mod memory;
 mod microphones;
 mod own;

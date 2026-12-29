@@ -8140,6 +8140,8 @@ dependencies = [
  "noq-proto",
  "openh264-sys2",
  "pulseaudio",
+ "rcgen",
+ "rustls",
  "serde",
  "serde_json",
  "tokio",
