@@ -19,10 +19,14 @@ Everybody who wants to join a call needs that program, and so does whoever opens
   The choice stays on this computer for future calls. Change it while talking or while muted. If a chosen microphone goes away, you stay in the
   call with the microphone off. Plug it back in or choose another, then turn the microphone on yourself.
 - **Only people who can be seen in the room** and who joined the call can hear and see you.
-- **The cameras are in a small window of their own**, which stays above the film. It opens when you turn your camera on. When somebody
-  else turns theirs on, the panel shows that and has a button "Show the cameras". When the last camera turns off, the window closes.
-  It stays closed until you ask again or turn on your camera. Pictures that you don't look at are not even sent to you.
-- **Closing that window turns your camera off**, so that nobody is filmed without seeing it.
+- Each camera has [its own window](adr/camera-pictures.md) above the film. Turn your camera on or choose **Show the cameras** to see them.
+  Drag a picture to move it. Pull a corner to resize it. Close someone else's picture to stop receiving it. **Show the cameras** brings it back.
+  While you have pictures open, somebody else's new camera opens too. Otherwise nothing opens on its own.
+- **The crossed-out eye hides your picture only for you.** Use **Show my own picture** or `stremiowt-rs camera preview on|off` to change that.
+  [Closing your own window](adr/hide-or-stop.md) with Alt+F4 turns your camera off.
+  Positions, sizes and whether to show your own picture are saved in `camera-pictures.json`, not the names or identifiers of the people in the call.
+- **To stop sending, turn Camera off.** While it is on, a red dot stays on the pictures. If you hide them all, the sign stays on its own.
+  Closing that sign turns your camera off. Nothing is sent until the program has drawn your picture or, if you hid it, the sign.
 - Each picture has its person's name on it. The window has letters for European languages only: a name in Chinese, Hindi, Arabic or Bengali shows as squares.
 - **The people in the call can see each other's IP address**, except with "Always use the tunnel" in the icon's menu. The panel says so before you
   join. The computer that opened the room sees every address either way: see [direct connections](DIRECT.md#with-real-servers).

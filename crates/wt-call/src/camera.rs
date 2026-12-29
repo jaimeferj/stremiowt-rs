@@ -1,4 +1,4 @@
-//! Our own camera. Whoever turns it on also sees themselves, for as long as it is on.
+//! Our own camera. Sending the picture and looking at it are independent.
 
 use iroh::EndpointId;
 use iroh_live::media::spec::ParseSpecError;
@@ -89,7 +89,7 @@ impl Own for Camera {
         };
         let (frames, mut copying) = in_memory(source.frames());
         let send = async {
-            self.pictures.preview(self.me, frames).await;
+            self.pictures.before_sending(self.me, frames).await;
             if let Err(error) = self.broadcast.set_video(source, encoding) {
                 return own::why(&error);
             }

@@ -118,7 +118,7 @@ async fn listen_once(
                 copying = new;
             }
             // Pictures that nobody looks at are not sent.
-            let are_wanted = seen.borrow_and_update().are_wanted;
+            let are_wanted = seen.borrow_and_update().shown(id);
             player.set_rendition(match are_wanted {
                 true => RenditionMode::Auto,
                 false => RenditionMode::Off,
@@ -128,12 +128,12 @@ async fn listen_once(
                 // The loudspeaker appeared.
                 Ok(()) = speaker.changed() => break,
                 Ok(()) = catalog.changed() => {}
-                Ok(_) = seen.wait_for(|seen| seen.are_wanted != are_wanted) => {}
+                Ok(_) = seen.wait_for(|seen| seen.shown(id) != are_wanted) => {}
                 // Better no picture than a black one that nobody explains. The voice goes on.
                 Ok(_) = status.wait_for(has_no_decoder), if are_wanted && pictures.has(id) => {
                     pictures.set(id, None);
                     say(&Is::Pictures {
-                        shown: pictures.has_window(),
+                        shown: pictures.all_shown(),
                         error: Some("no-decoder".into()),
                     });
                 }
@@ -142,7 +142,7 @@ async fn listen_once(
                     pictures.set(id, None);
                     tracing::error!(why, "can't copy the pictures from the graphics card");
                     say(&Is::Pictures {
-                        shown: pictures.has_window(),
+                        shown: pictures.all_shown(),
                         error: Some("no-copy".into()),
                     });
                 }

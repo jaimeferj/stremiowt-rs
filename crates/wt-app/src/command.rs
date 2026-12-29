@@ -26,8 +26,10 @@ pub enum Command {
     UseMic(Option<String>),
     /// Whether they can see us.
     Camera(bool),
-    /// Show the window with the cameras again.
+    /// Show the other pictures again.
     Cameras,
+    /// Whether we see ourselves. Never turns the camera on.
+    Preview(bool),
     /// Asks someone to be the host instead of us, or takes the question back.
     PassHost(Option<String>),
     /// Yes or no, when we are asked.
@@ -53,7 +55,8 @@ stremiowt-rs call on|off               join or leave the room's voice call; micr
 stremiowt-rs mic on|off                whether the others in the call hear you
 stremiowt-rs mic list                  list the microphones in a call; * marks your choice
 stremiowt-rs mic use [name]            choose one for this and future calls; no name: system default
-stremiowt-rs camera on|off|show        whether they see you; show: open the window with the cameras again
+stremiowt-rs camera on|off|show        whether they see you; show: bring the other pictures back
+stremiowt-rs camera preview on|off     whether you see yourself
 ";
 
 /// Speaks of calls only where they can be made, like the panel and the menu.
@@ -152,7 +155,9 @@ impl Command {
             ["camera", "on"] => Typed::Command(Command::Camera(true)),
             ["camera", "off"] => Typed::Command(Command::Camera(false)),
             ["camera", "show"] => Typed::Command(Command::Cameras),
-            ["camera", ..] => return Err("camera needs on, off or show".to_owned()),
+            ["camera", "preview", "on"] => Typed::Command(Command::Preview(true)),
+            ["camera", "preview", "off"] => Typed::Command(Command::Preview(false)),
+            ["camera", ..] => return Err("camera needs on, off, show or preview on|off".to_owned()),
             ["pass"] => Typed::Command(Command::PassHost(None)),
             ["pass", name @ ..] => Typed::Command(Command::PassHost(Some(name.join(" ")))),
             ["accept"] => Typed::Command(Command::AnswerHost(true)),
@@ -299,6 +304,8 @@ mod tests {
             ("camera on", Command::Camera(true)),
             ("camera off", Command::Camera(false)),
             ("camera show", Command::Cameras),
+            ("camera preview on", Command::Preview(true)),
+            ("camera preview off", Command::Preview(false)),
             ("pass", Command::PassHost(None)),
             ("pass Bea B", Command::PassHost(Some("Bea B".to_owned()))),
             ("accept", Command::AnswerHost(true)),

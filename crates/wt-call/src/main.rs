@@ -5,6 +5,8 @@
 
 mod call;
 mod camera;
+mod controls;
+mod layout;
 mod memory;
 mod microphones;
 mod own;

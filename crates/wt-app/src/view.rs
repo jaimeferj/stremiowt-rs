@@ -65,7 +65,9 @@ pub struct Call {
     pub microphones: Option<Box<Microphones>>,
     /// Whether the others can see us.
     pub camera: bool,
-    /// Whether the window with the cameras is there.
+    /// Whether we see ourselves when the camera is on.
+    pub preview: bool,
+    /// Whether all the other cameras are shown.
     pub has_window: bool,
     /// Whether everybody in the call can see each other's IP address.
     pub shows_address: bool,
@@ -222,6 +224,7 @@ impl Call {
         let call = Msg::new()
             .with("joined", self.joined.word())
             .with("mic", self.mic)
+            .with("preview", self.preview)
             .with("camera", self.camera)
             .with("hiddenCameras", self.has_hidden_cameras())
             .with("people", Value::Arr(people.collect()));
@@ -846,7 +849,7 @@ mod tests {
             json::write_msg(told.obj("call").unwrap()).unwrap()
         };
         let says = |call: &Call, text: &str| shown(call).status(&texts).iter().any(|l| l == text);
-        let start = r#"{"joined":"no","mic":false,"camera":false,"hiddenCameras":false,"people":[],"hint":"Your microphone"#;
+        let start = r#"{"joined":"no","mic":false,"preview":false,"camera":false,"hiddenCameras":false,"people":[],"hint":"Your microphone"#;
         assert!(panel(&call).starts_with(start), "{}", panel(&call));
         assert!(panel(&call).contains("IP address"));
         call.shows_address = false;
@@ -867,7 +870,7 @@ mod tests {
         call.people.push(caller("Carla", Way::Relay, true));
         assert_eq!(
             panel(&call),
-            r#"{"joined":"yes","mic":false,"camera":false,"hiddenCameras":false,"people":[{"name":"Bea","lost":true,"talks":false,"camera":false},{"name":"Carla","lost":false,"talks":true,"camera":false}]}"#
+            r#"{"joined":"yes","mic":false,"preview":false,"camera":false,"hiddenCameras":false,"people":[{"name":"Bea","lost":true,"talks":false,"camera":false},{"name":"Carla","lost":false,"talks":true,"camera":false}]}"#
         );
         assert!(says(&call, "Voice call: Bea, Carla, you, microphone off"));
         let status = json::write_msg(&shown(&call).status_json()).unwrap();
