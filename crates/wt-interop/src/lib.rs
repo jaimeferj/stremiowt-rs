@@ -4,6 +4,7 @@ pub mod devtools;
 pub mod direct;
 pub mod http;
 pub mod log;
+pub mod made_up;
 pub mod mocks;
 pub mod native;
 pub mod page;
