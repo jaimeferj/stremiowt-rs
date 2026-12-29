@@ -1,6 +1,6 @@
 [package]
 name = "wt-stremio"
-description = "The link to the Stremio app from Flathub"
+description = "The link to Stremio: the app from Flathub, and Stremio 5 for Windows"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -23,17 +23,19 @@ tokio.workspace = true
 tokio-tungstenite.workspace = true
 tracing.workspace = true
 
-# The crate is empty elsewhere, and this one is only for it.
 [target.'cfg(target_os = "linux")'.dependencies]
 zbus.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-registry.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 tracing-subscriber.workspace = true
-
-[target.'cfg(target_os = "linux")'.dev-dependencies]
 wt-relay.workspace = true
 wt-roulette.workspace = true
 wt-session.workspace = true
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
 zbus = { workspace = true, features = ["service", "p2p"] }

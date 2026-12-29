@@ -202,8 +202,8 @@ fn bytes(hex: &str) -> Vec<u8> {
 
 /// The name a DNS query asks for.
 fn question(packet: &[u8]) -> Option<String> {
-    // Not an answer, and one question.
-    if packet.get(2)? & 0x80 != 0 || packet.get(4..6)? != [0, 1] {
+    // Not an answer, and one question without an answer in it: other bytes that we send can look like less than that.
+    if packet.get(2)? & 0x80 != 0 || packet.get(4..10)? != [0, 1, 0, 0, 0, 0] {
         return None;
     }
     let mut labels = Vec::new();
@@ -225,6 +225,27 @@ fn question(packet: &[u8]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_query_is_one_question_and_no_answer() {
+        let packet = |counts: &[u8; 8]| {
+            let mut packet = vec![7, 7, 1, 0];
+            packet.extend(counts);
+            packet.extend(b"\x07example\x03org\0\0\x01\0\x01");
+            packet
+        };
+        let name = Some("example.org".to_owned());
+        assert_eq!(question(&packet(&[0, 1, 0, 0, 0, 0, 0, 0])), name);
+        // With what the asker can do, as glibc's `edns0` and other libraries add it.
+        assert_eq!(question(&packet(&[0, 1, 0, 0, 0, 0, 0, 1])), name);
+        for not_one in [
+            [0, 2, 0, 0, 0, 0, 0, 0],
+            [0, 1, 0, 9, 0, 0, 0, 0],
+            [0, 1, 0, 0, 9, 0, 0, 0],
+        ] {
+            assert_eq!(question(&packet(&not_one)), None);
+        }
+    }
 
     /// Fedora asks systemd-resolved before DNS, Ubuntu does not.
     #[test]

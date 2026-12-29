@@ -125,7 +125,7 @@ async fn run(options: &Options, chosen: &[&'static Scenario]) -> Result<bool, St
         .canonicalize()
         .map_err(|e| format!("interop/out: {e}"))?;
     let bin = root.join("bin");
-    xdg_open(&bin).map_err(|e| format!("{}: {e}", bin.display()))?;
+    Tools::xdg_open(&bin).map_err(|e| format!("{}: {e}", bin.display()))?;
     let dotnet = std::env::var_os("DOTNET").ok_or("DOTNET is not set")?;
     let seats = Arc::new(Semaphore::new(options.jobs));
     let mut running = JoinSet::new();
@@ -202,14 +202,4 @@ fn why_it_panicked(e: tokio::task::JoinError) -> String {
     let text = panic.downcast_ref::<String>().cloned();
     let text = text.or_else(|| panic.downcast_ref::<&str>().map(|s| (*s).to_owned()));
     format!("panicked: {}", text.unwrap_or_default())
-}
-
-/// The original opens trailers in a browser. In a room it only writes down which.
-fn xdg_open(bin: &std::path::Path) -> std::io::Result<()> {
-    fs::create_dir_all(bin)?;
-    let path = bin.join("xdg-open");
-    fs::write(&path, "#!/bin/sh\necho \"$1\" >> \"$HOME/opened\"\n")?;
-    #[cfg(unix)]
-    fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o755))?;
-    Ok(())
 }

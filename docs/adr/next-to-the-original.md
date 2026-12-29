@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-28
 - **Decided by:** user and agent
-- **Built:** partly: both can be installed and removed next to each other on Linux; running next to each other comes with the program, on another branch
+- **Built:** partly: on Linux, both can be installed and removed next to each other, and have a room each at the same time, tried in a sandbox; not on Windows
 
 ## What the user asked
 
@@ -19,10 +19,10 @@
 
 ## Not built or not tested
 
-- On Linux, both have been [installed on one made-up computer](../SIDE-BY-SIDE.md#tried), in both orders. Both running at the same time has not
-  been tried, only the original's streaming server with our Stremio.
+- On Linux, both have been [installed on one made-up computer](../SIDE-BY-SIDE.md#tried), in both orders, and both have had a room at the same
+  time. A real login, the Internet and a film in the original's own window [have not been tried](../SIDE-BY-SIDE.md#not-tried-yet).
 - On Windows nothing has been tried.
-- An invite cannot be opened in our program with a click: [it is pasted](install-from-one-file.md).
+- An invite cannot be opened in our program with a click: [it is pasted](uninstall-keeps-films-and-settings.md).
 
 ## See also
 

@@ -13,15 +13,19 @@ Xvfb "$DISPLAY" -screen 0 1280x800x24 -nolisten tcp 2>/dev/null &
 # Wine's user is an administrator, and for those WebView2 only listens to a policy.
 # Without a graphics card: its process for drawing crashes every few seconds, because Wine lacks part of DirectComposition, and
 # is started again; the browser would give up after six times. The page and the player go on.
-arguments='--remote-debugging-port=0 --no-sandbox --disable-gpu --disable-gpu-process-crash-limit'
-wine reg add 'HKLM\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments' \
-  /v stremio-shell-ng.exe /t REG_SZ /d "$arguments" /f >/dev/null
+export WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS='--no-sandbox --disable-gpu --disable-gpu-process-crash-limit'
 
 mkdir /tmp/film
 (cd /tmp/film && wine /opt/stremio/ffmpeg.exe -v error -f lavfi -i testsrc=size=640x360:rate=25 -f lavfi -i sine=frequency=300 -t 90 \
   -c:v libx264 -preset ultrafast -pix_fmt yuv420p -c:a aac film.mp4)
 
 result=0
-if [ $# -gt 0 ]; then "$@" || result=$?; else node --experimental-websocket --no-warnings "$here/check.mjs" || result=$?; fi
+if [ $# -gt 0 ]; then
+  "$@" || result=$?
+else
+  wine reg add 'HKLM\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments' \
+    /v stremio-shell-ng.exe /t REG_SZ /d "$WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS --remote-debugging-port=0" /f >/dev/null
+  node --experimental-websocket --no-warnings "$here/check.mjs" || result=$?
+fi
 import -window root /out/end.png || true
 exit $result

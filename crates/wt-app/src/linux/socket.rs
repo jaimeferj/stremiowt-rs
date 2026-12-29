@@ -30,8 +30,8 @@ pub enum Role {
     /// Nobody else is running, and nobody else can start until this is dropped.
     Program(Door),
     Client(UnixStream),
-    /// Nobody is running, and this command does not start the program.
-    Nothing,
+    /// Nobody is running, and this command does not start the program. Nobody else can either until this is dropped.
+    Nothing(File),
 }
 
 /// The socket, not answered yet. Those who connect wait.
@@ -54,7 +54,7 @@ pub async fn role(places: &Places, starts_the_program: bool) -> io::Result<Role>
             Ok(()) if starts_the_program => {
                 return Ok(Role::Program(Door::open(&places.socket, lock)?));
             }
-            Ok(()) => return Ok(Role::Nothing),
+            Ok(()) => return Ok(Role::Nothing(lock)),
             Err(TryLockError::WouldBlock) => {
                 if let Ok(stream) = UnixStream::connect(&places.socket).await {
                     return Ok(Role::Client(stream));
