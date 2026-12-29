@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-29
 - **Decided by:** agent
-- **Built:** no
+- **Built:** yes, on Linux; tried with made-up cameras and screens, not on a real desktop
 
 This replaces only the rule for closing your own picture in [Camera pictures](camera-pictures.md).
 The other decisions there stand. Closing a window used to stop the camera. It must not silently change to keeping the camera on.
