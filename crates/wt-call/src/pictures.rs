@@ -28,6 +28,7 @@ pub struct Seen {
 impl Seen {
     pub fn shown(&self, id: EndpointId) -> bool {
         self.wanted
+            && self.frames.contains_key(&id)
             && if Some(id) == self.me {
                 self.preview
             } else {
@@ -205,5 +206,7 @@ mod tests {
         pictures.close(Some(cem));
         pictures.set(ana, None);
         assert!(pictures.seen.borrow().has_window() && !pictures.all_shown());
+        // Or it would still be sent to us, for nobody.
+        assert!(!pictures.seen.borrow().shown(ana));
     }
 }

@@ -13,6 +13,7 @@ use iroh_live::media::{
 use iroh_live::{Node, Reach};
 use n0_watcher::Watcher;
 
+use crate::memory::{Copying, in_memory};
 use crate::pictures::Pictures;
 use crate::sound::Speaker;
 use crate::wire::{Is, Way, say};
@@ -103,6 +104,7 @@ async fn listen_once(
         set(shared, Some(player.clone()));
         let mut status = player.status();
         let mut had_camera = None;
+        let mut copying = None;
         loop {
             let has_camera = (catalog.borrow_and_update().as_ref())
                 .map(|catalog| !catalog.video.renditions.is_empty());
@@ -110,7 +112,10 @@ async fn listen_once(
                 && had_camera != Some(has_camera)
             {
                 had_camera = Some(has_camera);
-                pictures.set(id, has_camera.then(|| player.video_frames()));
+                let copies = has_camera.then(|| in_memory(player.video_frames()));
+                let (frames, new) = copies.unzip();
+                pictures.set(id, frames);
+                copying = new;
             }
             // Pictures that nobody looks at are not sent.
             let are_wanted = seen.borrow_and_update().shown(id);
@@ -132,8 +137,23 @@ async fn listen_once(
                         error: Some("no-decoder".into()),
                     });
                 }
+                _ = failed(&mut copying) => {
+                    copying = None;
+                    pictures.set(id, None);
+                    say(&Is::Pictures {
+                        shown: pictures.all_shown(),
+                        error: Some("no-copy".into()),
+                    });
+                }
             }
         }
+    }
+}
+
+async fn failed(copying: &mut Option<Copying>) -> String {
+    match copying {
+        Some(copying) => copying.failed().await,
+        None => std::future::pending().await,
     }
 }
 
