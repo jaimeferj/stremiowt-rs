@@ -276,6 +276,7 @@ mod tests {
                 microphones: None,
                 camera: false,
                 camera_hint: None,
+                quality: None,
                 has_window: false,
                 preview: true,
                 shows_address: true,

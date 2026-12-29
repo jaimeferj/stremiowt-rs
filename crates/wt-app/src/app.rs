@@ -687,6 +687,17 @@ impl App {
                 _ => return,
             },
             "camera" => Command::Camera(msg.flag("on")),
+            "camera-quality" => {
+                if let Ok(call) = self.call()
+                    && call.now.quality.is_some()
+                {
+                    let orders = call.orders.clone();
+                    if let Some(limits) = self.options.settings.set_camera_limits(msg) {
+                        let _ = orders.send(Order::Quality(limits));
+                    }
+                }
+                return;
+            }
             "cameras" => Command::Cameras,
             "close-camera" => {
                 if let (Some(&Value::Int(n)), Ok(call)) = (msg.get("n"), self.call()) {
@@ -1211,6 +1222,7 @@ impl App {
                 room: invite.room.clone(),
                 relay,
                 direct: (options.direct)(&options.settings),
+                limits: options.settings.camera_limits(),
                 name: name(options),
                 microphone: options.settings.microphone(),
                 preview: options.settings.preview(),
