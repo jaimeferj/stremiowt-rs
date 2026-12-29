@@ -34,11 +34,9 @@ jobs:
       # Without it openh264 leaves out its fast parts, and says nothing.
       - name: NASM
         run: |
-          cd "$RUNNER_TEMP"
-          curl -sSfLO --retry 5 https://www.nasm.us/pub/nasm/releasebuilds/2.16.03/win64/nasm-2.16.03-win64.zip
-          echo "3ee4782247bcb874378d02f7eab4e294a84d3d15f3f6ee2de2f47a46aa7226e6 *nasm-2.16.03-win64.zip" | sha256sum --check
-          unzip -q nasm-2.16.03-win64.zip
-          cygpath -w "$PWD/nasm-2.16.03" >> "$GITHUB_PATH"
+          /c/msys64/usr/bin/pacman -Sy --noconfirm --noprogressbar mingw-w64-ucrt-x86_64-nasm
+          mkdir "$RUNNER_TEMP/nasm" && cp /c/msys64/ucrt64/bin/nasm.exe "$RUNNER_TEMP/nasm" && echo "$RUNNER_TEMP\nasm" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/nasm/nasm" -v
       - run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable && rustc --version > rustc.txt
       - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
@@ -48,7 +46,8 @@ jobs:
             crates/wt-call/target
           key: windows-call-nasm-${{ hashFiles('crates/wt-call/rustc.txt', 'crates/wt-call/Cargo.lock') }}-${{ github.run_id }}
           restore-keys: windows-call-nasm-${{ hashFiles('crates/wt-call/rustc.txt', 'crates/wt-call/Cargo.lock') }}-
-      - run: nasm -v && cargo build --release --locked --keep-going
+      - id: build
+        run: nasm -v && cargo build --release --locked --keep-going
       - run: ls -l target/release/stremiowt-rs-call.exe
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -56,7 +55,7 @@ jobs:
           path: crates/wt-call/target/release/stremiowt-rs-call.exe
           if-no-files-found: error
       - run: cargo test --release --locked -- --nocapture --test-threads 1
-      - if: "!cancelled()"
+      - if: "!cancelled() && steps.build.outcome == 'success'"
         run: cargo clippy --release --locked --all-targets -- -D warnings
       # Also after a failure: what did compile need not do so again.
       - if: always()
