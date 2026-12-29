@@ -69,6 +69,7 @@ async function controls(host, guest, on) {
   const since = Date.now();
   await host.controls(on);
   await until(`${guest.name} knows`, async () => await guest.locked() === on, 10000);
+  await sleep(1000); // what a player does is told a little later
   if (!check(!unmeant(since).length, `${host.name} turns the host controls ${on ? 'on' : 'off'}: ${guest.name} knows, and no film notices`, unmeant(since))) evidence(people, since);
 }
 
@@ -80,7 +81,7 @@ async function room(part, title, host, guest) {
     const code = await host.hosts();
     say(`      ${host.name} hosts, after ${seconds(Date.now() - begin)}`);
     await guest.joins(code, host.file);
-    await until('both are in the room', async () => await host.sees(guest.name) && await guest.sees(host.name), 60000);
+    await until('both are in the room', async () => await host.isWith(host.name, guest.name) && await guest.isWith(host.name, guest.name), 60000);
     check(true, `${guest.name} is in ${host.name}'s room, and both see that`);
     await chat(host, guest, 'hello from the host');
     await chat(guest, host, 'hello from the guest');
@@ -113,9 +114,9 @@ async function room(part, title, host, guest) {
     say(`--- ${guest.name} goes`);
     const since = Date.now(), at = guest.position(), { clip } = guest;
     await guest.leaves();
-    await until(`${host.name} sees that ${guest.name} is gone`, async () => await host.sees(host.name) && !await host.sees(guest.name), 70000);
+    await until(`${host.name} sees that ${guest.name} is gone`, () => host.isWith(host.name), 70000);
     await sleep(8000); // our program loads the page again, and Stremio opens the film again
-    check(host.plays && !host.jumps(since).length && !host.changes('pause', since).length, `${host.name}'s film goes on without ${guest.name}`, { pauses: host.changes('pause', since), jumps: host.jumps(since) });
+    check(await host.isWith(host.name) && host.plays && !host.jumps(since).length && !host.changes('pause', since).length, `${host.name}'s film goes on without ${guest.name}`, { pauses: host.changes('pause', since), jumps: host.jumps(since) });
     if (guest instanceof Ours) {
       await until(`${guest.name}'s film plays`, () => guest.plays, 20000);
       const now = guest.position(), late = Date.now() - since;

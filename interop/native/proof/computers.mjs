@@ -82,6 +82,11 @@ class Person {
   came() { return this.#told(Date.now()) - this.#told(Date.now() - 2000); }
   #told(at) { return this.events.findLast(e => e.what === 'time' && e.at <= at)?.value; }
   get plays() { const came = this.came(); return this.paused === false && came > 1000 && came < 3000; }
+  // Whether these people, and nobody else, are in the room as this person sees it.
+  async isWith(...names) {
+    const people = await this.people();
+    return people.length === names.length && names.every(name => people.some(who => who.startsWith(name)));
+  }
   async ends() {
     if (!this.process) return;
     this.process.stdin.end();
@@ -143,7 +148,7 @@ export class Ours extends Person {
     await until('the room', async () => (await this.do('status')).place === 'room', 60000);
     await this.do('close_panel');
   }
-  async sees(name) { return (await this.do('status')).people.some(who => who.startsWith(name)); }
+  async people() { return (await this.do('status')).people; }
   async locked() { return (await this.do('status')).controls; }
   pause() { return this.do('keys', { names: ['space'] }); }
   play() { return this.pause(); }
@@ -200,7 +205,7 @@ export class Original extends Person {
   async hosts() { const room = 'C0FFEE'; await this.on_a_computer('host', room, this.file); return room; }
   joins(room, file) { return this.on_a_computer('guest', room, file); }
   #last(test) { return this.#seen.findLast(test); }
-  sees(name) { return !!this.#last(m => m.type === 'status')?.members.some(who => who.startsWith(name)); }
+  people() { return this.#last(m => m.type === 'status')?.members ?? []; }
   locked() { const last = this.#last(m => m.type === 'status' || m.type === 'admin'); return last?.type === 'admin' ? last.on : last?.admin; }
   pause() { this.do('pause'); }
   play() { this.do('play'); }

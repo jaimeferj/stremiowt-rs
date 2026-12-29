@@ -50,7 +50,7 @@ function programs() {
       if (!/^(stremio|WebKit|gnome-shell)|Stremio/.test(name)) continue;
       const stat = readFileSync(`/proc/${pid}/stat`, 'utf8').replace(/.*\) /, '').split(' ');
       all.push({ id: `${pid} since ${stat[19]}`, name, cpu: (+stat[11] + +stat[12]) * 10, rss: memory(pid, 'Rss'), pss: memory(pid, 'Pss') });
-    } catch (e) { if (name && existsSync('/proc/' + pid)) throw e; } // else it has just ended, or is none of ours to look at
+    } catch (e) { if (!['ENOENT', 'ESRCH'].includes(e.code)) throw e; } // these two: it has just ended
   }
   return all;
 }
@@ -106,5 +106,5 @@ for await (const line of readline.createInterface({ input: process.stdin })) {
 }
 // Whatever does not end now is a fault: `until` throws.
 if (ours && ours.code === undefined) { await command('quit'); await until('our program ends', () => ours.code !== undefined, 10000); }
-if (alone) { await closeWindow(); await until('Stremio ends', () => alone.exitCode !== null, 10000); }
+if (alone) { await closeWindow(); await until('Stremio ends well', () => alone.exitCode === 0, 10000); }
 process.exit(0);
