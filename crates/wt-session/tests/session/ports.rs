@@ -1,6 +1,7 @@
 //! What the roulette gets from the session and gives to it. The roulette itself is another crate.
 
-use wt_protocol::{Msg, Value, page, room};
+use wt_ports::SessionEvent;
+use wt_protocol::{Msg, Value, json, page, room};
 
 use crate::harness::*;
 
@@ -26,6 +27,23 @@ async fn roulette_messages_only_pass_through() {
             format!("page {kind} {msg}")
         );
     }
+    me.nothing_more().await;
+}
+
+/// What is in them is no business of the session.
+#[tokio::test(start_paused = true)]
+async fn messages_about_the_call_only_pass_through() {
+    let mut me = Someone::guest().await;
+    let here = r#"{"type":"rs-call-here","id":"abc","from":"Hote"}"#;
+    let unknown = r#"{"type":"rs-call-later","n":1,"from":"Hote"}"#;
+    me.server.say(&[here, unknown]);
+    for msg in [here, unknown] {
+        let msg = json::parse_msg(msg).unwrap().unwrap();
+        assert_eq!(me.event().await, SessionEvent::Call(msg));
+    }
+    let sent = me.session.post_call(&Msg::typed("rs-call-gone"));
+    assert_eq!(me.posted().await, r#"{"type":"rs-call-gone"}"#);
+    let _ = sent.await;
     me.nothing_more().await;
 }
 

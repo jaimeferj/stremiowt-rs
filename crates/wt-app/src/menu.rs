@@ -4,7 +4,7 @@
 use wt_i18n::Texts;
 
 use crate::command::Command;
-use crate::view::{self, Place, Room, StremioIs, View};
+use crate::view::{self, Joined, Place, Room, StremioIs, View};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Item {
@@ -75,6 +75,24 @@ fn in_room(room: &Room, texts: &Texts) -> Vec<Item> {
             room.state.admin,
             Command::Controls(!room.state.admin),
         ));
+    }
+    if let Some(call) = &room.call {
+        if call.joined == Joined::No {
+            items.push(Item::Action(
+                texts.t("Rejoindre l'appel"),
+                Command::Call(true),
+            ));
+        } else {
+            items.push(Item::Tick(
+                texts.t("Micro"),
+                call.mic,
+                Command::Mic(!call.mic),
+            ));
+            items.push(Item::Action(
+                texts.t("Quitter l'appel"),
+                Command::Call(false),
+            ));
+        }
     }
     items.push(Item::Submenu(texts.t("Participants"), people(room)));
     items
@@ -157,6 +175,7 @@ mod tests {
                 friends: Friends::Welcome,
             }),
             direct: false,
+            call: None,
         }
     }
 
@@ -214,6 +233,34 @@ mod tests {
         assert_eq!(lines[0], "(Room 4F21AB · Stremio closed)");
         assert_eq!(lines[1], "Restart Stremio");
         assert!(lines.contains(&"[x] Host controls".to_owned()));
+    }
+
+    #[test]
+    fn the_call() {
+        let in_call = |joined, mic, talks| {
+            let caller = view::Caller {
+                name: "Bea".into(),
+                way: view::Way::Direct,
+                talks,
+            };
+            let call = Some(view::Call {
+                id: None,
+                joined,
+                mic,
+                shows_address: true,
+                people: vec![caller],
+            });
+            let room = Room { call, ..room() };
+            menu(view(StremioIs::Open, Place::Room(Box::new(room))))
+        };
+        let lines = in_call(Joined::No, false, false);
+        assert!(lines.contains(&"Join the call".to_owned()), "{lines:?}");
+        assert!(!lines.iter().any(|line| line.contains("Microphone")));
+        let lines = in_call(Joined::Yes, true, false);
+        assert!(lines.contains(&"[x] Microphone".to_owned()), "{lines:?}");
+        assert!(lines.contains(&"Leave the call".to_owned()));
+        // The menu does not change because somebody talks: `linux/tray.rs` counts on it.
+        assert_eq!(lines, in_call(Joined::Yes, true, true));
     }
 
     /// Issue #7: the role can move to someone else while the relay stays.

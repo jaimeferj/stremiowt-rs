@@ -19,11 +19,12 @@ mod waiting;
 use std::future::Future;
 use std::sync::Arc;
 
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 use wt_i18n::Texts;
 use wt_ports::{
     BoxStream, Page, PageEvent, RelayControl, RoomState, RouletteFactory, SessionEvent,
 };
+use wt_protocol::Msg;
 
 #[doc(hidden)]
 pub use core::MADE_UP_DATE;
@@ -94,6 +95,13 @@ impl Session {
     pub fn toggle_dont_wait(&self, who: &str) {
         let _context = self.core.runtime.enter();
         self.core.toggle_dont_wait(who);
+    }
+
+    /// A message about the call, whose type starts with `rs-call`. The others get it as [`SessionEvent::Call`].
+    /// What comes back ends when it was sent or given up. Nobody has to wait for that.
+    pub fn post_call(&self, msg: &Msg) -> oneshot::Receiver<()> {
+        let _context = self.core.runtime.enter();
+        self.core.post(msg)
     }
 
     /// Host only: asks one of [`Role::can`](wt_ports::Role::can) to be the host, or with `None` takes the question back.
