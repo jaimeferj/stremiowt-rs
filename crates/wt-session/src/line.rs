@@ -18,7 +18,7 @@ use tokio::time::{Instant, sleep, sleep_until, timeout};
 use tracing::{debug, info, warn};
 use wt_fast::clock::{Clock, RelayClock, since};
 use wt_fast::frames::{Answer, FromRelay, Hello, Refused, guest_side};
-use wt_fast::notes::{Answered, HEADER, Numbered, Place};
+use wt_fast::notes::{Answered, HEADER, Numbered, Place, in_address};
 use wt_fast::websocket::{self, WebSocket};
 use wt_ports::{BoxStream, Fatal};
 use wt_protocol::text::{cut_utf16, escape_url};
@@ -317,15 +317,20 @@ impl Line {
                 Polled::Failed("no connection to the relay".to_owned())
             });
         };
-        let url = format!(
+        let mut url = format!(
             "{server}/r/{}/poll?id={}&name={}&v={PROTOCOL_VERSION}",
             self.way.room,
             self.way.client_id,
             escape_url(&self.way.name),
         );
-        let mut request = self.way.http.get(&url);
         if self.speaks != Speaks::Original {
             self.place.turn += 1;
+        }
+        if self.speaks == Speaks::Fast {
+            url += &in_address(&self.place);
+        }
+        let mut request = self.way.http.get(&url);
+        if self.speaks == Speaks::Unknown {
             request = request.header(HEADER, self.place.to_string());
         }
         Box::pin(async move {
@@ -341,25 +346,25 @@ impl Line {
             "{server}/r/{}/send?id={}",
             self.way.room, self.way.client_id
         );
-        let request = self
-            .way
-            .http
-            .post(&url)
-            .header(CONTENT_TYPE, "application/json; charset=utf-8")
-            .body(post.body.clone());
+        let (http, body) = (self.way.http.clone(), post.body.clone());
+        let request = move |url: &str| {
+            http.post(url)
+                .header(CONTENT_TYPE, "application/json; charset=utf-8")
+                .body(body)
+        };
         let visit = self.place.visit.filter(|_| self.speaks == Speaks::Fast);
         let (kind, said, number) = (post.kind.clone(), post.said, self.got + 1);
         Some(Box::pin(async move {
             sleep(after).await;
             let Some(visit) = visit else {
-                if let Err((_, why)) = send(request).await {
+                if let Err((_, why)) = send(request(&url)).await {
                     warn!("post {kind}: {why}");
                 }
                 return Sent::Once;
             };
             let ago = said.elapsed().as_millis() as u32;
             let note = Numbered { visit, number, ago };
-            match send(request.header(HEADER, note.to_string())).await {
+            match send(request(&(url + &in_address(&note)))).await {
                 Ok(()) => Sent::Got,
                 Err((Some(StatusCode::BAD_REQUEST), why)) => {
                     warn!("post {kind}: {why}");

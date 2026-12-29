@@ -1,7 +1,7 @@
 //! What two of our apps say to each other instead of protocol 3.6. `docs/FAST.md` explains it.
 //!
-//! Nothing here knows about rooms or sessions: [`notes`] is the header that finds out and that numbers the requests
-//! of 3.6, [`frames`] is what goes over a stream, [`clock`] is what time it is on the other side, and [`websocket`]
+//! Nothing here knows about rooms or sessions: [`notes`] is what finds out and what numbers the requests of 3.6,
+//! [`frames`] is what goes over a stream, [`clock`] is what time it is on the other side, and [`websocket`]
 //! makes a stream out of an HTTP request.
 
 pub mod clock;

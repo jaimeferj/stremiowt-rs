@@ -253,7 +253,9 @@ async fn serve(mut stream: TcpStream, shared: Arc<Shared>) {
     };
     let target = head.split(' ').nth(1).unwrap().to_owned();
     let path = target.split('?').next().unwrap().to_owned();
-    let note = header(&head, "x-wt-fast");
+    // Written without spaces when it was in the address.
+    let in_address = target.split_once("&fast=").map(|(_, note)| note.to_owned());
+    let note = in_address.unwrap_or_else(|| header(&head, "x-wt-fast"));
     let answer = if path == "/fast" && shared.script.lock().unwrap().sockets {
         let accept = derive_accept_key(header(&head, "sec-websocket-key").as_bytes());
         let answer = format!(

@@ -7,7 +7,7 @@ use std::net::Shutdown;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::time::timeout;
-use wt_fast::notes::{Answered, HEADER, Numbered, Place, is_ours};
+use wt_fast::notes::{Answered, HEADER, KEY, Numbered, Place, is_ours};
 use wt_fast::websocket::{self, WebSocket};
 use wt_protocol::{
     DEFAULT_NAME, MAX_BODY, MAX_HEAD, MAX_ID, MAX_NAME, PROTOCOL_VERSION, json, text,
@@ -82,7 +82,7 @@ async fn poll(
         return respond(stream, "409 Conflict", TEXT, PROTOCOL_VERSION).await;
     }
     let name = name(request.query("name"));
-    if let Some(place) = request.header(HEADER).and_then(Place::read) {
+    if let Some(place) = request.note().as_deref().and_then(Place::read) {
         return numbered_poll(stream, shared, room, id, &name, place).await;
     }
     let now = shared.now();
@@ -179,7 +179,7 @@ async fn send(
         return respond(stream, "403 Forbidden", TEXT, "not in room").await;
     }
     let msg = json::parse_msg(&String::from_utf8_lossy(&body));
-    let note = request.header(HEADER).and_then(Numbered::read);
+    let note = request.note().as_deref().and_then(Numbered::read);
     let now = shared.now();
     let said = now.clock.wrapping_sub(note.map_or(0, |note| note.ago));
     let number = note.map(|note| (note.visit, note.number));
@@ -258,6 +258,12 @@ impl<'a> Request<'a> {
                 key.trim().eq_ignore_ascii_case(name).then_some(value)
             })
             .map(str::trim)
+    }
+
+    /// What only our app says: in the address, or in the header of whoever does not know us yet.
+    fn note(&self) -> Option<String> {
+        let header = || self.header(HEADER).map(str::to_owned);
+        self.query(KEY).or_else(header)
     }
 
     /// 0 when missing or unreadable.

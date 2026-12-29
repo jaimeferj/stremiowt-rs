@@ -75,7 +75,7 @@ impl Someone {
     async fn posted_as(&mut self) -> (String, String) {
         let post = now(self.server.posts.recv()).await.unwrap();
         // How long it waited is another test's.
-        let note = post.note.split("; ago=").next().unwrap().to_owned();
+        let note = post.note.split(";ago=").next().unwrap().to_owned();
         (note, post.body)
     }
 
@@ -113,7 +113,7 @@ async fn a_relay_of_ours_is_asked_for_a_websocket() {
     assert_eq!(me.note().await, "1; turn=1");
     let joined = JOINED.replace("Invite", "Zoé");
     me.server.say_as("1; visit=a; last=1; ago=0", &[&joined]);
-    assert_eq!(me.note().await, "1; turn=2; visit=a; seen=1");
+    assert_eq!(me.note().await, "1;turn=2;visit=a;seen=1");
     let mut stream = Stream::open(now(me.server.streams.recv()).await.unwrap()).await;
     let hello = &stream.hello;
     assert_eq!(
@@ -157,7 +157,7 @@ async fn what_we_say_during_the_change_to_a_stream() {
         let mut me = Someone::polling().await;
         me.server.next_posts(&[PostFate::NeverAnswered]);
         me.page_says(&seek(1));
-        let third = ("1; visit=a; number=3".to_owned(), seek(1));
+        let third = ("1;visit=a;number=3".to_owned(), seek(1));
         assert_eq!(me.posted_as().await, third);
         me.page_says(&seek(2));
         me.server.open_sockets(true);
@@ -192,10 +192,10 @@ async fn back_to_polls_when_the_stream_ends() {
     me.page_says(&seek(5));
 
     let note = me.note().await;
-    let turn = note.strip_prefix("1; turn=").unwrap();
-    assert!(turn.ends_with("; visit=a; seen=3"), "{note}");
+    let turn = note.strip_prefix("1;turn=").unwrap();
+    assert!(turn.ends_with(";visit=a;seen=3"), "{note}");
     for number in [4, 5] {
-        let post = (format!("1; visit=a; number={number}"), seek(number));
+        let post = (format!("1;visit=a;number={number}"), seek(number));
         assert_eq!(me.posted_as().await, post);
     }
     me.server.say_as("1; visit=a; last=4; ago=0", &[&play(6)]);
@@ -222,7 +222,7 @@ async fn a_numbered_message_is_sent_until_it_arrives() {
     ]);
     me.page_says(&seek(1));
     me.page_says(&seek(2));
-    let first = ("1; visit=a; number=3".to_owned(), seek(1));
+    let first = ("1;visit=a;number=3".to_owned(), seek(1));
     assert_eq!(me.posted_as().await, first);
     let (again, after) = flow(me.server.posts.recv()).await;
     assert_eq!(again.unwrap().body, seek(1));
@@ -233,7 +233,7 @@ async fn a_numbered_message_is_sent_until_it_arrives() {
     let ago: u32 = again.note.split("ago=").nth(1).unwrap().parse().unwrap();
     assert!((13_000..13_600).contains(&ago), "{ago}");
     // Refused for what it is: it would not get better.
-    let second = ("1; visit=a; number=4".to_owned(), seek(2));
+    let second = ("1;visit=a;number=4".to_owned(), seek(2));
     assert_eq!(me.posted_as().await, second);
     settle().await;
     assert!(me.server.posts.try_recv().is_err());
@@ -326,7 +326,7 @@ async fn a_stream_handed_over_takes_over() {
     // The address still works when it ends.
     me.server.forget_polls().await;
     drop(second);
-    assert_eq!(me.note().await, "1; turn=4; visit=a; seen=2");
+    assert_eq!(me.note().await, "1;turn=4;visit=a;seen=2");
     me.is_told_nothing().await;
 }
 
@@ -438,7 +438,7 @@ async fn what_was_said_in_an_earlier_visit_is_over() {
     me.server.say_as("1; visit=b; last=1; ago=0", &[JOINED]);
     settle().await;
     me.page_says(&seek(2));
-    let first = ("1; visit=b; number=1".to_owned(), seek(2));
+    let first = ("1;visit=b;number=1".to_owned(), seek(2));
     assert_eq!(me.posted_as().await, first);
     pass(secs(2.0)).await;
     assert!(me.server.posts.try_recv().is_err());
@@ -521,7 +521,7 @@ async fn a_relay_that_knows_a_newer_version() {
     me.server
         .say_as("2; visit=a; last=1; ago=0; hat=9", &[JOINED]);
     assert_eq!(me.note().await, "1; turn=1");
-    assert_eq!(me.note().await, "1; turn=2; visit=a; seen=1");
+    assert_eq!(me.note().await, "1;turn=2;visit=a;seen=1");
     let (here, mut there) = duplex(4096);
     me.hand.send(Box::new(here)).unwrap();
     let mut hello = Vec::new();

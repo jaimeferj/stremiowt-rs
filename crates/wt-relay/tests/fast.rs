@@ -8,7 +8,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream, duplex};
 use tokio::net::{TcpSocket, TcpStream};
 use tokio::time::{Instant, sleep, timeout};
 use wt_fast::frames::{Answer, FromRelay, Hello, Refused, RelayReader, RelayWriter, guest_side};
-use wt_fast::notes::{Answered, Numbered, Place};
+use wt_fast::notes::{Answered, Numbered, Place, in_address};
 use wt_fast::websocket::{WebSocket, derive_accept_key};
 use wt_ports::{BoxStream, RelayControl};
 use wt_protocol::HOST_ONLY_TYPES;
@@ -163,7 +163,11 @@ impl Guest {
         self.place.turn += 1;
         let who = &self.who;
         let line = format!("GET /r/ROOM/poll?id={who}&name={who}&v=3.6");
-        let (_, body) = ask(relay, &line, &self.place.to_string(), "").await;
+        let place = self.place;
+        let (_, body) = match place.visit {
+            None => ask(relay, &line, &place.to_string(), "").await,
+            Some(_) => ask(relay, &(line + &in_address(&place)), "", "").await,
+        };
         let (note, body) = numbered(&body);
         self.place.visit = Some(note.visit);
         self.place.seen = note.last;
@@ -171,13 +175,13 @@ impl Guest {
     }
 
     async fn send(&self, relay: &Relay, number: u32, body: &str) -> String {
-        let line = format!("POST /r/ROOM/send?id={}", self.who);
         let note = Numbered {
             visit: self.place.visit.unwrap(),
             number,
             ago: 0,
         };
-        let (head, body) = ask(relay, &line, &note.to_string(), body).await;
+        let line = format!("POST /r/ROOM/send?id={}{}", self.who, in_address(&note));
+        let (head, body) = ask(relay, &line, "", body).await;
         format!("{} {body}", head.split(' ').nth(1).unwrap())
     }
 
@@ -514,28 +518,64 @@ async fn whoever_knows_an_id_gets_what_a_poll_would_give() {
     let heard = host.confirm(&mut mine).await;
     assert_eq!(heard, 0);
 
-    let mut thief = Guest {
-        place: Place {
-            visit: Some(1),
-            turn: u32::MAX - 1,
-            seen: 50,
-        },
-        ..Guest::new("host")
-    };
-    let mut theirs = thief.stream(&relay).await;
-    assert_ne!(thief.place.visit, host.place.visit);
-    assert!(mine.is_over().await);
-    assert!(
-        theirs.is_quiet().await,
-        "what the host has heard is not told again"
-    );
-    assert_eq!(poll(&relay, "old").await, "[]", "and nobody was told");
+    // They may name a visit, or none, as the host did when it came.
+    for visit in [Some(1), None] {
+        let mut thief = Guest {
+            place: Place {
+                visit,
+                turn: u32::MAX - 1,
+                seen: 50,
+            },
+            ..Guest::new("host")
+        };
+        let mut theirs = thief.stream(&relay).await;
+        assert_ne!(thief.place.visit, host.place.visit);
+        assert!(mine.is_over().await);
+        assert!(
+            theirs.is_quiet().await,
+            "what the host has heard is not told again"
+        );
+        assert_eq!(poll(&relay, "old").await, "[]", "and nobody was told");
 
-    // The host takes its place back with the first thing it does.
-    let mut mine = host.stream(&relay).await;
-    assert!(theirs.is_over().await);
-    send(&relay, "old", &chat("still there?")).await;
-    assert_eq!(host.hear(&mut mine).await, chat_from("old", "still there?"));
+        // The host takes its place back with the first thing it does.
+        mine = host.stream(&relay).await;
+        assert!(theirs.is_over().await);
+        send(&relay, "old", &chat("still there?")).await;
+        assert_eq!(host.hear(&mut mine).await, chat_from("old", "still there?"));
+        host.confirm(&mut mine).await;
+    }
+}
+
+/// A guest who reads nothing keeps the relay writing. It must still notice that a newer stream has the place.
+#[tokio::test]
+async fn a_stream_that_is_not_read_ends_with_the_next_one() {
+    let relay = relay().await;
+    poll(&relay, "old").await;
+    let mut new = Guest::new("new");
+    let mut stuck = new.stream(&relay).await;
+    poll(&relay, "old").await;
+    // More than fits in between, and nothing that gets shorter.
+    let mut noise = 1u64;
+    let mut letter = |_| {
+        noise = noise.wrapping_mul(6364136223846793005).wrapping_add(1);
+        char::from(b'a' + (noise >> 33) as u8 % 26)
+    };
+    for _ in 0..3 {
+        let text: String = (0..8000).map(&mut letter).collect();
+        send(&relay, "old", &format!(r#"{{"type":"x","t":"{text}"}}"#)).await;
+    }
+    let mut stream = new.stream(&relay).await;
+    let ends = async {
+        while {
+            stuck.write.say(0, &chat("from before"));
+            stuck.write.push().await.is_ok()
+        } {
+            sleep(Duration::from_millis(1)).await;
+        }
+    };
+    timeout(Duration::from_secs(5), ends).await.unwrap();
+    new.hear(&mut stream).await;
+    assert_eq!(poll(&relay, "old").await, "[]", "nor is it heard");
 }
 
 #[tokio::test]

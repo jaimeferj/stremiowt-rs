@@ -62,6 +62,8 @@ struct Fast {
     visit: u64,
     /// The visit they thought they were on when this one began. They go on saying so until they hear of this one.
     before: Option<u64>,
+    /// They have heard of this one. Whoever still names the one before is late, or someone else.
+    named: bool,
     /// Of the poll or stream that has the place.
     turn: u32,
     /// The last message that is known to have arrived. The queue holds the ones after it.
@@ -135,9 +137,10 @@ impl Client {
         }
     }
 
-    /// Everything up to number `seen` has arrived.
+    /// Everything up to number `seen` of this visit has arrived.
     fn confirm(&mut self, seen: u32) {
         if let Some(fast) = &mut self.fast {
+            fast.named = true;
             let arrived = seen.saturating_sub(fast.seen).min(self.queue.len() as u32);
             self.queue.drain(..arrived as usize);
             fast.seen += arrived;
@@ -217,20 +220,25 @@ impl Rooms {
 
     /// The same for someone who counts messages. An older poll or stream of theirs is let go.
     pub fn claim(&mut self, room: &str, id: &str, name: &str, place: Place, now: Now) -> Claim {
+        let mut known = self.client(room, id).and_then(|client| client.fast);
+        if let Some(fast) = known {
+            let here = place.visit == Some(fast.visit);
+            let before = place.visit == fast.before;
+            // No sign of life, so it comes before `enter`.
+            if (here || before) && place.turn < fast.turn {
+                return Claim::Late;
+            }
+            // Someone who only knows the id gets a visit of their own. In this one, a high turn would keep its owner out.
+            known = known.filter(|_| here || !fast.named && before);
+        }
         let Some(client) = self.enter(room, id, name, now) else {
             return Claim::Full;
         };
-        let known = client.fast.filter(|fast| {
-            let visits = [Some(fast.visit), fast.before];
-            visits.contains(&place.visit)
-        });
-        if known.is_some_and(|fast| place.turn < fast.turn) {
-            return Claim::Late;
-        }
         // Someone we do not know, or who was away for too long. What waits for them stays, and gets new numbers.
         let fast = known.unwrap_or_else(|| Fast {
             visit: rand::random(),
             before: place.visit,
+            named: false,
             turn: 0,
             seen: 0,
             got: 0,
@@ -273,6 +281,12 @@ impl Rooms {
         })
     }
 
+    /// Whether a place that was claimed is still this one's.
+    pub fn holds(&mut self, room: &str, id: &str, waiter: &Arc<Notify>) -> bool {
+        self.client(room, id)
+            .is_some_and(|client| client.is_held_by(waiter))
+    }
+
     pub fn confirm(&mut self, room: &str, id: &str, waiter: &Arc<Notify>, seen: u32) {
         if let Some(client) = self.client(room, id)
             && client.is_held_by(waiter)
@@ -311,6 +325,7 @@ impl Rooms {
                 return Heard::NotHere;
             };
             sender.last_seen = now.wall;
+            fast.named = true;
             if number <= fast.got {
                 return Heard::Fine;
             }
@@ -532,6 +547,22 @@ mod tests {
         rooms.reap(GONE, at(545_000));
         assert!(!rooms.rooms.is_empty());
         rooms.reap(GONE, at(545_001));
+        assert!(rooms.rooms.is_empty());
+    }
+
+    #[test]
+    fn a_late_poll_is_no_sign_of_life() {
+        let mut rooms = Rooms::default();
+        let held = claim(&mut rooms, "a", Place::default(), at(0)).unwrap();
+        let place = |turn| Place {
+            visit: Some(held.visit),
+            turn,
+            seen: 0,
+        };
+        let newer = claim(&mut rooms, "a", place(5), at(0)).unwrap();
+        rooms.hang_up("ROOM", "a", &newer.waiter, at(0));
+        assert!(claim(&mut rooms, "a", place(4), at(40_000)).is_none());
+        rooms.reap(GONE, at(45_001));
         assert!(rooms.rooms.is_empty());
     }
 
