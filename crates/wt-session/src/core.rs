@@ -23,7 +23,7 @@ use wt_protocol::{MAX_CLIENTS_PER_ROOM, Msg, Value, json, page, room};
 use crate::SessionConfig;
 use crate::health::Torrent;
 use crate::http::Http;
-use crate::line::{Line, News, Post, Way};
+use crate::line::{Line, News, Post, Way, When};
 use crate::subtitles::Shared;
 use crate::waiting::{WaitTurn, Waiting};
 
@@ -559,7 +559,7 @@ impl Core {
         let _ = go.send(());
     }
 
-    fn on_answer(self: &Arc<Self>, messages: Vec<(Msg, i64)>) {
+    fn on_answer(self: &Arc<Self>, messages: Vec<(Msg, When)>) {
         let was_connected = std::mem::replace(&mut self.state().connected, true);
         if !was_connected {
             info!("connected to the room");

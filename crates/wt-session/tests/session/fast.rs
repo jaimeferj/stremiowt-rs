@@ -20,6 +20,11 @@ fn seek(time: u32) -> String {
     format!(r#"{{"type":"seek","time":{time}}}"#)
 }
 
+/// What the page is told of it, `receivedAt` aside: when it was said is known.
+fn timed(msg: &str) -> String {
+    format!(r#"{},"timed":true}}"#, msg.strip_suffix('}').unwrap())
+}
+
 fn status(connected: bool, members: &str) -> String {
     format!(
         r#"{{"type":"status","room":"ABC123","connected":{connected},"members":[{members}],"admin":false,"host":false}}"#
@@ -139,7 +144,7 @@ async fn a_relay_of_ours_is_asked_for_a_websocket() {
     assert_eq!(flow(stream.heard()).await.0, NEED_SYNC);
     stream.tell(0, &play(1)).await;
     let mut told = Vec::new();
-    while told.last() != Some(&play(1)) {
+    while told.last() != Some(&timed(&play(1))) {
         told.push(me.shown().await);
     }
     // Connected once, and it did not look like a new start.
@@ -181,7 +186,7 @@ async fn back_to_polls_when_the_stream_ends() {
     let (mut me, mut stream) = Someone::streaming().await;
     for time in [1, 2] {
         stream.tell(0, &play(time)).await;
-        assert_eq!(me.shown().await, play(time));
+        assert_eq!(me.shown().await, timed(&play(time)));
     }
     me.page_says(&seek(3));
     assert_eq!(stream.heard().await, seek(3));
@@ -201,7 +206,7 @@ async fn back_to_polls_when_the_stream_ends() {
         assert_eq!(me.posted_as().await, post);
     }
     me.server.say_as("1; visit=a; last=4; ago=0", &[&play(6)]);
-    assert_eq!(me.shown().await, play(6));
+    assert_eq!(me.shown().await, timed(&play(6)));
     me.is_told_nothing().await;
     assert!(me.session.state().connected);
 
@@ -310,7 +315,7 @@ async fn a_stream_handed_over_takes_over() {
 
     // Said on the first and not confirmed, then a newer one.
     first.tell(0, &play(1)).await;
-    assert_eq!(me.shown().await, play(1));
+    assert_eq!(me.shown().await, timed(&play(1)));
     me.page_says(&seek(1));
     while now(first.next(false)).await != Some(Some(seek(1))) {}
     let mut second = me.hand_over().await;
@@ -446,12 +451,12 @@ async fn what_was_said_in_an_earlier_visit_is_over() {
     assert!(me.server.posts.try_recv().is_err());
 }
 
-/// The page adds the age of a message to the position in it.
+/// The page adds the age of a message to the position in it, and must know if it is the whole age.
 #[tokio::test(start_paused = true)]
 async fn how_old_a_message_is_when_it_arrives() {
     let received = async |me: &mut Someone| {
         let text = now(me.log.recv()).await.unwrap();
-        let at = text.split_once(r#""receivedAt":"#).unwrap().1;
+        let at = text.split_once(r#","timed":true,"receivedAt":"#).unwrap().1;
         let at: u64 = at.trim_end_matches('}').parse().unwrap();
         let unix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
         unix.unwrap().as_millis() as u64 - at
@@ -504,8 +509,8 @@ async fn a_message_that_cannot_be_read_does_not_hold_up_the_others() {
         "1; visit=a; last=4; ago=0,0,0",
         &[&deep(63), &deep(64), &play(1)],
     );
-    assert_eq!(me.shown().await, deep(63));
-    assert_eq!(me.shown().await, play(1));
+    assert_eq!(me.shown().await, timed(&deep(63)));
+    assert_eq!(me.shown().await, timed(&play(1)));
     assert_eq!(me.note().await, "1;turn=3;visit=a;seen=4");
 }
 

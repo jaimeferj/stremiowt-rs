@@ -62,9 +62,25 @@ pub(crate) struct Post {
     pub _done: oneshot::Sender<()>,
 }
 
+/// When a message was said, by the time of day here.
+#[derive(Clone, Copy)]
+pub(crate) struct When {
+    pub at: i64,
+    /// False if nobody told us, and this is only when it came.
+    pub known: bool,
+}
+
+impl When {
+    /// So many milliseconds ago.
+    fn ago(ms: u32) -> Self {
+        let at = unix_ms() - i64::from(ms);
+        Self { at, known: true }
+    }
+}
+
 pub(crate) enum News {
-    /// We are in the room, and this was said there. Each has the time of day that the page wants as `receivedAt`.
-    Messages(Vec<(Msg, i64)>),
+    /// We are in the room, and this was said there.
+    Messages(Vec<(Msg, When)>),
     Failed(String),
     /// Nothing comes after it.
     Fatal(Fatal),
@@ -277,7 +293,10 @@ impl Line {
                     match polled {
                         Polled::Answer(messages) => {
                             self.speaks = Speaks::Original;
-                            let now = unix_ms();
+                            let now = When {
+                                at: unix_ms(),
+                                known: false,
+                            };
                             let messages = messages.into_iter().map(|msg| (msg, now)).collect();
                             self.tell(News::Messages(messages));
                         }
@@ -287,8 +306,7 @@ impl Line {
                                 (posting, post_after) = (None, Duration::ZERO);
                             }
                             self.place.seen = last;
-                            let now = unix_ms();
-                            let said = |(msg, ago)| (msg, now - i64::from(ago));
+                            let said = |(msg, ago)| (msg, When::ago(ago));
                             self.tell(News::Messages(messages.into_iter().map(said).collect()));
                         }
                         Polled::Failed(why) => {
@@ -502,8 +520,7 @@ impl Line {
                     heard += 1;
                     let ago = since(relay.there(self.clock.now()), said);
                     if let Some(msg) = readable(&text) {
-                        let said = unix_ms() - i64::from(ago);
-                        self.tell(News::Messages(vec![(msg, said)]));
+                        self.tell(News::Messages(vec![(msg, When::ago(ago))]));
                     }
                 }
             }

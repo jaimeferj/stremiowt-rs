@@ -9,10 +9,10 @@ use wt_protocol::{Msg, Value, page, room};
 
 use crate::chat::gif_from_link;
 use crate::core::{Core, Unreadable};
+use crate::line::When;
 
 impl Core {
-    /// `said` is when, as the page wants it in `receivedAt`.
-    pub fn on_room(self: &Arc<Self>, msg: Msg, said: i64) -> Result<(), Unreadable> {
+    pub fn on_room(self: &Arc<Self>, msg: Msg, said: When) -> Result<(), Unreadable> {
         let kind = msg.kind().unwrap_or("").to_owned();
         match kind.as_str() {
             "presence" => return self.on_presence(&msg),
@@ -44,7 +44,12 @@ impl Core {
                     check_time(&msg)?;
                     info!("received {kind} from {}", msg.from_name());
                 }
-                let msg = page::received_at(msg, said);
+                // Only then the page can tell a small gap to the host from the way of the message.
+                let msg = match said.known {
+                    true => msg.with("timed", true),
+                    false => msg,
+                };
+                let msg = page::received_at(msg, said.at);
                 match kind.as_str() {
                     "open" | "go" => self.surely_to_page(&msg),
                     _ => self.to_page(&msg),

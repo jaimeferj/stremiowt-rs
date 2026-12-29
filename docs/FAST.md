@@ -164,6 +164,11 @@ assumes that both ways took the same. Every message says when it was said, so th
 the right `receivedAt`, and the page's script does what it has always done with it: play on from there.
 The time of day on either computer plays no part.
 
+It also adds `timed: true`, which never goes over the network. Without it `receivedAt` is only when the message came, as with
+3.6. With it the page knows how far it is from the host, and closes a small gap with the player's speed: from 80 ms on, within
+about 10 s, by 5 % at the most. A film that stands still is lined up from 50 ms on, in any room. Why, and what ends it, is in
+[a record of its own](adr/stay-close.md).
+
 The relay does not believe a guest who says that something was said in the future or over a minute ago.
 
 A message from someone on 3.6 counts as said when it reached the relay.
@@ -202,6 +207,3 @@ would need its own answer for unknown types and for numbers that must reach the 
 ## 9. Not decided
 
 - Showing in the app which protocol is in use.
-
-The page still ignores a difference under 2.5 s in the syncs of every 5 s, as in the original. Staying closer is
-[issue 10](https://github.com/jaimeferj/stremiowt-rs/issues/10), for later.
