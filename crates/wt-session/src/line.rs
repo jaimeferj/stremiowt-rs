@@ -25,6 +25,7 @@ use wt_protocol::text::{cut_utf16, escape_url};
 use wt_protocol::{MAX_BODY, MAX_NAME, Msg, PROTOCOL_VERSION, json};
 
 use crate::core::unix_ms;
+use crate::http::Http;
 
 /// The relay answers after 25 s at the latest.
 const POLL_TIMEOUT: Duration = Duration::from_secs(40);
@@ -75,7 +76,7 @@ pub(crate) enum News {
 
 /// Who we are and how to get there. At least one of `server` and `streams`.
 pub(crate) struct Way {
-    pub http: reqwest::Client,
+    pub http: Http,
     pub server: Option<String>,
     pub streams: Option<mpsc::UnboundedReceiver<BoxStream>>,
     pub room: String,
@@ -350,7 +351,7 @@ impl Line {
             self.way.client_id,
             escape_url(&self.way.name),
         );
-        let mut request = self.way.http.get(url);
+        let mut request = self.way.http.get(&url);
         if self.speaks != Speaks::Original {
             self.place.turn += 1;
             request = request.header(HEADER, self.place.to_string());
@@ -371,7 +372,7 @@ impl Line {
         let request = self
             .way
             .http
-            .post(url)
+            .post(&url)
             .header(CONTENT_TYPE, "application/json; charset=utf-8")
             .body(post.body.clone());
         let visit = self.place.visit.filter(|_| self.speaks == Speaks::Fast);
@@ -581,10 +582,10 @@ async fn send(request: reqwest::RequestBuilder) -> Result<(), (Option<StatusCode
 }
 
 /// A WebSocket handshake. That the relay is ours is known by then.
-async fn open(http: reqwest::Client, url: String) -> Result<BoxStream, String> {
+async fn open(http: Http, url: String) -> Result<BoxStream, String> {
     let key = websocket::generate_key();
     let request = http
-        .get(url)
+        .get(&url)
         .header(HEADER, wt_fast::VERSION.to_string())
         .header(CONNECTION, "Upgrade")
         .header(UPGRADE, "websocket")

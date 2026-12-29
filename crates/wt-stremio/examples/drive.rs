@@ -1,17 +1,21 @@
 //! The crate, driven by lines of text: `interop/native/film.mjs` tells it what to do and reads what happened.
 //! **Only for the sealed sandbox in `interop/native`**, where the Stremio it starts is not the user's.
 //!
-//! In: `presence`, `start`, `reload`, `release`, `eval <number> <expression on one line>`.
+//! In: `presence`, `ours`, `start`, `streaming`, `reload`, `release`, `eval <number> <expression on one line>`.
 //! Out: `<command> <what came back>`, and `event <event>`.
 
-use tokio::io::{AsyncBufReadExt, BufReader};
-use wt_i18n::Texts;
-use wt_ports::{Page, PageEvent};
-use wt_protocol::json;
-use wt_stremio::{Link, Stremio};
+#[cfg(not(target_os = "linux"))]
+fn main() {}
 
+#[cfg(target_os = "linux")]
 #[tokio::main]
 async fn main() {
+    use tokio::io::{AsyncBufReadExt, BufReader};
+    use wt_i18n::Texts;
+    use wt_ports::{Page, PageEvent};
+    use wt_protocol::json;
+    use wt_stremio::{Link, Stremio, ours_is_open};
+
     let sealed = std::env::var("T").is_ok_and(|t| std::env::var("HOME") == Ok(format!("{t}/home")));
     if !sealed || std::path::Path::new("/.flatpak-info").metadata().is_err() {
         eprintln!("only for interop/native/run.sh");
@@ -39,7 +43,9 @@ async fn main() {
         let (command, rest) = line.split_once(' ').unwrap_or((&line, ""));
         match command {
             "presence" => println!("presence {:?}", stremio.presence().await),
+            "ours" => println!("ours {:?}", ours_is_open()),
             "start" => println!("start {:?}", stremio.start(&link).await),
+            "streaming" => println!("streaming {}", link.streaming_server()),
             "reload" => link.reload(),
             "release" => {
                 link.release().await;

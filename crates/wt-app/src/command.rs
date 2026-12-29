@@ -41,7 +41,7 @@ stremiowt-rs host [--name N] [--lan]   open a room (--lan: for the local network
 stremiowt-rs join <invite> [--name N]  join a room; the invite may be anywhere in the text
 stremiowt-rs controls on|off           \"Host controls\": only the host can play, pause and seek
 stremiowt-rs status [--json]           the room, who is in it, the invite
-stremiowt-rs leave                     leave the room
+stremiowt-rs leave                     leave the room, or give up opening it
 stremiowt-rs quit                      end the program; Stremio stays open
 
 The first one stays in the foreground, and the others talk to it. All of it is also in the panel inside Stremio.

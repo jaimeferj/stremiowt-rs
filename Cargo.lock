@@ -5111,6 +5111,14 @@ name = "wt-i18n"
 version = "0.1.0"
 
 [[package]]
+name = "wt-install"
+version = "0.1.0"
+dependencies = [
+ "nix",
+ "tempfile",
+]
+
+[[package]]
 name = "wt-interop"
 version = "0.1.0"
 dependencies = [
@@ -5119,6 +5127,7 @@ dependencies = [
  "futures-util",
  "tokio",
  "tokio-tungstenite",
+ "wt-fast",
  "wt-i18n",
  "wt-invite",
  "wt-ports",
@@ -5179,6 +5188,7 @@ dependencies = [
  "wt-relay",
  "wt-roulette",
  "wt-session",
+ "wt-stremio",
 ]
 
 [[package]]

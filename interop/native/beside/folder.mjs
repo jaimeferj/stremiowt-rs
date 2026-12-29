@@ -1,6 +1,6 @@
 // What two streaming servers do to each other's films and settings, with real torrents from a peer in this file:
 // first with one folder for both, as two Stremio apps have it, then with a folder of our own.
-//   WT_NATIVE_DIR=/tmp/x interop/native/run.sh node $PWD/interop/native/beside/folder.mjs
+//   WT_NATIVE_DIR=/tmp/x interop/native/beside/run.sh folder.mjs
 // Ends with 1 if something is wrong with a folder of our own. The first half only tells what happens.
 import http from 'node:http';
 import net from 'node:net';

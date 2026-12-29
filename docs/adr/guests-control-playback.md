@@ -25,8 +25,8 @@ Asked whether the host should also be able to let only chosen people control pla
 
 ## Not built or not tested
 
-- With real Stremio apps, none of the pairs: Linux with Linux, Linux with Windows, Windows with Linux.
-- The original forces the switch because the actions of others "don't apply well here yet" on Linux. Nobody knows yet what went wrong there, nor whether it happens to us.
+- A whole room with real Stremio apps, in none of the pairs: Linux with Linux, Linux with Windows, Windows with Linux.
+- The original forces the switch because the actions of others "don't apply well here yet" on Linux. **It does not happen to us**: with the real Stremio app and a film playing, everything a guest does is followed without jumps, and nothing is sent back ([what was tried](../STREMIO.md#guests-who-play-pause-and-seek)). What went wrong in the original was only read in its code, not tried.
 - When the host uses the original's Linux app, guests cannot control playback. We cannot change that from our side.
 
 ## See also

@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-29
 - **Decided by:** agent
-- **Built:** no: tried with the real Stremio app in a sandbox, being built on the branch `stremio`
+- **Built:** yes, on Linux, and tried with the real Stremio app in a sandbox
 
 This is about Linux. The user has not been asked about it. They have been told about the part they may care about, the shared profile below. The reason is what they asked in [issue 8](https://github.com/jaimeferj/stremiowt-rs/issues/8):
 
@@ -45,7 +45,7 @@ What it costs: up to the same limit again on the disk, a film watched in both is
 
 ## What our Stremio loses
 
-- Keeping the screen on while a film plays, and opening links in the browser. Our program has to do both.
+- Keeping the screen on while a film plays, and opening links in the browser. Our program does both ([for how long the screen stays on](screen-on-while-a-film-plays.md)).
 - Media keys, its tray icon and going on in the background.
 
 ## Set aside
@@ -58,11 +58,9 @@ What it costs: up to the same limit again on the disk, a film watched in both is
 
 ## Not built or not tested
 
-- Nothing of this is on `main` yet. The branch `stremio` has it, except the folder for the server and noticing our own Stremio from last time.
-- The program can wait for the Stremio from last time, tested with a stand-in. What finds that Stremio is missing, so for now it never waits.
 - A real login, real torrents, casting, a film in another player, and a room of the original going on meanwhile.
 - Typing accents and ñ in the chat, and the dark theme and the cursor. They may depend on the message bus.
-- A computer that already goes through a proxy: the branch passes requests on to it, tried only with a proxy made for the test.
+- A computer that already goes through a proxy: requests are passed on to it, tried only with a proxy made for the test. A proxy set in GNOME's settings is not seen.
 
 ## See also
 

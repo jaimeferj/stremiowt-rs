@@ -1,7 +1,7 @@
 //! People in a room: real sessions and a real relay, with made-up Stremios.
 
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::sync::{Arc, Mutex, Weak};
+use std::time::Duration;
 
 use async_trait::async_trait;
 use tokio::sync::mpsc;
@@ -13,7 +13,7 @@ use wt_protocol::{Msg, Value, json};
 use wt_relay::{Relay, RelayConfig, Timings};
 use wt_session::{Session, SessionConfig};
 
-use crate::clock::World;
+use crate::clock::{TICK, World, unix_ms};
 use crate::wire::Link;
 
 /// One way between a guest and the host. Good home connections in one country have less, a tunnel often more.
@@ -27,6 +27,26 @@ const NAMES: [&str; 20] = [
     "Ana", "Beatriz", "Carlos", "Diego", "Elena", "Fernando", "Gloria", "Hugo", "Irene", "Javi",
     "Karla", "Luis", "Marta", "Nico", "Olga", "Pablo", "Quim", "Rosa", "Sergio", "Teresa",
 ];
+
+/// What everyone in the room speaks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Protocol {
+    /// Between our own programs.
+    Fast,
+    /// With an original in the other place.
+    Old,
+}
+
+impl Protocol {
+    pub const ALL: [Self; 2] = [Self::Fast, Self::Old];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Fast => "fast",
+            Self::Old => "3.6",
+        }
+    }
+}
 
 /// The [`Script`] on the made-up clock.
 pub struct FakePage {
@@ -46,7 +66,19 @@ impl FakePage {
             born: Instant::now(),
             events,
         };
-        (Arc::new(page), received)
+        let page = Arc::new(page);
+        tokio::spawn(Self::live(Arc::downgrade(&page)));
+        (page, received)
+    }
+
+    /// Stremio goes on by itself, whether or not someone looks at it.
+    async fn live(page: Weak<Self>) {
+        let mut every = tokio::time::interval(TICK);
+        loop {
+            every.tick().await;
+            let Some(page) = page.upgrade() else { return };
+            page.with(|_, _| ());
+        }
     }
 
     pub fn with<T>(&self, act: impl FnOnce(&mut Script, i64) -> T) -> T {
@@ -74,14 +106,13 @@ impl Page for FakePage {
     }
 }
 
-/// The session dates messages by the real clock; what counts is how long ago that was.
+/// The session dates messages by the world's clock, the page by its own.
 fn on_this_clock(msg: Msg, now: i64) -> String {
     let received = msg.get("receivedAt").and_then(|at| at.to_f64().ok());
     let msg = match received {
         Some(at) => {
-            let real = SystemTime::now().duration_since(UNIX_EPOCH);
-            let age = real.map_or(0.0, |real| real.as_millis() as f64 - at);
-            msg.with("receivedAt", now - age.round() as i64)
+            let age = unix_ms() - at as i64;
+            msg.with("receivedAt", now - age)
         }
         None => msg,
     };
@@ -135,11 +166,12 @@ pub struct Room {
     pub world: World,
     pub people: Vec<Person>,
     relay: Arc<Relay>,
+    protocol: Protocol,
 }
 
 impl Room {
     /// Only the host is in it.
-    pub async fn new() -> std::io::Result<Self> {
+    pub async fn new(protocol: Protocol) -> std::io::Result<Self> {
         let world = World::new();
         let config = RelayConfig {
             port: 0,
@@ -151,6 +183,7 @@ impl Room {
             world,
             people: Vec::new(),
             relay,
+            protocol,
         };
         room.join().await?;
         Ok(room)
@@ -162,7 +195,13 @@ impl Room {
         let name = NAMES[index];
         let delay = if index == 0 { Duration::ZERO } else { DELAY };
         let traffic = self.world.traffic.clone();
-        let link = Link::start(traffic, self.relay.port(), delay).await?;
+        let link = Link::start(
+            traffic,
+            self.relay.port(),
+            delay,
+            self.protocol == Protocol::Old,
+        )
+        .await?;
         let (page, events) = FakePage::new();
         let config = SessionConfig {
             server: Some(link.url.clone()),

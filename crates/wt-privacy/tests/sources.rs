@@ -25,6 +25,7 @@ const CRATES: &[(&str, Role)] = &[
     ("wt-direct", Recorded),
     ("wt-fast", Recorded),
     ("wt-i18n", Quiet),
+    ("wt-install", Quiet),
     ("wt-interop", NotShipped),
     ("wt-invite", Recorded),
     ("wt-ports", Quiet),
@@ -263,6 +264,7 @@ fn the_search_finds_what_it_should() {
         r"https://evil\.example\.com/[a-z]+",
         "/proxy/d=https%3A%2F%2Fexample.com/",
         "http://www.w3.org/2000/svg/x",
+        "/proxy/d=https%3A%2F%2Fweb.example.com/",
     ] {
         assert_eq!(strangers(text).len(), 1, "{text}");
     }
@@ -272,6 +274,7 @@ fn the_search_finds_what_it_should() {
         "http://127.0.0.1:11470/proxy/d=https%3A%2F%2Fweb.stremio.com/",
         r#"<svg xmlns="http://www.w3.org/2000/svg">"#,
         "http://localhost:{port}",
+        "/proxy/d=https%3A%2F%2Fweb.stremio.com/",
         "https://github.com/cloudflare/cloudflared/releases/latest/x",
         r"https://[a-z0-9-]+\.trycloudflare\.com",
         r"^https://(media\d?\.giphy\.com|c\.tenor\.com)/[^\s]+$",

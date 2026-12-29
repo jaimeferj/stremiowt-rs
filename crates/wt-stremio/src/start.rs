@@ -3,8 +3,11 @@
 use std::collections::HashMap;
 use std::env;
 use std::ffi::OsString;
+use std::fs;
 use std::io;
 use std::net::{Ipv4Addr, TcpListener};
+use std::os::unix::fs::MetadataExt;
+use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
 
@@ -21,6 +24,8 @@ use crate::script;
 /// Its name for Flatpak and on the session bus.
 const APP: &str = "com.stremio.Stremio";
 const PAGE: &str = "http://127.0.0.1:11470/proxy/d=https%3A%2F%2Fweb.stremio.com/";
+/// Before the mark that `hook.mjs` looks for.
+const MARK: &str = "?wt=";
 const FLATPAK_WITHIN: Duration = Duration::from_secs(10);
 
 /// The Stremio app installed on this computer.
@@ -63,8 +68,8 @@ impl System {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Presence {
     Closed,
-    /// Ours opens next to it, and both share one profile: when the two save something in the same second, one of the
-    /// changes can be lost.
+    /// Ours opens next to it, and both share one profile. While both are open, changes can be lost: each writes its whole
+    /// library or settings from memory, also over what the other one saved minutes before.
     Open,
 }
 
@@ -91,6 +96,29 @@ impl StremioError {
             Self::Start(_) => "Stremio n'a pas pu démarrer.",
         }
     }
+}
+
+/// Is a Stremio open that this program, or an earlier run of it, has started? It stays open when the program ends, and it
+/// is not on the session bus, so [`Stremio::presence`] does not see it.
+///
+/// For before the first `start`, and for removing the program: two of ours would delete each other's films. After a
+/// `start` it also says yes for the one of this program.
+pub fn ours_is_open() -> io::Result<bool> {
+    let us = fs::metadata("/proc/self")?.uid();
+    // Most of what cannot be read here has just ended.
+    Ok(fs::read_dir("/proc")?
+        .flatten()
+        .any(|process| is_ours(&process.path(), us)))
+}
+
+/// By the address of the page, with our mark: that is on its command line, and nobody else has it.
+pub(crate) fn is_ours(process: &Path, user: u32) -> bool {
+    let marked = format!("{PAGE}{MARK}");
+    fs::metadata(process).is_ok_and(|process| process.uid() == user)
+        && fs::read(process.join("cmdline")).is_ok_and(|line| {
+            line.split(|byte| *byte == 0)
+                .any(|arg| arg.starts_with(marked.as_bytes()))
+        })
 }
 
 impl Stremio {
@@ -190,7 +218,7 @@ impl Stremio {
         // On the session bus there can only be one Stremio: a second one would bring the first to the front and end.
         app.args(["run", "--no-session-bus"])
             .args(["--env=DBUS_SESSION_BUS_ADDRESS=disabled:", APP])
-            .args(["--url", &format!("{PAGE}?wt={}", hook.mark)]);
+            .args(["--url", &format!("{PAGE}{MARK}{}", hook.mark)]);
         for name in script::PROXY_SETTINGS {
             app.env_remove(name);
         }

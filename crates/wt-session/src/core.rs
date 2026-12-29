@@ -22,6 +22,7 @@ use wt_protocol::{Msg, Value, json, page, room};
 
 use crate::SessionConfig;
 use crate::health::Torrent;
+use crate::http::Http;
 use crate::line::{Line, News, Post, Way};
 use crate::waiting::{WaitTurn, Waiting};
 
@@ -69,7 +70,7 @@ pub(crate) struct Core {
     pub texts: Texts,
     pub gif_server: Option<String>,
     pub streaming_server: String,
-    pub http: reqwest::Client,
+    pub http: Http,
     pub relay: Option<Arc<dyn RelayControl>>,
     pub wait_turn: tokio::sync::Mutex<WaitTurn>,
     state: Mutex<State>,
@@ -93,12 +94,7 @@ impl Core {
         if let Some(relay) = &config.relay {
             relay.set_host_id(&client_id);
         }
-        // HTTP/1.1 like the original. It also means a dead connection dies with the post that timed out on it;
-        // over HTTP/2 every later post would share it.
-        let http = reqwest::Client::builder()
-            .http1_only()
-            .build()
-            .expect("the HTTP client has no settings that can fail");
+        let http = Http::new();
         let (events, session_events) = mpsc::unbounded_channel();
         let (posts, post_queue) = mpsc::unbounded_channel();
         let (calls, call_queue) = mpsc::unbounded_channel();
@@ -407,7 +403,14 @@ fn random_client_id() -> String {
     format!("{:016x}", random & !0xf000 | 0x4000)
 }
 
+/// For `wt-bench`, whose time is made up: without this, a slow computer would seem to be a slow network.
+#[doc(hidden)]
+pub static MADE_UP_DATE: OnceLock<fn() -> i64> = OnceLock::new();
+
 pub(crate) fn unix_ms() -> i64 {
+    if let Some(made_up) = MADE_UP_DATE.get() {
+        return made_up();
+    }
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as i64)
