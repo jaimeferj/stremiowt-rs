@@ -358,9 +358,10 @@
     if (old) old.remove();
     if (my.why) return toast(failed(my), 8000);
     if (already) return toast(T('{0} a partagé un sous-titre : tu as déjà le même.', my.by));
+    // Above Stremio's bar and the subtitle itself, which people want to read now.
     const box = make('div'), style = 'font: 14px/1.4 PlusJakartaSans, "Segoe UI", system-ui, sans-serif; color: #fff;';
     box.id = 'wt-subtitle';
-    box.style.cssText = style + 'position: fixed; right: 20px; bottom: 90px; z-index: 2147483647; max-width: 340px; padding: 14px 16px; border-radius: 16px; background: rgba(15,13,32,.92); border: 1px solid rgba(255,255,255,.1); overflow-wrap: anywhere;';
+    box.style.cssText = style + 'position: fixed; right: 20px; bottom: 200px; z-index: 2147483647; max-width: 340px; padding: 14px 16px; border-radius: 16px; background: rgba(15,13,32,.92); border: 1px solid rgba(255,255,255,.1); overflow-wrap: anywhere;';
     box.append(make('div', null, T('{0} a partagé un sous-titre : {1}', my.by, label(my))));
     if (my.length > 0 && Math.abs(W.duration() - my.length) > SAME_LENGTH_MS) {
       const off = make('div', null, T("Ta copie du film n'a pas la même durée : il peut être décalé."));
@@ -376,14 +377,14 @@
   }
 
   // Whoever shared hears once from each person how it went.
-  let have = [];
+  const have = new Set();
   function tell({ from, how, why }) {
     const good = how !== 'no' && how !== 'silent';
     if (job.told.get(from) === good) return;
     job.told.set(from, good);
     if (!good) return toast(T("{0} n'a pas pu utiliser ton sous-titre.", from) + ' ' + reason(how === 'silent' ? how : why), 8000);
-    if (have.push(from) > 1) return;
-    setTimeout(() => { toast(T('{0} : même sous-titre que toi', have.join(', '))); have = []; }, 1000);
+    if (!have.size) setTimeout(() => { toast(T('{0} : même sous-titre que toi', [...have].join(', '))); have.clear(); }, 1000);
+    have.add(from);
   }
 
   // The part of the panel, while a film is open.

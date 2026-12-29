@@ -28,4 +28,7 @@ zbus.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 tracing-subscriber.workspace = true
+wt-relay.workspace = true
+wt-roulette.workspace = true
+wt-session.workspace = true
 zbus = { workspace = true, features = ["service", "p2p"] }
