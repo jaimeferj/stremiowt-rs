@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-29
 - **Decided by:** user and agent
-- **Built:** partly: the rooms on a made-up clock and the small films, not yet `./check` and the smoke test
+- **Built:** partly: the rooms on a made-up clock and the small films on Linux, not yet `./check` and the smoke test
 
 ## What the user asked
 
@@ -26,7 +26,7 @@ And when they saw the design, which still had one short room with a real film be
 - **Whole rooms run on a made-up clock**, on every commit: the 59 scenarios we have, with a stand-in page, in both of our protocols. Half a minute on one core, and not six minutes on six.
 - **One smoke test of the built program**: two real programs and a relay, with stand-in players, for a short evening.
 - **Before a pull request also:** the same rooms on real threads, recorded so that nobody reaches outside; and, only when the change can matter to them, the rooms with the original and the Windows tests.
-- **For a release:** everything with the real Stremio, with small films (320x180, under 200 kbit/s with their sound), and what we cost.
+- **For a release:** everything with the real Stremio, with small films (320x180, under 200 kbit/s with their sound) unless the picture is what is measured, and what we cost.
 - **One command, `./check`**, goes from cheap to dear and stops at the first failure. For the whole computer there is one heavy job at a time, at the lowest priority.
 - **Before a merge**, what `./check` runs for a pull request, on the merged result. `proof.sh` no longer has to pass there.
 - **A fault found with the real Stremio leaves a test without it behind.** Otherwise it would only be looked for again at the next release.

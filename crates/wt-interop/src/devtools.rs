@@ -36,7 +36,6 @@ impl DevTools {
         let port = listener.local_addr().map_err(|e| e.to_string())?.port();
         let server = tokio::spawn(async move {
             while let Ok((stream, _)) = listener.accept().await {
-                let _ = stream.set_nodelay(true);
                 // Stremio closed: nobody listens. Hanging up is as near as a server that must keep its port gets.
                 if page.presence().borrow().open {
                     tokio::spawn(answer(stream, page.clone(), port));

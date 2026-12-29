@@ -14,8 +14,11 @@ while [ $# -gt 0 ]; do
     --only | --jobs) options+=("$1" "${2-}"); [ $# = 1 ] || shift ;;
     --real-time) real=1 options+=("$1") ;;
     -*) list=1 options+=("$1") ;;
-    *cs*) with+=("$1") ;;
-    *) without+=("$1") ;;
+    *)
+      # All of them first: what comes before a mistake may take minutes.
+      [[ $1 =~ ^(cs|rs|rp)(,(cs|rs|rp))*$ ]] || { echo "$1: not a mix" >&2; exit 2; }
+      if [[ $1 = *cs* ]]; then with+=("$1"); else without+=("$1"); fi
+      ;;
   esac
   shift
 done
