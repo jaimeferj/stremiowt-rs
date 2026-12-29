@@ -437,6 +437,7 @@ pub struct FakePage {
     pub heard: Mutex<HashSet<String>>,
     /// How many there were before it.
     older: Mutex<u32>,
+    replaced: Notify,
 }
 
 impl FakePage {
@@ -450,6 +451,7 @@ impl FakePage {
         *self.hangs.lock().unwrap() = None;
         self.heard.lock().unwrap().clear();
         *self.older.lock().unwrap() += 1;
+        self.replaced.notify_waiters();
     }
 
     fn hear(&self, msg: &str) {
@@ -491,8 +493,11 @@ impl Page for FakePage {
             None => false,
         };
         if hangs {
-            tokio::time::sleep(secs(15.0)).await;
-            return Err(PageError::Timeout);
+            let replaced = tokio::time::timeout(secs(15.0), self.replaced.notified());
+            return Err(match replaced.await {
+                Ok(()) => PageError::Detached,
+                Err(_) => PageError::Timeout,
+            });
         }
         if let Some(msg) = told {
             self.hear(msg);
@@ -602,6 +607,7 @@ impl Someone {
             hangs: Mutex::default(),
             heard: Mutex::default(),
             older: Mutex::default(),
+            replaced: Notify::new(),
         });
         let relay = Arc::new(FakeRelay::default());
         let (link, link_out) = unbounded_channel();
