@@ -13,6 +13,7 @@ use wt_protocol::Msg;
 use wt_relay::Relay;
 
 use crate::fake::until;
+use crate::host::is_the_host;
 use crate::{ADDRESS, Person, Setup};
 
 fn here() -> wt_direct::Settings {
@@ -145,6 +146,44 @@ async fn a_room_without_a_tunnel() {
     let dora = Person::start("Dora", "").await;
     let refused = dora.types(&format!("join {code}")).await.unwrap_err();
     assert!(refused.contains("that is not possible here"));
+}
+
+/// There is no other way between them, so what the new host says goes directly as well.
+#[tokio::test]
+async fn the_host_can_be_someone_who_came_directly() {
+    let ana = Person::start_with("Ana", "host", |setup| {
+        directly(setup);
+        setup.options.open_room = no_tunnel();
+    })
+    .await;
+    ana.is_with(1).await;
+    let join = format!("join {}", ana.invite().await);
+    let bea = Person::start_with("Bea", &join, directly).await;
+    ana.is_with(2).await;
+    bea.is_with(2).await;
+
+    ana.types("pass Bea").await.unwrap();
+    bea.stremio
+        .panel("the question", |p| p.flag("asksMe"))
+        .await;
+    bea.types("accept").await.unwrap();
+    is_the_host(&bea, &ana, "Bea").await;
+    // The room is still Ana's, and one notice says all there is to know about it.
+    let panel = ana.notice("even if someone else is the host").await;
+    let notice = panel.str("notice").unwrap();
+    assert!(
+        notice.contains("only works for") && notice.contains("IP address"),
+        "{notice}"
+    );
+    let panel = bea.notice("IP address").await;
+    assert!(!panel.contains("code") && !panel.str("notice").unwrap().contains("the host"));
+    bea.types("controls on").await.unwrap();
+    ana.stremio.panel("the switch", |p| p.flag("admin")).await;
+
+    bea.types("leave").await.unwrap();
+    ana.stremio
+        .panel("the host again", |p| p.flag("host") && p.flag("connected"))
+        .await;
 }
 
 #[tokio::test]

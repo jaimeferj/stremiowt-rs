@@ -44,6 +44,9 @@ impl RoomPort for Stage {
     fn is_host(&self) -> bool {
         self.set.lock().unwrap().host
     }
+    fn is_home(&self) -> bool {
+        self.is_host()
+    }
     fn my_name(&self) -> String {
         self.set.lock().unwrap().me.clone()
     }

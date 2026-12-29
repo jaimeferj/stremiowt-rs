@@ -171,6 +171,15 @@ export class Ours extends Person {
     await until('the switch', async () => (await this.do('status')).controls === on, 5000);
     await this.do('close_panel');
   }
+  // Who has the role of the host, as this person sees it. The panel offers it, and a card over the film asks for an answer.
+  async hostNow() { return (await this.do('status')).hostName; }
+  async offers() {
+    await this.do('open_panel');
+    await this.do('press', { selector: '#wt-panel button', text: 'Make host' });
+    await this.do('close_panel');
+  }
+  asked() { return this.do('ask', { js: `!!document.querySelector('#wt-host')?.offsetWidth` }); }
+  answers(yes) { return this.do('press', { selector: '#wt-host button', text: yes ? 'Accept' : 'Decline' }); }
   async leaves() {
     await this.do('open_panel');
     await this.do('press', { selector: '#wt-panel button', text: 'Quit' });

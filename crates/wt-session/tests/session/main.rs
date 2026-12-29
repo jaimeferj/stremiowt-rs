@@ -7,6 +7,7 @@ mod harness;
 mod host_controls;
 mod messages;
 mod ports;
+mod role;
 mod stremio;
 mod subtitles;
 mod torrents;
