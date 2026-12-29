@@ -25,6 +25,9 @@ const ARGUMENTS: &str = "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS";
 const ANY_PORT: &str = "--remote-debugging-port=0";
 /// In the browser's profile for as long as the browser runs.
 const RUNS_FILE: &str = "lockfile";
+/// So often in a row a browser that runs does not answer: it is not ours. The original closes our Stremio and opens its own, and
+/// both have the same profile.
+const SILENT_TIMES: u32 = 5;
 /// The Stremio before may have gone a moment ago.
 const ENDS_WITHIN: Duration = Duration::from_secs(2);
 
@@ -170,9 +173,16 @@ impl Stremio {
             warn!("Stremio cannot be watched: {e}");
         }
         // The one that is open may not be the one we have started, and the browser ends a moment later.
-        while self.profile.join(RUNS_FILE).exists() || self.answers().await {
+        let mut silent = 0;
+        while silent < SILENT_TIMES {
+            silent = match self.answers().await {
+                true => 0,
+                false if self.profile.join(RUNS_FILE).exists() => silent + 1,
+                false => return,
+            };
             sleep(Duration::from_millis(500)).await;
         }
+        info!("another program has opened Stremio in the place of ours");
     }
 }
 
