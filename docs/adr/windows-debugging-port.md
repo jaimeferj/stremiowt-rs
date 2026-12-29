@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-29
 - **Decided by:** agent
-- **Built:** no: being built on the branch `windows-stremio`
+- **Built:** yes, tried under Wine only
 
 The user asked for Windows, with Stremio 5 ([quotes](windows.md)). How our script gets into its page is the agent's choice. The way used [on Linux](script-in-stremio-page.md) needs a local server between the app and its page, and on Windows there is none.
 
@@ -35,7 +35,7 @@ It is open until Stremio is closed, also after our program has ended. Whoever fi
 
 ## Not built or not tested
 
-- Nothing is built yet. The test [with the real Stremio 5 under Wine](windows-real-stremio.md) uses the port. That a film stays visible behind the page, also after we leave, was only tried by hand. Both as an administrator.
+- **On a real Windows PC.** It works [with the real Stremio 5 under Wine](windows-real-stremio.md), and there only as an administrator. For everybody else, which is the usual case, it was only tried with a stand-in for Stremio.
 - **Two people logged in to the same Windows at once**, both with Stremio open: the second one's streaming server gets another port than the one we ask.
 
 ## See also

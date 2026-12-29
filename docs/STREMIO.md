@@ -180,6 +180,8 @@ LIMIT=900 WT_NATIVE_DIR=/tmp/x interop/native/beside/run.sh profile.mjs
 interop/native/app.sh
 ```
 
+On Windows' side, `interop/windows/link.sh` does with the real Stremio 5 what `film.sh` does with this app: [WINDOWS.md](WINDOWS.md#stremio-5-itself).
+
 For the three in `beside` the folder needs a film, `film.mp4`, of at least 30 seconds (H.264), and `server.js`, the streaming server the original
 installs: `https://dl.strem.io/server/v4.20.12/desktop/server.js`. Neither goes in the repository. All of them end with an error if something
 is wrong, except `profile.mjs`, which only shows what is lost.
@@ -223,3 +225,6 @@ opens a torrent: beyond the limit it deletes the files read longest ago, whole, 
   and other distributions.
 - The screen lock of a real desktop. GNOME's own service for it runs in the sandbox, and was asked and let go as it should.
 - Accents typed in the chat, the dark theme and the mouse pointer. They may depend on the session bus.
+- **On Windows: a person without administrator rights**, which is the usual case. Wine's user is an administrator, so there our link goes through the
+  policy. The variable for everybody else is only covered by tests with a stand-in for Stremio.
+- **On Windows: a real PC**: see [what passing under Wine means](WINDOWS.md#what-passing-there-means).

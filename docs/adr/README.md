@@ -67,10 +67,10 @@ None at the moment.
 
 | Decision | Who decided | Built |
 | --- | --- | --- |
-| [It runs on Windows too](windows.md) | user and agent | partly: rooms and invites, under Wine; the link to Stremio and the program are missing |
+| [It runs on Windows too](windows.md) | user and agent | partly: rooms, invites and the link to Stremio, under Wine; the program is missing |
 | [Windows is tested from Linux, in a container with Wine and without a virtual machine](windows-tests-in-wine.md) | user and agent | yes |
 | [The Windows tests can also run the real Stremio 5, as a step of its own](windows-real-stremio.md) | user and agent | yes |
-| [On Windows, our script gets into Stremio's page through a debugging port with a random number](windows-debugging-port.md) | agent | no: being built on the branch `windows-stremio` |
+| [On Windows, our script gets into Stremio's page through a debugging port with a random number](windows-debugging-port.md) | agent | yes, tried under Wine only |
 
 ### How we work
 
