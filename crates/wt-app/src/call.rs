@@ -650,6 +650,12 @@ impl State {
         mine.switch(own).is_on = on;
         let texts = &self.setup.texts;
         let failed = error.map(|why| {
+            if own == Own::Mic
+                && !matches!(why.as_str(), "busy" | "blocked")
+                && let Some(device) = &mine.microphones.chosen
+            {
+                return texts.f(LOST_MIC, &[&device.name]);
+            }
             let why = match why.as_str() {
                 "busy" => texts.t(BUSY),
                 "missing" => texts.t(NOT_FOUND),
@@ -658,10 +664,7 @@ impl State {
                 _ => why,
             };
             match own {
-                Own::Mic => match &mine.microphones.chosen {
-                    Some(device) => texts.f(LOST_MIC, &[&device.name]),
-                    None => texts.f(NO_MICROPHONE, &[&why]),
-                },
+                Own::Mic => texts.f(NO_MICROPHONE, &[&why]),
                 Own::Camera => texts.f(NO_CAMERA, &[&why]),
             }
         });

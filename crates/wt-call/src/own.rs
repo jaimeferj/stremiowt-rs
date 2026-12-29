@@ -24,7 +24,10 @@ pub async fn follow<T: Own>(mut own: T, mut on: watch::Receiver<Option<(u64, Opt
         };
         own.close();
         let by_itself = ended.is_some();
-        if !by_itself && on.borrow().is_some() && on.has_changed().is_ok() {
+        if on.has_changed().is_err() {
+            return;
+        }
+        if !by_itself && on.borrow().is_some() {
             continue;
         }
         T::say(false, id.as_deref(), ended.flatten());

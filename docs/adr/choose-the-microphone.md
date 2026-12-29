@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-29
 - **Decided by:** user and agent
-- **Built:** no
+- **Built:** yes, on PipeWire and Windows; tried with made-up microphones on Linux
 
 ## What the user asked
 
@@ -11,7 +11,7 @@
 
 ## What the agent chose
 
-- In the call, choose by name in the panel or the terminal. The system default comes first. Keep the choice on this computer, not in the room.
+- In the call, choose by name in the panel, the icon's menu or the terminal. The system default comes first. Keep the choice on this computer, not in the room.
 - Choosing while off never turns it on. While on, change the input of the same call, still with echo cancellation. If a chosen microphone goes away, turn it off and say so. Never ask for another in its place.
 - On Windows use the names and identifiers from the call library (WASAPI). On Linux do as OBS does: ask the PulseAudio service for descriptions, keep the source names and leave out monitors. PipeWire answers that too.
 - Open that PipeWire source through ALSA, with a configuration just for the call. The library then gets small blocks of sound and still does the echo cancellation. No change to the computer's sound settings or to the library.

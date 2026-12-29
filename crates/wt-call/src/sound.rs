@@ -99,7 +99,7 @@ impl Own for Microphone {
         };
         let source = match &device {
             None => self.source.clone(),
-            Some(device) => match device.input() {
+            Some(device) => match device.input().await {
                 Ok(input) => AudioSourceSpec::Microphone(Some(input)),
                 Err(error) => return Some(error),
             },
@@ -125,9 +125,15 @@ impl Own for Microphone {
             return Some(own::why(&error));
         }
         Self::say(true, id, None);
+        let failed = own::failed(&self.broadcast, |status| &status.audio);
+        let Some(device) = device else {
+            return Some(failed.await);
+        };
         tokio::select! {
-            error = own::failed(&self.broadcast, |status| &status.audio) => Some(error),
-            _ = list.wait_for(|now| device.as_ref().is_some_and(|d| now.as_ref().is_some_and(|all| !all.contains(d)))), if device.is_some() => Some("missing".into()),
+            error = failed => Some(error),
+            _ = list.wait_for(|now| now.as_ref().is_some_and(|all| {
+                !all.iter().any(|d| d.same_input(&device))
+            })) => Some("missing".into()),
         }
     }
 

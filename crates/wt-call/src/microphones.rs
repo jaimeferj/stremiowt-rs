@@ -1,6 +1,6 @@
 //! The list belongs to this call only. Looking at it must not open a microphone.
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 use serde::Serialize;
@@ -22,9 +22,24 @@ pub struct Device {
 }
 
 impl Device {
-    pub fn input(&self) -> Result<String, String> {
+    pub fn same_input(&self, other: &Self) -> bool {
         #[cfg(target_os = "linux")]
-        return linux::input(self.serial).map_err(|error| error.to_string());
+        if self.serial != other.serial {
+            return false;
+        }
+        self.id == other.id
+    }
+
+    pub async fn input(&self) -> Result<String, String> {
+        #[cfg(target_os = "linux")]
+        {
+            // A restarted PipeWire can have reused a serial since the last poll.
+            let current = linux::Server::default().list().await;
+            if !current.is_some_and(|all| all.iter().any(|d| d.same_input(self))) {
+                return Err("missing".into());
+            }
+            linux::input(self.serial).map_err(|error| error.to_string())
+        }
         #[cfg(not(target_os = "linux"))]
         Ok(self.id.clone())
     }
@@ -35,6 +50,7 @@ pub type List = watch::Receiver<Option<Vec<Device>>>;
 pub async fn follow(send: watch::Sender<Option<Vec<Device>>>) {
     #[cfg(target_os = "linux")]
     let mut server = linux::Server::default();
+    let mut labels = BTreeMap::new();
     loop {
         #[cfg(target_os = "linux")]
         let devices = server.list().await;
@@ -52,7 +68,7 @@ pub async fn follow(send: watch::Sender<Option<Vec<Device>>>) {
             });
         // A failed query is not an unplug.
         if let Some(mut list) = devices.or_else(|| send.borrow().is_none().then(Vec::new)) {
-            label(&mut list);
+            label(&mut list, &mut labels);
             if send.borrow().as_ref() != Some(&list) {
                 say(&Is::Devices {
                     what: Kind::Mic,
@@ -67,17 +83,21 @@ pub async fn follow(send: watch::Sender<Option<Vec<Device>>>) {
     }
 }
 
-fn label(list: &mut [Device]) {
+// A click on a menu that was open during an unplug must never select the other device of the same name.
+fn label(list: &mut [Device], labels: &mut BTreeMap<String, String>) {
     list.sort_by(|a, b| (&a.name, &a.id).cmp(&(&b.name, &b.id)));
-    let mut used = BTreeSet::new();
     for device in list {
         let name = device.name.trim().replace(char::is_control, " ");
         device.name.clone_from(&name);
         let mut number = 1;
-        while !used.insert(device.name.to_lowercase()) {
+        while labels
+            .get(&device.name.to_lowercase())
+            .is_some_and(|id| id != &device.id)
+        {
             number += 1;
             device.name = format!("{name} ({number})");
         }
+        labels.insert(device.name.to_lowercase(), device.id.clone());
     }
 }
 
@@ -93,9 +113,12 @@ mod tests {
             #[cfg(target_os = "linux")]
             serial: 1,
         });
-        label(&mut list);
+        let mut labels = BTreeMap::new();
+        label(&mut list, &mut labels);
         assert_eq!(list[0].id, "a");
         assert_eq!(list[0].name, "USB Mic");
+        list[1].name = "USB Mic".into();
+        label(&mut list[1..], &mut labels);
         assert_eq!(list[1].name, "USB Mic (2)");
     }
 }

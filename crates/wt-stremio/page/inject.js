@@ -1418,13 +1418,13 @@
     const current = call.microphones[call.selectedMic] || title;
     const open = make('button', 'wt-input-choice', current + (choosingMic ? ' ▴' : ' ▾'));
     open.title = title;
-    open.setAttribute('aria-expanded', String(choosingMic));
+    open.ariaExpanded = String(choosingMic);
     open.onclick = () => { choosingMic = !choosingMic; renderPanel(); };
     sec.append(open);
     if (choosingMic) call.microphones.forEach((name, i) => {
       const chosen = i === call.selectedMic;
       const option = make('button', 'wt-input-choice', (chosen ? '✓ ' : '') + name);
-      option.setAttribute('aria-pressed', String(chosen));
+      option.ariaPressed = String(chosen);
       option.onclick = () => {
         choosingMic = false;
         send('use-mic', { name: i === 0 ? null : name });

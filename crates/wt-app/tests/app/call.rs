@@ -217,7 +217,7 @@ async fn two_people_call() {
         Some("Desk Mic")
     );
     assert!(!json::write_msg(&choices).unwrap().contains("private-1"));
-    ana.clicks(r#""action":"use-mic","name":"Desk Mic"#);
+    ana.clicks(r#""action":"use-mic","name":"Desk Mic""#);
     ana.call("chosen but still off", |c| {
         !c.flag("mic") && c.get("selectedMic") == Some(&Value::Int(1))
     })

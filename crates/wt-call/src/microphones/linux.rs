@@ -26,6 +26,11 @@ pub fn prepare() {
     if env::var_os(OURS).is_some()
         || env::var_os("PIPEWIRE_ALSA").is_some()
         || env::var_os("PIPEWIRE_NODE").is_some()
+        // A serial only identifies a source within one server.
+        || env::var_os("PIPEWIRE_REMOTE").is_some()
+        || env::var_os("PIPEWIRE_RUNTIME_DIR").is_some()
+        || env::var_os("PULSE_SERVER").is_some()
+        || env::var_os("PULSE_RUNTIME_PATH").is_some()
     {
         return;
     }
