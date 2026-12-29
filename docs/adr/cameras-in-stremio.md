@@ -31,7 +31,12 @@ The user asked for the place. How it is done is the agents' choice.
 - **Nothing is sent to the others before you can see that you film.** Stremio's page first shows the camera-on sign. Then the camera opens. When the page
   says that it has drawn your picture, or the sign if you hide it, sending starts.
 - **When Stremio shows nothing, your camera closes.** That is after three seconds, for example when Stremio is minimized, loads its page again, or was
-  closed. The voices go on. If Stremio is back within a minute, the camera opens again by itself. After that it is off until you turn it on, and the panel says why.
+  closed. The voices go on. If Stremio is back within a minute, the camera opens again by itself, and again the sign is there first. Meanwhile the
+  panel, the menu and `stremiowt-rs status` say that it is paused and will come back. Whoever turns it off in that minute has turned it off for good.
+  After the minute it stays off, and they say why until you turn it on again.
+- **Without a film the pictures are there too**, above Stremio's menus: they belong to the window, not to the player.
+- **If Stremio is not open, the camera does not open.** After four seconds you read, on the desktop if there is no page to show it, that the picture is
+  shown in Stremio and that you have to open its window first.
 - **Pictures you look at come back.** If a friend's camera stops for a moment, for the same reason, their picture returns without a click. Those you
   closed stay closed. If your own camera is off and you never asked for pictures, still nothing opens on its own.
 - Move, resize, hide and names work as before, also in full screen, and clicks beside the pictures still go to the film. The page remembers the
@@ -48,11 +53,23 @@ The user asked for the place. How it is done is the agents' choice.
 - **A second connection for pictures, or an address that `<img>` reads.** On Windows, Stremio's page is `https://web.stremio.com`. It would have to be let in to a
   port on this computer, and Chromium may ask the person for that. On Linux we measured it, and it is not cheaper.
 - **Give the page the H.264 that came in and let it decode** (`VideoDecoder`). The page would then do a part of the call, and Stremio's engine on Linux may
-  not be able to. @VIDEODECODER@
+  not be able to. It has not been tried. If making the JPEGs turns out to be the large part of the cost, this is the next thing to look at.
 
 ## What it costs
 
-@COST@
+Measured on 2026-12-29 on one laptop (Galaxy Book6), with the real Stremio 1920x1200 in a sandbox, for only two rounds of six seconds with each film.
+Two invented pictures of 426x240 ran above the film, 15 a second each, of about 19 KB. All shares are of one processor core.
+
+| Film | Dropped film frames, without and with pictures | Page and its network process, without and with | Our link, without and with |
+| --- | --- | --- | --- |
+| 1080p, 8 Mbit/s | 0 and 0 of about 290 | 6% and 21% | 0% and 2% |
+| 4K, 24 Mbit/s | 1 and 0 of about 290 | 5% and 18% | 0% and 3% |
+
+- With the desktop and Stremio itself added, two pictures cost about 16 to 18% of a core. The film ran at its speed, with no late frames.
+- The count of dropped frames does count: with the film at eight times its speed it rose by more than 300 in 2.5 seconds.
+- A second connection only for pictures cost the same, so it is not worth a new port.
+- **Not measured yet:** what the program for calls uses to decode and make the JPEGs, the same film with the two separate windows, and
+  whether `sync`, `wait` and `go` arrive later while pictures run. Until then we do not say that this is cheaper than the windows.
 
 ## Not known
 

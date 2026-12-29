@@ -264,6 +264,7 @@ fn both_cameras_start() {
     }
     // Nobody could see that she films.
     call.ana.looks.store(false, Ordering::Relaxed);
+    call.ana.says(json!({"is": "camera", "paused": true}));
     call.bea
         .says(json!({"is": "person", "id": call.ana_is, "camera": false}));
     call.ana.looks.store(true, Ordering::Relaxed);

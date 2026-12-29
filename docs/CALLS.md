@@ -26,7 +26,8 @@ Everybody who wants to join a call needs that program, and so does whoever opens
   Stremio's page remembers the positions and sizes, and the settings whether to show your own picture. Neither keeps the names or identifiers of the people in the call.
 - **To stop sending, turn Camera off.** While it is on, a red dot stays on the pictures. If you hide them all, the sign stays on its own.
   Closing that sign turns your camera off. Nothing is sent until Stremio has drawn your picture or, if you hid it, the sign.
-- **Your camera closes while Stremio cannot show it**, for example when you minimize Stremio. It opens again when Stremio is back within a minute.
+- **Your camera is shown in Stremio, so Stremio has to be open.** While it cannot show it, for example when you minimize it, your camera is paused and
+  the panel says so. It opens again by itself when Stremio is back within a minute, unless you turned it off meanwhile.
   After that it stays off until you turn it on. The voices go on.
 - **The people in the call can see each other's IP address**, except with "Always use the tunnel" in the icon's menu. The panel says so before you
   join. The computer that opened the room sees every address either way: see [direct connections](DIRECT.md#with-real-servers).

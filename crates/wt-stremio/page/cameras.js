@@ -46,22 +46,45 @@
     return { x: right - width / 2 - Math.floor(at / rows) * step[0], y: bottom - width / SHAPE / 2 - at % rows * step[1], width };
   }
 
+  const size = (tile, width) => tile.badge ? BADGE : [fits(width), fits(width) / SHAPE];
+
   // Always whole in the window: the sign that our camera is on may be on it.
   function put(tile, { x, y, width }) {
-    const [w, h] = tile.badge ? BADGE : [fits(width), fits(width) / SHAPE];
+    const [w, h] = size(tile, width);
     const left = clamp(x - w / 2, 0, Math.max(0, innerWidth - w)), top = clamp(y - h / 2, 0, Math.max(0, innerHeight - h));
     Object.assign(tile.box.style, { left: left + 'px', top: top + 'px', width: w + 'px', height: h + 'px' });
     return { x: left + w / 2, y: top + h / 2, width: fits(width) };
   }
-  function place(tile) {
+  function wanted(tile) {
     const p = places[tile.n], known = p && [p.x, p.y, p.width].every(isFinite);
-    tile.at = put(tile, known ? { x: p.x * innerWidth, y: p.y * innerHeight, width: p.width * innerWidth } : usual(tile.n));
+    return known ? { x: p.x * innerWidth, y: p.y * innerHeight, width: p.width * innerWidth } : usual(tile.n);
+  }
+
+  // Our panel is above them, and it is where the camera is turned on. While it is open they all move to its side, as they are.
+  // One that somebody moves meanwhile stays where they put it.
+  function arrange() {
+    const panel = document.getElementById('wt-panel'), wide = panel ? panel.offsetWidth : 0;
+    const left = wide && panel.offsetLeft, right = left + wide;
+    let aside = 0;
+    tiles.forEach(tile => {
+      if (!wide) tile.stays = false;
+      if (!wide || tile.stays) return;
+      const { x, width } = wanted(tile), half = size(tile, width)[0] / 2, middle = clamp(x, half, innerWidth - half);
+      if (middle + half <= left || middle - half >= right) return;
+      const move = left + right > innerWidth ? left - 12 - middle - half : right + 12 - middle + half;
+      if (Math.abs(move) > Math.abs(aside)) aside = move;
+    });
+    tiles.forEach(tile => {
+      if (tile.held) return;
+      const at = wanted(tile);
+      tile.at = put(tile, { ...at, x: at.x + (tile.stays ? 0 : aside) });
+    });
   }
   function remember(tile) {
     places[tile.n] = { x: tile.at.x / innerWidth, y: tile.at.y / innerHeight, width: tile.at.width / innerWidth };
     try { localStorage.setItem(KEY, JSON.stringify(places)); } catch (e) {}
   }
-  addEventListener('resize', () => tiles.forEach(place));
+  addEventListener('resize', arrange);
 
   // `corner` is which one is pulled, as [-1 or 1, -1 or 1]. The opposite one stays where it is.
   function pull(tile, e, corner) {
@@ -69,6 +92,7 @@
     e.stopPropagation(); e.preventDefault();
     const { box } = tile, from = { ...tile.at }, [x0, y0] = [e.clientX, e.clientY];
     try { box.setPointerCapture(e.pointerId); } catch (error) {}
+    tile.held = tile.stays = true;
     box.onpointermove = e => {
       const [dx, dy] = [e.clientX - x0, e.clientY - y0];
       if (!corner) { tile.at = put(tile, { ...from, x: from.x + dx, y: from.y + dy }); return; }
@@ -78,7 +102,7 @@
       const width = fits(Math.min(from.width + more, room));
       tile.at = put(tile, { x: still[0] + sx * width / 2, y: still[1] + sy * width / SHAPE / 2, width });
     };
-    box.onpointerup = box.onpointercancel = () => { box.onpointermove = box.onpointerup = box.onpointercancel = null; remember(tile); };
+    box.onpointerup = box.onpointercancel = () => { box.onpointermove = box.onpointerup = box.onpointercancel = null; tile.held = false; remember(tile); };
   }
 
   // ---- What they are ----
@@ -134,7 +158,7 @@
     tile.box.classList.toggle('badge', badge);
     tile.x.innerHTML = tile.n || badge ? CROSS : EYE;
     tile.x.title = tile.n ? '' : badge ? T('Couper la caméra') : T('Masquer mon image. Les autres me voient toujours.');
-    place(tile);
+    arrange();
   }
 
   // The sign is on our own picture. If we hide that, it is on someone else's, or alone if there is none.
@@ -172,6 +196,7 @@
   }
 
   W.cameras = {
+    arrange,
     // A picture of someone, or ours with 0. Gives how many pixels wide it is shown, or 0 if it cannot be seen.
     async draw(n, name, jpeg) {
       const call = calls, end = ends.get(n), bytes = Uint8Array.from(atob(jpeg), c => c.charCodeAt(0));

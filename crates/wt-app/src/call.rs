@@ -41,7 +41,9 @@ const BUSY: &str = "un autre programme l'utilise";
 const NOT_FOUND: &str = "introuvable";
 const NO_ANSWER: &str = "pas de réponse";
 const BLOCKED: &str = "accès bloqué dans les paramètres de confidentialité de Windows";
-const UNSEEN: &str = "Stremio n'affiche pas ton image";
+/// Our camera is only on while Stremio shows its picture.
+const UNSEEN: &str = "Ta caméra est coupée. Son image s'affiche dans Stremio : ouvre d'abord sa fenêtre, puis active la caméra.";
+const PAUSED: &str = "Caméra en pause : Stremio n'affiche pas ton image. Elle revient toute seule si Stremio l'affiche de nouveau d'ici une minute.";
 const NO_ENCODER: &str = "pas d'encodeur H.264 disponible, tu peux toujours parler";
 const NO_DECODER: &str = "Les caméras des autres ne peuvent pas s'afficher ici : pas de décodeur H.264 disponible. Tu peux toujours parler.";
 const NO_WINDOW: &str = "La fenêtre des caméras ne s'ouvre pas ({0}).";
@@ -319,6 +321,7 @@ struct Mine {
     microphones: Microphones,
     listed: bool,
     camera: Switch,
+    camera_hint: Option<&'static str>,
     preview: bool,
     /// Whether all the other cameras are shown.
     has_window: bool,
@@ -554,6 +557,7 @@ impl State {
             },
             listed: false,
             camera: Switch::default(),
+            camera_hint: None,
             has_window: false,
             preview: self.setup.preview,
             asked: Vec::new(),
@@ -686,7 +690,14 @@ impl State {
                 mine.switching_mic = false;
                 self.on_turned(Own::Mic, on, error);
             }
-            Some("camera") => self.on_turned(Own::Camera, msg.flag("on"), error),
+            Some("camera") => {
+                mine.camera_hint = match error.as_deref() {
+                    _ if msg.flag("paused") => Some(PAUSED),
+                    Some("unseen") => Some(UNSEEN),
+                    _ => None,
+                };
+                self.on_turned(Own::Camera, msg.flag("on"), error);
+            }
             Some("preview") => {
                 mine.preview = msg.flag("shown");
                 self.setup.preview = mine.preview;
@@ -727,11 +738,11 @@ impl State {
                 return texts.f(LOST_MIC, &[&device.name]);
             }
             let why = match why.as_str() {
+                "unseen" => return texts.t(UNSEEN),
                 "busy" => texts.t(BUSY),
                 "missing" => texts.t(NOT_FOUND),
                 "blocked" => texts.t(BLOCKED),
                 "no-encoder" => texts.t(NO_ENCODER),
-                "unseen" => texts.t(UNSEEN),
                 _ => why,
             };
             own.unavailable(texts, &why)
@@ -924,6 +935,7 @@ impl State {
                 .filter(|mine| mine.listed)
                 .map(|mine| Box::new(mine.microphones.clone())),
             camera: self.mine.as_ref().is_some_and(|mine| mine.camera.is_on),
+            camera_hint: self.mine.as_ref().and_then(|mine| mine.camera_hint),
             preview: self.mine.as_ref().is_some_and(|mine| mine.preview),
             has_window: self.mine.as_ref().is_some_and(|mine| mine.has_window),
             shows_address: self.setup.direct.is_some() && !self.setup.is_lan,
@@ -1604,9 +1616,27 @@ mod tests {
         bea.reads("No camera (no answer)").await;
         let answer = bea.turns(Own::Camera, true);
         call.says(r#"{"is":"camera","on":false,"error":"unseen"}"#);
-        let why = "No camera (Stremio does not show your picture).";
+        let why = "Your camera is off. Its picture is shown in Stremio, so open Stremio's window first, and then turn the camera on.";
         assert_eq!(answer.await.unwrap_err(), why);
         bea.reads(why).await;
+        // The panel says it for as long as it is so.
+        bea.sees(|call| call.camera_hint == Some(UNSEEN)).await;
+        let answer = bea.turns(Own::Camera, true);
+        call.says(r#"{"is":"camera","on":true,"error":null}"#);
+        assert!(bea.sees(|call| call.camera).await.camera_hint.is_none());
+        assert_eq!(answer.await.unwrap(), "Camera on.");
+        // It waits for Stremio, and it can be turned off meanwhile.
+        call.says(r#"{"is":"camera","on":true,"paused":true,"error":null}"#);
+        assert!(
+            bea.sees(|call| call.camera_hint == Some(PAUSED))
+                .await
+                .camera
+        );
+        let answer = bea.turns(Own::Camera, false);
+        call.is_told(r#"{"do":"camera","on":false}"#).await;
+        call.says(r#"{"is":"camera","on":false,"error":null}"#);
+        assert!(bea.sees(|call| !call.camera).await.camera_hint.is_none());
+        assert_eq!(answer.await.unwrap(), "Camera off.");
         call.says(r#"{"is":"pictures","shown":false,"error":"no-decoder"}"#);
         bea.reads("no H.264 decoder available").await;
         bea.order(Order::Leave);

@@ -133,6 +133,9 @@ pub enum Is {
     },
     Camera {
         on: bool,
+        /// Closed because Stremio does not show our picture, and open again when it does.
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        paused: bool,
         error: Option<String>,
     },
     Preview {

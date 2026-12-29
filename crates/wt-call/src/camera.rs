@@ -129,14 +129,17 @@ impl Own for Camera {
             if let Err(error) = self.broadcast.set_video(source, encoding) {
                 return Some(own::why(&error));
             }
-            if !is_on {
-                is_on = true;
-                Self::say(true, None, None);
-            }
+            is_on = true;
+            Self::say(true, None, None);
             tokio::select! {
                 error = own::failed(&self.broadcast, |status| &status.video, || {}) => return Some(error),
                 () = self.pictures.unseen() => self.broadcast.clear_video(),
             }
+            say(&Is::Camera {
+                on: true,
+                paused: true,
+                error: None,
+            });
         }
     }
 
@@ -146,6 +149,7 @@ impl Own for Camera {
     }
 
     fn say(on: bool, _: Option<&str>, error: Option<String>) {
-        say(&Is::Camera { on, error });
+        let paused = false;
+        say(&Is::Camera { on, paused, error });
     }
 }
