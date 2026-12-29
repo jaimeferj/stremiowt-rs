@@ -52,6 +52,14 @@ export async function click(x, y) {
   await sleep(200);
   for (const state of ['PRESSED', 'RELEASED']) await shell(`global.wtMouse.notify_button(imports.gi.GLib.get_monotonic_time(), imports.gi.Clutter.BUTTON_PRIMARY, imports.gi.Clutter.ButtonState.${state}); 1`);
 }
+// Real keys, one after the other: names of Clutter's constants without KEY_, or single letters. `held` is down for all of them.
+export function keys(names, held) {
+  const value = name => name.length === 1 ? name.codePointAt(0) : `imports.gi.Clutter.KEY_${name}`;
+  const key = (name, state) => `keys.notify_keyval(imports.gi.GLib.get_monotonic_time(), ${value(name)}, imports.gi.Clutter.KeyState.${state});`;
+  const all = names.map(name => key(name, 'PRESSED') + key(name, 'RELEASED')).join('');
+  return shell(`const keys = global.wtKeys ??= imports.gi.Clutter.get_default_backend().get_default_seat().create_virtual_device(imports.gi.Clutter.InputDeviceType.KEYBOARD_DEVICE);
+    ${held ? key(held, 'PRESSED') + all + key(held, 'RELEASED') : all} 1`);
+}
 export async function clipboard() {
   await shell(`const St = imports.gi.St; global.wtText = null; St.Clipboard.get_default().get_text(St.ClipboardType.CLIPBOARD, (c, text) => (global.wtText = text)); 1`);
   await sleep(500);
@@ -107,17 +115,24 @@ const addon = {
 let question = null, answered = null, lastSeen = 0;
 export const app = {
   spy: `setInterval(() => fetch('http://127.0.0.1:${CLIPS}/ask').then(r => r.text()).then(js => { if (!js) return; let a; try { a = (0, eval)(js); } catch (e) { a = String(e); }
-    fetch('http://127.0.0.1:${CLIPS}/answer?' + encodeURIComponent(JSON.stringify(a ?? null))); }), 100) && 1`,
+    fetch('http://127.0.0.1:${CLIPS}/answer', { method: 'POST', body: JSON.stringify(a ?? null) }); }), 100) && 1`,
+  // What the page tells by itself, with a POST to /tell.
+  told() {},
   async ask(js) { answered = null; question = js; const a = await until('the page answers', () => answered); return JSON.parse(a); },
   // The page was loaded again: nobody asks any more.
   async ends(ms) { lastSeen = Date.now(); return until('the page ends', () => Date.now() - lastSeen > 1500, ms).catch(() => false); },
 };
 http.createServer((req, res) => {
-  if (/^\/(ask|answer)/.test(req.url)) {
+  if (/^\/(ask|answer|tell)$/.test(req.url)) {
     lastSeen = Date.now();
-    if (req.url.startsWith('/answer')) answered = decodeURIComponent(req.url.split('?')[1]);
-    res.writeHead(200, { 'access-control-allow-origin': '*', 'cache-control': 'no-store' }).end(req.url === '/ask' && question || '');
-    if (req.url === '/ask') question = null;
+    const parts = [];
+    req.on('data', part => parts.push(part)).on('end', () => {
+      const body = Buffer.concat(parts).toString();
+      if (req.url === '/answer') answered = body;
+      if (req.url === '/tell') app.told(body);
+      res.writeHead(200, { 'access-control-allow-origin': '*', 'cache-control': 'no-store' }).end(req.url === '/ask' && question || '');
+      if (req.url === '/ask') question = null;
+    });
     return;
   }
   const known = addon[decodeURIComponent(req.url)];

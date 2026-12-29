@@ -21,7 +21,11 @@ pub struct Book {
     started: Instant,
     lines: Mutex<Vec<String>>,
     step: AtomicUsize,
+    live: Option<Live>,
 }
+
+/// Told at once of everything in a [`Log`]: the log's name, and the text.
+pub type Live = Box<dyn Fn(&str, &str) + Send + Sync>;
 
 impl Book {
     #[expect(clippy::new_without_default, reason = "it starts a clock")]
@@ -30,6 +34,15 @@ impl Book {
             started: Instant::now(),
             lines: Mutex::default(),
             step: AtomicUsize::new(0),
+            live: None,
+        }
+    }
+
+    /// For someone outside this program who has to follow along.
+    pub fn live(tell: Live) -> Self {
+        Self {
+            live: Some(tell),
+            ..Self::new()
         }
     }
 
@@ -74,6 +87,9 @@ impl Log {
     pub fn add(&self, text: &str) {
         let text = plain(text);
         self.book.write(&format!("{:<22} {text}", self.name));
+        if let Some(tell) = &self.book.live {
+            tell(&self.name, &text);
+        }
         self.entries.lock().unwrap().push(Entry {
             step: self.book.step.load(Ordering::SeqCst),
             text,
