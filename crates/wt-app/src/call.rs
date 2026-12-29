@@ -771,14 +771,14 @@ impl State {
             Some("preview") => mine.preview = msg.flag("shown"),
             Some("pictures") => {
                 mine.has_window = msg.flag("shown");
-                let texts = &self.setup.texts;
-                match error.as_deref() {
-                    None => {}
-                    Some("no-decoder") if self.needs_codec() => self.say(texts.t(NEEDS_CODEC)),
-                    Some("no-decoder") => self.say(texts.t(NO_DECODER)),
-                    Some("no-copy") => self.say(texts.t(NO_COPY)),
-                    Some(why) => self.say(texts.f(NO_WINDOW, &[why])),
-                }
+                let text = match error.as_deref() {
+                    None => return,
+                    Some("no-decoder") if self.needs_codec() => self.setup.texts.t(NEEDS_CODEC),
+                    Some("no-decoder") => self.setup.texts.t(NO_DECODER),
+                    Some("no-copy") => self.setup.texts.t(NO_COPY),
+                    Some(why) => self.setup.texts.f(NO_WINDOW, &[why]),
+                };
+                self.say(text);
             }
             Some("speaker") => {
                 if let Some(why) = error {
