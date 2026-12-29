@@ -68,4 +68,4 @@ jobs:
       - run: cargo clippy --locked -p wt-install -p wt-app --all-targets -- -D warnings
       - run: cargo test --locked -p wt-app --lib
       - run: cargo test --locked -p wt-app --test app -- 'call::' --test-threads 1
-      - run: cargo test --locked -p wt-install --test folders the_program_for_calls_comes_and_goes_with_it
+      - run: cargo test --locked -p wt-install
