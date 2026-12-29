@@ -1,7 +1,7 @@
 # How we test
 
 [The decision](adr/real-stremio-only-for-a-release.md) says why. In short: most tests are small, whole rooms run on a made-up
-clock, and the real Stremio is only tested for a release.
+clock, one smoke test runs the whole program, and the real Stremio is only tested for a release.
 
 ```
 ./check edit      while you work: the crates you changed
@@ -23,17 +23,18 @@ It goes from cheap to dear and stops at the first failure. What passed is not ru
 |---|---|---|
 | 1 | One rule of one crate, with `tokio::time::pause` where it waits | always |
 | 2 | Our page script in Node, with a stand-in player | always |
-| 3 | `rooms`: the scenarios with only our program, on a made-up clock | always |
-| 4 | `recorded`: the same rooms on real threads, recorded by `strace`: nobody reaches outside | the app is made of what changed |
-| 5 | `beside`: both programs installed on one computer | `wt-install`, `installing.rs` or `interop/side-by-side` changed |
-| 6 | `windows`: clippy for Windows, and the tests of the crates that changed, under Wine | any crate, `windows/` or `.cargo/` changed |
-| 7 | `original`: the scenarios with the original's code, and its relay | what goes between people changed, or `interop/` |
-| 8 | `call`: clippy and the tests of the voice program, which is apart from the workspace. It needs [ALSA's headers](CALLS.md#building-it) | `wt-call` or `wt-direct` changed |
-| 9 | `./check windows`: the whole workspace under Wine, who our program contacts, and the original's Windows program both in a room with ours and installed beside it | for a release, or when somebody asks |
-| 10 | Everything with the real Stremio, and [what we cost the computer](PERFORMANCE.md) | for a release, or when somebody asks |
+| 3 | `evening`, the smoke test: two people with the whole program spend an evening together, each with a stand-in for Stremio | always |
+| 4 | `rooms`: the scenarios with only our program, on a made-up clock | always |
+| 5 | `recorded`: the same rooms on real threads, recorded by `strace`: nobody reaches outside | the app is made of what changed |
+| 6 | `beside`: both programs installed on one computer | `wt-install`, `installing.rs` or `interop/side-by-side` changed |
+| 7 | `windows`: clippy for Windows, and the tests of the crates that changed, under Wine | any crate, `windows/` or `.cargo/` changed |
+| 8 | `original`: the scenarios with the original's code, and its relay | what goes between people changed, or `interop/` |
+| 9 | `call`: clippy and the tests of the voice program, which is apart from the workspace. It needs [ALSA's headers](CALLS.md#building-it) | `wt-call` or `wt-direct` changed |
+| 10 | `./check windows`: the whole workspace under Wine, who our program contacts, and the original's Windows program both in a room with ours and installed beside it | for a release, or when somebody asks |
+| 11 | Everything with the real Stremio, and [what we cost the computer](PERFORMANCE.md) | for a release, or when somebody asks |
 
-For 4 to 8, `check` has the exact list of folders. What it does not know, such as `Cargo.lock`, runs 4, 6 and 7. To run one of them
-anyway, name it: `./check original`. Number 8 does not wait for the pull request: `./check` runs it too, because nothing else looks at
+For 5 to 9, `check` has the exact list of folders. What it does not know, such as `Cargo.lock`, runs 5, 7 and 8. To run one of them
+anyway, name it: `./check original`. Number 9 does not wait for the pull request: `./check` runs it too, because nothing else looks at
 the voice program.
 
 ## Where a new test goes
@@ -43,6 +44,8 @@ looked for again when the dear one runs, and for the real Stremio that is the ne
 
 - What one crate decides by itself: a small test there.
 - What people see of each other: a scenario in `wt-interop`. It then also runs with the original.
+- That the parts of the program fit together, from its command line to its end: `interop/evening.sh`, seven seconds by itself. It stays one
+  story; what can go wrong inside it belongs in a test above.
 - What the player does by itself: `interop/native/`, and a stand-in that does the same for the tests above it.
 
 A test waits for something to happen, never for a time that a busy computer can miss.

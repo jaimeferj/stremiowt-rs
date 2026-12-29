@@ -30,7 +30,7 @@ impl Seen {
 pub struct Pictures {
     seen: watch::Sender<Seen>,
     /// Both the panel and the window can turn the camera off, including while it is opening.
-    pub camera: watch::Sender<Option<u64>>,
+    pub camera: watch::Sender<Option<crate::own::Request>>,
 }
 
 impl Pictures {
@@ -48,6 +48,10 @@ impl Pictures {
 
     pub fn has(&self, id: EndpointId) -> bool {
         self.seen.borrow().frames.contains_key(&id)
+    }
+
+    pub fn has_window(&self) -> bool {
+        self.seen.borrow().has_window()
     }
 
     /// Each attempt needs its own acknowledgement: a late paint must not start a later camera.

@@ -70,9 +70,9 @@ You can keep the original StremioWT installed. On Linux, here is [how to try bot
   `.\stremiowt-rs.exe install`, in a terminal, puts it in the Start menu.
 - **To talk to each other** choose **Voice call** in the panel. Both downloads include `stremiowt-rs-call`; keep it next to the main program. Everybody
   who wants to talk needs it, and so does whoever opens the room. Without it everything else works.
-- **To see each other** build it [from the source](#from-the-source). The downloads have voice only:
-  [we do not publish our own build of the codec](docs/adr/downloads-from-github.md#set-aside) that the cameras use on Linux. On Windows the camera needs
-  hardware support for H.264, and nobody has tested the pictures there yet.
+- **To see each other** on Linux, build it [from the source](#from-the-source): [the Linux download has voice only](docs/adr/linux-download-without-pictures.md).
+  Those cameras are not ready: somebody who tried did not see their own picture.
+  The Windows download has cameras. They need hardware support for H.264, and nobody has tested the pictures there yet.
 - **A newer version:** the same steps with the new download.
 - **To remove it:** `~/.local/bin/stremiowt-rs uninstall`, or Windows' list of installed apps. It shows what goes and asks. Your settings stay, and so does the folder
   where our Stremio kept films to play them, which can be 2 GB. On Linux, `--everything` removes those too.
@@ -117,7 +117,8 @@ stremiowt-rs call on          talk to the others in it
 - **Whoever has the invite can get in.** Give it only to those you want there.
 - **Everybody can pause and skip** until you, as the host, switch on "Host controls": in the panel, near the clock, or with
   `stremiowt-rs controls on`.
-- **Talk to each other** with "Voice call" in the panel. Your microphone stays off until you turn it on. Use headphones. It needs the second program,
+- **Talk to each other** with "Voice call" in the panel. Choose your microphone below its switch. It stays off until you turn it on.
+  Use headphones. Calls need the second program,
   `stremiowt-rs-call`: see [docs/CALLS.md](docs/CALLS.md).
 - **Someone else can be the host**: "Make host" next to their name in the panel. They have to accept, and they need this program, not the
   original. The room stays on your computer and still ends when you leave it.

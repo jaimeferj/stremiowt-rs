@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-29
 - **Decided by:** user and agent
-- **Built:** yes, voice on both systems
+- **Built:** yes, voice on both systems, and cameras on Windows that nobody has tried on a real computer
 
 ## What the user asked
 
@@ -35,7 +35,7 @@
 
 ## Not built or not tested
 
-- **No camera in these downloads.** Voice only, with the microphone off until you turn it on.
+- **No camera in the Linux download**: [it has voice only](linux-download-without-pictures.md). The Windows one has cameras, but nobody has seen a picture on a real Windows computer yet.
 - **The checks use test tones and a local relay, not real microphones or a film.** Before and after installing, the main program must find the call program and show its commands in `--help`. Two copies of the helper must each detect the other's tone.
 
 ## See also

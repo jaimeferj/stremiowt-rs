@@ -15,7 +15,8 @@ interop/side-by-side.sh        # its real Linux program and ours installed on on
 cargo test -p wt-privacy --test rooms -- --ignored   # our rooms again, and whom they try to reach: nobody, 3 min
 ```
 
-`interop/performance.sh` compares nothing with the original: it measures [what our program costs the computer](PERFORMANCE.md).
+`interop/performance.sh` and `interop/evening.sh` compare nothing with the original: they measure [what our program costs the computer](PERFORMANCE.md) and
+see [that the whole of it works](TESTS.md).
 
 `interop/native/run.sh` is something else: it runs the real Stremio app for Linux, sealed off from this computer, to test
 [our link to it](STREMIO.md). `interop/native/proof.sh` puts both together: see "The whole program".
@@ -32,6 +33,7 @@ cargo test -p wt-privacy --test rooms -- --ignored   # our rooms again, and whom
    Inside, only `127.0.0.1` exists and it is empty, so any port is free, 9333 included. It is `bwrap --unshare-net` and one
    thing more: `/run` is hidden, because `systemd-resolved` listens there on a file socket, which needs no network, and would
    look up names outside. The script proves both before it starts the command; any other sandbox has to do the same.
+   `interop/home-network.sh` does, for our own program where it needs an address in a home network; nothing of the original runs there.
    A test must refuse to start when it sees another interface.
    `interop/dotnet/Sealed.cs` does that for every C# program, and `wt-privacy` checks the scripts.
 2. **No traffic to the original author's servers.** Set `Program.Config["telemetry"] = false` before anything else in any
