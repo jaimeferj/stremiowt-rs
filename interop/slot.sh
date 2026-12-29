@@ -16,9 +16,9 @@ export "$turn=1" CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-4} RUST_TEST_THREADS=${RUS
 # The desktop gives each program its share, however many processes it has, so `nice` alone changes little between programs. A program has
 # 100 by default. With 20 the others notice as little as with `idle`, and with that the command took six times as long on a busy computer.
 light=(nice -n 19)
-if systemd-run --user --scope --quiet --collect -p CPUWeight=20 true 2>/dev/null; then
-  light=(systemd-run --user --scope --quiet --collect -p CPUWeight=20 "${light[@]}")
-fi
+scope=(systemd-run --user --scope --quiet --collect -p CPUWeight=20)
+if systemd-run --help 2>/dev/null | grep -- --expand-environment >/dev/null; then scope+=(--expand-environment=no); fi
+if "${scope[@]}" true 2>/dev/null; then light=("${scope[@]}" "${light[@]}"); fi
 
 mkdir -p "$queue"
 ticket=$queue/$(date +%s%N)-$$
