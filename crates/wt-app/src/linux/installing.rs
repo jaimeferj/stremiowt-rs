@@ -42,7 +42,7 @@ pub async fn uninstall(
         }
         Err(e) => return Err(refused(&e.to_string())),
     };
-    // Its server would go on writing in the folder that goes.
+    // With --everything, the folder goes in which its server writes.
     match ours_is_open() {
         Ok(false) => {}
         Ok(true) => {

@@ -41,7 +41,7 @@ Stremio's server keeps the films it is playing, and its settings, in one folder.
 
 With a folder of its own none of this happened. The first time, it copies the server's settings from the person's own Stremio, so theirs still count.
 
-What it costs: up to the same limit again on the disk, a film watched in both is downloaded twice, and a later change to the server's settings in one is not seen in the other. The folder is inside Stremio's own data, `~/.var/app/com.stremio.Stremio/data/stremiowt-rs`, because Stremio can write there without more permissions. Removing our program has to remove it too.
+What it costs: up to the same limit again on the disk, a film watched in both is downloaded twice, and a later change to the server's settings in one is not seen in the other. The folder is inside Stremio's own data, `~/.var/app/com.stremio.Stremio/data/stremiowt-rs`, because Stremio can write there without more permissions. It stays when our program is removed, [unless the person asks for everything](install-from-one-file.md), because their settings of that server are in it.
 
 ## What our Stremio loses
 

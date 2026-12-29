@@ -267,14 +267,11 @@ fn removing_keeps_what_the_person_made() {
     home.use_it();
     let (result, said) = home.uninstall(false, Consent::Given);
     assert_eq!(result, Ok(()), "{said}");
+    let server = ["server-settings.json", "stremio-cache/abc/0"].map(|f| format!("{SERVER}/{f}"));
     let theirs = THEIRS.map(|name| format!("{DATA}/{name}"));
-    let left = NOT_OURS.iter().copied();
-    assert_eq!(
-        home.files(),
-        sorted(left.chain(theirs.iter().map(String::as_str)))
-    );
+    let theirs = theirs.iter().chain(&server).map(String::as_str);
+    assert_eq!(home.files(), sorted(NOT_OURS.iter().copied().chain(theirs)));
     assert_eq!(home.not_ours(), before);
-    assert!(!home.has(SERVER));
 }
 
 #[test]
@@ -299,8 +296,10 @@ fn without_settings_not_even_the_folder_stays() {
     let home = Home::new();
     home.install("the program").unwrap();
     home.write(&format!("{DATA}/stremiowt-rs.log"), "a log");
+    let film = format!("{SERVER}/stremio-cache/abc/0");
+    home.write(&film, "a film");
     home.uninstall(false, Consent::Given).0.unwrap();
-    assert!(home.files().is_empty());
+    assert_eq!(home.files(), sorted([film.as_str()]));
     assert!(!home.has(DATA));
 }
 
@@ -315,12 +314,15 @@ fn it_says_what_goes_and_waits_for_a_yes() {
         assert_eq!(result, Err("Nothing was removed.".to_owned()), "{answer:?}");
         assert_eq!(home.files(), all, "{answer:?}");
         let (goes, stays) = said.split_once("This stays").unwrap();
-        for file in OURS.iter().chain(&[SERVER]) {
-            let line = format!("  {} (", home.path(file).display());
-            assert!(goes.contains(&line), "{said}");
+        let has =
+            |list: &str, file: &str| list.contains(&format!("\n  {} (", home.path(file).display()));
+        for file in OURS {
+            assert!(has(goes, file) && !has(stays, file), "{said}");
         }
-        assert!(goes.contains("films"), "{said}");
-        assert!(stays.contains("settings.json") && !goes.contains("settings.json"));
+        for file in [&format!("{DATA}/settings.json"), SERVER] {
+            assert!(has(stays, file) && !has(goes, file), "{said}");
+        }
+        assert!(stays.contains("films"), "{said}");
     }
     let (result, _) = home.uninstall(false, Consent::NobodyThere);
     assert!(result.unwrap_err().contains("--yes"));
@@ -387,15 +389,15 @@ fn settings_next_to_the_films_stay() {
     .unwrap();
     home.install("the program").unwrap();
     home.use_it();
-    let before = home.files();
-    let why = home.uninstall(false, Consent::Given).0.unwrap_err();
-    assert!(why.contains("--everything"), "{why}");
-    assert_eq!(home.files(), before);
+    let both = ["settings.json", "stremio-cache/abc/0"].map(|file| format!("{SERVER}/{file}"));
+    home.uninstall(false, Consent::Given).0.unwrap();
+    assert!(both.iter().all(|file| home.has(file)) && !home.has(OURS[0]));
     // Also from a terminal that knows nothing of that any more.
     fs::remove_file(home.path(".local/share")).unwrap();
-    let why = home.uninstall(false, Consent::Given).0.unwrap_err();
-    assert!(why.contains("--everything"), "{why}");
-    assert!(home.has(&format!("{SERVER}/settings.json")));
+    home.install("the program").unwrap();
+    home.uninstall(false, Consent::Given).0.unwrap();
+    assert!(both.iter().all(|file| home.has(file)) && !home.has(OURS[0]));
+    home.install("the program").unwrap();
     home.uninstall(true, Consent::Given).0.unwrap();
     assert!(!home.has(SERVER) && !home.has(OURS[0]));
 }
@@ -431,11 +433,12 @@ fn a_link_of_stremio_to_our_films_stops_it() {
         home.use_it();
         symlink(home.path(SERVER), home.path(link)).unwrap();
         let before = home.files();
-        for everything in [false, true] {
-            let why = home.uninstall(everything, Consent::Given).0.unwrap_err();
-            assert!(why.contains(".stremio-server is a link"), "{why}");
-            assert_eq!(home.files(), before);
-        }
+        let why = home.uninstall(true, Consent::Given).0.unwrap_err();
+        assert!(why.contains(".stremio-server is a link"), "{why}");
+        assert_eq!(home.files(), before);
+        // Nothing of the server goes.
+        home.uninstall(false, Consent::Given).0.unwrap();
+        assert!(home.has(&format!("{link}/stremio-cache/abc/0")));
     }
 }
 
@@ -477,7 +480,7 @@ fn what_changes_while_it_asks_stays() {
     // One more, deep in a folder that goes.
     let film = format!("{SERVER}/stremio-cache/abc/1");
     let mut answer = BufReader::new(Meanwhile(|| home.write(&film, "another film")));
-    let (result, _) = home.uninstall(false, Consent::Ask(&mut answer));
+    let (result, _) = home.uninstall(true, Consent::Ask(&mut answer));
     assert!(result.unwrap_err().contains("changed meanwhile"));
     assert!(home.has(&film));
 }

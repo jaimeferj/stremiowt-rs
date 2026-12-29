@@ -60,7 +60,8 @@ It is then in the menu of your desktop as "Watch Together (stremiowt-rs)". If it
 in again: some systems only look into `~/.local/bin` if it was there at login.
 
 - **A newer version:** `git pull` in that folder, and the last command again.
-- **To remove it:** `stremiowt-rs uninstall`. It shows what goes and asks. Your settings stay, unless you add `--everything`.
+- **To remove it:** `stremiowt-rs uninstall`. It shows what goes and asks. Your settings stay, and so does the folder where our Stremio kept
+  films to play them, which can be 2 GB. `--everything` removes those too.
 
 ## Use
 
