@@ -36,7 +36,7 @@ check(!/stremiowt-rs \d/.test((await run('host', '--lan', '--name').ended).text)
 await findPage();
 if (!(await panel())) await press('#wt-fab');
 await says('Host a room');
-check(await app.ask(`[...document.querySelectorAll('#wt-panel input')].at(-1).placeholder`) === 'Paste or type the code you received (WT-…)', 'the field for the invite speaks of WT-… alone');
+check(await app.ask(`[...document.querySelectorAll('#wt-panel input')].at(-1).placeholder`) === 'Paste the link or type the code you received', 'the field for the invite takes a link or a code');
 console.log(`      ${await command('status')}`.replace(/\n/g, '\n      '));
 await screenshot('app-start');
 
