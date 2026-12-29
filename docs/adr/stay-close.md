@@ -1,61 +1,39 @@
-# Our own programs stay within a tenth of a second of each other, by playing a little faster or slower for a moment
+# Start together on the relay’s clock and meet at the person behind
 
 - **Status:** accepted
 - **Date:** 2026-12-29
 - **Decided by:** user and agent
-- **Built:** yes, tried with simulated players only; not yet with the real Stremio app
+- **Built:** partly: speed and pause tried with simulated players; not yet the common start
 
 ## What the user asked
 
-Told that two of our own programs, left alone, were 0.7 seconds apart in a measurement:
-
 > Merge them, but tell me why the 0.7 max delay, that is not good.
-
-The day before, asked whether the original's 2.5 seconds were enough between two of our own programs:
-
-> thats okay for now, maybe we can have an issue to improve this in a future, low prio
-
-And on what comes first:
 
 > Smooth film is first, yes, then the rest
 
+> I think the solution could be a sync between them if delta is greater than limit, to the one that is behind. Before that, we should ack that their clocks are synced and then send a sync on "X" timestamp on "X" clock time, make asure that the ack is received on time and then execute. Normally packages travel on ms, so that sync should be fast. Never wait seconds for the ack
+
+> "Never", i mean, in normal cases
+
 ## What the agent chose
 
-The delay did not come from the network. The original corrects nobody who is less than 1 second away when somebody plays, pauses or jumps, and less than 2.5 seconds later on. So whoever ends up 0.7 seconds away stays there for the rest of the film.
+On the first film, the guest can already be playing while the host waits. We saw 0.8 and 1.0 seconds of difference with real Stremio before this change. The original leaves anything below 2.5 seconds alone in regular updates. Faster messages alone cannot fix that.
 
-**The first film of a room is where it happens.** With the real Stremio, before this change, two people were 1.0 seconds apart from the first film on, and in another room 0.8, until somebody jumped. Whoever the others wait for is not paused, so that their film can load. If it loads fast, it already plays while the host stands at the beginning, and when the host lets everybody go, it is ahead by as much. That was too little for a jump. In a test with those loading times (`first_film.rs` in `wt-stremio`), the page script as it was stays 0.8 to 1.0 seconds apart. Now they are within a tenth of a second after 15 to 19 seconds, without a jump.
+- **Only when everyone can do it.** This replaces the [fast protocol’s](fast-protocol.md) “same messages” rule only for a room where the relay and everyone in it speak fast version 3 over a stream. The relay checks again when forwarding. No new fields or messages reach 3.6 or earlier fast peers, even on a change of connection. Otherwise only line up in a pause (from 50 ms) and [protect a guest’s action for a short time](own-action-counts.md).
+- **A number, not a delay, protects a guest’s play, pause or jump.** The host answers at once with the position and the numbers its page has acted on, taken together. While my latest number is missing, an old update cannot undo my action. Someone else’s action still counts. A new host, room or film ends the old agreement.
+- **First agree on where.** After a wait for an opening, jump or stall, stand at X with three seconds loaded or the rest of the film, keeping the longer reserve after repeated stalls. Ready names the meeting and the position. Ignore an old number; repeat X for an error over 100 ms. Loading can take time: only the host can choose to go on without somebody. No button or countdown.
+- **Then agree on when.** A start or meeting names X and a time on the relay’s clock, at least 250 ms ahead, or twice the longest current round trip if longer. The shortest of the last eight trips estimates clock offset, not present delay. Measure again with a report, forget samples on reconnect and do not hold for a gap the clock cannot resolve. Acknowledge at once; allow a round trip capped well below a second, repeat once, never stop for a missing receipt. A late start plays at once and closes the rest by speed. Log the lead, longest trip and gap a second later in milliseconds.
+- **While playing, wait for three measurements in a row in the same direction**, except above two seconds. A newcomer cannot set the pace before loading and playing. Above 300 ms, whoever is ahead, even the host, can hold privately until the line of the person behind catches up. No skipped scene. Above 2.5 seconds use the ordinary jump rather than pull the room back minutes. At most one meeting per minute for the same slow player. An action, wait, change of film or host, or losing the link cancels the correction. Never share a hold as a pause.
+- **For small gaps, change speed by at most 5 %**, not by a jump that itself costs 50–500 ms. Leave one picture (40 ms) alone. Aim for 100 ms, not a guarantee: a host up to 2 % slow or fast is followed for as long as that lasts to avoid repeated jumps. At 1.4 % we measured about 140 ms left over in the speed model. A person’s own speed wins. Restore it even when the program disappears. Do not follow a deliberate change of a quarter speed.
 
-- **A film that stands still is lined up exactly**, from 50 ms on (about one picture). Nobody sees a jump in a pause.
-- **A film that stands and is told to play** jumps first from 0.3 seconds on, the original's limit after a wait. Below that the speed does it: a player that jumps right before it plays is late by up to half a second, so the jump would make a small gap larger.
-- **A film that plays is brought closer with its speed, not with a jump.** From 40 ms on, it plays up to 5 % faster or slower until the gap is closed: 0.2 seconds take 10 seconds at 2 %, one second takes 20 at 5 %. The pitch of the sound stays. Below 40 ms (one picture) nobody does anything: a film that is corrected all the time is not smooth.
-- **So two guests are at most 80 ms apart**, one on each side of the host, plus what the clocks are wrong by. For that a position has to be known better than to the picture: the page adds the time since the last one came.
-- **Jumps stay for what they are for today**, a gap over 1 or 2.5 seconds. What a jump leaves is closed with the speed.
-- **The host is the clock.** Only guests change their speed, so two people never chase each other. When the role moves, the new host plays at its own speed from then on, and the old one follows like any guest. What anybody else does ends a correction, until the host's next message.
-- **The person's own speed wins.** The correction is a few percent of the speed that they chose, and it ends when they choose another. Stremio is not told of it, so it neither shows it nor remembers it.
-- **A host at another speed is not followed.** Stremio offers steps of 0.25, and 5 % cannot make up for one. So a host whose film gained or lost more than that since its last message is let go, and only the jumps of today are left.
-- **A host that is only a little slow or fast is followed for as long as that lasts.** Nobody chose that speed: its computer is slow, or its clock. Letting go would mean a jump every few minutes. Following it means a film that is a little faster or slower than it should be, with the same pitch, and a gap that stays: with a simulated player about 10 ms for each 0.1 % of difference, so 140 ms at 1.4 %. What the host says is never quite exact. If it is wrong by 29 ms, once too much and once too little in turn, 1.4 % stays below 160 ms. If it is wrong by as much to the same side every time, that comes on top, and it is 165 ms.
-- **The number tells whose speed it is.** The person's is the last one that Stremio asked for. The player answers later, and may leave out a speed that did not last, so its answers don't tell. But the person's are multiples of 0.25 and ours never is, so Stremio hears only of the former.
-- **It ends at once** with a pause, a jump, a film that has to load, another film, leaving the room, becoming the host, and when our program is gone. The film never goes on at a speed of ours: the page itself ends the correction, without our program, and also when the player says nothing more.
-- **A guest's own action counts first.** Sending it can take up to 10 seconds, and until the host has heard of it, its regular message still speaks of the film before. So for 11.5 seconds after an action, that message does here what it did before this decision, and nothing more: no exact line-up, no early jump, no other speed. The price: whoever has just paused, played or jumped themselves is brought closer only after that. The others are not affected. If sending takes even longer, which only happens between our own programs, whose messages are sent again until they arrive, the small limits count before the host has heard.
-- **Nothing new goes over the network**, in no room.
-- **With an original as host, only the pause is new.** Its messages don't say when they were said, so a guest cannot tell a gap from a slow network, and playing faster to close a gap that is not there would make one. A position in a pause doesn't depend on that. An original guest decides for itself, as before.
-- **The same while a guest has no stream** and asks for the messages one by one: nobody knows how long an answer was on its way.
+## What others do
 
-## Set aside
+- [Syncplay](https://github.com/Syncplay/syncplay/blob/49e2a1bf36e5be1fc397c5bea14bed350609a9ed/syncplay/server.py#L597-L606) takes the slowest and [numbers changes](https://github.com/Syncplay/syncplay/pull/77). Keep both, but guard against [a newcomer at zero](https://github.com/Syncplay/syncplay/issues/402) and [repeated stops](https://github.com/Syncplay/syncplay/issues/289).
+- [Jellyfin SyncPlay](https://github.com/jellyfin/jellyfin/blob/8d9b2e8f7a75476ef4a9830960d8a38991f7144a/MediaBrowser.Controller/SyncPlay/GroupStates/PlayingGroupState.cs#L67) allows two trips. Use a smaller minimum, not its automatic end to waiting. Check [the position](https://github.com/jellyfin/jellyfin/pull/17797), [units](https://github.com/jellyfin/jellyfin/pull/17798) and [reported trip](https://github.com/jellyfin/jellyfin-web/pull/8201).
+- Like [Snapcast](https://github.com/badaix/snapcast/blob/8425cd33efe14e5d38812b0426f683663f021d13/client/stream.cpp#L386-L430), wait for a persistent gap, not its tiny audio speed steps. Not [WatchParty’s](https://github.com/howardchung/watchparty/blob/24f23f1a2b3a2fb60fd16e359339106c39c6ef9f/src/components/App/App.tsx#L811-L835) fastest player or 10 % speed change. Ideas and numbers only, no code.
 
-- **Smaller limits for the jumps.** Each jump is a hole in the sound and lands late, by 50 to 500 ms on a busy computer: it cannot reach a tenth of a second, and would try again and again.
-- **More than 5 %.** It would be over sooner, but be heard sooner too, and a film with 60 pictures per second would lose more of them on a screen that shows 60.
-- **Matching the host's speed** when the host watches at another one. Today everybody chooses for themselves, and it is another question.
+## Not tested
 
-## Not built or not tested
+No revision of this correction has run in the real Stremio app. For [the first release](https://github.com/jaimeferj/stremiowt-rs/issues/39), check time from play to first picture, the first film, stalls, meetings, two guests, crossings, speed changes, reload and program death. Only then try lowering the 1.1 s paused limit in `interop/native/proof/proof.mjs` towards 0.15 s where ours follows. The original guest decides for itself.
 
-- **No version of this has run with the real Stremio app.** Only its player was tried, with the same commands and no room: it plays at exactly the speed it is told between 0.95 and 1.05, loses no more pictures than at its own speed in most tries (once 10 and once 11 of 240, on a busy computer), says where it is with every picture, and is right to a few milliseconds. Before the first release, real players have to show the first film, a pause, two guests next to each other, and that the player's answers are as exact as `isOurs` in `inject.js` needs.
-- **The proof still lets two paused films be 1.1 s apart** (`interop/native/proof/proof.mjs`), the limit of the time before this. Where ours follows, about 0.15 s should be enough: 50 ms that are left alone, and what the player itself is off by when it pauses and when it jumps. Only the real Stremio can show that, so the limit comes down with the first run for a release. Where the original follows, it stays.
-- **The sound was only looked at in a file**, not listened to: the pitch stays, and there is no hole when the speed changes. When it goes back to exactly 1, the sound skips by one or two samples, about 0.04 thousandths of a second.
-
-## See also
-
-- [Issue 10](https://github.com/jaimeferj/stremiowt-rs/issues/10)
-- [How it works](../FAST.md), and [the measurement](../BENCH.md)
-- [Between our own programs, the same messages travel a faster way](fast-protocol.md): it brings the time at which a message was said
-- [If our program dies, the film goes on without us](film-goes-on-if-we-die.md)
+[Issue 10](https://github.com/jaimeferj/stremiowt-rs/issues/10) · [Issue 29](https://github.com/jaimeferj/stremiowt-rs/issues/29) · [How it works](../FAST.md) · [Measurements](../BENCH.md)

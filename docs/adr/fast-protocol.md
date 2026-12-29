@@ -17,7 +17,7 @@ Asked whether two of our own programs should stay closer together than the origi
 
 ## What the agent chose
 
-- **The way changes, not the messages.** One open connection instead of a new request for each message. The rules of the room are the same code for both, so it is no way around them.
+- **The way changes, not the messages** (for rooms entirely on fast streams version 3, this part is [replaced by the common start](stay-close.md)). One open connection instead of a new request for each message. The rules of the room are the same code for both, so it is no way around them.
 - **Nobody chooses a protocol.** Our guest adds a header to its first request, and only our relay answers it. With an original on either side it is 3.6. That header, until the first answer, is all an original relay gets beyond it, and an original guest gets nothing beyond it.
 - **It falls back to 3.6** when the connection cannot open or keeps dropping. Messages are numbered, so none is lost or seen twice.
 - **Guests know the relay's clock**, so they no longer run behind by the network's delay.
