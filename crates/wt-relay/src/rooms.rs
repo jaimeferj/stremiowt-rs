@@ -340,14 +340,10 @@ impl Rooms {
         let Some(clients) = self.rooms.get_mut(room) else {
             return Ok(());
         };
-        let kind = msg.kind().unwrap_or_default();
-        if matches!(kind, CALL_HERE | CALL_GONE) && !on_call(clients, id, kind, &msg, now) {
-            tracing::debug!(room, kind, "dropped: not theirs to say");
-            return Ok(());
-        }
         let Some(sender) = find(clients, id) else {
             return Ok(());
         };
+        let kind = msg.kind().unwrap_or_default();
         let from_host = self.host_id.as_deref() == Some(id);
         let is_the_hosts = HOST_ONLY_TYPES.contains(&kind) || kind == CALL_RELAY;
         if !from_host && (is_the_hosts || (self.admin && CONTROL_TYPES.contains(&kind))) {
@@ -371,6 +367,11 @@ impl Rooms {
         }
         msg.set("from", &sender.name);
         let text = json::write_msg(&msg)?.into();
+        // Only now: what cannot be passed on changes nothing.
+        if !on_call(clients, id, &msg, now) {
+            tracing::debug!(room, "dropped: not theirs to say");
+            return Ok(());
+        }
         broadcast(clients, &Queued { text, said }, Some(id));
         Ok(())
     }
@@ -403,8 +404,13 @@ fn announce(clients: &mut [Client], joined: bool, who: &str, now: Now) {
     broadcast(clients, &Queued { text, said }, None);
 }
 
-/// Somebody says that they are in the call, or not any more. Each has one `id` there, and nobody else can use it.
-fn on_call(clients: &mut [Client], id: &str, kind: &str, msg: &Msg, now: Now) -> bool {
+/// Whether somebody may say this about the call. Each has one `id` there, and nobody else can use it.
+fn on_call(clients: &mut [Client], id: &str, msg: &Msg, now: Now) -> bool {
+    let is_over = match msg.kind() {
+        Some(CALL_HERE) => false,
+        Some(CALL_GONE) => true,
+        _ => return true,
+    };
     let Some(call) = msg.str("id") else {
         return false;
     };
@@ -413,7 +419,7 @@ fn on_call(clients: &mut [Client], id: &str, kind: &str, msg: &Msg, now: Now) ->
         return false;
     };
     let is_theirs = sender.call.as_deref() == Some(call);
-    if kind == CALL_GONE {
+    if is_over {
         sender.call.take_if(|_| is_theirs);
         return is_theirs;
     }

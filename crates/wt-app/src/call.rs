@@ -1093,34 +1093,37 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn the_microphone_is_on_when_it_says_so() {
+        let (on_line, off_line) = (r#"{"do":"mic","on":true}"#, r#"{"do":"mic","on":false}"#);
         let bea = &mut bea(|_| {});
-        let call = bea.joins().await;
+        let mut call = bea.joins().await;
         assert_eq!(bea.mic(false).await.unwrap(), "Microphone off.");
         let answer = bea.mic(true);
+        call.is_told(on_line).await;
         call.says(r#"{"is":"mic","on":false,"error":"in use"}"#);
         assert_eq!(answer.await.unwrap_err(), "No microphone (in use).");
         bea.reads("No microphone (in use)").await;
+        call.is_told(off_line).await;
 
         // Off again before it was open.
         let start = Instant::now();
         let (on, off) = (bea.mic(true), bea.mic(false));
+        call.is_told(on_line).await;
+        call.is_told(off_line).await;
         call.says(r#"{"is":"mic","on":false,"error":null}"#);
         assert_eq!(off.await.unwrap(), "Microphone off.");
         assert_eq!(on.await.unwrap_err(), "Microphone off.");
         assert_eq!(start.elapsed(), OPEN_AFTER);
 
         // It takes too long, and then it must not open any more.
-        let mut call = call;
-        while call.told.try_recv().is_ok() {}
         let answer = bea.mic(true);
-        call.is_told(r#"{"do":"mic","on":true}"#).await;
+        call.is_told(on_line).await;
         assert_eq!(answer.await.unwrap_err(), "Microphone off.");
-        call.is_told(r#"{"do":"mic","on":false}"#).await;
+        call.is_told(off_line).await;
         // It was open for a moment.
         call.says(r#"{"is":"mic","on":true,"error":null}"#);
         bea.sees(|call| call.mic).await;
         let answer = bea.mic(false);
-        call.is_told(r#"{"do":"mic","on":false}"#).await;
+        call.is_told(off_line).await;
         call.says(r#"{"is":"mic","on":false,"error":null}"#);
         assert_eq!(answer.await.unwrap(), "Microphone off.");
 
