@@ -9,7 +9,7 @@ The first half of this page is what was measured, the second is the design.
 
 ## Measured
 
-Where a result comes from matters more than the number. Three kinds:
+Where a result comes from matters more than the number. Four kinds:
 
 - **code**: the original's own code was run, or iroh's source was read. Says which.
 - **simulated**: `experiments/iroh/routers.sh`, home routers made of network namespaces on one laptop. The routers are Linux's own; real ones
@@ -76,6 +76,14 @@ REAL_INTERNET=1 XDG_DATA_HOME=… XDG_RUNTIME_DIR=… cargo run -p wt-app --exam
 ```
 
 and the same with `join <invite>`. `grep -i direct` in the log of each says `connected directly` for the guest and `someone came in directly` for the host.
+
+### In one room with the original
+
+`interop/rooms.sh` plays 58 scenarios with made-up players, and in the mix `rs,rs,cs` the third person has the original program. In a copy of it, the second
+person also got a direct connection, on one computer and without a meeting server. **All 58 passed.** In 47 of them that person was connected directly, and in 15 of those the original
+was in the same room. The other 11 test the relay on its own, have only a host, or have a relay that refuses everybody.
+
+The change was only for this trial. For good it would be one more mix.
 
 ### The invite
 
