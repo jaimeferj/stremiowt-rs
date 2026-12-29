@@ -18,6 +18,7 @@ const FILM: &str =
     "#/player/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/addon/meta/movie/tt0111161/tt0111161";
 /// What just happened is over by then, such as an answer that is still on its way.
 const SETTLE: Duration = Duration::from_secs(5);
+const PANEL: &str = "start: until the page has the panel";
 /// Above this, others get in the way of the measured program.
 const QUIET: f64 = 4.0;
 
@@ -28,6 +29,8 @@ struct Args {
     seconds: u64,
     starts: u32,
     pauses: u32,
+    /// How long the real `flatpak info` takes here, in milliseconds. Ours answers at once.
+    flatpak: f64,
 }
 
 fn args() -> Outcome<Args> {
@@ -38,6 +41,7 @@ fn args() -> Outcome<Args> {
         seconds: 20,
         starts: 20,
         pauses: 10,
+        flatpak: 0.0,
     };
     let mut given = std::env::args().skip(1);
     while let Some(name) = given.next() {
@@ -54,6 +58,9 @@ fn args() -> Outcome<Args> {
             "--seconds" => args.seconds = number()?.into(),
             "--starts" => args.starts = number()?,
             "--pauses" => args.pauses = number()?,
+            "--flatpak" => {
+                args.flatpak = value.parse().map_err(|e| format!("{name} {value}: {e}"))?
+            }
             _ => return Err(format!("what is {name}?")),
         }
     }
@@ -98,6 +105,14 @@ async fn measure() -> Outcome {
     eprintln!();
     let after = load();
     table.print();
+    println!();
+    table.print_aims(&[
+        ("host in a room: memory, RSS", 0.0, 40.0),
+        ("host during a film: processor", 0.0, 0.1),
+        (PANEL, args.flatpak, 200.0),
+        ("pause by the host: until everybody is told", 0.0, 50.0),
+        ("pause by a guest: until everybody is told", 0.0, 50.0),
+    ]);
     println!("\nLoad of the machine: {before} at the beginning, {after} at the end.");
     if before.max(after) > QUIET {
         println!("**Too much for numbers that mean something: below {QUIET} is quiet.**");
@@ -120,10 +135,7 @@ fn only_made_up_network() -> Outcome {
 async fn start(person: &Person, table: &mut Table) -> Outcome {
     let mut running = person.starts("host --lan").await?;
     table.add_time("start: until it asks for Stremio", running.asked);
-    table.add_time(
-        "start: until the page has the panel",
-        running.panel().await?,
-    );
+    table.add_time(PANEL, running.panel().await?);
     table.add_time(
         "start: until a room has its invite",
         running.invite().await?,
@@ -157,7 +169,7 @@ async fn evening(people: &[Person], args: &Args, table: &mut Table) -> Outcome {
     for _ in 0..args.pauses {
         for (who, name) in [(0, "the host"), (1, "a guest")] {
             for kind in ["pause", "play"] {
-                let name = format!("{kind} by {name}: until another page is told");
+                let name = format!("{kind} by {name}: until everybody is told");
                 pause(&mut all, who, kind, &name, table).await?;
                 sleep(Duration::from_millis(400)).await;
             }
@@ -226,11 +238,13 @@ async fn pause(
         "pause" => all[who].page.pause(),
         _ => all[who].page.play(),
     }
+    let mut slowest = Duration::ZERO;
     for (number, running) in all.iter_mut().enumerate() {
         if number != who {
-            table.add_time(name, running.is_told(kind, since).await?);
+            slowest = slowest.max(running.is_told(kind, since).await?);
         }
     }
+    table.add_time(name, slowest);
     Ok(())
 }
 

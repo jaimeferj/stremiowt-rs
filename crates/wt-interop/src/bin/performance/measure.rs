@@ -141,27 +141,48 @@ impl Table {
 
     pub fn print(&self) {
         println!("| | median | lowest | highest | times |\n|---|---|---|---|---|");
-        for Row {
-            name,
-            unit,
-            numbers,
-        } in &self.rows
-        {
-            let mut numbers = numbers.clone();
-            numbers.sort_by(f64::total_cmp);
-            let (Some(lowest), Some(highest)) = (numbers.first(), numbers.last()) else {
-                continue;
-            };
-            let median = numbers[numbers.len() / 2];
+        for row in &self.rows {
+            let (lowest, median, highest) = row.spread();
             println!(
-                "| {name} | **{}**{}{unit} | {} | {} | {} |",
+                "| {} | **{}**{}{} | {} | {} | {} |",
+                row.name,
                 short(median),
-                if unit.is_empty() { "" } else { " " },
-                short(*lowest),
-                short(*highest),
-                numbers.len()
+                if row.unit.is_empty() { "" } else { " " },
+                row.unit,
+                short(lowest),
+                short(highest),
+                row.numbers.len()
             );
         }
+    }
+
+    /// Some rows next to what they should stay below: a name, what comes on top outside of this measurement, and the aim.
+    pub fn print_aims(&self, aims: &[(&str, f64, f64)]) {
+        println!("| | aim, below | median | highest | |\n|---|---|---|---|---|");
+        for (name, on_top, aim) in aims {
+            let Some(row) = self.rows.iter().find(|row| row.name == *name) else {
+                continue;
+            };
+            let (_, median, highest) = row.spread();
+            let (median, highest) = (median + on_top, highest + on_top);
+            println!(
+                "| {name} | {aim} {} | **{}** | {} | {} |",
+                row.unit,
+                short(median),
+                short(highest),
+                if median < *aim { "yes" } else { "**no**" }
+            );
+        }
+    }
+}
+
+impl Row {
+    /// The lowest, the median and the highest. A row starts with its first number, so there is one.
+    fn spread(&self) -> (f64, f64, f64) {
+        let mut numbers = self.numbers.clone();
+        numbers.sort_by(f64::total_cmp);
+        let last = numbers.len() - 1;
+        (numbers[0], numbers[numbers.len() / 2], numbers[last])
     }
 }
 
