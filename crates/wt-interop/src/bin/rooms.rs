@@ -16,8 +16,8 @@ use wt_interop::scenarios::{self, Scenario};
 const USAGE: &str = "\
 usage: rooms [--list] [--only TEXT]... [--jobs N] [MIX]...
 
-MIX   whose program each person runs, host first: cs (the original) or rs (ours), as in `cs,rs`.
-      The last one stands for everyone after. Default: cs
+MIX   whose program each person runs, host first: cs (the original), rs (ours) or rp (ours, where
+      no WebSocket gets through), as in `cs,rs`. The last one stands for everyone after. Default: cs
 --only TEXT   only scenarios with this in their name";
 
 /// The longest scenario waits for someone to be taken for gone, which takes up to 75 s.
@@ -103,6 +103,7 @@ fn options() -> Result<Options, String> {
                     .map(|side| match side {
                         "cs" => Ok(Side::Cs),
                         "rs" => Ok(Side::Rs),
+                        "rp" => Ok(Side::Rp),
                         _ => Err(format!("{mix}: not a mix")),
                     })
                     .collect::<Result<_, _>>()?,
@@ -134,16 +135,18 @@ async fn run(options: &Options, chosen: &[&'static Scenario]) -> Result<bool, St
             dotnet: dotnet.clone().into(),
             program: root.join("session/session.dll"),
             bin: bin.clone(),
-            dir: root.join("rooms").join(mix_name(mix)),
+            dir: root.join("people").join(mix_name(mix)),
         };
+        let notes = root.join("rooms").join(mix_name(mix));
         for scenario in chosen {
             let (seats, tools, mix, scenario) =
                 (seats.clone(), tools.clone(), mix.clone(), **scenario);
+            let notes = notes.join(scenario.name);
             running.spawn(async move {
                 let _seat = seats.acquire().await;
                 let started = Instant::now();
                 let name = mix_name(&mix);
-                let played = tokio::spawn(play(tools, mix, scenario)).await;
+                let played = tokio::spawn(play(tools, mix, scenario, notes)).await;
                 let outcome = played.unwrap_or_else(|panic| Err(why_it_panicked(panic)));
                 (name, scenario.name, started.elapsed(), outcome.err())
             });
@@ -168,10 +171,18 @@ async fn run(options: &Options, chosen: &[&'static Scenario]) -> Result<bool, St
     Ok(failed == 0)
 }
 
-async fn play(tools: Tools, mix: Vec<Side>, scenario: Scenario) -> Result<(), String> {
-    let dir = tools.dir.join(scenario.name);
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+/// `notes`: where the transcript goes. What people keep goes to `tools.dir`, which `rooms.sh` puts in memory: a busy disk
+/// can hold a write up for seconds, and the room with it.
+async fn play(
+    tools: Tools,
+    mix: Vec<Side>,
+    scenario: Scenario,
+    notes: PathBuf,
+) -> Result<(), String> {
+    for dir in [&tools.dir.join(scenario.name), &notes] {
+        let _ = fs::remove_dir_all(dir);
+        fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
     let room = Room::new(&tools, scenario.name, &mix).await?;
     // Its own task, because what is not written yet panics.
     let mut task = tokio::spawn((scenario.run)(room.clone()));
@@ -191,7 +202,7 @@ async fn play(tools: Tools, mix: Vec<Side>, scenario: Scenario) -> Result<(), St
     if let Err(why) = &outcome {
         room.place.book.write(&format!("FAILED: {why}"));
     }
-    fs::write(dir.join("transcript.txt"), room.place.book.text()).map_err(|e| e.to_string())?;
+    fs::write(notes.join("transcript.txt"), room.place.book.text()).map_err(|e| e.to_string())?;
     outcome
 }
 

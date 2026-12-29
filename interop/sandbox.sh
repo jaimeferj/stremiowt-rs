@@ -7,6 +7,8 @@ set -euo pipefail
 hide=()
 real=${XDG_DATA_HOME:-$HOME/.local/share}/StremioWT
 if [ -d "$real" ]; then hide=(--tmpfs "$real"); fi
+# A folder to have in memory instead of on the disk.
+if [ -n "${SANDBOX_MEMORY:-}" ]; then hide+=(--tmpfs "$SANDBOX_MEMORY"); fi
 
 # Without /run too: the system's services listen there on file sockets, which need no network, and systemd-resolved would
 # look up names outside for whoever asks.

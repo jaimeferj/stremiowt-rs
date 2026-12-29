@@ -225,8 +225,14 @@ scenarios! {
         bea.page.send(Msg::typed("roulette-list-get"));
         let films = films.join(",");
         ana.sees(&format!(r#"{{"type":"roulette-list","films":[{films}],"max":50,"host":true}}"#)).await?;
-        ana.hears(r#"{"status":"400 Bad Request","body":"bad length"}"#).await?;
+        if !ana.fast {
+            ana.hears(r#"{"status":"400 Bad Request","body":"bad length"}"#).await?;
+        }
         room.wait(1000).await;
+        if ana.fast {
+            // Our program knows that it would be refused, and does not even send it.
+            ana.tap.posts().never(r#"{"type":"roulette-list",…"#)?;
+        }
         bea.page.heard().never(r#"{"type":"roulette-list",…"#)?;
         room.step("they still hear each other");
         bea.chat("rien ?", None);

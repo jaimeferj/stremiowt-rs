@@ -6,14 +6,16 @@ use tokio::time::Instant;
 
 use super::scenarios;
 use crate::log::Outcome;
+use crate::person::Person;
+use crate::raw::RawStream;
 use crate::room::Room;
 
-const TEXT: &str = "text/plain; charset=utf-8";
-const JSON: &str = "application/json; charset=utf-8";
+pub const TEXT: &str = "text/plain; charset=utf-8";
+pub const JSON: &str = "application/json; charset=utf-8";
 /// Closed without a word.
 const NOTHING: &str = "";
 
-fn answer(status: &str, content_type: &str, body: &str) -> String {
+pub fn answer(status: &str, content_type: &str, body: &str) -> String {
     let length = body.len();
     format!(
         "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nCache-Control: no-store\r\n\
@@ -25,21 +27,21 @@ fn bad(why: &str) -> String {
     answer("400 Bad Request", TEXT, why)
 }
 
-fn dropped_or_delivered() -> String {
+pub fn dropped_or_delivered() -> String {
     answer("204 No Content", TEXT, "")
 }
 
-fn messages(all: &[&str]) -> String {
+pub fn messages(all: &[&str]) -> String {
     answer("200 OK", JSON, &format!("[{}]", all.join(",")))
 }
 
-fn joined(who: &str, members: &[&str]) -> String {
+pub fn joined(who: &str, members: &[&str]) -> String {
     let members: Vec<_> = members.iter().map(|m| format!("\"{m}\"")).collect();
     let members = members.join(",");
     format!(r#"{{"type":"presence","event":"join","who":"{who}","members":[{members}]}}"#)
 }
 
-fn same(what: &str, got: Outcome<String>, wanted: &str) -> Outcome {
+pub fn same(what: &str, got: Outcome<String>, wanted: &str) -> Outcome {
     match got? {
         got if got == wanted => Ok(()),
         got => Err(format!(
@@ -48,7 +50,7 @@ fn same(what: &str, got: Outcome<String>, wanted: &str) -> Outcome {
     }
 }
 
-async fn asks(room: &Room, request: &str, wanted: &str) -> Outcome {
+pub async fn asks(room: &Room, request: &str, wanted: &str) -> Outcome {
     let got = room.raw(request).await;
     let short: String = request.chars().take(200).collect();
     same(&format!("{short:?}"), got, wanted)
@@ -73,6 +75,176 @@ async fn sends(room: &Room, id: &str, body: &str, wanted: &str) -> Outcome {
         room.raw_send(id, body).await,
         wanted,
     )
+}
+
+/// A guest who says what they like, by posts as in 3.6 or over a stream. The relay's rules must not care.
+enum Rita {
+    Posts(String),
+    Stream(Box<RawStream>),
+}
+
+impl Rita {
+    async fn come(room: &Room, id: &str, members: &[&str], streaming: bool) -> Outcome<Self> {
+        if streaming {
+            let stream = room.raw_stream(id, "Rita").await?;
+            return Ok(Self::Stream(Box::new(stream)));
+        }
+        let wanted = messages(&[&joined("Rita", members)]);
+        polls(room, id, "Rita", &wanted).await?;
+        Ok(Self::Posts(id.to_owned()))
+    }
+
+    async fn says(&mut self, room: &Room, body: &str) -> Outcome {
+        match self {
+            Self::Posts(id) => sends(room, id, body, &dropped_or_delivered()).await,
+            Self::Stream(stream) => {
+                let said = stream.say(body).await;
+                said.map_err(|e| format!("Rita, saying {body}: {e}"))
+            }
+        }
+    }
+}
+
+pub async fn flood(room: &Room, streaming: bool) -> Outcome {
+    let mut rita = Rita::come(room, "a", &["Rita"], streaming).await?;
+    polls(
+        room,
+        "b",
+        "Sam",
+        &messages(&[&joined("Sam", &["Rita", "Sam"])]),
+    )
+    .await?;
+    polls(
+        room,
+        "c",
+        "Tom",
+        &messages(&[&joined("Tom", &["Rita", "Sam", "Tom"])]),
+    )
+    .await?;
+    let started = Instant::now();
+    rita.says(room, r#"{"type":"chat","n":1}"#).await?;
+    room.wait(4000).await;
+    for body in [
+        r#"{"type":"roulette-react","n":2}"#,
+        r#"{"type":"roulette-list-add","n":3}"#,
+        r#"{"type":"roulette-list-remove","n":4}"#,
+        r#"{"type":"chat","n":5}"#,
+        r#"{"type":"chat","n":6}"#,
+        r#"{"type":"roulette-react","n":7}"#,
+        r#"{"type":"roulette-veto","n":8}"#,
+        r#"{"type":"Chat","n":9}"#,
+    ] {
+        rita.says(room, body).await?;
+    }
+    sends(
+        room,
+        "b",
+        r#"{"type":"chat","n":10}"#,
+        &dropped_or_delivered(),
+    )
+    .await?;
+    polls(
+        room,
+        "c",
+        "Tom",
+        &messages(&[
+            r#"{"type":"chat","n":1,"from":"Rita"}"#,
+            r#"{"type":"roulette-react","n":2,"from":"Rita"}"#,
+            r#"{"type":"roulette-list-add","n":3,"from":"Rita"}"#,
+            r#"{"type":"roulette-list-remove","n":4,"from":"Rita"}"#,
+            r#"{"type":"chat","n":5,"from":"Rita"}"#,
+            r#"{"type":"roulette-veto","n":8,"from":"Rita"}"#,
+            r#"{"type":"Chat","n":9,"from":"Rita"}"#,
+            r#"{"type":"chat","n":10,"from":"Sam"}"#,
+        ]),
+    )
+    .await?;
+
+    room.step("the first of the five is ten seconds old, the others are not");
+    tokio::time::sleep_until(started + Duration::from_secs(7)).await;
+    rita.says(room, r#"{"type":"chat","n":11}"#).await?;
+    tokio::time::sleep_until(started + Duration::from_secs(12)).await;
+    rita.says(room, r#"{"type":"chat","n":12}"#).await?;
+    rita.says(room, r#"{"type":"chat","n":13}"#).await?;
+    polls(
+        room,
+        "c",
+        "Tom",
+        &messages(&[r#"{"type":"chat","n":12,"from":"Rita"}"#]),
+    )
+    .await?;
+    Ok(())
+}
+
+pub async fn host_only(room: &Room, ana: &Person, bea: &Person, streaming: bool) -> Outcome {
+    let mut rita = Rita::come(room, "r", &["Ana", "Bea", "Rita"], streaming).await?;
+    let control = ["open", "play", "pause", "seek"];
+    for on in [false, true, false] {
+        room.wait(500).await;
+        room.step(if on {
+            "host controls on"
+        } else {
+            "host controls off"
+        });
+        if ana
+            .app
+            .ever(r#"{"ev":"state",…"#)
+            .last()
+            .is_some_and(|s| s.contains(r#""admin":true"#))
+            != on
+        {
+            ana.host_controls(on);
+            bea.hears(&format!(r#"{{"type":"admin","on":{on},"from":"Ana"}}"#))
+                .await?;
+        }
+        for kind in [
+            "admin",
+            "wait",
+            "go",
+            "roulette-ask",
+            "roulette-check",
+            "roulette-spin",
+            "roulette-open",
+            "roulette-error",
+            "roulette-vote-open",
+            "roulette-votes",
+            "roulette-vetoed",
+            "roulette-request",
+            "roulette-list",
+            "roulette-list-clear",
+        ]
+        .iter()
+        .chain(on.then_some(&control).into_iter().flatten())
+        {
+            rita.says(
+                room,
+                &format!(r#"{{"type":"{kind}","from":"Ana","on":true}}"#),
+            )
+            .await?;
+        }
+        if !on {
+            // Without a video in them, nobody's page does anything.
+            for kind in control {
+                rita.says(room, &format!(r#"{{"type":"{kind}","from":"Ana"}}"#))
+                    .await?;
+            }
+        }
+        rita.says(room, r#"{"type":"last"}"#).await?;
+        for person in [ana, bea] {
+            person.hears(r#"{"type":"last","from":"Rita"}"#).await?;
+            let heard = person.tap.told().all(r#"{"type":*,"from":"Rita",…"#);
+            let more = person.tap.told().all(r#"{"type":*,"from":"Rita"}"#);
+            // Four controls and the last, or the last alone.
+            let wanted = if on { 1 } else { 5 };
+            if heard.len() + more.len() != wanted {
+                return Err(format!(
+                    "{} heard from Rita: {heard:?} {more:?}",
+                    person.name
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 scenarios! {
@@ -310,70 +482,13 @@ scenarios! {
     /// Five messages per ten seconds, over four types and one by one, for each person apart.
     async fn relay_flood(room) {
         room.prepare("Ana").await?;
-        polls(&room, "a", "Rita", &messages(&[&joined("Rita", &["Rita"])])).await?;
-        polls(&room, "b", "Sam", &messages(&[&joined("Sam", &["Rita", "Sam"])])).await?;
-        polls(&room, "c", "Tom", &messages(&[&joined("Tom", &["Rita", "Sam", "Tom"])])).await?;
-        let fine = dropped_or_delivered();
-        let started = Instant::now();
-        sends(&room, "a", r#"{"type":"chat","n":1}"#, &fine).await?;
-        room.wait(4000).await;
-        for body in [r#"{"type":"roulette-react","n":2}"#, r#"{"type":"roulette-list-add","n":3}"#, r#"{"type":"roulette-list-remove","n":4}"#,
-            r#"{"type":"chat","n":5}"#, r#"{"type":"chat","n":6}"#, r#"{"type":"roulette-react","n":7}"#, r#"{"type":"roulette-veto","n":8}"#, r#"{"type":"Chat","n":9}"#] {
-            sends(&room, "a", body, &fine).await?;
-        }
-        sends(&room, "b", r#"{"type":"chat","n":10}"#, &fine).await?;
-        polls(&room, "c", "Tom", &messages(&[
-            r#"{"type":"chat","n":1,"from":"Rita"}"#, r#"{"type":"roulette-react","n":2,"from":"Rita"}"#, r#"{"type":"roulette-list-add","n":3,"from":"Rita"}"#,
-            r#"{"type":"roulette-list-remove","n":4,"from":"Rita"}"#, r#"{"type":"chat","n":5,"from":"Rita"}"#, r#"{"type":"roulette-veto","n":8,"from":"Rita"}"#,
-            r#"{"type":"Chat","n":9,"from":"Rita"}"#, r#"{"type":"chat","n":10,"from":"Sam"}"#,
-        ])).await?;
-
-        room.step("the first of the five is ten seconds old, the others are not");
-        tokio::time::sleep_until(started + Duration::from_secs(7)).await;
-        sends(&room, "a", r#"{"type":"chat","n":11}"#, &fine).await?;
-        tokio::time::sleep_until(started + Duration::from_secs(12)).await;
-        sends(&room, "a", r#"{"type":"chat","n":12}"#, &fine).await?;
-        sends(&room, "a", r#"{"type":"chat","n":13}"#, &fine).await?;
-        polls(&room, "c", "Tom", &messages(&[r#"{"type":"chat","n":12,"from":"Rita"}"#])).await?;
-        Ok(())
+        flood(&room, false).await
     }
 
     /// What only the host may say, said by a guest through their own means: nobody hears it, host controls or not.
     async fn relay_host_only(room) {
         let [ana, bea] = room.gather(["Ana", "Bea"]).await?;
-        polls(&room, "r", "Rita", &messages(&[&joined("Rita", &["Ana", "Bea", "Rita"])])).await?;
-        let fine = dropped_or_delivered();
-        let control = ["open", "play", "pause", "seek"];
-        for on in [false, true, false] {
-            room.wait(500).await;
-            room.step(if on { "host controls on" } else { "host controls off" });
-            if ana.app.ever(r#"{"ev":"state",…"#).last().is_some_and(|s| s.contains(r#""admin":true"#)) != on {
-                ana.host_controls(on);
-                bea.hears(&format!(r#"{{"type":"admin","on":{on},"from":"Ana"}}"#)).await?;
-            }
-            for kind in ["admin", "wait", "go", "roulette-ask", "roulette-check", "roulette-spin", "roulette-open", "roulette-error", "roulette-vote-open",
-                "roulette-votes", "roulette-vetoed", "roulette-request", "roulette-list", "roulette-list-clear"].iter().chain(on.then_some(&control).into_iter().flatten()) {
-                sends(&room, "r", &format!(r#"{{"type":"{kind}","from":"Ana","on":true}}"#), &fine).await?;
-            }
-            if !on {
-                // Without a video in them, nobody's page does anything.
-                for kind in control {
-                    sends(&room, "r", &format!(r#"{{"type":"{kind}","from":"Ana"}}"#), &fine).await?;
-                }
-            }
-            sends(&room, "r", r#"{"type":"last"}"#, &fine).await?;
-            for person in [&ana, &bea] {
-                person.hears(r#"{"type":"last","from":"Rita"}"#).await?;
-                let heard = person.tap.told().all(r#"{"type":*,"from":"Rita",…"#);
-                let more = person.tap.told().all(r#"{"type":*,"from":"Rita"}"#);
-                // Four controls and the last, or the last alone.
-                let wanted = if on { 1 } else { 5 };
-                if heard.len() + more.len() != wanted {
-                    return Err(format!("{} heard from Rita: {heard:?} {more:?}", person.name));
-                }
-            }
-        }
-        Ok(())
+        host_only(&room, &ana, &bea, false).await
     }
 
     /// Whoever says nothing for 45 s is out; asking or sending is enough to stay, and coming back is coming in again.

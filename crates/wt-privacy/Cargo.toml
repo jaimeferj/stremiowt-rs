@@ -23,6 +23,7 @@ wt-stremio.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
+wt-fast.workspace = true
 wt-i18n.workspace = true
 wt-interop.workspace = true
 wt-invite.workspace = true

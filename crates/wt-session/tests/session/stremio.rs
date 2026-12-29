@@ -138,6 +138,126 @@ async fn a_new_page_hears_what_the_last_one_hung_on() {
     me.nothing_more().await;
 }
 
+/// A `go` before the film it is for is lost on it.
+#[tokio::test(start_paused = true)]
+async fn a_new_page_hears_the_film_before_the_go() {
+    let open = r##"{"type":"open","hash":"#/player/s/a/k/1","from":"Hote"}"##;
+    let go = r#"{"type":"go","paused":false,"time":5,"exact":true,"from":"Hote"}"#;
+    // Both on their own way to the page or, once it was away, on the same. And it hears nothing of the first of them because
+    // it goes, or hangs and then goes.
+    for (was_away, hangs) in [(false, false), (false, true), (true, false), (true, true)] {
+        let mut me = Someone::guest().await;
+        *me.page.trip.lock().unwrap() = secs(1.0);
+        if was_away {
+            me.detach(false);
+        }
+        me.server.say(&[open, go]);
+        pass(secs(0.5)).await;
+        if was_away {
+            me.attach();
+            pass(secs(1.5)).await;
+            assert!(me.shown().await.starts_with(r#"{"type":"status""#));
+        }
+        if hangs {
+            *me.page.hangs.lock().unwrap() = Some(Vec::new());
+            pass(secs(5.0)).await;
+        }
+        me.detach(false);
+        me.page.is_new();
+        me.attach();
+        pass(secs(30.0)).await;
+        *me.page.trip.lock().unwrap() = Duration::ZERO;
+        let mut heard = [me.shown().await, me.shown().await, me.shown().await].to_vec();
+        heard.retain(|msg| !msg.contains("status"));
+        assert_eq!(heard, [open, go], "{was_away} {hangs}");
+        me.nothing_more().await;
+    }
+}
+
+/// The other way round, the film goes on although it was paused since.
+#[tokio::test(start_paused = true)]
+async fn a_new_page_hears_the_go_before_what_came_after_it() {
+    let open = r##"{"type":"open","hash":"#/player/s/a/k/1","from":"Hote"}"##;
+    let go = r#"{"type":"go","paused":false,"time":5,"exact":true,"from":"Hote"}"#;
+    let pause = r##"{"type":"pause","time":6,"hash":"#/player/s/a/k/1","from":"Hote"}"##;
+    for (was_away, said) in [
+        (false, &[go][..]),
+        (false, &[open, go]),
+        (true, &[open, go]),
+    ] {
+        let mut me = Someone::guest().await;
+        *me.page.trip.lock().unwrap() = secs(1.0);
+        if was_away {
+            me.detach(false);
+        }
+        me.server.say(said);
+        pass(secs(0.5)).await;
+        if was_away {
+            me.attach();
+            pass(secs(1.5)).await;
+        }
+        // While the first of them is on its way.
+        me.server.say(&[pause]);
+        pass(secs(0.1)).await;
+        me.detach(false);
+        me.page.is_new();
+        me.attach();
+        pass(secs(30.0)).await;
+        let mut heard = Vec::new();
+        while let Ok(msg) = me.log.try_recv() {
+            heard.push(without_received_at(&readable(&msg)));
+        }
+        heard.retain(|msg| !msg.contains("status"));
+        assert_eq!(heard, [said, &[pause]].concat(), "{was_away} {said:?}");
+    }
+}
+
+/// It hangs instead, and what it did not answer waits behind the pause. It goes on after a while, or another one takes its
+/// place while it is asked to pause, and hears the next thing the room says.
+#[tokio::test(start_paused = true)]
+async fn after_a_page_that_hung_the_go_comes_before_what_came_after_it() {
+    let open = r##"{"type":"open","hash":"#/player/s/a/k/1","from":"Hote"}"##;
+    let go = r#"{"type":"go","paused":false,"time":5,"exact":true,"from":"Hote"}"#;
+    let pause = r##"{"type":"pause","time":6,"hash":"#/player/s/a/k/1","from":"Hote"}"##;
+    let seek = r##"{"type":"seek","time":9,"hash":"#/player/s/a/k/1","from":"Hote"}"##;
+    for (is_new, hangs, expected) in [
+        (false, 17.0, [open, go, pause, seek]),
+        (false, 32.0, [open, go, pause, seek]),
+        (true, 17.0, [open, go, pause, seek]),
+        (true, 32.0, [open, go, seek, ""]),
+    ] {
+        let mut me = Someone::guest().await;
+        me.detach(false);
+        me.server.say(&[open, go]);
+        pass(secs(0.5)).await;
+        *me.page.hangs.lock().unwrap() = Some(Vec::new());
+        me.attach();
+        // Behind the `status`, which it does not answer either.
+        pass(secs(16.0)).await;
+        me.server.say(&[pause, seek]);
+        pass(secs(hangs)).await;
+        match is_new {
+            true => {
+                me.detach(false);
+                me.page.is_new();
+                me.attach();
+            }
+            false => me.page.goes_on(),
+        }
+        pass(secs(60.0)).await;
+        let mut heard = Vec::new();
+        while let Ok(msg) = me.log.try_recv() {
+            heard.push(without_received_at(&readable(&msg)));
+        }
+        heard.retain(|msg| !msg.contains("status"));
+        assert_eq!(
+            heard.join("\n"),
+            expected.join("\n").trim_end(),
+            "{is_new} {hangs}"
+        );
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_page_that_was_only_slow_hears_it_once() {
     let go = r#"{"type":"go","paused":false,"time":5,"exact":true,"from":"Hote"}"#;

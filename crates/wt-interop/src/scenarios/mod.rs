@@ -11,6 +11,7 @@ use crate::person::Person;
 use crate::room::Room;
 
 mod controls;
+mod fast;
 mod links;
 mod list;
 mod player;
@@ -55,6 +56,7 @@ pub fn all() -> impl Iterator<Item = &'static Scenario> {
         list::ALL,
         subtitles::ALL,
         relay::ALL,
+        fast::ALL,
     ]
     .into_iter()
     .flatten()
