@@ -40,7 +40,7 @@ Asked which meeting server to use: iroh's free ones (its makers say they are for
 
 ## Not built or not tested
 
-- Two real home networks. So far simulated routers on one computer, and iroh's real servers with everybody on one network. Real routers can be worse; the real test needs the user.
+- More than one pair of home networks. Between the one pair tried, all three guests got a direct connection. See [DIRECT.md](../DIRECT.md#between-two-home-connections). Other routers can be worse.
 - A real Windows computer. It is the same code there, and so is the tick in the icon's menu, but it was only tried under Wine. Asked before it went into `main`, the user said: "No need to test in real windows as of now, for you testing in wine is enough".
 - A real router that is asked to open a port.
 - Where a router uses a new port for every destination, as some companies and mobile networks do, there was no direct connection. Those guests use the tunnel.

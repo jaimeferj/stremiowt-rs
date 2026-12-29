@@ -3,7 +3,7 @@
 Issue #6. When host and guest both run stremiowt-rs, the guest reaches the host's relay directly. When that doesn't work, it joins as the original
 does: through the host's Cloudflare tunnel. The connection is made with [iroh](https://github.com/n0-computer/iroh) 1.7.0 (MIT or Apache-2.0).
 
-**Built:** all of the design below. **Not tested:** two real home networks, a real Windows computer, and a real router that is asked to open a port.
+**Built:** all of the design below. **Not tested:** more than one pair of home networks, a real Windows computer, and a real router that is asked to open a port.
 
 The first half of this page is what was measured, the second is the design.
 
@@ -16,7 +16,7 @@ Where a result comes from matters more than the number. Four kinds:
   can behave worse. The delays are made up: 50 ms there and back directly, 130 ms through the meeting server.
 - **real servers**: the program with a stand-in for Stremio, on 2026-12-29, through iroh's own servers and a real tunnel. All of it on one laptop, so
   it says nothing about getting through two home routers.
-- **two networks**: two real Internet connections. **None yet.**
+- **two networks**: two computers on two real Internet connections, on 2026-12-29. One pair so far.
 
 Every simulated number comes from three runs, on a laptop that was also building programs.
 
@@ -68,6 +68,22 @@ after 4 s, the session goes on through the tunnel as soon as anything gets throu
   why. It costs little: the room's messages never go through it. We wait up to 6 s for the choice, then go on without a door.
 - **A tunnel tells the host's computer each guest's address.** Cloudflare adds `Cf-Connecting-IP` and `X-Forwarded-For` to every request. Our relay neither reads nor keeps them, but the
   original's tunnel does the same, and whoever runs the computer could look. So "always use the tunnel" hides the host's address from the guests, not theirs from the host.
+
+### Between two home connections
+
+Two networks. The host was a laptop on home connection A, the guest a second Linux computer on home connection B, both on Wi-Fi and without a public IPv6 address of
+their own. The program with a stand-in for Stremio, no film. The guest joined with the short code, each time as somebody new:
+
+| The guest | In the room after | Direct after |
+|---|---|---|
+| as it comes, 3 times | 2.2 s | 0.9 to 1.0 s |
+| `alwaysTunnel`, 3 times | 1.6 to 1.8 s | never, as it should be |
+
+- **Direct every time.** The two met through iroh's server and were still direct 20 s later. Both computers also have Tailscale: the program did not listen on it, and
+  the guest's log has no address of it.
+- **The tunnel's address was slow to work**: 6 min 42 s after the room opened, and in another room it didn't exist after 8 minutes. The three direct guests got in
+  while it did not work at all. Why it takes so long is an open question: #67.
+- **It says little about other routers.** This is one pair, on one evening.
 
 To do it again, with a data folder and a runtime folder of its own for each person:
 
