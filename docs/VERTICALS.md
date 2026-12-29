@@ -30,6 +30,8 @@ goes in a crate of its own; nothing in the table above may depend on it.
 - Build messages with `wt_protocol::room` and `::page`. Look fields up with `Msg`, never with serde.
 - An outside address goes in `SERVICES` (`wt-privacy`) and in the README, with its reason. Never one of the original author's.
   A new crate gets a role in `wt-privacy/tests/sources.rs`; one that can reach a network also a part in `network.rs`.
+- Files, folders, ports, links and locks get names of our own, never one of the original's: people have both programs. `SIDE-BY-SIDE.md`
+  has the list, and a test in `wt-privacy` checks it.
 - Versions go in the root `Cargo.toml`. Prefer what is there to a new dependency.
 - `cargo fmt`, `cargo clippy --workspace --all-targets` without warnings, `cargo test --workspace` before a commit is ready.
 - `windows/cargo.sh` runs the same tests for Windows (see `WINDOWS.md`). Run it when you touch files, processes, sockets or dependencies.

@@ -57,11 +57,20 @@ pub fn record(test: &str, scenario: impl FnOnce()) -> Option<BTreeSet<String>> {
     };
     let output = command
         // A file for each thread, so that no line is cut by another.
-        .args(["-ff", "-yy", "-xx", "-s", "4096", "-e", "signal=none"])
+        // The filter spares every other system call, or the rooms would be too slow for their own timings.
+        .args([
+            "--seccomp-bpf",
+            "-ff",
+            "-xx",
+            "-s",
+            "4096",
+            "-e",
+            "signal=none",
+        ])
         .args(["-e", "trace=connect,sendto,sendmsg,sendmmsg", "-o"])
         .arg(traces.join("t"))
         .arg(std::env::current_exe().unwrap())
-        .args(["--exact", test, "--nocapture"])
+        .args(["--exact", test, "--nocapture", "--include-ignored"])
         .env(INSIDE, test)
         .env("HOME", &home)
         .env("XDG_DATA_HOME", home.join("data"))
@@ -106,8 +115,6 @@ fn contacts(line: &str, ours: &Path) -> Vec<String> {
         Regex::new(r#"sin6_port=htons\((\d+)\).*?inet_pton\(AF_INET6, "([^"]*)""#).unwrap()
     });
     static FILE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"sun_path=@?"([^"]*)""#).unwrap());
-    static TO_DNS: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"->[^>]*:53\]>|htons\(53\)").unwrap());
     static TEXT: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r#""((?:\\x[0-9a-f]{2})*)""#).unwrap());
 
@@ -128,13 +135,11 @@ fn contacts(line: &str, ours: &Path) -> Vec<String> {
             found.push(format!("socket {path}"));
         }
     }
-    if TO_DNS.is_match(line) {
-        for text in TEXT.captures_iter(line) {
-            let packet = bytes(&text[1]);
-            // Over TCP, the length comes first.
-            let name = question(&packet).or_else(|| question(packet.get(2..)?));
-            found.extend(name);
-        }
+    // Sent to whomever: nothing else we send looks like a DNS query.
+    for text in TEXT.captures_iter(line) {
+        let packet = bytes(&text[1]);
+        // Over TCP, the length comes first.
+        found.extend(question(&packet).or_else(|| question(packet.get(2..)?)));
     }
     found
 }

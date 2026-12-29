@@ -43,6 +43,10 @@ app and the same profile, with three more additions:
   WebKit, mpv and the server's ffmpeg use it. The names must be in lower case.
 - **More lines in the server** (`NODE_OPTIONS`). It listens on any free port instead of 11470. The proxy, on 127.0.0.1 inside that same
   process, answers for `127.0.0.1:11470` by giving the request to the server. What the server itself asks 11470 goes to itself too.
+- **A folder for that server.** The same lines set `APP_PATH` to `$XDG_DATA_HOME/stremiowt-rs` before the server reads it. That is
+  `~/.var/app/com.stremio.Stremio/data/stremiowt-rs` outside Flatpak, and the server puts `server-settings.json` and `stremio-cache` there.
+  The first time, they copy the person's `~/.stremio-server/server-settings.json` without `appPath` and the `cacheRoot…` keys, which say
+  where that server keeps its films.
 
 So the page keeps its address, and with it the login. `interop/native/beside/proxy.mjs` is the version that the tests use.
 
@@ -62,6 +66,7 @@ server the original installs: `https://dl.strem.io/server/v4.20.12/desktop/serve
 ```
 LIMIT=580 WT_NATIVE_DIR=/tmp/x interop/native/run.sh node $PWD/interop/native/beside/ports.mjs
 LIMIT=580 WT_NATIVE_DIR=/tmp/x interop/native/run.sh node $PWD/interop/native/beside/profile.mjs
+LIMIT=580 WT_NATIVE_DIR=/tmp/x interop/native/run.sh node $PWD/interop/native/beside/folder.mjs
 ```
 
 `ports.mjs` ends with an error if something is wrong. On 2026-12-29 all of it passed: ours alone, with the original's streaming server or
@@ -72,6 +77,11 @@ Each time ours played, and whoever used 11470 did not lose one answer when ours 
 each film got) and `profile` (login, add-ons and settings), and each save writes the whole block from memory. How far a film got is saved
 every three minutes and on leaving the player. With an account, the app asks for library and add-ons at start and whenever its window gets
 the focus, and merges the library by date (read in its source, not tested).
+
+`folder.mjs` runs two real streaming servers, with a torrent made for the test and a limit of 10 MB. First with one folder, to show what
+happens: opening a film in ours deletes the one the other server is playing, and each server writes its settings over the other's. Then
+with a folder of our own, and there it ends with an error if anything of the other server changes. A server cleans its folder when it
+opens a torrent: beyond the limit it deletes the files read longest ago, whole, except those of torrents that are open in it.
 
 ## What was set aside
 
