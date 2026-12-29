@@ -85,6 +85,10 @@ async fn guest_is_followed(
         }
         room.wait(1000).await;
         no_echo(&[host])?;
+        // The host's `sync` of every 5 s may have crossed theirs: then they do as it says until the next one.
+        let paused = matches!(kind, "pause" | "seek");
+        let what = if paused { "paused" } else { "playing" };
+        guest.page.is(what, |s| s.paused() == paused).await?;
     }
     Ok(())
 }
