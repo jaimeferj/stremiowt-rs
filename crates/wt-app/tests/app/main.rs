@@ -2,6 +2,7 @@
 //! two copies of the program talk to each other through them.
 
 mod controls;
+mod direct;
 mod ending;
 mod fake;
 mod rooms;
@@ -44,8 +45,9 @@ const ADDRESS: Ipv4Addr = Ipv4Addr::new(10, 77, 0, 1);
 
 fn invite_to(port: u16) -> String {
     let invite = Invite {
-        server: format!("http://{ADDRESS}:{port}"),
+        server: Some(format!("http://{ADDRESS}:{port}")),
         room: "A1B2C3".to_owned(),
+        direct: None,
     };
     invite.code()
 }
@@ -72,7 +74,9 @@ impl Person {
                 catalog: "http://127.0.0.1:1".to_owned(),
                 open_url: Arc::new(|url| panic!("no browser here: {url}")),
                 open_room: Arc::new(|_, _| Box::pin(wt_invite::host_at(ADDRESS, 0))),
-                reach: |invite| invite.server.replace(&ADDRESS.to_string(), "127.0.0.1"),
+                // They would ask the free meeting servers.
+                direct: Arc::new(|_| None),
+                reach: |address| address.replace(&ADDRESS.to_string(), "127.0.0.1"),
                 // Longer than any test waits.
                 patience: Duration::from_secs(60),
             },

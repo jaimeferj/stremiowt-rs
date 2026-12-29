@@ -28,10 +28,10 @@ namespace StremioWT
         }
         static void Line(string kind, string input, string output) => Out.WriteLine(kind + "\t" + Esc(input) + "\t" + Esc(output));
 
-        static void Parse(string text)
+        static void Parse(string text, string kind = "parse")
         {
             var p = Invite.Parse(text);
-            Line("parse", text, p == null ? "-" : p.Value.server + " " + p.Value.room);
+            Line(kind, text, p == null ? "-" : p.Value.server + " " + p.Value.room);
         }
         static void Short(string text)
         {
@@ -97,6 +97,13 @@ namespace StremioWT
                 "{\"s\":\"https://evil.com\",\"s\":\"" + tunnel + "\",\"r\":\"A1B2C3\"}", "{\"s\":\"" + tunnel + "\",\"s\":\"https://evil.com\",\"r\":\"A1B2C3\"}", "{\"S\":\"" + tunnel + "\",\"R\":\"A1B2C3\"}",
                 "{\"s\":\"" + tunnel + "\"}", "{\"r\":\"A1B2C3\"}", "{\"s\":\"" + tunnel + "\",\"r\":123456}", "{\"s\":\"" + tunnel + "\",\"r\":null}", "{\"s\":[\"" + tunnel + "\"],\"r\":\"A1B2C3\"}", "[\"" + tunnel + "\",\"A1B2C3\"]", "null", "{}", "\"abcdefgh\"", "{\"s\":\"" + tunnel + "\",\"r\":\"A1B2C3\"}x", "{\"s\":\"" + tunnel + "\",\"r\":\"A1B2C3\",}", "\ufeff{\"s\":\"" + tunnel + "\",\"r\":\"A1B2C3\"}", "{'s':'" + tunnel + "','r':'A1B2C3'}",
             }) Parse(Raw(j));
+            // Our extra field for direct connections (docs/DIRECT.md): the original has to read the invite as if it weren't there.
+            const string direct = "{\"i\":\"kq3Zr0uV7xXQ2nZ4b8sYt1cJ6wLh5mPaG9eRfT_-DkE\",\"m\":\"https://relay.example.com/\",\"a\":[\"203.0.113.7:41234\",\"192.168.1.10:41234\",\"[2001:db8:85a3::8a2e:370:7334]:41234\"]}";
+            foreach (var j in new[] {
+                "{\"s\":\"" + tunnel + "\",\"r\":\"A1B2C3\",\"d\":" + direct + "}", "{\"s\":\"" + lan + "\",\"r\":\"A1B2C3\",\"d\":" + direct + "}", "{\"d\":" + direct + ",\"s\":\"" + tunnel + "\",\"r\":\"A1B2C3\"}",
+                "{\"s\":\"" + tunnel + "\",\"r\":\"A1B2C3\",\"d\":\"" + new string('k', 2000) + "\"}", "{\"s\":\"" + tunnel + "\",\"r\":\"A1B2C3\",\"d\":{}}", "{\"s\":\"" + tunnel + "\",\"r\":\"A1B2C3\",\"d\":null}", "{\"s\":\"" + tunnel + "\",\"r\":\"A1B2C3\",\"d\":{\"s\":\"https://evil.com\",\"r\":\"000000\"}}",
+                "{\"s\":\"\",\"r\":\"A1B2C3\",\"d\":" + direct + "}", "{\"r\":\"A1B2C3\",\"d\":" + direct + "}",
+            }) Parse(Raw(j), "extra");
             // Bits left over in the last character of the base64.
             foreach (var end in new[] { " ", "  " })
             {

@@ -214,8 +214,17 @@ async fn the_tray() {
         assert_eq!(pixels.len() as i32, width * height * 4);
     }
 
-    icon.shows(&["No room at the moment.", "Host a room", "Quit"])
-        .await;
+    let start = |always_tunnel: &'static str| {
+        [
+            "No room at the moment.",
+            "Host a room",
+            always_tunnel,
+            "Quit",
+        ]
+    };
+    icon.shows(&start("[ ] Always use the tunnel")).await;
+    icon.click("[ ] Always use the tunnel").await;
+    icon.shows(&start("[x] Always use the tunnel")).await;
     icon.click("Host a room").await;
     let in_room = |controls: &'static str| {
         [
@@ -236,8 +245,7 @@ async fn the_tray() {
     icon.shows(&in_room("[ ] Host controls")).await;
 
     icon.click("Leave the room").await;
-    icon.shows(&["No room at the moment.", "Host a room", "Quit"])
-        .await;
+    icon.shows(&start("[x] Always use the tunnel")).await;
     icon.click("Quit").await;
     assert_eq!(program.ends().code(), Some(0));
 }

@@ -17,7 +17,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     })
     .await?;
     let invite = &room.invite;
-    println!("{} {} {}", room.local_server, invite.server, invite.room);
+    let server = invite.server.as_deref().unwrap_or("-");
+    println!("{} {server} {}", room.local_server, invite.room);
     println!("open after {:.1?}", start.elapsed());
     let works = async {
         match room.reachable.wait_for(|yes| *yes).await {
