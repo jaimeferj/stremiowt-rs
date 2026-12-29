@@ -37,6 +37,8 @@ None at the moment.
 | [Everyone in the room can control playback, unless the host keeps it for themselves](guests-control-playback.md) | user and agent | partly: the room does it, also between ours and the original's, with the switch off, on and changed during a session; the switch is in the panel, the tray and the commands, on Linux |
 | [The host can pass their role to someone else in the room](pass-the-host.md) | user and agent | partly: the role can be passed, tried in the middle of a film with two real Stremio apps in a sandbox, on Linux and between Linux and the Windows program in Wine; the room cannot move |
 | [Between our own programs, the same messages travel a faster way](fast-protocol.md) | user and agent | yes, but a whole film through a real tunnel is not proved yet |
+| [Start together on the relay’s clock and meet at the person behind](stay-close.md) | user and agent | yes, tried with simulated players only; not yet with the real Stremio app |
+| [With no acknowledgements, protect a guest’s action for 1.5 seconds](own-action-counts.md) | agent | yes, tried with simulated players only; not yet with the real Stremio app |
 | [One person's subtitle can be used for everyone, from each one's own list if it is there](share-the-subtitle.md) | user and agent | yes, on Linux; seen between two real Stremio apps in a sandbox, and in rooms with the original |
 | [After a stall, mpv too loads a reserve while the others wait](reserve-after-a-stall.md) | agent | yes, with a model of mpv |
 | [While everyone waits for the host's own video, the host says that the film is paused](paused-while-the-host-loads.md) | agent | yes, in rooms with a model of Stremio's page |
@@ -59,6 +61,7 @@ None at the moment.
 | [Our script gets into Stremio's own page through one added script tag](script-in-stremio-page.md) | agent | yes, on Linux |
 | [Our program opens a Stremio of its own, next to any other](own-stremio-next-to-others.md) | agent | yes, on Linux, and tried with the real Stremio app in a sandbox |
 | [One copy of the program runs, in the foreground, and the panel, the tray and the commands all go through it](one-copy-in-the-foreground.md) | agent | yes, on Linux; tried with the real Stremio app in a sandbox, without the Internet |
+| [The current and previous runs have local logs, not messages in the room](local-room-logs.md) | user and agent | yes, tested on Linux with a stand-in for Stremio |
 | [Without a name of your own, the room sees your first name](default-name.md) | agent | yes, on Linux |
 | [If our program dies, the film goes on without us](film-goes-on-if-we-die.md) | agent | yes, on Linux |
 | [The screen stays on while a film plays, and for one minute after it stops](screen-on-while-a-film-plays.md) | agent | yes, on Linux; tried in a sandbox with GNOME's own service, not on a real desktop |
@@ -99,7 +102,8 @@ None at the moment.
 | [Observe both ends of a release call together and keep different measurements apart](measure-calls-once.md) | agent | yes, local Linux checks with synthetic speech and pictures |
 | [Most tests are small, whole rooms run on a made-up clock, and the real Stremio is tested only for a release](real-stremio-only-for-a-release.md) | user and agent | partly: everything but the small films of the Windows scripts |
 | [Every change is measured on the network, and one that costs more than its limit does not pass](network-limits.md) | user and agent | yes, and it has run on GitHub |
-| [The checks for a pull request run side by side on several of GitHub's computers, and end in about four minutes](checks-side-by-side.md) | user and agent | yes, in `check` and the Check and Windows calls workflows |
+| [Start the longest checks first and share the builds they use](start-the-longest-checks-first.md) | user and agent | yes, 118 seconds for the median full Check with warm caches |
+| [GitHub's checks wait until a pull request is ready](checks-wait-until-ready.md) | user and agent | yes |
 
 ## Proposed
 
@@ -119,6 +123,7 @@ No longer true. Kept to know why things changed.
 | [The Linux download has voice but no cameras, and a build from source has both](linux-download-without-pictures.md) | [On Linux, cameras use Cisco's ready-made codec, which each person downloads by pressing a button](linux-cameras-with-ciscos-codec.md) |
 | [Voice and camera run in a browser page, directly between people, or through the host's computer](voice-and-camera.md) | [Voice and camera run in our own program, without a browser](voice-without-a-browser.md) |
 | [GitHub runs the checks for each pull request and each push to main](check-on-github.md) | [The checks for a pull request run side by side on several of GitHub's computers, and end in about four minutes](checks-side-by-side.md) |
+| [The checks for a pull request run side by side on several of GitHub's computers, and end in about four minutes](checks-side-by-side.md) | [Start the longest checks first and share the builds they use](start-the-longest-checks-first.md) |
 | [Speed and memory are measured first, and improved against numbers](performance.md) | [Measure typical messages in seconds instead of timing a whole film](message-costs.md) |
 
 ## Adding or changing a decision

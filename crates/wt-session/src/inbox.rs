@@ -10,16 +10,25 @@ use wt_protocol::{Msg, Value, page, room};
 
 use crate::chat::gif_from_link;
 use crate::core::{Core, Unreadable};
+use crate::line::When;
 
 impl Core {
-    /// `said` is when, as the page wants it in `receivedAt`.
-    pub fn on_room(self: &Arc<Self>, msg: Msg, said: i64) -> Result<(), Unreadable> {
+    pub fn on_room(self: &Arc<Self>, mut msg: Msg, said: When) -> Result<(), Unreadable> {
         if let Some(is) = HostIs::read(&msg) {
+            let host = (said.known && msg.flag("rsClock")).then(|| is.who.clone());
             self.on_host_is(is);
+            self.agree(host);
             return Ok(());
         }
         let kind = msg.kind().unwrap_or("").to_owned();
+        if !said.known || self.state().clock.host.is_none() {
+            msg.remove("rsClock");
+            if kind == "rs-clock" {
+                return Ok(());
+            }
+        }
         match kind.as_str() {
+            "rs-clock" => self.clock_message(&msg, said),
             "presence" => return self.on_presence(&msg),
             "info" => self.on_shell_info(msg.str("from"), msg.str("shell")),
             "chat" => self.on_chat(&msg),
@@ -45,9 +54,15 @@ impl Core {
             _ if kind.starts_with("subtitle") => {}
             // Playback, and whatever a later version may add: the page decides.
             _ => {
+                if kind == "sync" && !self.heard_all(&msg) {
+                    return Ok(());
+                }
                 match kind.as_str() {
                     "open" => self.on_open(msg.from_name(), &msg),
                     "go" => {
+                        if !self.accept_start(&msg) {
+                            return Ok(());
+                        }
                         self.on_go();
                         // It says where everyone is.
                         self.host_answered();
@@ -58,12 +73,30 @@ impl Core {
                 // The original reads the time only to log it, and does not log ordinary syncs.
                 if kind != "sync" || msg.flag("force") {
                     check_time(&msg)?;
-                    info!("received {kind} from {}", msg.from_name());
+                    if matches!(
+                        kind.as_str(),
+                        "open" | "go" | "sync" | "play" | "pause" | "seek"
+                    ) {
+                        info!("received {kind}");
+                    }
                 }
-                let msg = page::received_at(msg, said);
+                // Only then the page can tell a small gap to the host from the way of the message. We say so, not the sender.
+                let timed = said.known && (kind != "sync" || self.state().clock.host.is_some());
+                let msg = if timed || msg.get("timed").is_some() {
+                    msg.with("timed", timed)
+                } else {
+                    msg
+                };
+                let mut msg = page::received_at(msg, said.at);
+                if timed && kind == "sync" {
+                    msg.set("doubt", self.clock_doubt(&msg));
+                }
                 match kind.as_str() {
                     "open" | "go" => self.surely_to_page(&msg),
                     _ => self.to_page(&msg),
+                }
+                if matches!(kind.as_str(), "play" | "pause" | "seek") {
+                    self.person_acted(msg.from_name(), &msg);
                 }
             }
         }
@@ -113,6 +146,7 @@ impl Core {
         if !joined {
             self.forget_shell(who);
             self.forget_subtitle_of(who);
+            self.forget_clock_of(who);
             if self.is_loading(who) {
                 self.on_buffer(who, false, None)?;
             }
@@ -148,9 +182,11 @@ impl Core {
         self.changed();
     }
 
-    pub fn on_page(self: &Arc<Self>, msg: Msg) -> Result<(), Unreadable> {
+    pub fn on_page(self: &Arc<Self>, mut msg: Msg) -> Result<(), Unreadable> {
         let kind = msg.kind().unwrap_or("").to_owned();
         match kind.as_str() {
+            "rs-applied" => self.applied(&msg),
+            "rs-clock" => self.page_clock(msg),
             "debug" => debug!("page: {}", msg.str("text").unwrap_or("")),
             "torrent" => return self.on_torrent(&msg),
             "chat" => {
@@ -179,6 +215,7 @@ impl Core {
                 let readable = check_time(&msg);
                 // Before the wait it starts: the original has them race, and guests should open first.
                 if readable.is_ok() {
+                    info!("local open");
                     self.post(&msg);
                 }
                 self.on_open(&self.name, &msg);
@@ -186,7 +223,12 @@ impl Core {
             }
             "play" | "pause" | "seek" => {
                 check_time(&msg)?;
+                info!("local {kind}");
+                if self.state().clock.host.is_none() {
+                    msg.remove("rsClock");
+                }
                 self.post(&msg);
+                self.person_acted(&self.name, &msg);
             }
             "need-sync" => {
                 self.on_ready(&self.name);

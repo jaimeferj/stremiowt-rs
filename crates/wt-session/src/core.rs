@@ -23,7 +23,7 @@ use wt_protocol::{MAX_CLIENTS_PER_ROOM, Msg, Value, json, page, room};
 use crate::SessionConfig;
 use crate::health::Torrent;
 use crate::http::Http;
-use crate::line::{Line, News, Post, Way};
+use crate::line::{Line, News, Post, Way, When};
 use crate::role::Passing;
 use crate::subtitles::Shared;
 use crate::waiting::{WaitTurn, Waiting};
@@ -55,6 +55,8 @@ pub(crate) struct State {
     pub passing: Passing,
     pub admin: bool,
     pub stremio_down: bool,
+    /// Since when there is no page, also if it only loads again.
+    pub page_left: Option<Instant>,
     pub members: Vec<String>,
     pub my_shell: Option<String>,
     pub shells: BTreeMap<String, String>,
@@ -66,6 +68,7 @@ pub(crate) struct State {
     pub slow_shown: HashMap<String, Instant>,
     pub torrent: Torrent,
     pub waiting: Waiting,
+    pub clock: crate::meeting::Agreement,
     pub subtitle: Option<Shared>,
     /// The last `open` of the room, and its last `wait` or `go`, until our page has heard them.
     unheard: Vec<Said>,
@@ -469,7 +472,14 @@ impl Core {
     pub fn push_status(&self) {
         let status = {
             let st = self.state();
-            page::status(&self.room, st.connected, &st.members, st.admin, st.is_host)
+            let mut status =
+                page::status(&self.room, st.connected, &st.members, st.admin, st.is_host);
+            if let Some(host) = &st.clock.host {
+                status.set("rsClock", host);
+                status.set("me", &self.name);
+                status.set("waits", st.waiting.now);
+            }
+            status
         };
         self.to_page(&status);
         self.changed();
@@ -518,7 +528,9 @@ impl Core {
             tokio::select! {
                 Some(event) = page_events.recv() => match event {
                     PageEvent::Attached => {
+                        self.state().page_left = None;
                         self.push_status();
+                        self.remind_page_of_meeting();
                         match go.take() {
                             Some(go) => drop(self.begin(self.clone().join(go))),
                             None => {
@@ -538,6 +550,7 @@ impl Core {
                         if closed && go.is_none() {
                             self.stremio_closed();
                         }
+                        self.page_lost();
                     }
                     PageEvent::Message(msg) => {
                         if self.on_page(msg).is_err() {
@@ -546,6 +559,7 @@ impl Core {
                     }
                 },
                 Some(news) = news.recv() => match news {
+                    News::Clock(trip) => self.on_trip(trip),
                     News::Messages(messages) => self.on_answer(messages),
                     News::Failed(why) => {
                         warn!("room: {why}");
@@ -576,7 +590,7 @@ impl Core {
         let _ = go.send(());
     }
 
-    fn on_answer(self: &Arc<Self>, messages: Vec<(Msg, i64)>) {
+    fn on_answer(self: &Arc<Self>, messages: Vec<(Msg, When)>) {
         let was_connected = std::mem::replace(&mut self.state().connected, true);
         if !was_connected {
             info!("connected to the room");
@@ -644,11 +658,12 @@ impl Core {
     /// play on while they wait, or stay paused when everyone goes on.
     async fn send_sync(&self, force: bool) {
         let sent = loop {
-            let (turns, for_us) = {
+            let (turns, for_us, revision) = {
                 let told = self.wait_turn.lock().await;
                 let names = told.shown.as_ref().map(|(names, _)| names);
                 let for_us = names.is_some_and(|names| names.contains(&self.name));
-                (self.state().waiting.turns, for_us)
+                let st = self.state();
+                (st.waiting.turns, for_us, st.clock.revision)
             };
             let Some(mut state) = self.page_state().await else {
                 return;
@@ -657,14 +672,19 @@ impl Core {
             if !st.is_host {
                 return;
             }
-            if st.waiting.turns == turns {
+            // Never attach a newer receipt to an older answer from the page.
+            if st.waiting.turns == turns && st.clock.revision == revision {
                 // Nobody pauses our player when it is our own video that they wait for. "Playing" would start them again.
                 // In any other wait it is paused, unless somebody has pressed play, and then everyone plays.
                 if for_us {
                     state.set("paused", true);
                 }
-                // Before anybody can begin the next one.
-                break self.post(&room::sync(state, force));
+                let mut sync = room::sync(state, force);
+                if st.clock.host.is_some() {
+                    sync.set("rsClock", st.clock.of_sync());
+                }
+                // Before anybody can announce a start or begin the next wait.
+                break self.post(&sync);
             }
         };
         let _ = sent.await;

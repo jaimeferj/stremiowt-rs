@@ -5,8 +5,13 @@ use std::fs::{self, File};
 use std::os::windows::fs::OpenOptionsExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::thread::sleep;
+use std::time::{Duration, Instant};
 
 use crate::{program, until};
+
+/// How long the program may take to be there for the next command.
+const SOON: Duration = Duration::from_secs(2);
 
 pub struct Person {
     dir: tempfile::TempDir,
@@ -52,7 +57,16 @@ impl Person {
     pub fn door(&self) -> File {
         let key = fs::read_to_string(self.data().join("stremiowt-rs.pipe")).unwrap();
         let pipe = format!(r"\\.\pipe\stremiowt-rs-{key}");
-        File::options().read(true).write(true).open(pipe).unwrap()
+        let begin = Instant::now();
+        loop {
+            match File::options().read(true).write(true).open(&pipe) {
+                // Between two commands it is busy for a moment. Our own commands try again too.
+                Err(e) if e.raw_os_error() == Some(231) && begin.elapsed() < SOON => {
+                    sleep(Duration::from_millis(5));
+                }
+                opened => return opened.unwrap(),
+            }
+        }
     }
 }
 

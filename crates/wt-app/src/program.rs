@@ -79,6 +79,11 @@ pub fn run(
                 };
                 return start.run(connect, adjust).await;
             }
+            Typed::Logs => Places::data_dir().map(|data| {
+                let [current, previous] = log::paths(&data);
+                say(&format!("Current:  {}", current.display()));
+                say(&format!("Previous: {}", previous.display()));
+            }),
             Typed::Install => installing::install().await,
             Typed::Uninstall { yes, everything } => {
                 installing::uninstall(ours_is_open, yes, everything, is_read).await
@@ -221,11 +226,16 @@ impl Start {
         adjust: fn(&mut Options),
     ) -> Result<(), String> {
         (places.make_data_dir()).map_err(|e| format!("{}: {e}", places.data.display()))?;
-        if let Err(e) = log::start(&places.data.join("stremiowt-rs.log")) {
+        if let Err(e) = log::start(&places.data) {
             // The evening can go on without one.
             complain(&format!("no log: {e}"));
         }
-        tracing::info!("stremiowt-rs {}", env!("CARGO_PKG_VERSION"));
+        tracing::info!(
+            protocol = %PROTOCOL_VERSION,
+            os = %env::consts::OS,
+            arch = %env::consts::ARCH,
+            "stremiowt-rs {}", env!("CARGO_PKG_VERSION")
+        );
         let settings = Settings::load(&places.data.join("settings.json"));
         let texts = Texts::for_user(settings.language());
         let Connected {

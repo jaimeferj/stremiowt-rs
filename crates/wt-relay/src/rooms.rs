@@ -58,7 +58,7 @@ pub(crate) struct Client {
     /// None for whoever speaks 3.6.
     fast: Option<Fast>,
     /// What they last heard about the host on this visit.
-    pub told: Option<HostIs>,
+    pub told: Option<(HostIs, bool)>,
 }
 
 #[derive(Clone)]
@@ -124,6 +124,28 @@ impl Client {
     /// Whether they speak a version that can say who the host is.
     pub fn knows_of_host(&self) -> bool {
         self.fast.is_some_and(|fast| fast.version >= host::SINCE)
+    }
+
+    pub fn knows_clock(&self) -> bool {
+        self.polling && self.fast.is_some_and(|fast| fast.version >= 3)
+    }
+
+    // Only at a change of connection, after counting what arrived. Nothing still on its way is numbered again until then.
+    fn forget_clock(&mut self) {
+        let knows_host = self.knows_of_host();
+        self.queue.retain_mut(|queued| {
+            let Ok(Some(mut msg)) = json::parse_msg(&queued.text) else {
+                return true;
+            };
+            if msg.kind() == Some("rs-clock") || (!knows_host && HostIs::read(&msg).is_some()) {
+                return false;
+            }
+            if msg.contains("rsClock") {
+                msg.remove("rsClock");
+                queued.text = json::write_msg(&msg).expect("already written").into();
+            }
+            true
+        });
     }
 
     fn take_queue(&mut self) -> String {
@@ -199,7 +221,7 @@ impl Rooms {
             fast: None,
             told: None,
         });
-        tracing::info!(room, name, "joined");
+        tracing::info!(people = clients.len(), "joined");
         announce(clients, true, name, now);
         clients.last_mut()
     }
@@ -226,6 +248,7 @@ impl Rooms {
             return Poll::Full;
         };
         if client.fast.take().is_some() || !known {
+            client.forget_clock();
             client.told = None;
             self.settle(room, now);
         }
@@ -277,20 +300,31 @@ impl Rooms {
             seen: 0,
             got: 0,
         });
+        if client.knows_clock() {
+            // Their last stream has not ended yet, but what waits in it is gone. So the agreement ends first, for everybody.
+            client.polling = false;
+            self.settle(room, now);
+        }
+        let client = self.client(room, id).expect("just entered");
+        let previous = client.fast.map(|fast| fast.version);
         client.fast = Some(Fast {
+            version: place.version,
             turn: place.turn,
             ..fast
         });
         if place.visit == Some(fast.visit) {
             client.confirm(place.seen);
         }
-        if known.is_none() {
+        client.wake();
+        let waiter = client.hold();
+        if known.is_none() || previous != Some(place.version) || client.knows_clock() {
+            if previous.is_some() {
+                client.forget_clock();
+            }
             client.told = None;
             self.settle(room, now);
         }
         let client = self.client(room, id).expect("just entered");
-        client.wake();
-        let waiter = client.hold();
         let Fast {
             visit, seen, got, ..
         } = client.fast.expect("just set");
@@ -340,7 +374,11 @@ impl Rooms {
         if let Some(client) = self.client(room, id) {
             client.last_seen = now.wall;
             if client.is_held_by(waiter) {
+                let clock = client.knows_clock();
                 client.polling = false;
+                if clock {
+                    self.settle(room, now);
+                }
             }
         }
     }
@@ -398,6 +436,18 @@ impl Rooms {
             return Ok(());
         };
         let is_host = self.role.is_host(id) && self.role.is_about(clients);
+        let clock = msg.kind() == Some("rs-clock") || msg.contains("rsClock");
+        if clock
+            && (!self.role.is_about(clients)
+                || !clients
+                    .iter()
+                    .all(|c| c.knows_clock() && c.told.as_ref().is_some_and(|(_, on)| *on)))
+        {
+            if msg.kind() == Some("rs-clock") {
+                return Ok(());
+            }
+            msg.remove("rsClock");
+        }
         let Some(sender) = find(clients, id) else {
             return Ok(());
         };
@@ -414,7 +464,8 @@ impl Rooms {
             // The list of films is a file at home, whoever the host is.
             "roulette-list" if is_home => false,
             // As in the original, until there is someone who was the host.
-            "sync" => self.role.moved,
+            "sync" => self.role.moved || msg.contains("rsClock"),
+            "rs-clock" => !matches!(msg.str("what"), Some("ready" | "gap" | "ack")),
             _ => HOST_ONLY_TYPES.contains(&kind) || (self.admin && CONTROL_TYPES.contains(&kind)),
         };
         if (only_host && !is_host) || (kind == CALL_RELAY && !is_home) {
@@ -447,19 +498,24 @@ impl Rooms {
             tracing::debug!(room, "dropped: not theirs to say");
             return Ok(());
         }
-        broadcast(clients, &Queued { text, said }, Some(id));
+        // Only the host has any use for what guests say of their clocks.
+        let to = match clients.iter().position(|c| self.role.is_host(&c.id)) {
+            Some(host) if !is_host && msg.kind() == Some("rs-clock") => &mut clients[host..=host],
+            _ => &mut clients[..],
+        };
+        broadcast(to, &Queued { text, said }, Some(id));
         Ok(())
     }
 
     /// Removes whoever has no poll open and has been silent for longer than `gone`.
     pub fn reap(&mut self, gone: Duration, now: Now) {
-        self.rooms.retain(|room, clients| {
+        self.rooms.retain(|_, clients| {
             // Everyone goes first, then each departure is told: two at once are both missing from both lists.
             let left: Vec<Client> = clients
                 .extract_if(.., |c| !c.polling && since(now.wall, c.last_seen) > gone)
                 .collect();
             for client in left {
-                tracing::info!(room, name = client.name, "gone");
+                tracing::info!(people = clients.len(), "gone");
                 if let Some(call) = &client.call {
                     call_is_over(clients, &client.name, call, None, now);
                 }
@@ -640,6 +696,112 @@ mod tests {
     fn after(rooms: &mut Rooms, id: &str, held: &Held, last: u32) -> Option<(usize, u32)> {
         let (messages, last) = rooms.after("ROOM", id, &held.waiter, last)?;
         Some((messages.len(), last))
+    }
+
+    #[test]
+    fn a_clock_agreement_never_follows_a_guest_to_an_older_connection() {
+        let now = at(0);
+        let mut rooms = Rooms::default();
+        rooms.role.home = Some("host".into());
+        let stream = Place {
+            version: 3,
+            ..Place::default()
+        };
+        claim(&mut rooms, "host", stream, now).unwrap();
+        let guest = claim(&mut rooms, "guest", stream, now).unwrap();
+        let sync = r#"{"type":"sync","time":1,"rsClock":{"heard":4}}"#;
+        let meet = r#"{"type":"rs-clock","what":"meet"}"#;
+        let plain = r#"{"type":"sync","time":1,"from":"host"}"#;
+        let tell = |rooms: &mut Rooms| {
+            assert!(say(rooms, "host", sync, now).is_fine());
+            assert!(say(rooms, "host", meet, now).is_fine());
+        };
+        tell(&mut rooms);
+        let texts = |rooms: &mut Rooms| {
+            rooms
+                .client("ROOM", "guest")
+                .unwrap()
+                .queue
+                .iter()
+                .map(|q| q.text.to_string())
+                .collect::<Vec<_>>()
+        };
+        let all = texts(&mut rooms);
+        assert!(all.iter().any(|t| t.contains(r#""rsClock":true"#)));
+        assert!(all.iter().any(|t| t.contains("heard")));
+        assert!(all.last().unwrap().contains("rs-clock"));
+        rooms.hang_up("ROOM", "guest", &guest.waiter, now);
+        let old = Place {
+            visit: Some(guest.visit),
+            turn: 1,
+            ..Place::default()
+        };
+        let next = claim(&mut rooms, "guest", old, now).unwrap();
+        assert_eq!(next.visit, guest.visit);
+        tell(&mut rooms);
+        let queued = texts(&mut rooms);
+        assert_eq!(queued.iter().filter(|t| *t == plain).count(), 2);
+        assert!(
+            queued
+                .iter()
+                .all(|t| !t.contains("rsClock") && !t.contains("rs-clock"))
+        );
+        claim(
+            &mut rooms,
+            "guest",
+            Place {
+                version: 3,
+                turn: 2,
+                ..old
+            },
+            now,
+        )
+        .unwrap();
+        tell(&mut rooms);
+        let answer = waiting(&mut rooms, "guest", now).unwrap();
+        assert!(!answer.contains("rsClock") && !answer.contains("rs-clock"));
+        tell(&mut rooms);
+        assert_eq!(
+            waiting(&mut rooms, "guest", now).unwrap(),
+            format!("[{plain}]")
+        );
+    }
+
+    #[test]
+    fn a_new_stream_in_the_place_of_a_live_one_ends_what_was_agreed() {
+        let now = at(0);
+        let mut rooms = Rooms::default();
+        rooms.role.home = Some("host".into());
+        let stream = Place {
+            version: 3,
+            ..Place::default()
+        };
+        claim(&mut rooms, "host", stream, now).unwrap();
+        for id in ["guest", "other"] {
+            claim(&mut rooms, id, stream, now).unwrap();
+        }
+        let told = |rooms: &mut Rooms, id: &str| {
+            let queue = &mut rooms.client("ROOM", id).unwrap().queue;
+            let texts = queue.drain(..).map(|q| q.text.to_string());
+            texts.collect::<Vec<_>>()
+        };
+        for id in ["host", "guest", "other"] {
+            told(&mut rooms, id);
+        }
+        // Only the host counts who stands where.
+        let ready = r#"{"type":"rs-clock","what":"ready"}"#;
+        assert!(say(&mut rooms, "guest", ready, now).is_fine());
+        assert!(told(&mut rooms, "host")[0].contains("ready"));
+        assert_eq!(told(&mut rooms, "other"), [""; 0]);
+
+        // What the host asked of the guest is lost with the old stream.
+        let prepare = r#"{"type":"rs-clock","what":"prepare"}"#;
+        assert!(say(&mut rooms, "host", prepare, now).is_fine());
+        claim(&mut rooms, "guest", stream, now).unwrap();
+        let agreed: Vec<_> = (told(&mut rooms, "host").iter())
+            .map(|t| t.contains(r#""rsClock":true"#))
+            .collect();
+        assert_eq!(agreed, [false, true]);
     }
 
     #[test]

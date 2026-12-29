@@ -21,6 +21,7 @@ terminal=()
 # The source is read-only. Its own network: ports in use here are free in there.
 mkdir -p "$root/target/windows"
 exec docker run --rm --init --interactive "${terminal[@]}" --cpus "$cores" --env CARGO_BUILD_JOBS="$cores" --env RUST_TEST_THREADS \
+  --env CARGO_PROFILE_DEV_DEBUG --env CARGO_INCREMENTAL \
   --volume "$root:$root:ro" --volume "$root/target/windows:$root/target/windows" --workdir "$root" \
   --volume stremiowt-windows-cargo:/cargo --env CARGO_TARGET_DIR="$root/target/windows" \
   "$image" nice cargo "$@"

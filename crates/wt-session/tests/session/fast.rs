@@ -20,6 +20,11 @@ fn seek(time: u32) -> String {
     format!(r#"{{"type":"seek","time":{time}}}"#)
 }
 
+/// What the page is told of it when a stream brought it, `receivedAt` aside: when it was said is known.
+fn timed(msg: &str) -> String {
+    format!(r#"{},"timed":true}}"#, msg.strip_suffix('}').unwrap())
+}
+
 fn status(connected: bool, members: &str) -> String {
     format!(
         r#"{{"type":"status","room":"ABC123","connected":{connected},"members":[{members}],"admin":false,"host":false}}"#
@@ -139,10 +144,10 @@ async fn a_relay_of_ours_is_asked_for_a_websocket() {
         ("3.6", "ABC123", GUEST_ID, "Zoé")
     );
     let place = Place {
+        version: 3,
         visit: Some(VISIT),
         turn: 3,
         seen: 1,
-        ..Place::default()
     };
     assert_eq!(hello.place, place);
 
@@ -156,7 +161,7 @@ async fn a_relay_of_ours_is_asked_for_a_websocket() {
     assert_eq!(flow(stream.heard()).await.0, NEED_SYNC);
     stream.tell(0, &play(1)).await;
     let mut told = Vec::new();
-    while told.last() != Some(&play(1)) {
+    while told.last() != Some(&timed(&play(1))) {
         told.push(me.shown().await);
     }
     // Connected once, and it did not look like a new start.
@@ -198,7 +203,7 @@ async fn back_to_polls_when_the_stream_ends() {
     let (mut me, mut stream) = Someone::streaming().await;
     for time in [1, 2] {
         stream.tell(0, &play(time)).await;
-        assert_eq!(me.shown().await, play(time));
+        assert_eq!(me.shown().await, timed(&play(time)));
     }
     me.page_says(&seek(3));
     assert_eq!(stream.heard().await, seek(3));
@@ -314,6 +319,7 @@ async fn a_stream_handed_over_takes_over() {
     assert_eq!(me.note().await, "2; turn=1");
     let mut first = me.hand_over().await;
     let place = Place {
+        version: 3,
         turn: 2,
         ..Place::default()
     };
@@ -327,15 +333,15 @@ async fn a_stream_handed_over_takes_over() {
 
     // Said on the first and not confirmed, then a newer one.
     first.tell(0, &play(1)).await;
-    assert_eq!(me.shown().await, play(1));
+    assert_eq!(me.shown().await, timed(&play(1)));
     me.page_says(&seek(1));
     while now(first.next(false)).await != Some(Some(seek(1))) {}
     let mut second = me.hand_over().await;
     let place = Place {
+        version: 3,
         visit: Some(VISIT),
         turn: 3,
         seen: 2,
-        ..Place::default()
     };
     assert_eq!(second.hello.place, place);
     while now(first.next(false)).await.is_some() {}
@@ -379,6 +385,7 @@ async fn a_session_on_streams_alone() {
     assert_eq!(me.shown().await, "?shell");
     let mut stream = me.hand_over().await;
     let place = Place {
+        version: 3,
         turn: 1,
         ..Place::default()
     };
@@ -515,25 +522,31 @@ async fn what_was_said_in_an_earlier_visit_is_over() {
     assert!(me.server.posts.try_recv().is_err());
 }
 
-/// The page adds the age of a message to the position in it.
+/// The page adds the age of a message to the position in it, and must know if it is the whole age.
 #[tokio::test(start_paused = true)]
 async fn how_old_a_message_is_when_it_arrives() {
-    let received = async |me: &mut Someone| {
+    let received = async |me: &mut Someone, whole: bool| {
         let text = now(me.log.recv()).await.unwrap();
-        let at = text.split_once(r#""receivedAt":"#).unwrap().1;
+        assert_eq!(text.contains(r#","timed":true,"#), whole);
+        let at = text.split_once(r#","receivedAt":"#).unwrap().1;
         let at: u64 = at.trim_end_matches('}').parse().unwrap();
         let unix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
         unix.unwrap().as_millis() as u64 - at
     };
     let mut me = Someone::polling().await;
-    me.server
-        .say_as("2; visit=a; last=3; ago=20000,3000", &[&play(1), &play(2)]);
-    assert!((20_000..21_000).contains(&received(&mut me).await));
-    assert!((3_000..4_000).contains(&received(&mut me).await));
+    me.server.say_as(
+        "2; visit=a; last=4; ago=20000,3000,2000",
+        &[&play(1), &play(2), &timed(&play(3))],
+    );
+    // An answer was on its way for a time that nobody knows.
+    assert!((20_000..21_000).contains(&received(&mut me, false).await));
+    assert!((3_000..4_000).contains(&received(&mut me, false).await));
+    // Whoever sends it cannot say otherwise.
+    assert!((2_000..3_000).contains(&received(&mut me, false).await));
     drop(me);
     let (mut me, mut stream) = Someone::streaming().await;
     stream.tell(7_000, &play(1)).await;
-    assert!((7_000..8_000).contains(&received(&mut me).await));
+    assert!((7_000..8_000).contains(&received(&mut me, true).await));
 }
 
 #[tokio::test(start_paused = true)]
@@ -606,7 +619,7 @@ async fn a_relay_that_knows_a_newer_version() {
     while !hello.ends_with(b"}") {
         now(there.read_buf(&mut hello)).await.unwrap();
     }
-    assert!(hello[3..].starts_with(br#"{"fast":2,"#), "{hello:?}");
+    assert!(hello[3..].starts_with(br#"{"fast":3,"#), "{hello:?}");
     let welcome = br#"{"fast":3,"visit":"a","got":9,"time":5,"hat":true}"#;
     there.write_all(&[0, 0, welcome.len() as u8]).await.unwrap();
     there.write_all(welcome).await.unwrap();

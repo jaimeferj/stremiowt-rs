@@ -336,13 +336,14 @@ fn header(head: &str, name: &str) -> String {
 
 /// The visit that streams are welcomed to.
 pub const VISIT: u64 = 0xa;
-/// It is always this time there.
-pub const RELAY_TIME: u32 = 100_000;
+/// What time it is there when the stream begins.
+const RELAY_TIME: u32 = 100_000;
 
 pub struct Stream {
     pub hello: Hello,
     read: GuestReader<BoxStream>,
     write: GuestWriter<BoxStream>,
+    began: Instant,
     /// The number of the last message that arrived.
     pub got: u32,
     /// What the last beat said that the guest has.
@@ -359,14 +360,19 @@ impl Stream {
             hello,
             read,
             write,
+            began: Instant::now(),
             got: 0,
         }
+    }
+
+    fn time(&self) -> u32 {
+        RELAY_TIME + self.began.elapsed().as_millis() as u32
     }
 
     /// As a relay that has the guest's messages up to `got`.
     pub async fn welcome(&mut self, visit: u64, got: u32) {
         self.got = got;
-        let time = RELAY_TIME;
+        let time = self.time();
         self.answer(&Greeting::Welcome { visit, got, time }).await;
     }
 
@@ -377,7 +383,7 @@ impl Stream {
 
     /// Something said this many milliseconds ago.
     pub async fn tell(&mut self, ago: u32, text: &str) {
-        self.write.tell(RELAY_TIME - ago, text);
+        self.write.tell(self.time() - ago, text);
         self.write.push().await.unwrap();
     }
 
@@ -400,7 +406,7 @@ impl Stream {
             FromGuest::Beat { seen, clock } => {
                 self.seen = seen;
                 if answer {
-                    self.write.beat(self.got, clock, RELAY_TIME);
+                    self.write.beat(self.got, clock, self.time());
                     let _ = self.write.push().await;
                 }
                 Some(None)

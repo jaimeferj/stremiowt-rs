@@ -180,8 +180,10 @@ Times are milliseconds. `hash` is Stremio's address (`#/player/…`); `v5` is th
 
 ### 5.3 What a session does with them
 
-- `sync`, `go`, `open`, `play`, `pause`, `seek` and **unknown types** go to the page with `receivedAt` (Unix ms) added
-  last. A `time` that is not a number loses the message, except on an unforced `sync`.
+- `sync`, `go`, `open`, `play`, `pause`, `seek` and **unknown types** go to the page with `receivedAt` (Unix ms) added.
+  A `time` that is not a number loses the message, except on an unforced `sync`. Our program adds `timed: true` if the relay
+  says when the message was sent ([FAST.md](FAST.md#7-time)). A `sync` gets it only while everyone has agreed on a clock,
+  together with `doubt`: how far the two clocks may be out, in ms.
 - `presence`: the page gets `status`, and a toast unless it is about our own arrival. If someone else joined, `info` is
   posted. Someone who left is no longer waited for. Ours ignores one that has a `from`; the original believes it.
 - `need-sync`, host: that person is no longer "opening" (5.4), though a `buffer on` of theirs still counts, and `sync`
@@ -212,7 +214,13 @@ Times are milliseconds. `hash` is Stremio's address (`#/player/…`); `v5` is th
   Guests play on, and are taken back by the next one. Ours says `paused: true` while they wait for
   it ([why](adr/paused-while-the-host-loads.md)).
 - A `sync` can also cross a guest's `pause`, `play` or `seek`. That guest then does as it says, against everyone else, until
-  the next one.
+  the next one. Ours does not: its page passes over a `sync` with `force: false` from less than 1.5 s after its own action
+  ([why](adr/own-action-counts.md)). When everyone is on a stream of ours, it does not go by time:
+  [the host says what it has heard](FAST.md#9-starting-together).
+- When the host goes on to the next episode, Stremio changes the address first and loads the film a moment later. A `sync` in
+  between has the new episode's address and the old film's time. Guests pass over it, except with
+  `force: true` or under "Host controls": then they may open the episode at that time. Our own page as host says nothing until
+  its player has the new film.
 - A page whose player is already paused by a `wait` does not report that it lacks data itself.
 - The page's copy of `wait` is `{type, names, mine, progress}`, with `toi` in place of our own name.
 

@@ -3,7 +3,9 @@
 name: Check
 
 on:
+  # A draft has no checks: see docs/adr/checks-wait-until-ready.md.
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
 
@@ -20,11 +22,12 @@ jobs:
   # and starting the others later would wait twice for a free computer.
   part:
     name: ${{ matrix.part }}
+    if: ${{ !github.event.pull_request.draft }}
     strategy:
       # Say everything that is wrong at once.
       fail-fast: false
       matrix:
-        part: [lint, tests, rooms, recorded, windows, original, call]
+        part: [lint, tests, rooms, evening, recorded, windows, windows-changed, original, call]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -33,7 +36,7 @@ jobs:
       # Nobody opens a debugger here, and it builds faster without.
       CARGO_PROFILE_DEV_DEBUG: 0
       # Most tests and rooms wait for something, so there can be many more than processors.
-      CHECK_ROOMS: 32
+      CHECK_ROOMS: 40
       RUST_TEST_THREADS: 16
       CHECK_CALL_TARGET: crates/wt-call/target
     steps:
@@ -55,47 +58,44 @@ jobs:
             grep -qE "^ +part: \[(.*, )?$part(, .*)?\]$" .github/workflows/check.yml || { echo "nobody runs the part $part"; exit 1; }
           done
           if grep -qxF -- "$PART" <<< "$parts"; then echo needed=yes >> "$GITHUB_OUTPUT"; fi
-      - name: Install what this part needs
+          if grep -qxF call <<< "$parts"; then echo calls=yes >> "$GITHUB_OUTPUT"; fi
+      - name: Start installing what this part needs
         if: steps.plan.outputs.needed
         run: |
-          packages=(bubblewrap strace)
-          case $PART in
-            # Makes the image with MinGW and Wine.
-            windows) packages=() && windows/cargo.sh --version ;;
-            lint) packages=(pkg-config libasound2-dev) ;;
-            call) packages+=(pkg-config libasound2-dev) ;;
-            # The original's installer cannot download anything or install packages inside its sandbox.
-            original)
-              packages+=(ffmpeg desktop-file-utils)
-              curl -fsSL -o "$RUNNER_TEMP/server.js" https://dl.strem.io/server/v4.20.12/desktop/server.js
-              echo "SERVER_JS=$RUNNER_TEMP/server.js" >> "$GITHUB_ENV"
-              ;;
-          esac
-          if [ ${#packages[@]} -gt 0 ]; then
-            # Nobody reads manuals here, and their index takes longer than the packages.
-            sudo rm -f /var/lib/man-db/auto-update
-            sudo apt-get update -qq
-            sudo apt-get install -qq --no-install-recommends "${packages[@]}"
-          fi
-          # Ubuntu lets no program make a sandbox without this.
-          sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0
-          # The one this computer comes with. Another one takes longer to download than some parts take to run.
           rustup default stable
           rustc --version
+          exec 9>"$RUNNER_TEMP/setup.lock"
+          flock 9
+          (bash .github/prepare-check.sh 9>&- && touch "$RUNNER_TEMP/ready") </dev/null >"$RUNNER_TEMP/setup.log" 2>&1 &
       # What others wrote, already built. `main` keeps it for everybody.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: steps.plan.outputs.needed
         with:
-          key: ${{ matrix.part }}
+          key: ${{ matrix.part == 'evening' && 'rooms' || matrix.part == 'windows' && 'windows-clippy' || matrix.part }}
           workspaces: |
-            ${{ matrix.part != 'call' && (matrix.part == 'windows' && '. -> target/windows' || '.') || '' }}
+            ${{ matrix.part != 'call' && (startsWith(matrix.part, 'windows') && '. -> target/windows' || '.') || '' }}
             ${{ (matrix.part == 'lint' || matrix.part == 'call') && 'crates/wt-call' || '' }}
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: ./check part "$PART"
+          save-if: ${{ github.ref == 'refs/heads/main' && matrix.part != 'rooms' && (matrix.part != 'lint' || steps.plan.outputs.calls == 'yes') }}
+      - name: Finish installing and run the checks
         if: steps.plan.outputs.needed
+        env:
+          SERVER_JS: ${{ runner.temp }}/server.js
+        run: |
+          if [ ! -f "$RUNNER_TEMP/ready" ]; then
+            case $PART in
+              tests) cargo test --quiet --workspace --no-run ;;
+              rooms) cargo build --quiet -p wt-interop --bin rooms ;;
+              original) cargo build --quiet -p wt-relay --examples ;;
+              recorded) cargo test --quiet -p wt-privacy --test rooms --no-run ;;
+            esac
+          fi
+          flock -w 600 "$RUNNER_TEMP/setup.lock" true || echo 'Setup did not end within 10 minutes'
+          cat "$RUNNER_TEMP/setup.log"
+          test -f "$RUNNER_TEMP/ready" || { echo 'Setup failed'; exit 1; }
+          ./check part "$PART"
       # Building it for a test does not mean that we can hand it out. If this fails, nothing is kept.
       - name: Keep nothing of OpenH264
-        if: steps.plan.outputs.needed && github.ref == 'refs/heads/main' && (matrix.part == 'lint' || matrix.part == 'call')
+        if: steps.plan.outputs.calls && github.ref == 'refs/heads/main' && (matrix.part == 'lint' || matrix.part == 'call')
         run: .github/without-openh264.sh
       - name: All that the failed stage said
         id: failed

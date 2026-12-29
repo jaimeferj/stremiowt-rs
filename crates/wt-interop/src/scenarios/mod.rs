@@ -64,7 +64,7 @@ pub fn all() -> impl Iterator<Item = &'static Scenario> {
     .flatten()
 }
 
-/// Those that take most of a minute or more, the longest first.
+/// Those that take about twenty seconds or more, the longest first.
 const LONG: &[&str] = &[
     "relay_gone_from_a_poll",
     "the_host_goes_there_and_back",
@@ -74,6 +74,15 @@ const LONG: &[&str] = &[
     "fast_drops",
     "slow_downloads",
     "host_controls_on_and_off",
+    "other_answers",
+    "a_shared_subtitle",
+    "arriving_while_host_controls_are_on",
+    "relay_polls",
+    "host_keeps_everyone_in_step",
+    "host_closes_stremio",
+    "everyone_plays_pauses_and_seeks",
+    "roulette_without_a_majority",
+    "a_host_elsewhere_leaves",
 ];
 
 /// The order to play several at once in: a long one that starts last keeps everyone waiting.

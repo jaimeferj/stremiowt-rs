@@ -603,7 +603,7 @@ async fn versions() {
     while !from.ends_with(b"}") {
         to.read_buf(&mut from).await.unwrap();
     }
-    let welcome = format!(r#"{{"fast":2,"visit":"{visit:x}","got":0,"time":"#);
+    let welcome = format!(r#"{{"fast":3,"visit":"{visit:x}","got":0,"time":"#);
     assert!(from[3..].starts_with(welcome.as_bytes()), "{from:?}");
     // A header that says nothing we know is one that is not there.
     let line = "GET /r/ROOM/poll?id=b&name=b&v=3.6";
