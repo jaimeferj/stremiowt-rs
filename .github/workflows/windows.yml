@@ -8,10 +8,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: windows-${{ github.ref }}
-  cancel-in-progress: true
-
 env:
   CARGO_INCREMENTAL: 0
   # Microsoft's runtime goes into the program. Otherwise people would have to install it first.
