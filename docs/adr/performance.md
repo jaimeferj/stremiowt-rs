@@ -22,7 +22,7 @@ On 2026-12-29, about a plan with 20 minutes of measuring on a computer that does
 - **No number, no change.** Each change comes with a measurement from before and after. Making the film stutter to save memory is not a win.
 - **`wt-bench messages` measures the messages**, since that second answer: how many bytes each one is, in 3.6 and between our own programs, and how much processor time it takes from the sender, the relay and the receiver. It takes seconds and needs no Stremio, no network and no quiet computer. [BENCH.md](../BENCH.md#what-one-message-costs) has the numbers.
 - **Processor time is counted by the system for our own thread.** Time on the clock would also count what other programs do.
-- **The messages have no limit of their own.** The film of two hours has one [on the network](network-limits.md), and it goes up with them.
+- **The messages have no limit of their own.** [The network checks](network-limits.md) already limit the bytes for whole rooms, including a film of two hours. They cover the common messages, not every example here.
 - **No longer done:** the quiet 20 minutes, a room of 4 that is watched for 10 minutes, and the film with and without our program.
 - **Targets.** The first ones were guesses. These are what is left, next to short measurements on a busy laptop from 2026-12-29:
 

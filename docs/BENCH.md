@@ -1,6 +1,9 @@
-# What a room costs on the network
+# What a room and its messages cost
 
-`wt-bench` measures how much our program sends and receives, how often, and how fast a room reacts. It compares the
+For the size and processor time of [one message at a time](#what-one-message-costs), use `wt-bench messages` on Linux.
+
+`wt-bench run` plays whole rooms. It measures how much our program sends and receives, how often, and how fast a room reacts.
+`wt-bench report` compares the
 numbers with `crates/wt-bench/limits.json` and fails when one is over its limit, so a change that makes the program
 heavier is seen before it goes in. GitHub runs it for each pull request that touches the code, with the tables on the
 page of that run ([why, and what it costs](adr/network-limits.md)). Times have no limit: the report shows
@@ -75,8 +78,107 @@ without anyone noticing. When a limit has to go up, the pull request says why.
   guest's own connection open between requests, but the first one and every retry pay for it.
 - Rooms with both protocols. Each guest costs there what they cost in a room of their own kind.
 - Lost packets and a delay that changes. The delay is always 40 ms, a guess at two homes in one country.
-- Processor and memory.
+- The processor time and memory of the whole program. See [PERFORMANCE.md](PERFORMANCE.md).
 - Real Stremio, which takes its own time to open a film, seek and pause.
+
+## What one message costs
+
+```sh
+cargo build --release -p wt-bench
+target/release/wt-bench messages
+```
+
+On Linux, about 1.8 seconds after the build. No Stremio, internet connection or quiet computer needed. Here is one run on
+29 December 2026, on GitHub (AMD EPYC 9V74). Three runs gave the same bytes and 53 to 54 ms for the film.
+
+Bytes per message and estimated number of messages in a two-hour film:
+
+| Message | Contents | 3.6: sent | 3.6: received | Ours: sent | Ours: received | In a film |
+|---|---:|---:|---:|---:|---:|---:|
+| `sync`: where the film is, every 5 s | 332 | 651 | 615 | 375 | 35 | 1 440 |
+| `beat`: still there, every 15 s | 8 | – | – | 34 | – | 480 |
+| `pause` | 287 | 606 | 574 | 330 | 44 | 12 |
+| `play` | 286 | 605 | 573 | 329 | 43 | 12 |
+| `seek`: a jump | 301 | 620 | 588 | 344 | 44 | 36 |
+| `open`: another film | 283 | 602 | 570 | 326 | 68 | 2 |
+| `buffer on`: loading, and how far | 293 | 612 | 580 | 336 | 36 | 9 |
+| `buffer off`: loaded | 299 | 618 | 586 | 342 | 43 | 3 |
+| `wait`: everyone waits | 61 | 379 | 343 | 102 | 31 | 9 |
+| `go`: everyone goes on | 302 | 621 | 585 | 345 | 43 | 3 |
+| `chat` | 76 | 394 | 362 | 117 | 67 | 30 |
+| `info`: which Stremio it is | 27 | 345 | 313 | 68 | 15 | 2 |
+| `need-sync`: where is the film? | 20 | 338 | 306 | 61 | 14 | 2 |
+| `rs-subtitle`: a subtitle for everyone | 497 | 816 | 784 | 540 | 106 | 1 |
+| `rs-subtitle-part`: a piece of its text | 7 995 | 8 315 | 8 283 | 8 038 | 6 051 | 10 |
+| `roulette-spin`: a draw, 12 films | 2 628 | 2 948 | 2 912 | 2 672 | 214 | 1 |
+| `host-ask`: will you be the host? | 33 | – | – | 96 | 26 | 1 |
+| `host-answer`: yes | 33 | – | – | 98 | 25 | 1 |
+| `host-pass`: give the role back | 67 | – | – | 131 | 26 | 1 |
+
+Processor time per message on our streams (µs):
+
+| Message | Sender | Relay, 2 people | Relay, 4 people | Receiver |
+|---|---:|---:|---:|---:|
+| `sync` | 6 | 17 | 42 | 7 |
+| `beat` | 4 | 1 | 2 | – |
+| `pause` | 5 | 18 | 47 | 7 |
+| `play` | 4 | 17 | 44 | 7 |
+| `seek` | 4 | 18 | 45 | 7 |
+| `open` | 5 | 20 | 55 | 9 |
+| `buffer on` | 5 | 17 | 42 | 5 |
+| `buffer off` | 5 | 17 | 44 | 6 |
+| `wait` | 3 | 15 | 38 | 6 |
+| `go` | 4 | 17 | 44 | 7 |
+| `chat` | 10 | 18 | 49 | 7 |
+| `info` | 3 | 5 | 9 | 4 |
+| `need-sync` | 3 | 4 | 8 | 3 |
+| `rs-subtitle` | 5 | 26 | 71 | 17 |
+| `rs-subtitle-part` | 41 | 267 | 888 | 41 |
+| `roulette-spin` | 41 | 71 | 141 | 27 |
+| `host-ask` | 9 | 29 | 30 | 5 |
+| `host-answer` | 7 | 26 | 28 | 9 |
+| `host-pass` | 10 | 27 | 51 | 9 |
+
+Estimate for two hours and two people: 54 ms of processor time, and 157 KB on the network (1 034 KB in 3.6).
+
+### How to read the tables
+
+- **Contents** is the JSON before the relay adds the sender's name. A `beat` is two four-byte numbers instead.
+- **Sent** counts both ways on the sender's connection. In 3.6 that is a POST and its answer. On our stream it includes
+  the beat sent with the message and the relay's reply. Our sender does not compress.
+- **Received** counts one other person's copy. In 3.6 it includes the next poll request. On our stream the relay
+  compresses separately for each person, using what it has already sent them. The byte counts include
+  HTTP headers for 3.6 and WebSocket frames for our stream. They exclude TCP, TLS and the tunnel.
+- A dash means there is no such message or receiver. When passing the host, the relay sends news of the role, not
+  the original question or answer. The host can act on a yes straight away. `host-pass` here gives the role back.
+
+The last line multiplies the unrounded medians by the counts in the first table. For processor time it adds the sender,
+the relay for two and one receiver, except that a beat has no other receiver. For bytes it counts only the guest's
+connection: received for a host message, sent for a guest message, half each for things either can do. A KB is 1,000 bytes.
+
+This is an estimate, not the room of four above. For example, it counts a beat every 15 seconds even though a message
+can take its place. It leaves out joining, retries and follow-up messages not listed here. It includes a shared subtitle:
+ten full pieces alone cost about 70 KB. They also take the most processor time per message. The text is already packed,
+but the relay still compresses the whole message for each of the other people.
+
+### How it counts
+
+`wt-session`, `wt-relay` and `wt-fast` talk over pipes in memory. Each room first plays five minutes on a made-up clock,
+then sends every example once before counting. We vary the times, chat, roulette draws and subtitle data. Each stream
+column shows the median of four more tries in each of 20 rooms. Except for the relay for two, the stream numbers come
+from rooms of four: another guest can hear a message without also having to do the host's work, such as answering `need-sync`.
+
+Each session and the relay take turns on one thread. Linux counts only that thread's processor time
+(`clock_gettime` with `CLOCK_THREAD_CPUTIME_ID`). We subtract the median of 100 empty turns. The sender gets a second turn
+for the relay's answer. Times can still change with the processor and its speed; they have no pass mark.
+
+The page answers at once. Some messages start at a page event, others at a timer or with a message ready to post.
+This does not time the link to Stremio, running the roulette, or packing and putting together a subtitle. A piece has
+7,920 random characters from the same alphabet as the packed text, sent after the receiver asks for it.
+
+The relay opens a local listener even for the pipes. For 3.6 we need local sockets: we measure the HTTP overhead with
+one chat in the room from `run`, then substitute each message, including the name, list brackets and digits of
+`Content-Length` where needed. We do not time 3.6. Nothing leaves the computer.
 
 ## Through a real tunnel
 

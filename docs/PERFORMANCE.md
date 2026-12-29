@@ -4,6 +4,9 @@
 processor it uses, how often it wakes up, and how long a pause takes to reach the others. The aims, and the rule that nothing is
 changed without a number, are in [the decision](adr/performance.md).
 
+Only the size check is required. To see the bytes and processor time of each message in seconds, run
+[`wt-bench messages`](BENCH.md#what-one-message-costs) instead.
+
 ```sh
 interop/performance.sh                      # builds the program of this folder and measures it
 interop/performance.sh PROGRAM              # measures a program that is already built, to compare two
