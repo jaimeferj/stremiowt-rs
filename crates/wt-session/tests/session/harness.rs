@@ -55,7 +55,8 @@ pub async fn now<T>(what: impl Future<Output = T>) -> T {
     tokio::select! {
         biased;
         got = what => got,
-        () = real_time(Duration::from_secs(10)) => panic!("nothing came"),
+        // Only a test that fails waits this long. A busy computer has taken more than ten seconds for a few megabytes.
+        () = real_time(Duration::from_secs(60)) => panic!("nothing came"),
     }
 }
 

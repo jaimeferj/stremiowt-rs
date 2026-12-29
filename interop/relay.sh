@@ -23,6 +23,8 @@ sandbox=(./sandbox.sh)
 original=$!
 "${sandbox[@]}" "$examples/conformance" record "$examples/relay" > out/relay/rust.txt &
 rust=$!
+"${sandbox[@]}" "$examples/conformance" fuzz "${ROUNDS:-3000}" "${SEED:-1}" out/relay/relay.dll "$examples/relay" > out/relay/fuzz.txt 2>&1 &
+fuzz=$!
 wait $original
 wait $rust
 [ "${1:-}" != --record ] || cp out/relay/original.txt "$recording"
@@ -33,5 +35,6 @@ compare() {
 }
 compare "the original and its recording" "$recording" out/relay/original.txt
 compare "the original and the Rust relay ($(grep -c '^> ' out/relay/original.txt) requests)" out/relay/original.txt out/relay/rust.txt
-"${sandbox[@]}" "$examples/conformance" fuzz "${ROUNDS:-3000}" "${SEED:-1}" out/relay/relay.dll "$examples/relay" || result=1
+wait $fuzz || result=1
+cat out/relay/fuzz.txt
 exit $result

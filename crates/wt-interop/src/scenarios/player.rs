@@ -81,6 +81,13 @@ scenarios! {
             [(&ana, [&bea, &cleo]), (&bea, [&ana, &cleo]), (&cleo, [&ana, &bea])].into_iter().enumerate()
         {
             let name = &who.name;
+            // Whoever pauses while this is on its way plays on until the next one, 5 s later, also with the original.
+            room.step("the host says where it is");
+            let sync = format!(r#""hash":"{FILM}","paused":false,"time":*,"length":7200000,"type":"sync","force":false"#);
+            ana.posts(&format!("{{{sync}}}")).await?;
+            for guest in [&bea, &cleo] {
+                guest.sees(&format!(r#"{{{sync},"from":"Ana","receivedAt":*}}"#)).await?;
+            }
             let to = 600_000 * (n + 1);
             let steps = [
                 ("pause", format!(r#""type":"pause","time":*,"hash":"{FILM}""#)),

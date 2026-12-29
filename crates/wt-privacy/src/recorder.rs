@@ -15,6 +15,10 @@ use regex::Regex;
 
 const INSIDE: &str = "WT_PRIVACY_INSIDE";
 
+/// The file that says the test is over. `strace` waits for every program that was started, and `tests/bin/flatpak`
+/// closes when it sees this one.
+const OVER: &str = "WT_PRIVACY_OVER";
+
 /// systemd-resolved, which looks up names outside for whoever asks here. A file socket needs no network.
 const RESOLVED: &str = "/run/systemd/resolve/io.systemd.Resolve";
 
@@ -51,6 +55,9 @@ pub fn record(test: &str, scenario: impl FnOnce()) -> Option<BTreeSet<String>> {
             "refusing: names can be looked up outside; use interop/sandbox.sh"
         );
         scenario();
+        if let Some(file) = std::env::var_os(OVER) {
+            fs::write(file, "").unwrap();
+        }
         return None;
     }
     let dir = tempfile::tempdir().unwrap();
@@ -99,6 +106,7 @@ pub fn record(test: &str, scenario: impl FnOnce()) -> Option<BTreeSet<String>> {
         .arg(std::env::current_exe().unwrap())
         .args(["--exact", test, "--nocapture", "--include-ignored"])
         .env(INSIDE, test)
+        .env(OVER, dir.path().join("over"))
         .env("PATH", path)
         .env("HOME", &home)
         .env("XDG_DATA_HOME", home.join("data"))
@@ -177,7 +185,7 @@ fn contacts_on_windows(line: &str, ours: &Path) -> Vec<String> {
 /// `strace` waits for every process that was started, so one that is left behind would keep it for ever.
 fn limited(program: &str) -> Command {
     let mut command = Command::new("timeout");
-    // The rooms need three minutes on a computer with nothing else to do.
+    // The rooms need over a minute on a computer with nothing else to do.
     command.args(["--verbose", "--signal=KILL", "15m", program]);
     command
 }

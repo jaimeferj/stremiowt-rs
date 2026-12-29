@@ -345,17 +345,17 @@ impl Person {
 
     /// Their program has taken in who the host is, not only been told.
     pub async fn knows_the_host(&self, name: &str) -> Outcome {
+        self.knows(|role| role.host == name).await
+    }
+
+    async fn knows(&self, that: impl Fn(&Role) -> bool) -> Outcome {
         for _ in 0..100 {
-            if self.role().is_some_and(|role| role.host == name) {
+            if self.role().is_some_and(|role| that(&role)) {
                 return Ok(());
             }
             sleep(Duration::from_millis(20)).await;
         }
-        Err(format!(
-            "{} takes {:?} for the host",
-            self.name,
-            self.role()
-        ))
+        Err(format!("{} knows {:?}", self.name, self.role()))
     }
 
     /// Asks someone to be the host, or takes the question back.
@@ -365,10 +365,13 @@ impl Person {
         }
     }
 
-    pub fn answer_host(&self, yes: bool) {
+    /// Their program asks them first, a moment after the relay's question came in.
+    pub async fn answer_host(&self, yes: bool) -> Outcome {
+        self.knows(|role| role.asks_me).await?;
         if let Some(session) = self.ours() {
             session.answer_host(yes);
         }
+        Ok(())
     }
 
     /// Closes our program as people do: a host who is not at home gives the role back first.

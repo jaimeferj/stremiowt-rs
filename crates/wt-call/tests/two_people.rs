@@ -227,6 +227,8 @@ fn without_a_decoder_voice_still_works() {
         assert_ne!(said["error"], "no-decoder");
     });
     call.ends();
+    // GitHub keeps what is in this folder for the next run, and Cisco's file must not be in it.
+    std::fs::remove_file(beas).unwrap();
 }
 
 /// Only where a window can open: two of them do. It does not look at the pictures that arrive.
