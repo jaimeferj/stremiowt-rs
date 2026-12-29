@@ -360,7 +360,7 @@ mod tests {
         let (desktop, question, shown, _server) = asking(true).await;
         question.abort();
         desktop.finish().await;
-        assert_eq!(*shown.borrow(), []);
+        assert!(shown.borrow().is_empty());
     }
 
     #[tokio::test]
