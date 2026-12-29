@@ -1,0 +1,15 @@
+stremiowt-rs: watch Stremio together, in your normal Stremio app
+https://github.com/jaimeferj/stremiowt-rs
+
+You need Stremio 5: https://www.stremio.com/downloads
+
+1. Take everything out of the .zip first: right click on it, "Extract All".
+2. Open stremiowt-rs.exe. Windows may warn you, because nobody has signed this program: "More info", "Run anyway".
+3. Stremio opens with a Watch Together panel. Open a room there and send its invite to your friends, or paste the
+   invite you got.
+
+To have it in the Start menu, open a terminal in this folder (right click on an empty place, "Open in Terminal"):
+
+    .\stremiowt-rs.exe install
+
+A newer version: do the same with the new download. To remove it, use Windows' list of installed apps.

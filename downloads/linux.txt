@@ -1,0 +1,17 @@
+stremiowt-rs: watch Stremio together, in your normal Stremio app
+https://github.com/jaimeferj/stremiowt-rs
+
+You need the Stremio app from Flathub: https://flathub.org/apps/com.stremio.Stremio
+
+To install, open a terminal in this folder:
+
+    ./stremiowt-rs install
+
+It goes into your home, without sudo. Then open "Watch Together (stremiowt-rs)" from the menu of your desktop. If it is
+not there, log out and in again.
+
+- In the panel inside Stremio, open a room and send its invite to your friends, or paste the invite you got.
+- To talk, choose "Voice call" in the panel. Your microphone stays off until you turn it on. Use headphones.
+- Keep the two programs next to each other: stremiowt-rs-call is the one for calls.
+- A newer version: do the same with the new download.
+- To remove it: stremiowt-rs uninstall
