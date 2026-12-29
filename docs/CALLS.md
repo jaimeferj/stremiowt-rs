@@ -95,8 +95,9 @@ In a room with friends only on direct connections, because its tunnel failed, th
 ### The two programs
 
 They tell each other everything in lines of JSON, on the input and output of `stremiowt-rs-call`. The words are in `crates/wt-call/src/wire.rs`. Closing its
-input ends it. The pictures go the same way: `stremiowt-rs-call` says `picture` with a JPEG no larger than it is shown, `stremiowt-rs` hands it to Stremio's page
-(`cameras.js`), and answers `drawn` with the width it has there, or 0 if nobody can see it. Only then comes the next. `STREMIOWT_CALL_LOG=debug` makes it write what it does to the terminal of `stremiowt-rs`; that includes people's addresses.
+input ends it. The pictures go the same way: `stremiowt-rs-call` says `picture` with a JPEG. `stremiowt-rs` hands it to Stremio's page
+(`cameras.js`) and answers `drawn` with the width it has there, or 0 if nobody can see it. Only then comes the next, sized to that width rounded up to
+16 pixels at a time, never wider than the original. `STREMIOWT_CALL_LOG=debug` makes it write what it does to the terminal of `stremiowt-rs`; that includes people's addresses.
 
 It has to be in the same folder as `stremiowt-rs`.
 

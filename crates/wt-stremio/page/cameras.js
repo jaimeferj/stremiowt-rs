@@ -210,7 +210,8 @@
     // A picture of someone, or ours with 0. Gives how many pixels wide it is shown, or 0 if it cannot be seen.
     async draw(n, name, jpeg) {
       if (gone() || document.hidden || closed.has(n)) return 0;
-      const call = calls, end = ends.get(n), bytes = Uint8Array.from(atob(jpeg), c => c.charCodeAt(0));
+      const call = calls, end = ends.get(n);
+      const bytes = Uint8Array.fromBase64 ? Uint8Array.fromBase64(jpeg) : Uint8Array.from(atob(jpeg), c => c.charCodeAt(0));
       const picture = await createImageBitmap(new Blob([bytes], { type: 'image/jpeg' }));
       if (gone() || closed.has(n) || calls !== call || ends.get(n) !== end) { picture.close(); return 0; }
       const tile = tileFor(n), { canvas } = tile;

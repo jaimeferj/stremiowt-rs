@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-29
 - **Decided by:** user and agent
-- **Built:** no
+- **Built:** yes, on Linux; tried in a sandbox with Stremio and made-up cameras, not yet on Windows
 
 This replaces the windows in [Voice and camera without a browser](voice-without-a-browser.md) and in [Camera pictures](camera-pictures.md),
 and [what closing your own window does](hide-or-stop.md). The other decisions there stand.
@@ -26,9 +26,11 @@ The user asked for the place. How it is done is the agents' choice.
   pictures and draws them above the film, like the chat. So there is still [no browser that runs a call](voice-without-a-browser.md).
 - **A picture travels as a JPEG in base64, over the link that our script in the page already has.** That is a WebSocket on Linux and Chromium's
   debugging port on Windows, so it is the same on both, and no new port is opened.
-- **Smooth film is first.** The next picture is only made when the page has drawn the last one. If the page is busy, pictures are left out and none
-  wait. A picture is never larger than it is shown. Nothing is made for one that is hidden, or while nobody has a camera on. They are made from
-  the copy in ordinary memory that every picture gets first, because a graphics card does not always give a picture back later.
+- **Smooth film is first.** Each picture waits for the page's answer before making the next. If the page is busy, old frames are skipped. If the page
+  cannot show pictures, we retry twice a second. A hidden preview sends only the sign. We size each JPEG to the last width the page reported,
+  rounded up to a multiple of 16, at most the original width. We use a copy in ordinary memory because a graphics card does not always give a picture back later.
+- **Your own picture does not wait for the network.** Finding out how others can reach us can take five seconds. We show the preview in the meantime,
+  but still wait for that step to finish before connecting to anyone.
 - **Nothing is sent to the others before you can see that you film.** Stremio's page first shows the camera-on sign. Then the camera opens. When the page
   says that it has drawn your picture, or the sign if you hide it, sending starts.
 - **The sign is on your own picture, or alone if you hide that.** It is never on a friend's: there it would seem to be about their camera.
@@ -84,8 +86,17 @@ Two invented pictures of 426x240 ran above the film, 15 a second each, of about 
 - With the desktop and Stremio itself added, two pictures cost about 16 to 18% of a core. The film ran at its speed, with no late frames.
 - The count of dropped frames does count: with the film at eight times its speed it rose by more than 300 in 2.5 seconds.
 - A second connection only for pictures cost the same, so it is not worth a new port.
-- **Not measured yet:** what the program for calls uses to decode and make the JPEGs, the same film with the two separate windows, and
-  whether `sync`, `wait` and `go` arrive later while pictures run. Until then we do not say that this is cheaper than the windows.
+
+We then tried the same 1080p film with two people in a call, changing only `cameraWindows`. Again, two rounds of six seconds, in reverse order the
+second time. The page showed two pictures 192 and 320 pixels wide at about 15 a second each. The program for calls used about 10% of one core with
+windows and 6% with JPEGs. But the page and its network process went from 6% to 18%. Counting also the page link, Stremio and the desktop, that was
+about 30% with windows and 36% inside Stremio, against 12% without a call. This excludes the other person's program and the test harness. Neither
+way lost a film frame or had a late one in about 290. **Inside Stremio is not cheaper.**
+
+Separately we sent `sync`, `wait` and `go` through the page link, one every 25 ms for six seconds twice. They ran the real handlers without
+pausing or seeking. With windows all 475 answers came back, typically in 1 ms; inside Stremio all 476 came back, typically in 7 ms. The slowest
+round trips for the three messages respectively were 6, 4 and 4 ms with windows and 26, 32 and 27 ms inside. This measures a trip to the page and
+back on one computer, not the delay between friends.
 
 ## Not known
 
