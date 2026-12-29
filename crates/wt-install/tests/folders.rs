@@ -169,7 +169,10 @@ fn it_comes_and_goes_without_a_trace() {
     assert_eq!(home.ours(), set(&[PROGRAM, MENU]));
     assert_eq!(fs::read(home.path(PROGRAM)).unwrap(), b"the program");
     let (target, arguments) = shortcut(&home.path(MENU));
-    assert_eq!(Path::new(&target), home.path(PROGRAM));
+    assert_eq!(
+        fs::canonicalize(target).unwrap(),
+        home.path(PROGRAM).canonicalize().unwrap()
+    );
     assert_eq!(arguments, "--no-terminal");
 
     assert_eq!(home.listed(), ["Stremio", "stremiowt-rs"]);
@@ -345,6 +348,26 @@ fn a_file_of_theirs_with_the_name_of_our_lock_stays() {
     fs::write(&lock, "theirs").unwrap();
     assert!(home.places().alone().is_err());
     assert_eq!(fs::read(&lock).unwrap(), b"theirs");
+}
+
+#[test]
+fn a_folder_in_the_way_is_an_error_not_another_installer() {
+    let home = Home::new();
+    let lock = home.lock();
+    fs::create_dir(&lock).unwrap();
+    let error = home.places().alone().unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
+    assert!(lock.is_dir());
+}
+
+#[test]
+fn a_new_lock_excludes_another_installer_until_it_goes() {
+    let home = Home::new();
+    let places = home.places();
+    let alone = places.alone().unwrap().unwrap();
+    assert!(places.alone().unwrap().is_none());
+    drop(alone);
+    assert!(!home.lock().exists());
 }
 
 #[test]
