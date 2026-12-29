@@ -60,6 +60,10 @@ pub struct Call {
     pub joined: Joined,
     /// Whether the others can hear us.
     pub mic: bool,
+    /// Whether the others can see us.
+    pub camera: bool,
+    /// Whether the window with the cameras is there.
+    pub has_window: bool,
     /// Whether everybody in the call can see each other's IP address.
     pub shows_address: bool,
     /// Everybody else in it.
@@ -80,6 +84,7 @@ pub struct Caller {
     pub name: String,
     pub way: Way,
     pub talks: bool,
+    pub camera: bool,
 }
 
 /// How we are connected to somebody in the call.
@@ -153,16 +158,24 @@ impl Call {
         hints
     }
 
+    /// Whether there is something to see that is not shown.
+    pub fn has_hidden_cameras(&self) -> bool {
+        !self.has_window && self.people.iter().any(|who| who.camera)
+    }
+
     fn panel(&self, texts: &Texts) -> Msg {
         let people = self.people.iter().map(|who| {
             let person = Msg::new().with("name", &who.name);
             // Whoever is not in the call is connected to nobody.
             let is_lost = self.joined == Joined::Yes && who.way == Way::None;
-            Value::Obj(person.with("lost", is_lost).with("talks", who.talks))
+            let person = person.with("lost", is_lost).with("talks", who.talks);
+            Value::Obj(person.with("camera", who.camera))
         });
         let call = Msg::new()
             .with("joined", self.joined.word())
             .with("mic", self.mic)
+            .with("camera", self.camera)
+            .with("hiddenCameras", self.has_hidden_cameras())
             .with("people", Value::Arr(people.collect()));
         match self.joined {
             Joined::No => call.with("hint", self.hints(texts).join(" ")),
@@ -181,6 +194,8 @@ impl Call {
             (Joined::Yes, false) => texts.t("toi, micro coupé"),
         };
         people.push(&me);
+        let camera = texts.t("caméra activée");
+        people.extend(self.camera.then_some(&*camera));
         Some(format!("{}: {}", texts.t("Appel vocal"), people.join(", ")))
     }
 }
@@ -251,7 +266,8 @@ pub const ONLY_DIRECT: &str = "L'accès Internet du salon n'a pas pu s'ouvrir : 
 /// `{0}` is [`ALWAYS_TUNNEL`].
 pub const ADDRESSES: &str = "Les connexions directes sont activées : celui qui a ouvert le salon et chacun de ses amis peuvent voir l'adresse IP l'un de l'autre. Pour cacher la tienne quand tu ouvres un salon, coche d'abord « {0} » dans le menu de l'icône.";
 const CALL_ADDRESSES: &str = "Les personnes dans l'appel peuvent voir l'adresse IP l'une de l'autre. Pour cacher la tienne, coche « {0} » dans le menu de l'icône avant d'entrer dans un salon.";
-const CALL_MIC_IS_OFF: &str = "Ton micro reste coupé jusqu'à ce que tu l'actives.";
+const CALL_MIC_IS_OFF: &str =
+    "Ton micro et ta caméra restent coupés jusqu'à ce que tu les actives.";
 const CALL_HEADPHONES: &str = "Avec un casque, les autres n'entendent pas ton film.";
 pub const ALWAYS_TUNNEL: &str = "Toujours passer par le tunnel";
 
@@ -366,7 +382,7 @@ impl View {
                 Way::Relay => Some("relay"),
             };
             let person = Msg::new().with("name", &who.name).with("way", way);
-            Value::Obj(person.with("talks", who.talks))
+            Value::Obj(person.with("talks", who.talks).with("camera", who.camera))
         });
         let names = |list: fn(&RoomState) -> &Vec<String>| match state {
             Some(state) => Value::from(list(state).as_slice()),
@@ -414,6 +430,7 @@ impl View {
             )
             .with("call", call.map(|call| call.joined.word()))
             .with("microphone", call.map(|call| call.mic))
+            .with("camera", call.map(|call| call.camera))
             .with("callers", Value::Arr(callers.collect()))
             .with("direct", self.room().map(|room| room.direct))
     }
@@ -598,7 +615,7 @@ mod tests {
         );
         assert_eq!(
             json::write_msg(&view.status_json()).unwrap(),
-            r#"{"running":true,"stremio":"open","place":"room","message":null,"room":"4F21AB","host":true,"connected":true,"controls":false,"people":["Ana","Bea","Carla"],"loading":["Bea"],"notWaited":["Carla"],"invite":"WT-longlonglong","shortCode":null,"friendsCanJoin":true,"call":null,"microphone":null,"callers":[],"direct":false}"#
+            r#"{"running":true,"stremio":"open","place":"room","message":null,"room":"4F21AB","host":true,"connected":true,"controls":false,"people":["Ana","Bea","Carla"],"loading":["Bea"],"notWaited":["Carla"],"invite":"WT-longlonglong","shortCode":null,"friendsCanJoin":true,"call":null,"microphone":null,"camera":null,"callers":[],"direct":false}"#
         );
         let start = View {
             place: Place::Start(Start::default()),
@@ -606,7 +623,7 @@ mod tests {
         };
         assert_eq!(
             json::write_msg(&start.status_json()).unwrap(),
-            r#"{"running":true,"stremio":"open","place":"start","message":null,"room":null,"host":null,"connected":null,"controls":null,"people":[],"loading":[],"notWaited":[],"invite":null,"shortCode":null,"friendsCanJoin":null,"call":null,"microphone":null,"callers":[],"direct":null}"#
+            r#"{"running":true,"stremio":"open","place":"start","message":null,"room":null,"host":null,"connected":null,"controls":null,"people":[],"loading":[],"notWaited":[],"invite":null,"shortCode":null,"friendsCanJoin":null,"call":null,"microphone":null,"camera":null,"callers":[],"direct":null}"#
         );
     }
 
@@ -616,6 +633,7 @@ mod tests {
             name: name.into(),
             way,
             talks,
+            camera: false,
         };
         let mut call = Call {
             shows_address: true,
@@ -631,7 +649,7 @@ mod tests {
             json::write_msg(told.obj("call").unwrap()).unwrap()
         };
         let says = |call: &Call, text: &str| shown(call).status(&texts).iter().any(|l| l == text);
-        let start = r#"{"joined":"no","mic":false,"people":[],"hint":"Your microphone"#;
+        let start = r#"{"joined":"no","mic":false,"camera":false,"hiddenCameras":false,"people":[],"hint":"Your microphone"#;
         assert!(panel(&call).starts_with(start), "{}", panel(&call));
         assert!(panel(&call).contains("IP address"));
         call.shows_address = false;
@@ -640,19 +658,29 @@ mod tests {
 
         // Nobody is connected to somebody whose call they are not in.
         call.people = vec![caller("Bea", Way::None, false)];
-        assert!(panel(&call).contains(r#""people":[{"name":"Bea","lost":false,"talks":false}]"#));
+        let bea = r#""people":[{"name":"Bea","lost":false,"talks":false,"camera":false}]"#;
+        assert!(panel(&call).contains(bea), "{}", panel(&call));
         assert!(says(&call, "Voice call: Bea, you are not in it"));
 
         call.joined = Joined::Yes;
         call.people.push(caller("Carla", Way::Relay, true));
         assert_eq!(
             panel(&call),
-            r#"{"joined":"yes","mic":false,"people":[{"name":"Bea","lost":true,"talks":false},{"name":"Carla","lost":false,"talks":true}]}"#
+            r#"{"joined":"yes","mic":false,"camera":false,"hiddenCameras":false,"people":[{"name":"Bea","lost":true,"talks":false,"camera":false},{"name":"Carla","lost":false,"talks":true,"camera":false}]}"#
         );
         assert!(says(&call, "Voice call: Bea, Carla, you, microphone off"));
         let status = json::write_msg(&shown(&call).status_json()).unwrap();
         assert!(status.contains(
-            r#""call":"yes","microphone":false,"callers":[{"name":"Bea","way":null,"talks":false},{"name":"Carla","way":"relay","talks":true}]"#
+            r#""call":"yes","microphone":false,"camera":false,"callers":[{"name":"Bea","way":null,"talks":false,"camera":false},{"name":"Carla","way":"relay","talks":true,"camera":false}]"#
+        ));
+
+        call.people[1].camera = true;
+        assert!(panel(&call).contains(r#""camera":false,"hiddenCameras":true"#));
+        (call.camera, call.has_window) = (true, true);
+        assert!(panel(&call).contains(r#""camera":true,"hiddenCameras":false"#));
+        assert!(says(
+            &call,
+            "Voice call: Bea, Carla, you, microphone off, camera on"
         ));
     }
 }

@@ -631,6 +631,8 @@ impl App {
             "admin" => Command::Controls(msg.flag("on")),
             "call" => Command::Call(msg.flag("on")),
             "mic" => Command::Mic(msg.flag("on")),
+            "camera" => Command::Camera(msg.flag("on")),
+            "cameras" => Command::Cameras,
             "leave" => Command::Leave,
             // It has the click browsers ask for, so it usually can do it by itself.
             "copy-link" | "copy-code" if !msg.flag("done") => {
@@ -708,18 +710,21 @@ impl App {
                 }
                 Err(why) => Err(why),
             }),
-            Command::Mic(on) => talk.done(match self.call() {
-                Ok(call) if call.now.joined == Joined::No => Err(self.t(NOT_IN_CALL)),
-                Ok(call) => {
-                    let _ = call.orders.send(Order::Mic(on));
-                    talk.say(match on {
-                        true => self.t("Micro activé."),
-                        false => self.t("Micro coupé."),
-                    });
-                    Ok(())
-                }
-                Err(why) => Err(why),
-            }),
+            Command::Mic(on) => {
+                let answer = match on {
+                    true => self.t("Micro activé."),
+                    false => self.t("Micro coupé."),
+                };
+                talk.done(self.in_call(Order::Mic(on)).map(|()| talk.say(answer)));
+            }
+            Command::Camera(on) => {
+                let answer = match on {
+                    true => self.t("Caméra activée."),
+                    false => self.t("Caméra coupée."),
+                };
+                talk.done(self.in_call(Order::Camera(on)).map(|()| talk.say(answer)));
+            }
+            Command::Cameras => talk.done(self.in_call(Order::Cameras)),
             Command::Status { json } => {
                 self.publish();
                 let view = self.remote.view.borrow().clone();
@@ -785,6 +790,16 @@ impl App {
             return Err(self.t("Seul l'hôte peut changer ça."));
         }
         room.session.set_admin(on);
+        Ok(())
+    }
+
+    /// For somebody who is in the call.
+    fn in_call(&self, order: Order) -> Result<(), String> {
+        let call = self.call()?;
+        if call.now.joined == Joined::No {
+            return Err(self.t(NOT_IN_CALL));
+        }
+        let _ = call.orders.send(order);
         Ok(())
     }
 
@@ -988,6 +1003,7 @@ impl App {
                 room: invite.room.clone(),
                 relay,
                 direct: (options.direct)(&options.settings),
+                name: name(options),
             })
         });
         let (session, events) = Session::start(config, page.clone(), page_events, roulette);

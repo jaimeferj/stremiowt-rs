@@ -30,6 +30,8 @@ const MISSING: &str = "L'appel ne peut pas démarrer : « {0} » ne se lance pas
 const NO_RELAY: &str = "L'appel ne marche pas dans ce salon : l'ordinateur qui l'a ouvert n'a pas stremiowt-rs, ou pas sa partie pour les appels.";
 const STOPPED: &str = "L'appel s'est arrêté ({0}). Le film continue.";
 const NO_MICROPHONE: &str = "Micro indisponible ({0}).";
+const NO_CAMERA: &str = "Caméra indisponible ({0}).";
+const NO_WINDOW: &str = "La fenêtre des caméras ne s'ouvre pas ({0}).";
 const NO_SPEAKER: &str = "Tu n'entends pas l'appel : le son ne s'ouvre pas ({0}).";
 
 /// How often each says that they are in the call.
@@ -135,12 +137,17 @@ pub struct Setup {
     pub relay: Option<Arc<Relay>>,
     /// How to connect directly, if that is wanted.
     pub direct: Option<wt_direct::Settings>,
+    /// What is written on our own picture.
+    pub name: String,
 }
 
 pub enum Order {
     Join,
     Leave,
     Mic(bool),
+    Camera(bool),
+    /// Show the window with the cameras again.
+    Cameras,
     /// An `rs-call…` message from the room.
     Heard(Msg),
     /// Who is in the room now, us included. Only when that has changed, or when we are back in it.
@@ -241,15 +248,19 @@ struct Person {
     until: Instant,
     way: Way,
     talks: bool,
+    camera: bool,
 }
 
 struct Mine {
     program: Program,
     id: Option<String>,
-    /// The people it knows about.
-    told: Vec<String>,
+    /// The people it knows about: their name in the call, and in the room.
+    told: Vec<(String, String)>,
     /// As it says, not as it was told.
     mic: bool,
+    camera: bool,
+    /// Whether its window with the cameras is there.
+    has_window: bool,
     /// Whether it knows the host's relay, and how long we wait for that.
     has_relay: bool,
     patience: Instant,
@@ -282,11 +293,9 @@ impl State {
         match order {
             Order::Join => self.join(),
             Order::Leave => self.leave(),
-            Order::Mic(on) => {
-                if let Some(mine) = &self.mine {
-                    tell(&mine.program, &Msg::new().with("do", "mic").with("on", on));
-                }
-            }
+            Order::Mic(on) => self.ask(&Msg::new().with("do", "mic").with("on", on)),
+            Order::Camera(on) => self.ask(&Msg::new().with("do", "camera").with("on", on)),
+            Order::Cameras => self.ask(&Msg::new().with("do", "pictures")),
             Order::Heard(msg) => self.on_room(&msg),
             Order::Members(members) => {
                 let now = Instant::now();
@@ -300,6 +309,13 @@ impl State {
                 // Somebody may be new. Or we were away, and the others have forgotten us.
                 self.say_soon();
             }
+        }
+    }
+
+    /// Something for our own end, if there is one.
+    fn ask(&self, what: &Msg) {
+        if let Some(mine) = &self.mine {
+            tell(&mine.program, what);
         }
     }
 
@@ -325,7 +341,9 @@ impl State {
         let mut join = Msg::new()
             .with("do", "join")
             .with("finders", Value::Arr(finders.collect()))
-            .with("direct", direct.is_some());
+            .with("direct", direct.is_some())
+            .with("title", self.setup.texts.t("Caméras"))
+            .with("name", &self.setup.name);
         if let Some(ip) = direct.and_then(|direct| direct.listen_on) {
             join.set("listen_on", ip.to_string());
         }
@@ -336,6 +354,8 @@ impl State {
             id: None,
             told: Vec::new(),
             mic: false,
+            camera: false,
+            has_window: false,
             has_relay: false,
             patience: now + PATIENCE,
             said_at: None,
@@ -352,7 +372,7 @@ impl State {
             self.post(goodbye());
         }
         for person in self.people.values_mut() {
-            (person.way, person.talks) = (Way::None, false);
+            (person.way, person.talks, person.camera) = (Way::None, false, false);
         }
     }
 
@@ -404,6 +424,7 @@ impl State {
                             until,
                             way: Way::None,
                             talks: false,
+                            camera: false,
                         };
                         self.people.insert(from.to_owned(), person);
                         self.say_soon();
@@ -435,6 +456,7 @@ impl State {
                 let id = msg.str("id");
                 if let Some(person) = self.people.values_mut().find(|p| Some(&*p.id) == id) {
                     person.talks = msg.flag("talks");
+                    person.camera = msg.flag("camera");
                     person.way = match msg.str("way") {
                         Some("direct") => Way::Direct,
                         Some("relay") => Way::Relay,
@@ -446,6 +468,18 @@ impl State {
                 mine.mic = msg.flag("on");
                 if let Some(why) = error {
                     self.say(self.setup.texts.f(NO_MICROPHONE, &[&why]));
+                }
+            }
+            Some("camera") => {
+                mine.camera = msg.flag("on");
+                if let Some(why) = error {
+                    self.say(self.setup.texts.f(NO_CAMERA, &[&why]));
+                }
+            }
+            Some("pictures") => {
+                mine.has_window = msg.flag("shown");
+                if let Some(why) = error {
+                    self.say(self.setup.texts.f(NO_WINDOW, &[&why]));
                 }
             }
             Some("speaker") => {
@@ -540,11 +574,17 @@ impl State {
                 (mine.said_at, mine.say_at) = (Some(now), now + HERE_EVERY);
                 posts.push(Msg::typed("rs-call-here").with("id", id));
             }
-            let people: Vec<String> = self.people.values().map(|p| p.id.clone()).collect();
+            let people = self.people.iter();
+            let people: Vec<_> = people
+                .map(|(name, p)| (p.id.clone(), name.clone()))
+                .collect();
             if people != mine.told {
+                let list = people
+                    .iter()
+                    .map(|(id, name)| Value::Obj(Msg::new().with("id", id).with("name", name)));
                 let list = Msg::new()
                     .with("do", "people")
-                    .with("list", people.as_slice());
+                    .with("list", Value::Arr(list.collect()));
                 tell(&mine.program, &list);
                 mine.told = people;
             }
@@ -559,6 +599,7 @@ impl State {
             name: name.clone(),
             way: person.way,
             talks: person.talks,
+            camera: person.camera,
         });
         Call {
             joined: match &self.mine {
@@ -567,6 +608,8 @@ impl State {
                 Some(_) => Joined::Joining,
             },
             mic: self.mine.as_ref().is_some_and(|mine| mine.mic),
+            camera: self.mine.as_ref().is_some_and(|mine| mine.camera),
+            has_window: self.mine.as_ref().is_some_and(|mine| mine.has_window),
             shows_address: self.setup.direct.is_some() && !self.setup.is_lan,
             people: people.collect(),
         }
@@ -649,6 +692,7 @@ mod tests {
             room: "A1B2C3".to_owned(),
             relay: None,
             direct: None,
+            name: "Bea".to_owned(),
         };
         change(&mut setup);
         let (orders, to_do) = mpsc::unbounded_channel();
@@ -700,7 +744,7 @@ mod tests {
             self.hears("Ana", Msg::typed("rs-call-relay"));
             call.told.recv().await.unwrap();
             self.hears_id("Ana", id('a'));
-            call.is_told(&people(&['a'])).await;
+            call.is_told(&people(&[("Ana", 'a')])).await;
             self.posts("rs-call-here").await;
             call
         }
@@ -739,9 +783,12 @@ mod tests {
         }
     }
 
-    fn people(ids: &[char]) -> String {
-        let ids: Vec<String> = ids.iter().map(|c| format!(r#""{}""#, id(*c))).collect();
-        format!(r#"{{"do":"people","list":[{}]}}"#, ids.join(","))
+    fn people(list: &[(&str, char)]) -> String {
+        let person = |(name, letter): &(&str, char)| {
+            format!(r#"{{"id":"{}","name":"{name}"}}"#, id(*letter))
+        };
+        let list: Vec<String> = list.iter().map(person).collect();
+        format!(r#"{{"do":"people","list":[{}]}}"#, list.join(","))
     }
 
     #[tokio::test(start_paused = true)]
@@ -750,8 +797,8 @@ mod tests {
         bea.order(Order::Mic(true));
         bea.order(Order::Join);
         let mut call = bea.starts().await;
-        call.is_told(r#"{"do":"join","finders":[],"direct":false}"#)
-            .await;
+        let join = r#"{"do":"join","finders":[],"direct":false,"title":"Cameras","name":"Bea"}"#;
+        call.is_told(join).await;
         assert_eq!(bea.sees(|_| true).await.joined, Joined::Joining);
         call.says(&format!(r#"{{"is":"ready","id":"{}"}}"#, id('b')));
         bea.posts("rs-call-here").await;
@@ -760,12 +807,12 @@ mod tests {
         call.is_told(r#"{"do":"relay","url":"https://a.example/call/","token":"A1B2C3"}"#)
             .await;
         let now = bea.sees(|call| call.joined == Joined::Yes).await;
-        assert!(!now.mic && !now.shows_address && now.people.is_empty());
+        assert!(!now.mic && !now.camera && !now.shows_address && now.people.is_empty());
 
         // Ana may not have heard us, so we say it again, but not all the time.
         let start = Instant::now();
         bea.hears_id("Ana", id('a'));
-        call.is_told(&people(&['a'])).await;
+        call.is_told(&people(&[("Ana", 'a')])).await;
         bea.posts("rs-call-here").await;
         assert_eq!(start.elapsed(), HERE_AT_MOST);
         bea.hears_id("Ana", id('a'));
@@ -808,12 +855,12 @@ mod tests {
         bea.hears_id("Carla", id('b'));
         bea.hears("Carla", goodbye());
         bea.hears_id("Carla", id('c'));
-        call.is_told(&people(&['a', 'c'])).await;
+        call.is_told(&people(&[("Ana", 'a'), ("Carla", 'c')])).await;
         // Carla started the program again.
         bea.hears_id("Carla", id('e'));
-        call.is_told(&people(&['a', 'e'])).await;
+        call.is_told(&people(&[("Ana", 'a'), ("Carla", 'e')])).await;
         bea.hears("Carla", goodbye());
-        call.is_told(&people(&['a'])).await;
+        call.is_told(&people(&[("Ana", 'a')])).await;
     }
 
     #[tokio::test(start_paused = true)]
@@ -822,18 +869,46 @@ mod tests {
         let mut call = bea.joins().await;
         let start = Instant::now();
         bea.hears_id("Carla", id('c'));
-        call.is_told(&people(&['a', 'c'])).await;
+        call.is_told(&people(&[("Ana", 'a'), ("Carla", 'c')])).await;
         // Carla's connection was gone for a moment.
         bea.members(&["Ana", "Bea"]);
         bea.members(&["Ana", "Bea", "Carla"]);
         tokio::time::sleep(LEFT_AFTER * 2).await;
         assert!(call.told.is_empty());
         bea.members(&["Ana", "Bea"]);
-        call.is_told(&people(&['a'])).await;
+        call.is_told(&people(&[("Ana", 'a')])).await;
         assert_eq!(start.elapsed(), LEFT_AFTER * 3);
         // Ana's program ended without a word.
         call.is_told(&people(&[])).await;
         assert_eq!(start.elapsed(), LEFT_AFTER * 2 + FORGOTTEN_AFTER);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn cameras() {
+        let mut bea = bea(|_| {});
+        let mut call = bea.joins().await;
+        // Somebody else's camera only shows that it is on.
+        call.says(&format!(
+            r#"{{"is":"person","id":"{}","way":"direct","talks":false,"camera":true}}"#,
+            id('a')
+        ));
+        let now = bea.sees(|call| call.people.iter().any(|p| p.camera)).await;
+        assert!(!now.camera && !now.has_window);
+        bea.order(Order::Cameras);
+        call.is_told(r#"{"do":"pictures"}"#).await;
+        call.says(r#"{"is":"pictures","shown":true,"error":null}"#);
+        assert!(!bea.sees(|call| call.has_window).await.camera);
+        bea.order(Order::Camera(true));
+        call.is_told(r#"{"do":"camera","on":true}"#).await;
+        call.says(r#"{"is":"camera","on":false,"error":"in use"}"#);
+        bea.reads("No camera (in use)").await;
+        call.says(r#"{"is":"camera","on":true,"error":null}"#);
+        bea.sees(|call| call.camera).await;
+        call.says(r#"{"is":"pictures","shown":false,"error":"no screen"}"#);
+        bea.reads("does not open (no screen)").await;
+        bea.order(Order::Leave);
+        let now = bea.sees(|call| call.joined == Joined::No).await;
+        assert!(!now.camera && !now.has_window && !now.people[0].camera);
     }
 
     #[tokio::test(start_paused = true)]

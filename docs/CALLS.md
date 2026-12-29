@@ -1,16 +1,20 @@
 # Calls
 
-The people in a room can talk to each other. Why it is made like this is in
+The people in a room can talk to each other, and see each other. Why it is made like this is in
 [Voice and camera run in our own program, without a browser](adr/voice-without-a-browser.md).
 
-**Built:** voice, on Linux. **Not yet:** cameras, and Windows.
+**Built:** voice and cameras, on Linux. **Not yet:** Windows.
 
 ## For the people in the room
 
-- The panel inside Stremio has a part "Voice call", with a button to join and a switch for the microphone. The icon's menu has the same, and so has a
-  terminal: `stremiowt-rs call on|off` and `stremiowt-rs mic on|off`.
-- **The microphone is off** when you join, each time, until you turn it on. Off means closed: your system's own sign for it goes out too.
-- **Only people who can be seen in the room** and who joined the call can hear you.
+- The panel inside Stremio has a part "Voice call", with a button to join and switches for the microphone and the camera. The icon's
+  menu has the same, and so has a terminal: `stremiowt-rs call on|off`, `mic on|off` and `camera on|off|show`.
+- **The microphone and the camera are off** when you join, each time, until you turn them on. Off means closed: your system's own sign for them goes
+  out too.
+- **Only people who can be seen in the room** and who joined the call can hear and see you.
+- **The cameras are in a small window of their own**, which stays above the film. It opens when you turn your camera on. Somebody else's camera
+  never opens it: the panel shows that it is on, and has a button "Show the cameras". Pictures that you don't look at are not even sent to you.
+- **Closing that window turns your camera off**, so that nobody is filmed without seeing it.
 - **The people in the call can see each other's IP address**, except with "Always use the tunnel" in the icon's menu. The panel says so before you
   join. The host's computer sees every address either way: see [direct connections](DIRECT.md#with-real-servers).
 - **Use headphones.** Without them your microphone also hears the film. The echo filter knows the voices, but not the film, which comes from another

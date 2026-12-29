@@ -108,6 +108,11 @@ impl Tray {
                 items.push(self.item("Rejoindre l'appel", Command::Call(true)));
             } else {
                 items.push(self.tick(&self.t("Micro"), call.mic, Command::Mic(!call.mic)));
+                let camera = Command::Camera(!call.camera);
+                items.push(self.tick(&self.t("Caméra"), call.camera, camera));
+                if call.has_hidden_cameras() {
+                    items.push(self.item("Voir les caméras", Command::Cameras));
+                }
                 items.push(self.item("Quitter l'appel", Command::Call(false)));
             }
         }
@@ -358,11 +363,14 @@ mod tests {
             name: "b_a".into(),
             way: view::Way::Direct,
             talks,
+            camera: true,
         };
         let in_call = |joined, mic, talks| {
             let call = Some(view::Call {
                 joined,
                 mic,
+                camera: false,
+                has_window: false,
                 shows_address: true,
                 people: vec![caller(talks)],
             });
@@ -376,6 +384,8 @@ mod tests {
         assert!(!lines.iter().any(|line| line.contains("Microphone")));
         let lines = menu(in_call(Joined::Yes, true, false));
         assert!(lines.contains(&"[x] Microphone".to_owned()), "{lines:?}");
+        assert!(lines.contains(&"[ ] Camera".to_owned()), "{lines:?}");
+        assert!(lines.contains(&"Show the cameras".to_owned()));
         assert!(lines.contains(&"Leave the call".to_owned()));
 
         let (silent, talks) = (

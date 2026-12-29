@@ -907,6 +907,7 @@
     // stremiowt-rs: for the call.
     phone: '<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.8 19.8 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.8 19.8 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/>',
     mic: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2"/><path d="M12 19v3"/>',
+    camera: '<path d="m22 8-6 4 6 4z"/><rect x="2" y="6" width="14" height="12" rx="2"/>',
     shuffle: '<path d="M16 3h5v5"/><path d="M4 20 21 3"/><path d="M21 16v5h-5"/><path d="M15 15l6 6"/><path d="M4 4l5 5"/>'
   };
   const icon = (name, size) => '<svg width="' + (size || 18) + '" height="' + (size || 18) + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + ICONS[name] + '</svg>';
@@ -1391,6 +1392,7 @@
       const row = make('div', 'wt-member wt-caller' + (p.lost ? ' lost' : ''));
       row.classList.toggle('talks', p.talks);
       row.append(avatar(p.name), make('span', null, p.name));
+      if (p.camera) row.append(withIcon(make('small'), 'camera', null, 15));
       sec.append(row);
     });
     if (call.joined === 'no') {
@@ -1401,6 +1403,8 @@
     if (call.joined === 'joining') sec.append(make('div', 'wt-hint', T("Connexion à l'appel…")));
     else if (!call.people.length) sec.append(make('div', 'wt-hint', T("Personne d'autre dans l'appel pour l'instant.")));
     sec.append(toggle('mic', T('Micro'), call.mic, true, on => send('mic', { on })));
+    sec.append(toggle('camera', T('Caméra'), call.camera, true, on => send('camera', { on })));
+    if (call.hiddenCameras) sec.append(button('camera', T('Voir les caméras'), '', () => send('cameras')));
     sec.append(button('leave', T("Quitter l'appel"), 'danger', () => send('call', { on: false })));
     return sec;
   }

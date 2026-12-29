@@ -21,6 +21,10 @@ pub enum Command {
     Call(bool),
     /// Whether the others in the call can hear us.
     Mic(bool),
+    /// Whether they can see us.
+    Camera(bool),
+    /// Show the window with the cameras again.
+    Cameras,
     Status {
         json: bool,
     },
@@ -44,8 +48,9 @@ stremiowt-rs                           start; if it is already running, open Str
 stremiowt-rs host [--name N] [--lan]   open a room (--lan: for the local network, without a tunnel)
 stremiowt-rs join <invite> [--name N]  join a room; the invite may be anywhere in the text
 stremiowt-rs controls on|off           \"Host controls\": only the host can play, pause and seek
-stremiowt-rs call on|off               join or leave the room's voice call; the microphone starts off
+stremiowt-rs call on|off               join or leave the room's call; microphone and camera start off
 stremiowt-rs mic on|off                whether the others in the call hear you
+stremiowt-rs camera on|off|show        whether they see you; show: open the window with the cameras again
 stremiowt-rs status [--json]           the room, who is in it, the invite
 stremiowt-rs leave                     leave the room, or give up opening it
 stremiowt-rs quit                      end the program; Stremio stays open
@@ -102,6 +107,10 @@ impl Command {
             ["mic", "on"] => Command::Mic(true),
             ["mic", "off"] => Command::Mic(false),
             ["mic", ..] => return Err("mic needs on or off".to_owned()),
+            ["camera", "on"] => Command::Camera(true),
+            ["camera", "off"] => Command::Camera(false),
+            ["camera", "show"] => Command::Cameras,
+            ["camera", ..] => return Err("camera needs on, off or show".to_owned()),
             ["status"] => Command::Status {
                 json: std::mem::take(&mut json),
             },
@@ -232,6 +241,9 @@ mod tests {
             ("call off", Command::Call(false)),
             ("mic on", Command::Mic(true)),
             ("mic off", Command::Mic(false)),
+            ("camera on", Command::Camera(true)),
+            ("camera off", Command::Camera(false)),
+            ("camera show", Command::Cameras),
             ("status", Command::Status { json: false }),
             ("status --json", Command::Status { json: true }),
             ("leave", Command::Leave),
@@ -254,6 +266,7 @@ mod tests {
             "call",
             "call Bea",
             "mic",
+            "camera",
             "leave --lan",
             "quit --json",
             "--name Ana",

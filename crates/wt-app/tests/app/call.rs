@@ -104,7 +104,10 @@ async fn two_people_call() {
     // Bea starts. Only then the host's computer runs a relay for calls, although Ana is not in it.
     assert!(anas.is_empty() && beas.is_empty());
     let printed = bea.types("call on").await.unwrap();
-    assert!(printed[0].contains("microphone stays off"), "{printed:?}");
+    assert!(
+        printed[0].contains("microphone and camera stay off"),
+        "{printed:?}"
+    );
     let mut b = next(&mut beas, Part::Call).await;
     let join = b.is_told("join").await;
     // The people in this test do not connect directly.
@@ -163,16 +166,24 @@ async fn two_people_call() {
     assert!(a.is_told("mic").await.flag("on"));
     a.says(r#"{"is":"mic","on":true,"error":null}"#);
     ana.call("the microphone", |call| call.flag("mic")).await;
+    ana.clicks(r#""action":"camera","on":true"#);
+    assert!(a.is_told("camera").await.flag("on"));
+    a.says(r#"{"is":"camera","on":true,"error":null}"#);
+    ana.call("the camera", |call| call.flag("camera")).await;
     b.says(&format!(
-        r#"{{"is":"person","id":"{id_a}","way":"relay","talks":true}}"#
+        r#"{{"is":"person","id":"{id_a}","way":"relay","talks":true,"camera":true}}"#
     ));
+    bea.call("Ana's camera", |call| call.flag("hiddenCameras"))
+        .await;
+    bea.clicks(r#""action":"cameras""#);
+    b.is_told("pictures").await;
     bea.view("Ana talks", |view| {
         let call = view.room().and_then(|room| room.call.as_ref());
         call.is_some_and(|call| call.people.iter().any(|who| who.talks))
     })
     .await;
     let status = bea.types("status --json").await.unwrap();
-    let callers = r#""callers":[{"name":"Ana","way":"relay","talks":true}]"#;
+    let callers = r#""callers":[{"name":"Ana","way":"relay","talks":true,"camera":true}]"#;
     assert!(status[0].contains(callers), "{status:?}");
 
     // Whoever leaves the room leaves the call.
@@ -208,7 +219,7 @@ async fn the_film_does_not_care() {
 #[tokio::test]
 async fn no_room_no_call() {
     let (ana, _anas) = person("Ana", "").await;
-    for line in ["call on", "call off", "mic on"] {
+    for line in ["call on", "call off", "mic on", "camera show"] {
         assert_eq!(ana.types(line).await.unwrap_err(), "No room at the moment.");
     }
 }
