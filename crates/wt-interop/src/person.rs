@@ -141,7 +141,7 @@ pub struct Person {
 enum Hands {
     Cs {
         orders: mpsc::UnboundedSender<String>,
-        child: Child,
+        child: Box<Child>,
         _front: DevTools,
     },
     Rs {
@@ -524,7 +524,7 @@ async fn start_original(
     };
     let hands = Hands::Cs {
         orders,
-        child,
+        child: Box::new(child),
         _front: front,
     };
     Ok((hands, port))
