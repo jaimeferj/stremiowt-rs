@@ -15,6 +15,7 @@ use tokio::sync::watch;
 use tokio::task::JoinHandle;
 use tokio::time::sleep;
 use wt_fast::frames::{Answer, FromGuest, FromRelay, guest_side, relay_side};
+use wt_fast::notes::Answered;
 use wt_fast::websocket::{self, WebSocket};
 use wt_protocol::{Msg, Value, json};
 
@@ -332,6 +333,11 @@ impl Line {
         let status = status.strip_prefix("HTTP/1.1 ").unwrap_or(status);
         if status == "204 No Content" {
             return;
+        }
+        // To one of our apps our relay answers with a line about the messages, and then one line for each.
+        let mut lines = body.split('\n');
+        if status == "200 OK" && lines.next().and_then(Answered::read).is_some() {
+            return lines.for_each(|message| self.note(&self.told, message));
         }
         match json::parse(&body) {
             Ok(Value::Arr(messages)) if status == "200 OK" => {
