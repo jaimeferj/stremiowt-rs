@@ -18,7 +18,7 @@ node "$HERE/web-outside.mjs" & WEB_PID=$!
   mv "$T/shell.tmp" "$T/shell.done"; }; done) & SHOT_PID=$!
 for _ in $(seq 40); do [ -S "$XDG_RUNTIME_DIR/wt-rs" ] && break; sleep 0.5; done
 WAYLAND_DISPLAY=wt-rs DISPLAY= flatpak run --unshare=network --unshare=ipc --nosocket=pulseaudio --nosocket=fallback-x11 \
-  --nodevice=all --device=dri --nofilesystem=xdg-run/pipewire-0 --talk-name=org.freedesktop.ScreenSaver --die-with-parent --filesystem="$T" --filesystem="$HERE:ro" \
+  --nodevice=all --device=dri --nofilesystem=xdg-run/pipewire-0 --talk-name=org.freedesktop.ScreenSaver --die-with-parent --filesystem="$T" --filesystem="$HERE:ro" ${WT_SHARE:+--filesystem="$WT_SHARE"} \
   --env=GIO_USE_PROXY_RESOLVER=dummy --env=REALHOME="$REALHOME" --env=T="$T" --env=HERE="$HERE" --command=bash com.stremio.Stremio \
   -c 'node "$HERE/web-inside.cjs" & exec "$@"' x "$@"
 CODE=$?

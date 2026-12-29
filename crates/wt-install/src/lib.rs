@@ -1,5 +1,5 @@
 //! Puts the program in its place on Linux, and takes it away again: only files with our own name, only in the person's
-//! home, next to the original StremioWT. Why it is like this is in `docs/adr/install-from-one-file.md`.
+//! home, next to the original StremioWT. Why it is like this is in `docs/adr/uninstall-keeps-films-and-settings.md`.
 //!
 //! It contacts nobody and starts no other program. Whoever calls [`uninstall`] makes sure before that neither our program nor
 //! our Stremio is running, and that they cannot start meanwhile.
@@ -9,6 +9,7 @@
 mod install;
 mod uninstall;
 
+use std::collections::BTreeSet;
 use std::env;
 use std::fmt::Display;
 use std::io;
@@ -19,6 +20,11 @@ pub use uninstall::{Consent, uninstall};
 
 /// All our files have it, and nothing of the original does.
 const NAME: &str = "stremiowt-rs";
+const USUAL: &str = ".local/share";
+const STREMIO: &str = ".var/app/com.stremio.Stremio";
+/// The folders of the original and of the person's streaming servers. We only look there for links into ours.
+const THEIRS: [&str; 2] = ["StremioWT", "stremiowt"];
+const THEIR_SERVER: &str = ".stremio-server";
 
 /// Where our things are in a person's home.
 #[derive(Clone, Debug)]
@@ -30,6 +36,10 @@ pub struct Places {
     icon: PathBuf,
     /// What our Stremio's server keeps, inside the Stremio app's own data.
     server: PathBuf,
+    /// The folders of the original and of the person's streaming servers.
+    theirs: BTreeSet<PathBuf>,
+    /// Where those are, and what else a person has.
+    shared: BTreeSet<PathBuf>,
 }
 
 impl Places {
@@ -44,12 +54,19 @@ impl Places {
                 .filter(|p| p.is_absolute())
         };
         let home = dir("HOME").ok_or("HOME is not set")?;
-        let data = dir("XDG_DATA_HOME").unwrap_or_else(|| home.join(".local/share"));
+        let data = dir("XDG_DATA_HOME").unwrap_or_else(|| home.join(USUAL));
         Ok(Places::at(&home, &data))
     }
 
     /// `data` is `$XDG_DATA_HOME`, by default `~/.local/share`.
     pub fn at(home: &Path, data: &Path) -> Places {
+        let stremio = home.join(STREMIO);
+        let mut theirs = BTreeSet::from([home, &stremio].map(|dir| dir.join(THEIR_SERVER)));
+        let mut shared = BTreeSet::from([home.into(), stremio.clone(), stremio.join("data")]);
+        for data in [data, &home.join(USUAL)] {
+            theirs.extend(THEIRS.map(|name| data.join(name)));
+            shared.insert(data.into());
+        }
         Places {
             bin: home.join(".local/bin"),
             data: data.join(NAME),
@@ -57,7 +74,9 @@ impl Places {
             icon: data
                 .join("icons/hicolor/scalable/apps")
                 .join(format!("{NAME}.svg")),
-            server: home.join(".var/app/com.stremio.Stremio/data").join(NAME),
+            server: stremio.join("data").join(NAME),
+            theirs,
+            shared,
         }
     }
 

@@ -10,7 +10,7 @@ use wt_ports::{Page, PageError};
 
 use super::bus::Desktop;
 use super::*;
-use crate::start::{System, is_ours};
+use crate::start::{System, is_one_ours, is_ours};
 use crate::{Presence, Stremio, StremioError, ours_is_open};
 
 /// Files in the folder say what state it is in.
@@ -127,16 +127,33 @@ async fn is_one_of_ours_open() {
         while fs::read(place.join("cmdline")).unwrap().is_empty() {
             tokio::task::yield_now().await;
         }
-        assert_eq!(is_ours(&place, us), ours, "{address}");
+        assert_eq!(is_ours(&place, us).unwrap(), ours, "{address}");
         // The other tests, and whoever runs them, may have one open too, so only this answer is certain.
         if ours {
             assert!(ours_is_open().unwrap());
         }
-        assert!(!is_ours(&place, us + 1), "of another user");
+        assert!(!is_ours(&place, us + 1).unwrap(), "of another user");
         drop(process.stdin.take());
         process.wait().await.unwrap();
-        assert!(!is_ours(&place, us), "it has ended");
+        assert!(!is_ours(&place, us).unwrap(), "it has ended");
     }
+}
+
+#[test]
+fn a_process_that_cannot_be_read() {
+    let us = std::os::unix::fs::MetadataExt::uid(&fs::metadata("/proc/self").unwrap());
+    let processes = tempfile::tempdir().unwrap();
+    for strange in ["1", "3"] {
+        fs::create_dir_all(processes.path().join(strange).join("cmdline")).unwrap();
+    }
+    // Whoever asks before they delete its films must not take this for a no.
+    assert!(is_one_ours(processes.path(), us).is_err());
+
+    fs::create_dir(processes.path().join("2")).unwrap();
+    let line =
+        "stremio\0--url\0http://127.0.0.1:11470/proxy/d=https%3A%2F%2Fweb.stremio.com/?wt=0\0";
+    fs::write(processes.path().join("2/cmdline"), line).unwrap();
+    assert!(is_one_ours(processes.path(), us).unwrap());
 }
 
 #[tokio::test]

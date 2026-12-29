@@ -19,7 +19,7 @@ use zbus::fdo::DBusProxy;
 
 use crate::Link;
 use crate::desktop::Bus;
-use crate::script;
+use crate::hook;
 
 /// Its name for Flatpak and on the session bus.
 const APP: &str = "com.stremio.Stremio";
@@ -105,20 +105,39 @@ impl StremioError {
 /// `start` it also says yes for the one of this program.
 pub fn ours_is_open() -> io::Result<bool> {
     let us = fs::metadata("/proc/self")?.uid();
-    // Most of what cannot be read here has just ended.
-    Ok(fs::read_dir("/proc")?
-        .flatten()
-        .any(|process| is_ours(&process.path(), us)))
+    is_one_ours(Path::new("/proc"), us)
+}
+
+pub(crate) fn is_one_ours(processes: &Path, user: u32) -> io::Result<bool> {
+    // One that cannot be read does not hide ours, which may come later.
+    let mut answer = Ok(false);
+    for file in fs::read_dir(processes)? {
+        let file = file?;
+        if file.file_name().as_encoded_bytes()[0].is_ascii_digit() {
+            match is_ours(&file.path(), user) {
+                Ok(true) => return Ok(true),
+                Ok(false) => {}
+                error => answer = error,
+            }
+        }
+    }
+    answer
 }
 
 /// By the address of the page, with our mark: that is on its command line, and nobody else has it.
-pub(crate) fn is_ours(process: &Path, user: u32) -> bool {
+pub(crate) fn is_ours(process: &Path, user: u32) -> io::Result<bool> {
     let marked = format!("{PAGE}{MARK}");
-    fs::metadata(process).is_ok_and(|process| process.uid() == user)
-        && fs::read(process.join("cmdline")).is_ok_and(|line| {
-            line.split(|byte| *byte == 0)
-                .any(|arg| arg.starts_with(marked.as_bytes()))
-        })
+    let look = || {
+        Ok(fs::metadata(process)?.uid() == user
+            && fs::read(process.join("cmdline"))?
+                .split(|byte| *byte == 0)
+                .any(|arg| arg.starts_with(marked.as_bytes())))
+    };
+    // Most of what cannot be read here has just ended.
+    look().or_else(|e: io::Error| match process.try_exists() {
+        Ok(false) => Ok(false),
+        _ => Err(e),
+    })
 }
 
 impl Stremio {
@@ -176,9 +195,9 @@ impl Stremio {
             return Ok(());
         }
         let (mut app, proxy) = self
-            .run(&shared.script_address)
+            .run(&shared.extras.script_address)
             .inspect_err(|_| shared.did_not_open())?;
-        shared.opened(proxy);
+        shared.extras.opened(proxy);
         tokio::spawn(async move {
             // `flatpak run` ends with the app.
             match app.wait().await {
@@ -198,7 +217,7 @@ impl Stremio {
             .port();
         let proxy = format!("http://127.0.0.1:{port}");
         let mut theirs = Msg::new();
-        for name in script::PROXY_SETTINGS {
+        for name in hook::PROXY_SETTINGS {
             if let Some(value) = self.system.var(name) {
                 theirs.set(name, value);
             }
@@ -208,7 +227,7 @@ impl Stremio {
         } else {
             &proxy
         };
-        let hook = script::hook(script_address, port, &theirs);
+        let hook = hook::hook(script_address, port, &theirs);
         // In the environment and not on the command line, which other users of the computer can read.
         let mut node_options = self.system.var("NODE_OPTIONS").unwrap_or_default();
         node_options.push(' ');
@@ -219,7 +238,7 @@ impl Stremio {
         app.args(["run", "--no-session-bus"])
             .args(["--env=DBUS_SESSION_BUS_ADDRESS=disabled:", APP])
             .args(["--url", &format!("{PAGE}{MARK}{}", hook.mark)]);
-        for name in script::PROXY_SETTINGS {
+        for name in hook::PROXY_SETTINGS {
             app.env_remove(name);
         }
         let app = app
