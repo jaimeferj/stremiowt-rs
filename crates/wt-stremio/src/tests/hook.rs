@@ -531,7 +531,7 @@ impl Log {
         String::from_utf8(self.0.lock().unwrap().clone()).unwrap()
     }
 
-    async fn wait_for(&self, line: &str) {
+    pub async fn wait_for(&self, line: &str) {
         let there = async {
             while !self.text().contains(line) {
                 tokio::time::sleep(Duration::from_millis(20)).await;
