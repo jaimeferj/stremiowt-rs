@@ -88,6 +88,20 @@ fn in_room(room: &Room, texts: &Texts) -> Vec<Item> {
                 call.mic,
                 Command::Mic(!call.mic),
             ));
+            if let Some(mics) = &call.microphones {
+                let names = mics.names(texts);
+                let options = names.into_iter().enumerate().map(|(i, name)| {
+                    Item::Tick(
+                        name.clone(),
+                        mics.selected() == Some(i),
+                        Command::UseMic((i != 0).then_some(name)),
+                    )
+                });
+                items.push(Item::Submenu(
+                    texts.t("Choisir le micro"),
+                    options.collect(),
+                ));
+            }
             items.push(Item::Tick(
                 texts.t("Caméra"),
                 call.camera,
@@ -256,6 +270,7 @@ mod tests {
                 id: None,
                 joined,
                 mic,
+                microphones: None,
                 camera: false,
                 has_window: false,
                 shows_address: true,

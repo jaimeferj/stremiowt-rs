@@ -12,6 +12,7 @@ not there, log out and in again.
 
 - In the panel inside Stremio, open a room and send its invite to your friends, or paste the invite you got.
 - To talk, choose "Voice call" in the panel. Your microphone stays off until you turn it on. Use headphones.
+  Choosing which microphone to use needs PipeWire, with pipewire-pulse and pipewire-alsa.
 - Cameras are not in this download: you cannot show yours or see the others'. They are if you build it from the source:
   https://github.com/jaimeferj/stremiowt-rs#from-the-source
 - Keep the two programs next to each other: stremiowt-rs-call is the one for calls.

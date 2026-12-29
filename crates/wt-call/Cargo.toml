@@ -38,6 +38,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 [target.'cfg(target_os = "linux")'.dependencies]
 # Here only for its feature: it turns OpenH264 on for sending and for receiving. Windows uses Media Foundation instead.
 moq-ext-publisher = { git = "https://github.com/n0-computer/iroh-live", rev = "f17a5d50", default-features = false, features = ["openh264"], optional = true }
+pulseaudio = "0.3.2"
 winit = { version = "0.30", default-features = false, features = ["x11"] }
 
 [features]

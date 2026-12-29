@@ -5,6 +5,7 @@
 
 mod call;
 mod camera;
+mod microphones;
 mod own;
 mod person;
 mod pictures;
@@ -37,6 +38,10 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    #[cfg(target_os = "linux")]
+    if !relay {
+        microphones::linux::prepare();
+    }
     // Below a warning, iroh writes people's addresses.
     let filter = EnvFilter::try_from_env("STREMIOWT_CALL_LOG").unwrap_or_else(|_| "error".into());
     tracing_subscriber::fmt()
@@ -82,6 +87,8 @@ fn ends(result: &Result<(), Box<dyn Error + Send + Sync>>) {
             what: error.to_string(),
         });
     }
+    #[cfg(target_os = "linux")]
+    microphones::linux::finish();
     std::thread::spawn(|| {
         std::thread::sleep(GOODBYE);
         std::process::exit(1);

@@ -8093,6 +8093,7 @@ dependencies = [
  "n0-future",
  "n0-watcher",
  "noq-proto",
+ "pulseaudio",
  "serde",
  "serde_json",
  "tokio",

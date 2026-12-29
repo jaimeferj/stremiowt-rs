@@ -6,6 +6,12 @@ use std::net::IpAddr;
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
 
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Kind {
+    Mic,
+}
+
 /// What we are told to do.
 #[derive(Debug, Deserialize)]
 #[serde(tag = "do", rename_all = "kebab-case")]
@@ -22,6 +28,11 @@ pub enum Do {
     },
     Mic {
         on: bool,
+    },
+    /// Turn on this device only. An older program must not mistake it for a request for the default.
+    Use {
+        what: Kind,
+        id: String,
     },
     Camera {
         on: bool,
@@ -85,8 +96,14 @@ pub enum Is {
         talks: bool,
         camera: bool,
     },
+    Devices {
+        what: Kind,
+        list: Vec<crate::microphones::Device>,
+    },
     Mic {
         on: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        id: Option<String>,
         error: Option<String>,
     },
     Camera {
@@ -166,6 +183,9 @@ mod tests {
         assert_eq!(join.finders[0].udp_port, 7842);
         let relay = r#"{"do":"relay","url":"http://127.0.0.1:8787/call/","token":"t"}"#;
         assert!(matches!(serde_json::from_str(relay), Ok(Do::Relay(relay)) if relay.token == "t"));
+        assert!(
+            matches!(serde_json::from_str(r#"{"do":"use","what":"mic","id":"usb"}"#), Ok(Do::Use { what: Kind::Mic, id }) if id == "usb")
+        );
         let people = r#"{"do":"people","list":["ab"],"names":["Ana"]}"#;
         assert!(
             matches!(serde_json::from_str(people), Ok(Do::People { list, names }) if list == ["ab"] && names == ["Ana"])
@@ -201,6 +221,7 @@ mod tests {
             r#"{"is":"person","id":"ab","way":"direct","talks":false,"camera":true}"#
         );
         let mic = Is::Mic {
+            id: None,
             on: false,
             error: Some("no microphone".into()),
         };
