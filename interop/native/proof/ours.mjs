@@ -1,7 +1,7 @@
 // A computer of ../proof.sh with our program and the real Stremio, in the sandbox of ../run.sh. Takes orders on stdin and answers on
 // stdout, one JSON object per line. Whatever a person does, it does with a real mouse and real keys.
 import { spawn } from 'node:child_process';
-import { existsSync, readFileSync, readdirSync, readlinkSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, readFileSync, readdirSync, readlinkSync, rmSync, writeFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import readline from 'node:readline';
 import { FOLDER, TUNNEL, attached, command, env, findPage, memory, panel, prepare, press, run, status } from '../program.mjs';
@@ -35,6 +35,9 @@ prepare('#!/bin/sh\necho "$@" >"${0%/*}/tunnel"\necho "|  https://quiet-fake-nam
 // The name for the room: the one of the account, and on Windows, where that is always the same, the one in the settings.
 if (WINDOWS) writeFileSync(FOLDER + '/settings.json', JSON.stringify({ name }));
 else Object.assign(env, { USER: name, LOGNAME: name });
+
+// The container takes the program's log with it.
+if (WINDOWS) process.on('exit', () => { try { copyFileSync(FOLDER + '/stremiowt-rs.log', '/out/stremiowt-rs.log'); } catch {} });
 
 let ours = null, alone = null;
 // An order for mpv, as the page gives them.
