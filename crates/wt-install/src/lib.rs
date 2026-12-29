@@ -20,6 +20,7 @@ pub use uninstall::{Consent, uninstall};
 /// All our files have it, and nothing of the original does.
 const NAME: &str = "stremiowt-rs";
 const USUAL: &str = ".local/share";
+const STREMIO: &str = ".var/app/com.stremio.Stremio";
 
 /// Where our things are in a person's home.
 #[derive(Clone, Debug)]
@@ -31,8 +32,8 @@ pub struct Places {
     icon: PathBuf,
     /// What our Stremio's server keeps, inside the Stremio app's own data.
     server: PathBuf,
-    /// Where programs keep their data without `XDG_DATA_HOME`.
-    usual: PathBuf,
+    /// Where the original, Stremio and its server have their folders.
+    others: [PathBuf; 5],
 }
 
 impl Places {
@@ -53,6 +54,7 @@ impl Places {
 
     /// `data` is `$XDG_DATA_HOME`, by default `~/.local/share`.
     pub fn at(home: &Path, data: &Path) -> Places {
+        let stremio = home.join(STREMIO);
         Places {
             bin: home.join(".local/bin"),
             data: data.join(NAME),
@@ -60,8 +62,14 @@ impl Places {
             icon: data
                 .join("icons/hicolor/scalable/apps")
                 .join(format!("{NAME}.svg")),
-            server: home.join(".var/app/com.stremio.Stremio/data").join(NAME),
-            usual: home.join(USUAL),
+            server: stremio.join("data").join(NAME),
+            others: [
+                data.into(),
+                home.join(USUAL),
+                home.into(),
+                stremio.join("data"),
+                stremio,
+            ],
         }
     }
 

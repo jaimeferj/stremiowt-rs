@@ -420,6 +420,25 @@ fn a_link_of_the_original_to_our_data_stops_it() {
     }
 }
 
+#[test]
+fn a_link_of_stremio_to_our_films_stops_it() {
+    for link in [
+        ".stremio-server",
+        ".var/app/com.stremio.Stremio/.stremio-server",
+    ] {
+        let home = Home::new();
+        home.install("the program").unwrap();
+        home.use_it();
+        symlink(home.path(SERVER), home.path(link)).unwrap();
+        let before = home.files();
+        for everything in [false, true] {
+            let why = home.uninstall(everything, Consent::Given).0.unwrap_err();
+            assert!(why.contains(".stremio-server is a link"), "{why}");
+            assert_eq!(home.files(), before);
+        }
+    }
+}
+
 /// Somebody who does something else before they answer yes.
 struct Meanwhile<F>(F);
 
@@ -454,6 +473,13 @@ fn what_changes_while_it_asks_stays() {
     let (result, _) = home.uninstall(true, Consent::Ask(&mut answer));
     assert!(result.unwrap_err().contains("changed meanwhile"));
     assert!(home.has(&format!("{DATA}/settings.json")));
+
+    // One more, deep in a folder that goes.
+    let film = format!("{SERVER}/stremio-cache/abc/1");
+    let mut answer = BufReader::new(Meanwhile(|| home.write(&film, "another film")));
+    let (result, _) = home.uninstall(false, Consent::Ask(&mut answer));
+    assert!(result.unwrap_err().contains("changed meanwhile"));
+    assert!(home.has(&film));
 }
 
 #[test]
