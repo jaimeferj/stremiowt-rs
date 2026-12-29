@@ -72,8 +72,8 @@ scenarios! {
     async fn a_shared_subtitle(room) {
         let [ana, bea, cleo] = room.gather(["Ana", "Bea", "Cleo"]).await?;
         let everyone = [&ana, &bea, &cleo];
-        let with = |side| everyone.into_iter().filter(move |p| p.side == side).collect::<Vec<&Arc<Person>>>();
-        let (ours, originals) = (with(Side::Rs), with(Side::Cs));
+        let with = |original| everyone.into_iter().filter(move |p| (p.side == Side::Cs) == original).collect::<Vec<&Arc<Person>>>();
+        let (ours, originals) = (with(false), with(true));
         let Some((sharer, others)) = ours.split_first() else {
             // A page of ours next to the original's program: not even that does anything.
             ana.page.send(share("texte"));
@@ -142,7 +142,7 @@ scenarios! {
 
         room.step("Dan comes later");
         let dan = room.enter("Dan").await?;
-        if dan.side == Side::Rs {
+        if dan.side != Side::Cs {
             let msg = dan.page.heard().ever(r#"{"type":"subtitle",…"#);
             if msg.len() != 1 || !msg[0].contains(&id) {
                 return Err(format!("Dan heard {msg:?}"));
