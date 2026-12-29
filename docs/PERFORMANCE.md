@@ -50,20 +50,35 @@ Each person's program is a file of its own. The same file five times would be in
 
 ## How the released program is built
 
-`[profile.release]` in `Cargo.toml`; [the decision](adr/optimized-as-a-whole.md) says why. Measured on 2026-12-29 at c91700e, with rustc
-1.98.1, while the computer was busy (load 7 to 35), so the times only say that the settings are close to each other.
+`[profile.release]` in `Cargo.toml`; [the decision](adr/optimized-as-a-whole.md) says why. Measured on 2026-12-29 at 73427b7, with rustc
+1.98.1 on 8 threads. "Again" is after a change in `wt-app`. The computer was busy (load 18 to 57), so the times say which one is much
+longer, and not more.
 
-| | Size | Building it all |
-|---|---|---|
-| Cargo's own settings, without the names of functions | 16.6 MB | 105 s |
-| + `lto = "thin"`, `codegen-units = 1` | 13.8 MB | 112 s |
-| **+ `lto = "fat"`, `codegen-units = 1`** | **13.0 MB** | 122 s |
-| the same and `opt-level = "s"` | 10.2 MB | 73 s, at the lowest load |
-| the same and only the libraries at `"s"` | 11.5 MB | 143 s |
-| `lto = "fat"` and `panic = "abort"` | 11.6 MB | 116 s |
+| | Size | Building it all | Again |
+|---|---|---|---|
+| Before: Cargo's own settings, without the names of functions | 17.0 MB | 127 s | 20 s |
+| `lto = "thin"`, `codegen-units = 1` | 14.2 MB | 108 s | 65 s |
+| **Now: `lto = "fat"`, `codegen-units = 1`** | **13.3 MB** | 165 s | 75 s |
+| the same and `opt-level = "s"` | 10.4 MB | 118 s | 63 s |
+
+Two more were tried on an older version, c91700e, where "now" was 13.0 MB: with `panic = "abort"` it was 11.6 MB, and with only the
+libraries at `opt-level = "s"` 11.5 MB.
 
 The library for direct connections (`iroh`, on its own branch) adds 13.1 MB with Cargo's settings, 9.9 MB optimized as a whole, and 6.3 MB
 for size.
+
+### To build faster while you try things
+
+`interop/native/app.sh`, `proof.sh` and the others there build the released program first. With cargo's own variables they build it as before,
+without a change in the scripts:
+
+```sh
+export CARGO_PROFILE_RELEASE_LTO=false CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
+```
+
+After a small change that took 12 seconds, and the real one 75, on the same busy computer. The first time it builds everything, and from
+then on both stay next to each other in `target`. Run the scripts once more without the variables at the end, so that the last thing tested
+is what people get.
 
 ## What it does not measure
 
