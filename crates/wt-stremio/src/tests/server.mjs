@@ -1,5 +1,6 @@
 // A server like the one in the Stremio app, as far as the hook can tell: it is started with the hook in NODE_OPTIONS.
 //   node server.mjs <how the page is given: see below>     prints its port and what is left of NODE_OPTIONS
+import { execFile } from 'node:child_process';
 import http from 'node:http';
 
 const [, , form] = process.argv;
@@ -17,10 +18,21 @@ const forms = {
   'error': res => res.writeHead(502, html).end('<head>'),
   'list': res => res.writeHead(200, ['content-type', 'text/html']).end('<head>'),
   'empty': res => res.writeHead(304).end(),
+  // What it asks at Stremio's address, itself and through a program, and the proxy settings that it sees.
+  'asks': (res, req) => req.url === '/film' ? res.end('mine') : execFile(process.execPath, ['-p', 'process.argv[1]', 'http://127.0.0.1:11470/film?a=localhost:11470'], async (_, out) => {
+    const answers = [fetch('http://127.0.0.1:11470/film').then(r => r.text())];
+    answers.push(new Promise(done => http.get({ port: 11470, path: '/film' }, async r => done((await r.toArray()).join('')))));
+    const { http_proxy, https_proxy, HTTP_PROXY, no_proxy, NO_HTTPS_SERVER } = process.env;
+    res.end(JSON.stringify([...await Promise.all(answers), out.trim(), { http_proxy, https_proxy, HTTP_PROXY, no_proxy, NO_HTTPS_SERVER }]));
+  }),
 };
+let others = 0; // how often the other Stremio was asked
+globalThis.otherStremio = http.createServer((req, res) => { others++; res.end('the other Stremio'); }).listen(0, '127.0.0.1');
 const server = http.createServer((req, res) => {
   res.setHeader('x-seen', req.url + ' ' + (req.headers['accept-encoding'] || '-'));
-  forms[form](res);
+  res.setHeader('x-others', others);
+  res.setHeader('x-from', [req.headers.host, req.headers['proxy-connection']].join());
+  forms[form](res, req);
 });
-server.listen(0, '127.0.0.1', () => console.log(server.address().port + ' ' + process.env.NODE_OPTIONS));
+server.listen(11470, '127.0.0.1', () => console.log(server.address().port + ' ' + process.env.NODE_OPTIONS));
 process.stdin.on('end', () => process.exit(0)).resume();

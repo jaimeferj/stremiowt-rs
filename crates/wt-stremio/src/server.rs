@@ -3,6 +3,9 @@
 //! Every program on this computer can reach it, and so can every website open in a browser. It answers only a request
 //! that knows the secret, comes from Stremio's page and was made by a program of the same user. All others get nothing,
 //! not even an error: the connection closes.
+//!
+//! With another secret, this program itself can ask Stremio's streaming server about a torrent here: our Stremio is not
+//! at the usual port, where somebody else's may be.
 
 use std::fs;
 use std::io;
@@ -31,11 +34,15 @@ const HEAD_WITHIN: Duration = Duration::from_secs(5);
 /// Requests that have not shown yet that they come from the page.
 const MAX_STRANGERS: usize = 32;
 const MAX_MESSAGE: usize = 64 << 20;
+/// More than anybody waits for the streaming server.
+const STREAMING_WITHIN: Duration = Duration::from_secs(10);
 
 pub struct Server {
     listener: TcpListener,
     port: u16,
     secret: String,
+    /// Every script in Stremio's page can read the one above, so this is another.
+    streaming_secret: String,
 }
 
 impl Server {
@@ -45,11 +52,16 @@ impl Server {
             port: listener.local_addr()?.port(),
             listener,
             secret: random_name(),
+            streaming_secret: random_name(),
         })
     }
 
     pub fn script_address(&self) -> String {
         format!("http://127.0.0.1:{}/{}/page.js", self.port, self.secret)
+    }
+
+    pub fn streaming_address(&self) -> String {
+        format!("http://127.0.0.1:{}/{}", self.port, self.streaming_secret)
     }
 
     /// Never ends by itself. When it is stopped, its connections close.
@@ -58,6 +70,7 @@ impl Server {
             host: format!("127.0.0.1:{}", self.port),
             script_path: format!("/{}/page.js", self.secret),
             link_path: format!("/{}/link", self.secret),
+            streaming_path: format!("/{}", self.streaming_secret),
             script,
             strangers: Semaphore::new(MAX_STRANGERS),
         });
@@ -88,6 +101,7 @@ struct Expected {
     host: String,
     script_path: String,
     link_path: String,
+    streaming_path: String,
     script: String,
     strangers: Semaphore,
 }
@@ -108,7 +122,18 @@ impl Expected {
             timeout(HEAD_WITHIN, read_head(&mut stream)).await??
         };
         let request = Request::parse(&head).ok_or("not a request we know")?;
-        if request.only("host") != Some(&self.host) || request.only("origin") != Some(ORIGIN) {
+        if request.only("host") != Some(&self.host) {
+            return Err("it is for somebody else".into());
+        }
+        if let Some(path) = self.streaming(request.path) {
+            // Our own process sends neither, and a browser one of them at least.
+            if request.has("origin") || request.has("sec-fetch-site") {
+                return Err("it is from a browser".into());
+            }
+            let port = shared.streaming_port().ok_or("Stremio is not there")?;
+            return Ok(timeout(STREAMING_WITHIN, pass_on(path, port, &mut stream)).await??);
+        }
+        if request.only("origin") != Some(ORIGIN) {
             return Err("it is not from Stremio's page".into());
         }
         if shared.is_released() {
@@ -144,6 +169,37 @@ impl Expected {
         }
         Ok(())
     }
+
+    /// What is asked of the streaming server, if it is one of the two things that `wt-session` asks.
+    fn streaming<'a>(&self, path: &'a str) -> Option<&'a str> {
+        let (secret, path) = path.split_at_checked(self.streaming_path.len())?;
+        (is_same(secret, &self.streaming_path) && is_about_a_torrent(path)).then_some(path)
+    }
+}
+
+/// `/{hash}/remove` or `/{hash}/{file}/stats.json`.
+fn is_about_a_torrent(path: &str) -> bool {
+    let mut parts = path.split('/');
+    let hash = parts.next().and(parts.next()).unwrap_or_default();
+    let is_hash = hash.len() == 40 && hash.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+    let is_file = |file: &str| file.parse::<i32>().is_ok_and(|n| n.to_string() == file);
+    is_hash
+        && match (parts.next(), parts.next(), parts.next()) {
+            (Some("remove"), None, _) => true,
+            (Some(file), Some("stats.json"), None) => is_file(file),
+            _ => false,
+        }
+}
+
+/// Through the proxy that the hook has in Stremio's server: at that address it can only be our Stremio that answers.
+async fn pass_on(path: &str, port: u16, to: &mut TcpStream) -> io::Result<()> {
+    let mut stremio = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).await?;
+    let host = ORIGIN.trim_start_matches("http://");
+    let request =
+        format!("GET {ORIGIN}{path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n");
+    stremio.write_all(request.as_bytes()).await?;
+    tokio::io::copy(&mut stremio, to).await?;
+    to.shutdown().await
 }
 
 /// The headers, without a body: nothing that has one is for us.
@@ -176,6 +232,12 @@ impl<'a> Request<'a> {
             })
             .collect::<Option<_>>()?;
         Some(Request { path, headers })
+    }
+
+    fn has(&self, name: &str) -> bool {
+        self.headers
+            .iter()
+            .any(|(n, _)| n.eq_ignore_ascii_case(name))
     }
 
     /// `None` as well if it is there twice: a browser never does that.

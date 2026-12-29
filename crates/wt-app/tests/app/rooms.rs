@@ -401,7 +401,10 @@ async fn a_full_room() {
 
 #[tokio::test]
 async fn nobody_answers() {
-    let bea = Person::start("Bea", "").await;
+    let bea = Person::start_with("Bea", "", |setup| {
+        setup.options.patience = Duration::from_millis(300);
+    })
+    .await;
     let printed = bea.types(&format!("join {}", invite_to(1))).await.unwrap();
     assert_eq!(
         printed.last().unwrap(),

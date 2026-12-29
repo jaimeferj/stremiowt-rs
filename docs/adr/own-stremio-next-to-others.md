@@ -22,7 +22,7 @@ Stremio's page always comes from port 11470 of the computer. The first Stremio, 
 - **The same way in every case**, also when no other Stremio is open.
 - **Our Stremio's server keeps its films and its settings in a folder of its own.** Why is below.
 - **Our program asks its own Stremio's server about the film, never port 11470.** To know how well a film is coming in, or to make the server forget one that got stuck, it used to ask whoever had that port. Next to another Stremio that is the other one's server, so ours could have made it drop the film that the other one was playing. Now it goes through the same proxy, with a secret.
-- **Never two of ours.** Our Stremio stays open when our program ends. If it is still open when our program starts again, a second one would share its folder below, with the same losses. So our program says that the Stremio from last time is still open, and goes on by itself as soon as it is closed. This was found by reading the code, not in a test.
+- **Never two of ours.** Our Stremio stays open when our program ends. If it is still open when our program starts again, a second one would share its folder below, with the same losses. So our program says that the Stremio from last time is still open, and goes on by itself as soon as it is closed. It does not close it: somebody may be watching a film in it. This was found by reading the code, not in a test.
 
 ## Two Stremio open at once share one profile
 

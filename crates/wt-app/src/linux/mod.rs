@@ -1,6 +1,7 @@
 //! What is particular to Linux: where things are, one copy at a time, the terminal, the tray and the desktop.
 
 mod desktop;
+mod flathub;
 mod log;
 mod paths;
 mod socket;
@@ -26,6 +27,7 @@ use crate::desktop::Desktop;
 use crate::settings::Settings;
 use crate::stremio::Stremio;
 use desktop::LinuxDesktop;
+pub use flathub::connect;
 use paths::Places;
 use socket::{Door, Role};
 use terminal::{Reader, complain, say};
@@ -33,8 +35,16 @@ use terminal::{Reader, complain, say};
 /// StremioWT uses the same one, and people may have opened it in their router or firewall.
 const PORT: u16 = 8787;
 
-/// Stremio and what its page says, or why it cannot be had.
-pub type Connection = Result<(Arc<dyn Stremio>, UnboundedReceiver<PageEvent>), String>;
+/// Stremio and what its page says.
+pub struct Connected {
+    pub stremio: Arc<dyn Stremio>,
+    pub page_events: UnboundedReceiver<PageEvent>,
+    /// For [`Options::streaming_server`]: the one of this Stremio and of no other.
+    pub streaming_server: String,
+}
+
+/// It, or why it cannot be had.
+pub type Connection = Result<Connected, String>;
 
 /// The whole program, from its arguments to its exit code: 0 if it worked, 1 if not, 2 if it was not understood.
 /// `connect` gives the Stremio, and `adjust` changes the options, for tests.
@@ -174,13 +184,18 @@ impl Start {
         tracing::info!("stremiowt-rs {}", env!("CARGO_PKG_VERSION"));
         let settings = Settings::load(&places.data.join("settings.json"));
         let texts = Texts::for_user(settings.language());
+        let Connected {
+            stremio,
+            page_events,
+            streaming_server,
+        } = connect(texts.clone()).await?;
         let mut options = Options {
             settings,
             texts: texts.clone(),
             user_name: paths::user_name(),
             data_dir: places.data,
             port: PORT,
-            streaming_server: wt_session::STREAMING_SERVER.to_owned(),
+            streaming_server,
             catalog: wt_roulette::CATALOG.to_owned(),
             open_url: Arc::new(desktop::open_url),
             open_room: Arc::new(|options, on_step| {
@@ -191,7 +206,6 @@ impl Start {
         };
         adjust(&mut options);
 
-        let (stremio, page_events) = connect(texts.clone()).await?;
         let (home, lines) = Talk::home();
         let print = tokio::spawn(terminal::print(lines, self.reader));
         let (app, remote) = App::new(options, stremio, page_events, self.desktop.clone(), home);

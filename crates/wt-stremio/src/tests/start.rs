@@ -1,34 +1,31 @@
-//! The launcher, with `fake.sh` in the place of the computer's programs.
+//! The launcher, with `fake.sh` in the place of `flatpak`.
 
+use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
 
 use tempfile::TempDir;
-use tokio::net::{TcpListener, TcpSocket};
 use wt_i18n::{LANGUAGES, Texts};
 use wt_ports::{Page, PageError};
 
+use super::bus::Desktop;
 use super::*;
 use crate::start::System;
 use crate::{Presence, Stremio, StremioError};
 
-/// A computer with the three programs and a port of its own. Files in the folder say what state it is in.
-struct Computer {
+/// Files in the folder say what state it is in.
+pub struct Computer {
     dir: TempDir,
-    port: TcpSocket,
+    desktop: Desktop,
 }
 
 impl Computer {
-    fn new(state: &[&str]) -> Computer {
+    pub fn new(state: &[&str]) -> Computer {
         let dir = TempDir::new().unwrap();
         let fake = concat!(env!("CARGO_MANIFEST_DIR"), "/src/tests/fake.sh");
-        for program in ["flatpak", "gdbus", "busctl"] {
-            std::os::unix::fs::symlink(fake, dir.path().join(program)).unwrap();
-        }
-        // It refuses connections until somebody listens on it, and nobody else can take it.
-        let port = TcpSocket::new_v4().unwrap();
-        port.bind("127.0.0.1:0".parse().unwrap()).unwrap();
-        let computer = Computer { dir, port };
+        std::os::unix::fs::symlink(fake, dir.path().join("flatpak")).unwrap();
+        let desktop = Desktop::new();
+        let computer = Computer { dir, desktop };
         for name in state {
             fs::write(computer.path(name), "").unwrap();
         }
@@ -46,25 +43,35 @@ impl Computer {
     fn system(&self) -> System {
         System {
             flatpak: self.path("flatpak").into(),
-            gdbus: self.path("gdbus").into(),
-            busctl: self.path("busctl").into(),
-            port: self.port.local_addr().unwrap().port(),
-            quits_within: Duration::from_millis(500),
+            bus: self.desktop.bus(),
+            ends_within: Duration::from_millis(500),
+            vars: Some(HashMap::new()),
         }
     }
 
-    async fn stremio(&self) -> Stremio {
+    pub async fn stremio(&self) -> Stremio {
         Stremio::find_in(self.system()).await.unwrap()
     }
 
     /// The app starts a moment after `start` has returned.
-    async fn until_open(&self) {
+    pub async fn until_open(&self) {
         let open = async {
             while !self.path("open").exists() {
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
         };
         timeout(SOON, open).await.unwrap();
+    }
+
+    /// What the app was started with, by the name of the variable.
+    pub fn variable(&self, name: &str) -> Option<String> {
+        let environment = self.read("environment");
+        let mut lines = environment.lines();
+        lines.find_map(|line| Some(line.strip_prefix(name)?.strip_prefix('=')?.to_owned()))
+    }
+
+    pub fn close(&self) {
+        fs::remove_file(self.path("open")).unwrap();
     }
 }
 
@@ -80,101 +87,107 @@ async fn finding_it() {
     assert!(matches!(found, Err(StremioError::NotInstalled)));
 
     let with = Computer::new(&["installed"]);
-    assert_eq!(with.stremio().await.presence().await, Presence::Closed);
+    with.stremio().await;
 }
 
 #[tokio::test]
-async fn busctl_does_if_there_is_no_gdbus() {
-    let computer = Computer::new(&["installed", "open"]);
-    fs::remove_file(computer.path("gdbus")).unwrap();
-    let stremio = computer.stremio().await;
-    assert_eq!(stremio.presence().await, Presence::Open);
-    stremio.ask_to_quit().await.unwrap();
-    assert_eq!(stremio.presence().await, Presence::Closed);
-}
-
-#[tokio::test]
-async fn somebody_else_has_the_port() {
+async fn is_another_one_open() {
     let computer = Computer::new(&["installed"]);
+    let mut system = computer.system();
     let stremio = computer.stremio().await;
-    let (link, mut events) = Link::open(&Texts::new("en")).await.unwrap();
-    let _other: TcpListener = computer.port.listen(64).unwrap();
-    assert_eq!(stremio.presence().await, Presence::PortTaken);
-    let quit = stremio.ask_to_quit().await;
-    assert!(matches!(quit, Err(StremioError::PortTaken)));
-    let start = stremio.start(&link).await;
-    assert!(matches!(start, Err(StremioError::PortTaken)));
-    assert!(events.try_recv().is_err());
-    let calls = fs::read_to_string(computer.dir.path().join("calls")).unwrap();
-    assert!(!calls.contains("Activate") && !calls.contains("run"));
-}
-
-#[tokio::test]
-async fn it_does_not_want_to_close() {
-    let computer = Computer::new(&["installed", "open", "stuck"]);
-    let stremio = computer.stremio().await;
-    let quit = stremio.ask_to_quit().await;
-    assert!(matches!(quit, Err(StremioError::StillOpen)));
-    let calls = computer.read("calls");
-    assert_eq!(calls.matches("Activate").count(), 1);
-    assert!(calls.contains("org.gtk.Actions.Activate quit [] {}\n"));
+    assert_eq!(stremio.presence().await, Presence::Closed);
+    let name = "com.stremio.Stremio".to_owned();
+    computer.desktop.names.lock().unwrap().insert(name);
+    assert_eq!(stremio.presence().await, Presence::Open);
+    // Without a session bus there is no way to tell, and nothing depends on it.
+    system.bus.0 = Some("unix:path=/nothing/here".to_owned());
+    let stremio = Stremio::find_in(system).await.unwrap();
+    assert_eq!(stremio.presence().await, Presence::Closed);
 }
 
 #[tokio::test]
 async fn from_start_to_start_again() {
     let computer = Computer::new(&["installed"]);
     let stremio = computer.stremio().await;
-    let (link, mut events) = Link::open(&Texts::new("en")).await.unwrap();
+    let (link, mut events) = link_on(no_desktop()).await;
 
     stremio.start(&link).await.unwrap();
     computer.until_open().await;
     let calls = computer.read("calls");
-    let run = calls
-        .lines()
-        .find(|l| l.starts_with("flatpak run"))
-        .unwrap();
-    let hook = &link.shared().hook;
+    let (run, mark) = calls.lines().last().unwrap().split_once("?wt=").unwrap();
     assert_eq!(
         run,
-        format!(
-            "flatpak run com.stremio.Stremio --url \
-             http://127.0.0.1:11470/proxy/d=https%3A%2F%2Fweb.stremio.com/?wt={}",
-            hook.mark
-        )
-    );
-    assert!(
-        computer
-            .read("node_options")
-            .trim_end()
-            .ends_with(&hook.option)
+        "run --no-session-bus --env=DBUS_SESSION_BUS_ADDRESS=disabled: com.stremio.Stremio \
+         --url http://127.0.0.1:11470/proxy/d=https%3A%2F%2Fweb.stremio.com/"
     );
     // Everybody can read a command line.
     let address = script_address(&link);
     let secret = address.split('/').nth(3).unwrap();
-    assert_eq!((hook.mark.len(), secret.len()), (32, 32));
-    assert_ne!(hook.mark, secret);
-
-    assert_eq!(stremio.presence().await, Presence::Open);
-    let second = stremio.start(&link).await;
-    assert!(matches!(second, Err(StremioError::AlreadyOpen)));
+    assert_eq!((mark.len(), secret.len()), (32, 32));
+    assert_ne!(mark, secret);
+    let options = computer.variable("NODE_OPTIONS").unwrap();
+    assert!(options.contains(mark) && options.contains(secret));
     assert_eq!(link.eval("1").await, Err(PageError::Detached));
+
+    // One is enough.
+    stremio.start(&link).await.unwrap();
+    assert_eq!(computer.read("calls"), calls);
     assert!(events.try_recv().is_err());
 
     // Started again at once: the end of the first is told before anything of the second.
-    stremio.ask_to_quit().await.unwrap();
+    computer.close();
     stremio.start(&link).await.unwrap();
     assert_eq!(events.try_recv(), Ok(CLOSED));
     computer.until_open().await;
     assert!(events.try_recv().is_err());
-    stremio.ask_to_quit().await.unwrap();
+    computer.close();
     assert_eq!(next(&mut events).await, CLOSED);
+}
+
+#[tokio::test]
+async fn the_proxy_settings() {
+    let computer = Computer::new(&["installed"]);
+    for theirs in ["", "https_proxy", "ALL_PROXY"] {
+        let mut system = computer.system();
+        let vars = system.vars.as_mut().unwrap();
+        vars.insert("NODE_OPTIONS", "--no-warnings".to_owned());
+        if !theirs.is_empty() {
+            vars.insert(theirs, "http://proxy.example:3128".to_owned());
+        }
+        let stremio = Stremio::find_in(system).await.unwrap();
+        let (link, _events) = link_on(no_desktop()).await;
+        stremio.start(&link).await.unwrap();
+        computer.until_open().await;
+        let ours = computer.variable("http_proxy").unwrap();
+        let port = ours.strip_prefix("http://127.0.0.1:").unwrap();
+        let options = computer.variable("NODE_OPTIONS").unwrap();
+        assert!(options.starts_with("--no-warnings --import="));
+        assert!(options.contains(&format!("PROXY%20%3D%20{port}%3B")));
+        assert_eq!(options.contains("proxy.example"), !theirs.is_empty());
+        // Ours decides who goes through the person's own, except where there is nothing to decide.
+        let https = computer.variable("https_proxy").unwrap();
+        assert_eq!(
+            https,
+            if theirs.is_empty() {
+                "direct://"
+            } else {
+                &ours
+            }
+        );
+        let resolver = computer.variable("GIO_USE_PROXY_RESOLVER");
+        assert_eq!(resolver.as_deref(), Some("libproxy"));
+        for name in ["no_proxy", "all_proxy", "HTTP_PROXY", "ALL_PROXY"] {
+            assert_eq!(computer.variable(name), None, "{name}");
+        }
+        computer.close();
+    }
 }
 
 #[tokio::test]
 async fn a_start_that_fails_can_be_tried_again() {
     let computer = Computer::new(&["installed"]);
     let stremio = computer.stremio().await;
-    let (link, mut events) = Link::open(&Texts::new("en")).await.unwrap();
+    let (link, mut events) = link_on(no_desktop()).await;
     let hidden = computer.path("hidden");
     fs::rename(computer.path("flatpak"), &hidden).unwrap();
     for _ in 0..2 {
@@ -185,7 +198,7 @@ async fn a_start_that_fails_can_be_tried_again() {
     fs::rename(hidden, computer.path("flatpak")).unwrap();
     stremio.start(&link).await.unwrap();
     computer.until_open().await;
-    stremio.ask_to_quit().await.unwrap();
+    computer.close();
     assert_eq!(next(&mut events).await, CLOSED);
 }
 
@@ -194,9 +207,6 @@ fn every_error_has_its_texts() {
     let errors = [
         StremioError::NoFlatpak,
         StremioError::NotInstalled,
-        StremioError::AlreadyOpen,
-        StremioError::PortTaken,
-        StremioError::StillOpen,
         StremioError::Start(std::io::ErrorKind::Other.into()),
     ];
     for (lang, _) in LANGUAGES {

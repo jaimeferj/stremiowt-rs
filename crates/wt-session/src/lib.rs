@@ -40,9 +40,6 @@ pub struct SessionConfig {
     pub streaming_server: String,
 }
 
-/// The one Stremio's own streaming server listens on.
-pub const STREAMING_SERVER: &str = "http://127.0.0.1:11470";
-
 /// A session at work. Dropping it leaves the room: the relay notices once nobody has polled for 45 s.
 /// Its methods can be called from any thread.
 pub struct Session {

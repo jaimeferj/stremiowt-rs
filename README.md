@@ -4,7 +4,8 @@ Watch Stremio together on Linux, in your normal Stremio app. This is a Rust vers
 [Stremio Watch Together](https://github.com/ilysay/stremio-watch-together) (StremioWT). It speaks the same protocol
 (3.6), so friends on StremioWT 4.2.x for Windows, Mac, Linux or Android can share a room with you.
 
-**Not usable yet.** The room side is being built and tested against the original; the link to the Stremio app comes next.
+**Not ready yet.** The program is there and can be [installed](#install), but it has only been tried in tests without the Internet, and
+nobody has watched a film with it.
 
 - [docs/PROTOCOL.md](docs/PROTOCOL.md): what goes over the wire
 - [docs/VERTICALS.md](docs/VERTICALS.md): how the code is split
@@ -32,6 +33,7 @@ These are all the outside services. Each of them sees your IP address, as any se
 | `v3-cinemeta.strem.io` | when the roulette is used | which genres, years and films it asks for. It is Stremio's catalogue |
 | `*.giphy.com`, `*.tenor.com` | when a GIF is shown in the chat; Stremio's page loads it | which GIF |
 | `www.youtube.com` | when you ask for a trailer; it opens in your browser | which trailer |
+| `web.stremio.com` | when Stremio opens. It is the page Stremio always shows, with or without this program | what it gets from any Stremio |
 | `*.stremio.com` | never by itself: a message names its download page | |
 
 - **Film posters** in the roulette and the room's list are loaded from the address that comes with the film. In a room, that
@@ -45,6 +47,41 @@ These are all the outside services. Each of them sees your IP address, as any se
 
 `crates/wt-privacy` checks this with `cargo test`: it reads the code we ship, and runs a host and a guest without a network
 to see whom they try to reach. That part needs Linux, `bwrap` and `strace`.
+
+## Install
+
+You need Linux, the [Stremio app from Flathub](https://flathub.org/apps/com.stremio.Stremio) and [Rust](https://rustup.rs). It goes
+into your home, without `sudo`, and can be there together with the original StremioWT.
+
+```
+cargo build --release -p wt-app
+install -D target/release/stremiowt-rs ~/.local/bin/stremiowt-rs
+install -Dm644 crates/wt-app/linux/stremiowt-rs.svg ~/.local/share/icons/hicolor/scalable/apps/stremiowt-rs.svg
+install -Dm644 crates/wt-app/linux/stremiowt-rs.desktop ~/.local/share/applications/stremiowt-rs.desktop
+```
+
+It is then in the menu of your desktop as "Watch Together (stremiowt-rs)". If it is not there, or the command is not found, log out and
+in again: some systems only look into `~/.local/bin` if it was there at login. To remove it, delete those three files, and
+`~/.local/share/stremiowt-rs` for its settings and log.
+
+## Use
+
+```
+stremiowt-rs                  open Stremio with the Watch Together panel
+stremiowt-rs host             open a room and show its invite
+stremiowt-rs join WT-…        join a friend's room
+```
+
+- Everything is also in the panel inside Stremio, and in the icon near the clock if your desktop shows those.
+- **The first room over the Internet** downloads Cloudflare's `cloudflared` once. The address of a room can take a few minutes to
+  work; you are told when friends can get in. `host --lan` opens one for your own network only.
+- **Whoever has the invite can get in.** Give it only to those you want there.
+- **Everybody can pause and skip** until you, as the host, switch on "Host controls": in the panel, near the clock, or with
+  `stremiowt-rs controls on`.
+- **A Stremio you already have open** stays open, and ours opens next to it. Both have the same library and settings, and what you change
+  in one can get lost when the other saves, so it is better to close one.
+- Leave with `stremiowt-rs leave`, and end the program with Ctrl+C or `stremiowt-rs quit`. The room ends with it. Stremio stays open;
+  close it before you start again.
 
 ## Build
 

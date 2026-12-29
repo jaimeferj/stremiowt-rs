@@ -1,5 +1,5 @@
-// Copyright (c) 2026 ilyasb2, MIT licence (see LICENSE): src/Stremio/inject.js of Stremio Watch Together,
-// https://github.com/ilysay/stremio-watch-together, at c29683a0f59e3093c366e18e7eb4a428c68357a9.
+// Copyright (c) 2026 ilyasb2, MIT licence (see LICENSE): src/Stremio/inject.js of Stremio Watch Together. NOTICE says
+// where that is and from which commit this comes.
 // Changed for the Stremio app from Flathub. Every change has a comment that starts with "stremiowt-rs:".
 //
 // Script injecté dans l'interface de Stremio : Stremio 4 (app.strem.io, Qt) ou Stremio 5 (web.stremio.com, WebView2).
@@ -205,8 +205,19 @@
         const wv = window.chrome && window.chrome.webview;
         if (!wv || wv.__wtHooked) return;
         post = wv.postMessage.bind(wv);
-        wv.postMessage = function (m) { try { onOut(typeof m === 'string' ? JSON.parse(m) : m); } catch (e) {} return post(m); };
-        wv.addEventListener('message', e => onIn(e.data));
+        // stremiowt-rs: when a film ends, the app forgets all it was asked to watch, also what the player of the next film asked a
+        // moment before. "Next episode" then showed nothing, about every second time. So that is asked again.
+        let asked = [];
+        const isAsking = m => /"mpv-observe-prop"/.test(m), justNow = a => now() - a.at < 2000;
+        wv.postMessage = function (m) {
+          try { onOut(typeof m === 'string' ? JSON.parse(m) : m); } catch (e) {}
+          if (isAsking(m)) asked = asked.filter(justNow).concat({ at: now(), m });
+          return post(m);
+        };
+        wv.addEventListener('message', e => {
+          if (/"mpv-event-ended"/.test(e.data)) { asked.filter(justNow).forEach(a => post(a.m)); asked = []; }
+          onIn(e.data);
+        });
         wv.__wtHooked = true;
       },
     };
@@ -1389,7 +1400,7 @@
     const logo = make('div', 'wt-logo'); logo.innerHTML = icon('users', 18);
     const title = make('div', 'wt-title', 'Watch Together');
     title.append(make('span', 'wt-sub', s.mode === 'room' ? T('Participants') + ' · ' + (s.members || []).length : 'stremiowt-rs')); // stremiowt-rs: our name
-    const app = make('button', 'wt-ib'); app.innerHTML = icon('external', 17); app.title = 'StremioWT';
+    const app = make('button', 'wt-ib'); app.innerHTML = icon('external', 17); app.title = 'stremiowt-rs';
     app.onclick = e => { e.stopPropagation(); send('window'); };
     const close = make('button', 'wt-ib'); close.innerHTML = icon('x', 18);
     close.onclick = e => { e.stopPropagation(); panelOpen = false; renderPanel(); };

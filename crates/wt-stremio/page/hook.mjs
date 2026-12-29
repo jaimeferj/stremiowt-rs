@@ -1,6 +1,11 @@
-// Runs inside Stremio's own server, loaded by NODE_OPTIONS (see `start.rs`). It adds our script to one page, the one with
-// our mark in its address, and lets everything else through. Whatever goes wrong here, Stremio must work as if we did not exist.
+// Runs inside Stremio's own server, loaded by NODE_OPTIONS (see `start.rs`). It does two things: it adds our script to one page, the
+// one with our mark in its address, and it answers for 127.0.0.1:11470 without taking that port. Whatever goes wrong here, Stremio
+// must work as if we did not exist.
+import { ChildProcess } from 'node:child_process';
 import http from 'node:http';
+import net from 'node:net';
+
+// ---- The page
 
 const PAGE = '/proxy/d=https%3A%2F%2Fweb.stremio.com/';
 const MARK = '__WT_MARK__';
@@ -80,3 +85,140 @@ http.Server.prototype.emit = function (event, req, res) {
   } catch {}
   return emit.apply(this, arguments);
 };
+
+// ---- The address
+//
+// Stremio's page lives at 127.0.0.1:11470 and has to stay there: the login belongs to that address. But another Stremio, or the
+// original program, may have that port, or want it later. So we leave it alone. The app is started with a proxy (see `start.rs`), which is
+// here: it answers for that address with this very server, whatever port this one has, and passes everything else on.
+
+const PROXY = __WT_PORT__;
+// The proxy settings of the person, whose places ours took for the app. This server and its programs get them back.
+const THEIRS = __WT_THEIRS__;
+delete process.env.http_proxy;
+delete process.env.https_proxy;
+Object.assign(process.env, THEIRS);
+// The server's other port. Only televisions and phones ask for it, and they mean the other Stremio.
+process.env.NO_HTTPS_SERVER = '1';
+
+const { listen } = http.Server.prototype;
+const { connect } = net.Socket.prototype;
+const { spawn } = ChildProcess.prototype;
+let main = null, own = 0; // Stremio's server, and the port that it really has
+let begin;
+const begun = new Promise(done => (begin = done));
+
+http.Server.prototype.listen = function (port, ...rest) {
+  if (port !== 11470) return listen.call(this, port, ...rest);
+  main = this;
+  this.once('listening', () => { own = this.address().port; begin(); });
+  return listen.call(this, 0, ...rest);
+};
+
+const isStremio = (host, port) => +port === 11470 && /^(127\.0\.0\.1|localhost)$/i.test(host);
+
+// What this server asks at its old address is for itself, and so is what its programs ask (ffmpeg gets films from it).
+net.Socket.prototype.connect = function (...args) {
+  try {
+    const list = Array.isArray(args[0]) ? args[0] : args, to = list[0];
+    if (own && to && isStremio(to.host || 'localhost', to.port)) list[0] = { ...to, port: own };
+  } catch {}
+  return connect.apply(this, args);
+};
+ChildProcess.prototype.spawn = function (options) {
+  try {
+    if (own) options.args = options.args.map(arg => arg.replace(/\b(127\.0\.0\.1|localhost):11470\b/g, `$1:${own}`));
+  } catch {}
+  return spawn.call(this, options);
+};
+
+// Only what a program says to its proxy: a whole address. A website open in a browser can only say a path, and gets nothing.
+function target({ url, headers }) {
+  const [, host, port, path] = /^(?:http|ws):\/\/(\[[\da-f:.]+\]|[^/?#@:[\]]+)(?::(\d+))?([/?].*)?$/i.exec(url);
+  if (isStremio(host, port) && headers.host !== `${host}:${port}`) throw new Error('it is for somebody else');
+  return { host: host.replace(/[[\]]/g, ''), port: +(port || 80), path: (path || '').replace(/^(?!\/)/, '/') };
+}
+
+// The person's own proxy, for what goes further than this computer.
+const setting = name => THEIRS[name] || THEIRS[name.toUpperCase()] || '';
+const without = setting('no_proxy').toLowerCase().split(',').map(name => name.trim().replace(/^\*?\./, '')).filter(Boolean);
+function further(host, secure) {
+  const name = host.toLowerCase();
+  const proxy = secure && setting('https_proxy') || setting('http_proxy') || setting('all_proxy');
+  if (!proxy || /^(127\.|localhost$|::1$)/.test(name) || without.some(x => x === '*' || x === name || name.endsWith('.' + x))) return null;
+  const { protocol, hostname, port, username, password } = new URL(proxy.includes('://') ? proxy : 'http://' + proxy);
+  if (protocol !== 'http:') return null;
+  const login = Buffer.from(`${decodeURIComponent(username)}:${decodeURIComponent(password)}`).toString('base64');
+  return { host: hostname, port: +(port || 80), headers: username ? ['Proxy-Authorization', `Basic ${login}`] : [] };
+}
+
+const lines = headers => headers.map((x, i) => x + (i % 2 ? '\r\n' : ': ')).join('');
+// What is said to a proxy is not for the one behind it.
+const passed = req => req.rawHeaders.filter((_, i, all) => !/^proxy-/i.test(all[i - (i % 2)]));
+
+function answer(req, res) {
+  const to = target(req);
+  if (isStremio(to.host, to.port)) {
+    req.url = to.path;
+    for (const name in req.headers) if (name.startsWith('proxy-')) delete req.headers[name];
+    begun.then(() => main.emit('request', req, res));
+    return;
+  }
+  const via = further(to.host);
+  const out = http.request({
+    ...(via || to), path: via ? req.url : to.path, method: req.method, headers: [...passed(req), ...(via?.headers || [])],
+    agent: false, insecureHTTPParser: true,
+  }, got => {
+    res.writeHead(got.statusCode, got.statusMessage, got.rawHeaders);
+    got.on('error', () => res.destroy()).pipe(res);
+  });
+  // The app sees what it would see without us: a connection that fails.
+  out.on('error', () => res.destroy());
+  res.on('close', () => out.destroy());
+  req.on('error', () => out.destroy()).pipe(out);
+}
+
+// From here on two connections are one.
+function join(socket, to, hello) {
+  const other = net.connect({ host: to.host, port: to.port }, () => {
+    hello();
+    socket.pipe(other).pipe(socket);
+  });
+  for (const [one, two] of [[socket, other], [other, socket]]) one.on('error', () => two.destroy()).on('close', () => two.end());
+  return other;
+}
+
+function tunnel(req, socket, head) {
+  const [, host, port] = /^\[?([^/?#@[\]]+)\]?:(\d+)$/.exec(req.url);
+  const to = { host, port: +port }, via = further(host, true);
+  const open = () => {
+    const other = join(socket, via || to, () => {
+      if (via) other.write(`CONNECT ${req.url} HTTP/1.1\r\n${lines(['Host', req.url, ...via.headers])}\r\n`);
+      else socket.write('HTTP/1.1 200 OK\r\n\r\n');
+      other.write(head);
+    });
+  };
+  if (isStremio(host, port)) begun.then(open); else open();
+}
+
+function upgrade(req, socket, head) {
+  const to = target(req), via = further(to.host);
+  const open = () => {
+    const other = join(socket, via || to, () => {
+      other.write(`${req.method} ${via ? req.url : to.path} HTTP/1.1\r\n${lines([...passed(req), ...(via?.headers || [])])}\r\n`);
+      other.write(head);
+    });
+  };
+  if (isStremio(to.host, to.port)) begun.then(open); else open();
+}
+
+const guarded = act => (req, to, head) => {
+  to.on('error', () => to.destroy()); // one that nobody hears would end the server
+  try { act(req, to, head); } catch { to.destroy(); }
+};
+const proxy = new http.Server();
+proxy.on('request', guarded(answer)).on('connect', guarded(tunnel)).on('upgrade', guarded(upgrade));
+const open = () => listen.call(proxy, PROXY, '127.0.0.1');
+proxy.on('error', () => setTimeout(open, 500).unref());
+proxy.unref(); // the server ends when it would end without us
+open();
