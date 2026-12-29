@@ -1,7 +1,6 @@
 //! Runs the scenarios with the original's program and ours in the same room. Start it with `interop/rooms.sh`.
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -206,5 +205,7 @@ fn xdg_open(bin: &std::path::Path) -> std::io::Result<()> {
     fs::create_dir_all(bin)?;
     let path = bin.join("xdg-open");
     fs::write(&path, "#!/bin/sh\necho \"$1\" >> \"$HOME/opened\"\n")?;
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o755))
+    #[cfg(unix)]
+    fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o755))?;
+    Ok(())
 }
