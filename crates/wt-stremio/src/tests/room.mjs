@@ -34,6 +34,7 @@ class Clock {
 // seconds of film come in per second. `cuts` are the times at which nothing comes, as [from, to].
 const STEP_MS = 10, PICTURE_MS = 40, SAYS_LOADED_MS = 250, STANDS_AT = 400, GOES_ON_AT = 1460, LENGTH = 7200e3, MEMORY = 150e3;
 class Player {
+  skipped = 0; replayed = 0;
   at = 0; paused = false; loaded = false; jumping = false; short = false; stalls = [];
   #from = 0; #to = 0; #heard = new Set();
   constructor(clock, { line = 20, cuts = [], opens = 100 }) { Object.assign(this, { clock, line, cuts, opens }); }
@@ -54,6 +55,8 @@ class Player {
   #set = {
     pause: v => { this.paused = v; this.tells('pause', v); },
     'time-pos': v => {
+      this.skipped += Math.max(0, v * 1000 - this.at);
+      this.replayed += Math.max(0, this.at - v * 1000);
       this.at = v * 1000;
       this.tells('time-pos', v);
       this.tells('seeking', (this.jumping = true));
@@ -177,10 +180,14 @@ class Room {
 // A film that plays for so many minutes, and somebody whose line does not carry it, or not all the time. `does`: what the person at that
 // page does, as [ms, what, …]. The answer: how often each player ran `dry`; how often the room stood for somebody (`stops`), and for how
 // long at most; how much film that person had each time it went on (`reserves`); how far `apart` the films were a second later, at most;
-// and what the pages `said`. All in ms.
+// what the pages `said`, how far they `advanced` and how much they `skipped` or `replayed` by seeking. All in ms.
 function reserve({ players, skipped, oneSecond, minutes = 5, who = 1, does = [] }) {
   const room = new Room(players, skipped, oneSecond ? ONE_SECOND : SCRIPT), { clock, pages } = room;
   room.opens();
+  const start = pages.map(({ player: p }) => {
+    p.skipped = p.replayed = 0;
+    return p.at;
+  });
   const { player } = pages[who], dry = pages.map(p => p.player.stalls.length), reserves = [];
   for (const [ms, ...args] of does) clock.in(ms, () => pages[who].does(...args));
   let apart = 0, stood = false, check = Infinity;
@@ -196,6 +203,7 @@ function reserve({ players, skipped, oneSecond, minutes = 5, who = 1, does = [] 
   }
   const word = m => `${m.who} ${m.type}` + (m.type === 'buffer' ? (m.on ? ` ${m.progress} %` : ' off') : '') + ('time' in m ? ` at ${Math.round(m.time)}` : '');
   return {
+    advanced: pages.map((p, i) => p.player.at - start[i]), skipped: pages.map(p => p.player.skipped), replayed: pages.map(p => p.player.replayed),
     dry: pages.map((p, i) => p.player.stalls.length - dry[i]), stops: room.stops.length, longest: Math.max(0, ...room.stops.map(s => (s.to ?? clock.ms) - s.from)),
     stood: room.stops.reduce((sum, s) => sum + (s.to ?? clock.ms) - s.from, 0), reserves, apart, said: room.heard.map(word),
   };

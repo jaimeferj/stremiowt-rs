@@ -29,6 +29,10 @@ async fn a_slow_line_stops_the_room_less_often() {
     let long = run(r#"{"players":[{},{"line":0.9}]}"#).await;
     assert!(numbers(&short, "dry")[1] > 15.0, "{short:?}");
     assert!(numbers(&long, "dry")[1] <= 4.0, "{long:?}");
+    for run in [&short, &long] {
+        assert_eq!(numbers(run, "skipped"), [0., 0.]);
+        assert!(numbers(run, "advanced").iter().all(|ms| *ms >= 260_000.));
+    }
     let reserves = numbers(&long, "reserves");
     // The fourth (30 s) is still growing when the five minutes end.
     assert_eq!(reserves.len(), 3);

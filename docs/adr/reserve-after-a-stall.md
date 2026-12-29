@@ -23,7 +23,15 @@ Do it when the room has stopped anyway. No stop to fill a reserve while the film
 
 ## Not built or not tested
 
-This does not change opening a film, Stremio 4, or the Web player's report when behind without a stall. A line slower than the film will still stop it: fewer stops but longer ones. In five simulated minutes at 0.9 seconds loaded per second the room stopped 4 times instead of 69, for 31 s instead of 22 in all. Check the real shells at release (#39).
+This does not change opening a film, Stremio 4, or the Web player's report when behind without a stall. A line slower than the film will still stop it: fewer stops but longer ones. In five simulated minutes at 0.9 seconds loaded per second (`room.mjs`):
+
+| Guest | Player stalls / room stops | Room waiting | Guest advanced / skipped | Host replayed |
+|---|---:|---:|---:|---:|
+| Before, resuming at the host | 69 / 69 | 21.5 s | 277.3 / 67.8 s | 0 s |
+| Fixed 1 s reserve, resuming at the guest | 24 / 17 | 4.3 s | 270.3 / 0 s | 25.2 s |
+| 3 s and up, resuming at the guest | 4 / 4 | 31.2 s | 264.8 / 0 s | 2.8 s |
+
+The fourth wait was still in progress at the end. Check the real shells at release (#39).
 
 ## See also
 
