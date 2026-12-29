@@ -1,6 +1,6 @@
 //! The real page script on a made-up clock with a player at each end. No film or network.
 
-use wt_protocol::{Msg, json};
+use wt_protocol::{Msg, Value, json};
 
 use super::Node;
 
@@ -104,12 +104,14 @@ async fn three_pages_start_on_one_tick_and_a_late_page_does_not_wait_again() {
     assert_eq!(numbers(&normal, "starts"), [251., 251., 251.]);
     assert!(numbers(&normal, "reserves").iter().all(|n| *n >= 3000.));
     assert_eq!(normal.arr("ready").unwrap().len(), 3);
-    let logs = normal.arr("logs").unwrap();
-    assert_eq!(logs.len(), 3);
-    assert!(
-        logs.iter()
-            .all(|m| m.as_str() == Some("start lead_ms=250 longest_trip_ms=80 gap_ms=0"))
-    );
+    // The lead time, the longest round trip and the gap one second later, for the log.
+    let started = normal.arr("started").unwrap();
+    assert_eq!(started.len(), 3);
+    for one in started {
+        let Value::Arr(one) = one else { panic!() };
+        let one: Vec<_> = one.iter().map(|n| n.to_f64().unwrap()).collect();
+        assert_eq!(one, [250., 80., 0.]);
+    }
     let late = run(r#"{"delay":[0,40,640],"lead":250}"#).await;
     assert_eq!(numbers(&late, "starts"), [251., 251., 641.]);
     assert!((340.0..380.0).contains(&late.get("apart").unwrap().to_f64().unwrap()));

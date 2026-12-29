@@ -459,7 +459,7 @@ impl Rooms {
             "roulette-list" if is_home => false,
             // As in the original, until there is someone who was the host.
             "sync" => self.role.moved || msg.contains("rsClock"),
-            "rs-clock" => !matches!(msg.str("what"), Some("ready" | "gap" | "ack" | "trip")),
+            "rs-clock" => !matches!(msg.str("what"), Some("ready" | "gap" | "ack")),
             _ => HOST_ONLY_TYPES.contains(&kind) || (self.admin && CONTROL_TYPES.contains(&kind)),
         };
         if (only_host && !is_host) || (kind == CALL_RELAY && !is_home) {

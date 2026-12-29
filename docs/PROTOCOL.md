@@ -182,7 +182,8 @@ Times are milliseconds. `hash` is Stremio's address (`#/player/…`); `v5` is th
 
 - `sync`, `go`, `open`, `play`, `pause`, `seek` and **unknown types** go to the page with `receivedAt` (Unix ms) added
   last. A `time` that is not a number loses the message, except on an unforced `sync`. Not the original's: `timed: true` before
-  it if it came over a stream of our own relay, which says when it was said ([FAST.md](FAST.md#7-time)).
+  it if it came over a stream of our own relay, which says when it was said ([FAST.md](FAST.md#7-time)). A `sync` gets it only
+  while everyone in the room is on such a stream.
 - `presence`: the page gets `status`, and a toast unless it is about our own arrival. If someone else joined, `info` is
   posted. Someone who left is no longer waited for. Ours ignores one that has a `from`; the original believes it.
 - `need-sync`, host: that person is no longer "opening" (5.4), though a `buffer on` of theirs still counts, and `sync`
@@ -210,7 +211,8 @@ Times are milliseconds. `hash` is Stremio's address (`#/player/…`); `v5` is th
   until the next one.
 - It can also cross a guest's `pause`, `play` or `seek`. That guest then does as it says, against everyone else, until
   the next one. Ours does not: its page passes over a `sync` with `force: false` from less than 1.5 s after its own action
-  ([why](adr/own-action-counts.md)).
+  ([why](adr/own-action-counts.md)). When everyone is on a stream of ours, it does not go by time:
+  [the host says what it has heard](FAST.md#9-starting-together).
 - When the host goes on to the next episode, Stremio changes the address first and loads the film a moment later. A `sync` in
   between has the new episode's address and the old film's time. Guests pass over it, except with
   `force: true` or under "Host controls": then they may open the episode at that time. Our own page as host says nothing until

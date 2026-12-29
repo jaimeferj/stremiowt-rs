@@ -54,6 +54,9 @@ impl Core {
             _ if kind.starts_with("subtitle") => {}
             // Playback, and whatever a later version may add: the page decides.
             _ => {
+                if kind == "sync" && !self.heard_all(&msg) {
+                    return Ok(());
+                }
                 match kind.as_str() {
                     "open" => self.on_open(msg.from_name(), &msg),
                     "go" => {
@@ -83,6 +86,9 @@ impl Core {
                 match kind.as_str() {
                     "open" | "go" => self.surely_to_page(&msg),
                     _ => self.to_page(&msg),
+                }
+                if matches!(kind.as_str(), "play" | "pause" | "seek") {
+                    self.person_acted(msg.from_name(), &msg);
                 }
             }
         }
@@ -132,6 +138,7 @@ impl Core {
         if !joined {
             self.forget_shell(who);
             self.forget_subtitle_of(who);
+            self.forget_clock_of(who);
             if self.is_loading(who) {
                 self.on_buffer(who, false, None)?;
             }
@@ -211,6 +218,7 @@ impl Core {
                     msg.remove("rsClock");
                 }
                 self.post(&msg);
+                self.person_acted(&self.name, &msg);
             }
             "need-sync" => {
                 self.on_ready(&self.name);

@@ -22,8 +22,8 @@
   const CLOSE_MS = 10000;
   const CLOSE_MOST = 0.05;
   let clockHost = null, me = null, serial = Date.now() * 1000, action = null;
-  let preparing = null, scheduled = null, measuring = null, holding = false;
-  let trend = 0, lastHold = -Infinity;
+  // `start`: this film stands only here, and is at `time` when it goes on at `at`. Until then the room is as far before that place.
+  let preparing = null, start = null, measuring = null, trend = 0, lastHold = -Infinity;
   const CROSSING_MS = 1500; // at first it does nothing at all: most likely the two crossed on their way (docs/adr/own-action-counts.md)
   const PICTURE_MS = 100; // the longest that a picture stays, in a film that plays
 
@@ -160,8 +160,9 @@
   W.state = () => {
     const d = device();
     if (!inPlayer() || !isReady(d) || loading || isNextFilm()) return null;
-    if (holding || scheduled !== null) return null;
-    return Object.assign(ids(), { paused: !!d.paused, time: d.now || d.time || 0, length: d.length || 0 }); // stremiowt-rs: `d.now`
+    // stremiowt-rs: `d.now` and `start`
+    const room = start ? { paused: false, time: Math.max(0, start.time + steady() - start.at) } : { paused: !!d.paused, time: d.now || d.time || 0 };
+    return Object.assign(ids(), room, { length: d.length || 0 });
   };
 
   function onOut(m) {
@@ -222,7 +223,7 @@
   }
   // stremiowt-rs: what the person did just before may already have been refused, and nobody tells this page.
   function lock(on) {
-    if (on && !adminLock && (action !== null || steady() < acted + CROSSING_MS)) { action = null; acted = -Infinity; askWhere(); }
+    if (on && !adminLock && (clockHost !== null ? action !== null : steady() < acted + CROSSING_MS)) { action = null; acted = -Infinity; askWhere(); }
     adminLock = on;
   }
 
@@ -444,7 +445,7 @@
     // is late after a jump, by up to half a second. So a gap below that is for the speed.
     const near = V5 && !WEB && (clockHost !== null || !early(msg, CROSSING_MS));
     const eps = near && paused && target !== stood ? STANDING_EPS
-      : msg.exact || (near && msg.timed && d.paused && !paused) ? SEEK_EPS_EXACT : msg.type === 'sync' && !msg.force ? SEEK_EPS_SYNC : SEEK_EPS_FORCED;
+      : msg.exact || (near && clockHost !== null && msg.timed && d.paused && !paused) ? SEEK_EPS_EXACT : msg.type === 'sync' && !msg.force ? SEEK_EPS_SYNC : SEEK_EPS_FORCED;
     // En retard sur l'hôte sans avoir chargé la suite : sauter en avant viderait notre réserve et couperait aussitôt.
     // On fait plutôt attendre les autres, qui repartent de notre position.
     const behind = typeof target === 'number' ? target - (d.time || 0) : 0;
@@ -458,9 +459,6 @@
       if (typeof target === 'number' && Math.abs((d.time || 0) - target) > eps) d.time = Math.max(0, Math.min(target, d.length - 1000));
       if (!!d.paused !== paused) d.paused = paused;
       if (near) { stood = paused ? target : null; mpv.follow(msg); }
-      if (clockHost !== null && me === clockHost && Number.isSafeInteger(msg.rsClock) && ['play', 'pause', 'seek'].includes(msg.type)) {
-        toNode({ type: 'rs-applied', from: msg.from, number: msg.rsClock });
-      }
     } finally { applying = false; }
   }
 
@@ -505,58 +503,66 @@
     try { d.paused = true; held = true; } finally { applying = false; }
   }
 
-  // stremiowt-rs: a private hold never becomes the room's pause, even in a snapshot taken during it.
+  // stremiowt-rs: from here to `startAt`, see docs/adr/stay-close.md. Nothing of it is shared as something the person did.
+  function quietly(act) {
+    applying = true;
+    try { act(device()); } finally { applying = false; }
+  }
+  function goOn() {
+    if (!held || !inPlayer() || !isReady(device())) return;
+    held = false;
+    quietly(d => { d.paused = false; });
+  }
   function cancelStart(resume) {
-    clearTimeout(scheduled);
     clearTimeout(measuring);
-    scheduled = measuring = preparing = null;
+    measuring = preparing = null;
     trend = 0;
-    if (resume && holding && held && inPlayer() && isReady(device())) { device().paused = false; held = false; }
-    holding = false;
+    if (!start) return;
+    clearTimeout(start.timer);
+    start = null;
+    if (resume) goOn();
+  }
+  function standUntil(at, time, then) {
+    start = { at, time, timer: setTimeout(() => { start = null; goOn(); if (then) then(); }, Math.max(0, at - steady())) };
   }
   function hold(ms) {
-    if (holding || !inPlayer() || !isReady(device()) || device().paused) return;
+    const d = device(), time = d.now;
+    if (start || d.paused) return;
     lastHold = steady();
     silentPause();
-    holding = true;
-    scheduled = setTimeout(() => cancelStart(true), ms);
+    standUntil(lastHold + ms, time);
   }
+  // Stands where the host says, and tells it once enough is loaded there. Who is not at this film is not waited for, as ever.
   function lineUp() {
-    const d = device();
-    if (!preparing || !inPlayer() || loading || !isReady(d) || d.jumping || d.state === 2 || fill) return;
+    const p = preparing, d = device();
+    const ready = more => { preparing = null; toNode(Object.assign({ type: 'rs-clock', what: 'ready', id: p.id }, more)); };
+    if (!inPlayer() || (p.hash && !sameVideo(p.hash, location.hash))) return ready({ away: true });
+    if (loading || !isReady(d) || isNextFilm() || fill) return;
     silentPause();
-    const { id, time, since } = preparing;
-    if (Math.abs(d.time - time) > 100) {
-      d.time = time;
-      preparing.since = steady();
-      return;
-    }
-    const need = Math.min(3000, Math.max(0, d.length - d.time));
-    if (typeof d.ahead === 'number' ? d.ahead < need : steady() - since < need) return;
-    preparing = null;
-    toNode({ type: 'rs-clock', what: 'ready', id, time: d.time });
+    const there = reserved(p, d), time = Math.max(0, Math.min(p.time, d.length - 1000));
+    // Not every film has a picture there. After two jumps the host hears where this one stands.
+    if (!d.jumping && Math.abs(d.time - time) > 100 && p.jumps < 2) {
+      quietly(() => { d.time = time; });
+      Object.assign(p, { jumps: p.jumps + 1, since: now(), best: -1, grewAt: now() });
+    } else if (there >= 1) ready({ time: d.time });
   }
   function startAt(msg) {
-    const { lead, trip } = msg.rsClock, d = device();
-    const at = saidAt(msg) + lead, left = at - steady();
+    const { lead, trip } = msg.rsClock, at = saidAt(msg) + lead, d = device();
+    clearTimeout(measuring);
     if (msg.type === 'go') {
       silentPause();
-      const play = () => {
-        scheduled = null;
-        if (!inPlayer() || !isReady(d) || loading || waiting || waitedFor) return;
-        held = false;
-        d.paused = false;
-        if (V5 && !WEB) mpv.close(msg.time + steady() - at - d.time);
-      };
-      if (left > 0) scheduled = setTimeout(play, left); else play();
+      held = true; // also if the person had paused it: the room plays
+      const late = Math.max(0, steady() - at);
+      if (Math.abs(d.time - msg.time) > SEEK_EPS_EXACT || late > SEEK_EPS_SYNC) quietly(() => { d.time = Math.max(0, Math.min(msg.time + late, d.length - 1000)); });
+      standUntil(at, msg.time, () => { if (V5 && !WEB) mpv.close(msg.time + steady() - at - d.time); });
     } else {
-      const ahead = d.now - msg.time + left;
-      if (ahead > PLAYING_EPS && ahead <= SEEK_EPS_SYNC && !d.paused && steady() - lastHold >= 60000) hold(ahead);
+      mpv.quiet(); // it closed a gap that ends here
+      const ahead = d.now - msg.time + at - steady();
+      if (ahead > PLAYING_EPS && ahead <= SEEK_EPS_SYNC && steady() - lastHold >= 60000) hold(ahead);
     }
     measuring = setTimeout(() => {
-      const gap = Math.round((d.now || d.time) - msg.time - (steady() - at));
-      debug('start lead_ms=' + lead + ' longest_trip_ms=' + trip + ' gap_ms=' + gap);
-    }, Math.max(0, left + 1000));
+      if (inPlayer() && isReady(device())) toNode({ type: 'rs-clock', what: 'started', lead, trip, gap: Math.round((d.now || d.time) - msg.time - (steady() - at)) });
+    }, Math.max(0, at - steady()) + 1000);
   }
 
   const ALLOWED_GIF = /^https:\/\/(media\d?\.giphy\.com|i\.giphy\.com|media\.tenor\.com|c\.tenor\.com)\/[^\s"'<>]+$/i;
@@ -753,13 +759,14 @@
     if (msg.type === 'rs-clock') {
       if (clockHost === null) return;
       if (msg.what === 'prepare') {
-        preparing = { ...msg, since: steady() };
+        preparing = { id: msg.id, time: msg.time, hash: msg.hash, jumps: 0, margin: FILL_MARGINS[0], since: now(), best: -1, grewAt: now() };
         lineUp();
-      } else if (msg.what === 'meet' && msg.rsClock && V5 && !WEB && !waiting && !waitedFor && isReady(device()) && !loading) startAt(msg);
+      } else if (msg.what === 'meet' && msg.rsClock && V5 && !WEB && !waiting && !waitedFor && !fill && action === null && !loading && inPlayer() && isReady(device())
+        && sameVideo(msg.hash, location.hash)) startAt(msg);
       return;
     }
     if (msg.type === 'wait') {
-      if (scheduled !== null) cancelStart(true);
+      if (start) cancelStart(true);
       const pct = n => msg.progress && msg.progress[n] > 0 ? n + ' ' + msg.progress[n] + ' %' : n;
       if (msg.mine) {
         // C'est nous qu'on attend : pas de pause tant que la vidéo charge (la pause de réserve vient après, voir fill).
@@ -811,11 +818,14 @@
       return;
     }
     if (!['play', 'pause', 'seek', 'sync'].includes(msg.type)) return;
-    // stremiowt-rs: this would undo it until the next one (docs/adr/own-action-counts.md).
+    // stremiowt-rs: the host asks this page where it is once it has this answer, so after what follows.
+    if (msg.type !== 'sync' && clockHost !== null && me === clockHost && Number.isSafeInteger(msg.rsClock)) toNode({ type: 'rs-applied', from: msg.from, number: msg.rsClock });
     if (msg.type !== 'sync') cancelStart(true);
     else if (clockHost !== null) {
-      if (scheduled !== null || preparing || waiting || (action !== null && msg.rsClock?.heard?.[me] !== action)) return;
-    } else if (!msg.force && early(msg, CROSSING_MS)) return;
+      if (action !== null && msg.rsClock && msg.rsClock.heard && msg.rsClock.heard[me] === action) action = null;
+      // Any of these would be undone by where the host was before it.
+      if ((start || preparing || waiting || action !== null) && (!msg.hash || sameVideo(msg.hash, location.hash))) return;
+    } else if (!msg.force && early(msg, CROSSING_MS)) return; // docs/adr/own-action-counts.md
     // Pendant qu'on nous attend, la synchro régulière de l'hôte (en pause, plus loin) nous mettait en pause en pleine
     // coupure, puis nous faisait sauter hors de ce qui était chargé. On la reprend au signal de départ.
     if (msg.type === 'sync' && (waitedFor || fill) && (!msg.hash || sameVideo(msg.hash, location.hash))) return;
@@ -948,26 +958,29 @@
     updateFill();
   }
 
+  // stremiowt-rs: how much of a reserve is there, 1 for all of it. Of its own function, because everyone makes one before a common start.
+  function reserved(f, d) {
+    const ahead = typeof d.ahead === 'number' ? d.ahead : null;
+    const need = Math.min(f.margin, Math.max(0, d.length - d.time - 1000));
+    // stremiowt-rs: a jump during a reserve leaves the old place's growth timer behind. Neither timeout means mpv can play yet.
+    if (!WEB && (d.jumping || d.state === 2)) {
+      f.since = f.grewAt = now();
+      f.best = -1;
+      return 0;
+    }
+    if (ahead === null) return (now() - f.since) / Math.max(1, f.margin); // pas de mesure : on attend le temps de la réserve
+    if (ahead > f.best + 300) { f.best = ahead; f.grewAt = now(); }
+    // Le lecteur ne charge pas plus loin d'avance (sa propre limite) : on repart avec ce qu'il a.
+    if (now() - f.grewAt > (ahead >= 2000 ? 6000 : 20000)) return 1;
+    return need <= 0 ? 1 : ahead / need;
+  }
+
   // En pause, la vidéo continue de se charger : on repart quand la réserve est faite.
   function updateFill() {
     const d = device();
     // Plus dans le lecteur, autre épisode, ou lecture relancée à la main : on arrête d'attendre la réserve.
     if (!inPlayer() || loading || !isReady(d) || !d.paused) { fill = null; return endBuffer(); }
-    const ahead = typeof d.ahead === 'number' ? d.ahead : null;
-    const need = Math.min(fill.margin, Math.max(0, d.length - d.time - 1000));
-    let progress;
-    // stremiowt-rs: a jump during a reserve leaves the old place's growth timer behind. Neither timeout means mpv can play yet.
-    if (!WEB && (d.jumping || d.state === 2)) {
-      fill.since = fill.grewAt = now();
-      fill.best = -1;
-      progress = 0;
-    } else if (ahead === null) progress = (now() - fill.since) / Math.max(1, fill.margin); // pas de mesure : on attend le temps de la réserve
-    else {
-      if (ahead > fill.best + 300) { fill.best = ahead; fill.grewAt = now(); }
-      progress = need <= 0 ? 1 : ahead / need;
-      // Le lecteur ne charge pas plus loin d'avance (sa propre limite) : on repart avec ce qu'il a.
-      if (now() - fill.grewAt > (ahead >= 2000 ? 6000 : 20000)) progress = 1;
-    }
+    const ahead = typeof d.ahead === 'number' ? d.ahead : null, progress = reserved(fill, d);
     const pct = Math.max(0, Math.min(100, Math.floor(progress * 100)));
     if (pct !== fill.sent && (pct >= 100 || now() - fill.sentAt >= 1000)) {
       fill.sent = pct; fill.sentAt = now();

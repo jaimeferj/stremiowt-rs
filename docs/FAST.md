@@ -1,4 +1,4 @@
-# The fast protocol, version 2
+# The fast protocol, version 3 over a stream and 2 in requests
 
 What two of our apps speak to each other. With an original program on either side everything stays as `PROTOCOL.md`
 says. Nobody chooses a protocol, and nobody is told which one is in use. Who decided what is in
@@ -6,8 +6,8 @@ says. Nobody chooses a protocol, and nobody is told which one is in use. Who dec
 `wt-session` (`line.rs`).
 
 **Only the way changes, not the messages.** The room messages of 3.6, the rules about them and the page's script stay
-as they are. The one thing it adds to them is that the host can pass their role (section 8). What changes is how a
-message gets from one person to another:
+as they are, with two exceptions: the host can pass their role (section 8), and a room in which everyone is on a stream starts
+its film together (section 9). What changes is how a message gets from one person to another:
 
 | | 3.6 | Fast |
 |---|---|---|
@@ -27,8 +27,9 @@ A guest's first poll carries one more header:
 X-WT-Fast: 2; turn=1
 ```
 
-The first number is the highest version the sender knows; both use the lower one. Version 2 is version 1 with the messages
-of section 8. The hello and the welcome (section 3) say it again as `fast`. The body of our relay's answer to such a poll
+The first number is the highest version the sender knows for requests; both use the lower one. Version 2 is version 1 with the
+messages of section 8. The hello and the welcome (section 3) settle it again for their stream, as `fast`. There the highest is 3,
+which adds section 9. A request never says 3, because polls cannot do that part. The body of our relay's answer to such a poll
 begins with that number too (section 5). The original reads no header but `Content-Length`, so it answers as always, with
 an array, and from then on the guest sends plain 3.6 requests, without the header, for as long as the session lasts. Our
 relay answers in the new form only to whoever sent the header, so an original guest gets the answers of 3.6 byte for byte.
@@ -171,7 +172,8 @@ To what comes over a stream it also adds `timed: true`, which never goes over th
 the message came, as with 3.6, or, from an answer to a poll, how old it was when the relay wrote the answer: nobody knows how
 long that was on its way. With it the page knows how far it is from the host, and closes a small gap with the player's speed:
 from 40 ms on, within about 10 s, by 5 % at the most. A film that stands still is lined up from 50 ms on, in any room. Why, and
-what ends it, is in [a record of its own](adr/stay-close.md).
+what ends it, is in [a record of its own](adr/stay-close.md). A `sync` gets `timed: true` only while the room has an agreement
+(section 9), so with anyone else in the room the film of a guest is left alone as in 3.6.
 
 The relay does not believe a guest who says that something was said in the future or over a minute ago.
 
@@ -200,6 +202,7 @@ when they come in, and another when theirs changes:
 - `asks`: true for whoever is asked. `yes`: whether they said yes.
 - Only for the host: `can`, the names that can be asked, and `asked`, the one who is.
 - Only for a new host, once: `kept`, as the last one gave it.
+- Only on a stream of version 3: `rsClock: true` while the room has an agreement (section 9).
 
 The host also gets one after every `host-pass`, also when the role stays. Without it they would not know whether to try again. A
 queue that is full (200 messages) still takes a `host-is`, up to twice that: whoever missed one would act on what was before.
@@ -248,7 +251,38 @@ changes.
 **Someone with the original** in the room sees none of this. Their program takes `wait`, `go` and `sync` from whoever sends
 them. The role cannot go to them, and the app says why.
 
-## 9. Why like this
+## 9. Starting together
+
+Fast messages are not enough to be at the same place: somebody has to say where, and when. Why it is done like this is in
+[a record](adr/stay-close.md).
+
+**Only when everyone can.** The relay puts `rsClock: true` in `host-is` while everyone in the room has a stream of version 3 and
+a name that nobody else there has. When that changes, everyone gets another `host-is`, and what was agreed before is over. The
+relay looks again at each message: without an agreement it drops `rs-clock` and takes `rsClock` out of the others, also out of
+what is still queued for somebody whose connection changed. So a poll, version 2 and 3.6 never get any of this.
+
+**A moment** is `lead`, in ms, after the message itself was said. Everyone knows that on the relay's clock (section 7), so it is the
+same moment for all, however long the message was on its way.
+
+| Message | From | |
+|---|---|---|
+| `play`, `pause`, `seek` with `rsClock`: a number | a guest | The number of this action. Each one is higher than the last |
+| `sync` with `rsClock`: `heard` | the host | By name, the last action that the host's page had heard of when it said this. It comes at once after an action, not only every 5 s. A guest passes over a `sync` that does not know an action the guest knows, their own or someone else's |
+| `rs-clock`, `what: "prepare"` with `id`, `time`, `hash` | the host | Stand there and load a reserve. The last thing to wait for before a `go` |
+| `rs-clock`, `"ready"` with `id`, `time` or `away: true` | a guest | Done, and where the film stands; or this person is not at that film |
+| `go` with `rsClock`: `id`, `lead`, `trip` | the host | The film goes on at `time` at that moment |
+| `rs-clock`, `"gap"` with `time` | a guest | The film here is behind, and was there when this was said |
+| `rs-clock`, `"meet"` with `time`, `hash`, `rsClock` as in `go` | the host | A film that plays is at `time` at that moment. Whoever is ahead stands until then; whoever is not does nothing |
+| `rs-clock`, `"ack"` with `id` | a guest | The `go` or `meet` arrived |
+| `rs-clock`, `"start"`, otherwise like the `go` | the host | The `go` again, once, if an `ack` is missing after one round trip. `lead` is what is left of it, and may be below 0. A `meet` is said again as it is |
+
+- `ready` and `gap` also bring `trip` and `best`, the last and the shortest round trip of that guest. `lead` is twice the longest last
+  one, from 0.25 to 2 s, and `trip` in a `go` says which one that was, for the log.
+- A `ready` that is more than 0.1 s from `time` is asked for again, once.
+- A play, pause or jump during all this calls it off. If the room was about to go on, it lines up again where it is now.
+- One person can make the room meet once a minute, and only for a gap from 0.3 to 2.5 s that is wider than the clocks may be wrong.
+
+## 10. Why like this
 
 **Measured** on 28 messages written for this purpose (syncs, pauses, chat, a new film), contents only.
 
@@ -279,6 +313,6 @@ would need its own answer for unknown types and for numbers that must reach the 
 - *Marking our client ids or invites* instead of a header. It would hide a signal in what has to be random, and
   invites are shared with the original.
 
-## 10. Not decided
+## 11. Not decided
 
 - Showing in the app which protocol is in use.

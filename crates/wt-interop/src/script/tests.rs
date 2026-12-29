@@ -241,6 +241,12 @@ fn our_own_script_closes_a_small_gap() {
         ));
         (page.script.time() + ahead - time).round()
     };
+    let clock = |page: &mut Page, host: &str| {
+        page.hears(&format!(
+            r#"{{"type":"status","rsClock":{host},"me":"Bea"}}"#
+        ));
+    };
+    clock(&mut page, r#""Ana""#);
     assert_eq!(play(&mut page, 400.0, r#""timed":true,"#), 400.0);
     page.hears(r#"{"type":"pause"}"#);
     assert_eq!(play(&mut page, 250.0, r#""timed":true,"#), 0.0);
@@ -249,6 +255,13 @@ fn our_own_script_closes_a_small_gap() {
         play(&mut page, 400.0, ""),
         0.0,
         "nobody knows how old it is"
+    );
+    clock(&mut page, "null");
+    page.hears(r#"{"type":"pause"}"#);
+    assert_eq!(
+        play(&mut page, 400.0, r#""timed":true,"#),
+        0.0,
+        "an original may be here"
     );
 
     // One that plays at another speed than this one is not followed.
@@ -299,6 +312,73 @@ fn our_own_script_closes_a_small_gap() {
         page.hears(r#"{"type":"pause","time":700}"#);
         assert_eq!(page.script.time(), 700.0);
     }
+}
+
+#[test]
+fn our_own_script_stands_and_starts_with_the_room() {
+    const WHERE: &str = "#/player/movie/tt0111161/tt0111161";
+    let mut page = Page::playing(Shell::Five, V5);
+    page.script.ours = true;
+    page.hears(r#"{"type":"status","rsClock":"Ana","me":"Bea"}"#);
+    let clock = |page: &mut Page, what: &str| {
+        page.hears(&format!(
+            r#"{{"type":"rs-clock","hash":"{WHERE}",{what},"receivedAt":{}}}"#,
+            page.now
+        ));
+    };
+    page.script.ahead(page.now, 1000.0);
+    clock(&mut page, r#""what":"prepare","id":7,"time":50000"#);
+    says(&page.later(1000), &[]);
+    page.script.ahead(page.now, 3000.0);
+    says(
+        &page.later(500),
+        &[r#"{"type":"rs-clock","what":"ready","id":7,"time":50000}"#],
+    );
+    page.hears(&format!(
+        r#"{{"type":"go","hash":"{WHERE}","time":50000,"paused":false,"rsClock":{{"lead":300,"trip":80}},"receivedAt":{}}}"#,
+        page.now
+    ));
+    page.later(290);
+    assert_eq!((page.script.paused(), page.script.time()), (true, 50_000.0));
+    // Who asks now hears the room's film, which plays, and not the pause.
+    let state = page.script.eval(page.now, "window.__wt.state()");
+    let Answer::Value(state) = state else {
+        panic!("{state:?}")
+    };
+    assert!(
+        fits(r#"{"hash":*,…"paused":false,"time":49990,…"#, &state),
+        "{state}"
+    );
+    says(
+        &page.later(1010),
+        &[r#"{"type":"rs-clock","what":"started","lead":300,"trip":80,"gap":0}"#],
+    );
+    assert_eq!(page.script.time(), 51_000.0);
+
+    // Whoever is ahead of the line stands until it is there, and that is not shared as a pause.
+    clock(
+        &mut page,
+        r#""what":"meet","time":50400,"rsClock":{"lead":300,"trip":80}"#,
+    );
+    assert!(page.script.paused());
+    page.later(890);
+    assert!(page.script.paused());
+    page.later(20);
+    assert!(!page.script.paused());
+    assert_eq!(page.script.time(), 51_010.0);
+    // At most once a minute.
+    clock(
+        &mut page,
+        r#""what":"meet","time":50400,"rsClock":{"lead":300,"trip":80}"#,
+    );
+    assert!(!page.script.paused());
+    // Somebody at another film is not waited for.
+    page.later(2000);
+    page.hears(r##"{"type":"rs-clock","what":"prepare","id":8,"time":0,"hash":"#/player/movie/tt0068646/tt0068646"}"##);
+    says(
+        &page.later(0),
+        &[r#"{"type":"rs-clock","what":"ready","id":8,"away":true}"#],
+    );
 }
 
 /// So does the original's, whose pages undo it for up to five seconds.

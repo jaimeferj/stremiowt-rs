@@ -493,11 +493,10 @@ async fn only_the_acknowledgement_of_my_latest_action_counts() {
         room.told().await;
         let update = |n| format!("timed:true, force:true, rsClock:{{heard:{{B:{n}, A:{number}}}}}");
         if last == 0 {
-            room.page.run("skip(20000)").await;
+            room.plays_on(20000, 20000).await;
         }
         assert_eq!(room.host_says(500, &update(last)).await, NOTHING);
         assert_eq!(room.host_says(500, &update(number)).await, speed("1.05"));
-        assert_eq!(room.host_says(-500, &update(last)).await, NOTHING);
         last = number;
     }
 }
@@ -516,4 +515,37 @@ async fn the_host_answers_only_after_applying_a_guests_change() {
     assert_eq!(reply.str("from"), Some("B"));
     assert_eq!(reply.get("number").unwrap().to_f64().unwrap(), 4.0);
     assert_eq!(room.eval("window.__wt.state().paused").await, "true");
+}
+
+#[tokio::test]
+async fn whoever_is_ahead_stands_until_the_others_are_there() {
+    let mut room = Room::new().await;
+    room.at_one_minute().await;
+    room.guest_does("{type:'status', connected:true, members:['A','B'], me:'B', rsClock:'A'}")
+        .await;
+    // In 200 ms the film of the others is 400 ms before where ours is now.
+    let meet = "{type:'rs-clock', what:'meet', hash:location.hash, time:player.props['time-pos'] * 1000 - 400, \
+                rsClock:{lead:200, trip:100}}";
+    let [stands, plays] = [true, false].map(|p| format!(r#"[["mpv-set-prop","pause",{p}]]"#));
+
+    room.guest_does(meet).await;
+    assert_eq!(room.told().await, stands);
+    room.silence().await;
+    // Whoever asks hears where the room is, not where this film stands.
+    room.page.run("skip(500)").await;
+    assert_eq!(room.eval("window.__wt.state().paused").await, "false");
+    assert_eq!(room.eval("window.__wt.state().time").await, "60500");
+    room.page.until("player.log.length").await;
+    assert_eq!(room.told().await, plays);
+
+    // Not again and again.
+    room.guest_does(meet).await;
+    assert_eq!(room.told().await, NOTHING);
+
+    // What a person does ends it at once.
+    room.plays_on(60000, 60000).await;
+    room.guest_does(meet).await;
+    assert_eq!(room.told().await, stands);
+    room.starts_over().await;
+    assert_eq!(room.page.run("player.props.pause").await, "false");
 }

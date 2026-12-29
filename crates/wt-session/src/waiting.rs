@@ -28,7 +28,7 @@ pub(crate) struct Waiting {
     /// An [`Core::update_wait`] has not begun yet, because another is at work.
     due: bool,
     /// Where the last person waited for ended up, paused on what they loaded: everyone starts again from there.
-    resume_at: Option<f64>,
+    pub resume_at: Option<f64>,
 }
 
 impl Waiting {
@@ -175,6 +175,9 @@ impl Core {
                 st.waiting.opening.remove(who);
             } else {
                 st.waiting.line_up = None;
+                if st.is_host {
+                    st.clock.call_off();
+                }
                 st.waiting.resume_at = None;
                 st.waiting.opening = st.members.iter().filter(|m| *m != who).cloned().collect();
                 st.waiting.opened_key = Some(key);
@@ -232,6 +235,7 @@ impl Core {
                 st.waiting.paused_before = paused;
                 st.waiting.now = true;
                 st.waiting.resume_at = None;
+                st.clock.call_off();
             }
             let shown = (names, progress);
             if turn.shown.as_ref() != Some(&shown) {
@@ -264,17 +268,12 @@ impl Core {
                 if timed && let Some(time) = time {
                     if let Some(line) = st.waiting.line_up.take() {
                         go.set("time", line.time);
+                        go.set("exact", true);
                     } else {
-                        let line = LineUp {
-                            id: i64::from(rand::random::<u32>()),
-                            time,
-                            pending: st
-                                .members
-                                .iter()
-                                .filter(|n| !st.waiting.not_waited.contains(*n))
-                                .cloned()
-                                .collect(),
-                        };
+                        let waited_for = |n: &&String| !st.waiting.not_waited.contains(*n);
+                        let pending = st.members.iter().filter(waited_for).cloned().collect();
+                        let hash = go.get("hash").cloned().unwrap_or(Value::Null);
+                        let line = LineUp::new(time, hash, pending);
                         let request = line.request();
                         st.waiting.line_up = Some(line);
                         drop(st);
@@ -288,9 +287,7 @@ impl Core {
                 st.waiting.over();
                 (go, timed && time.is_some())
             };
-            if timed {
-                self.announce(go);
-            } else {
+            if !timed || !self.announce(go.clone()) {
                 let _ = self.post(&go).await;
                 if !self.is_host() {
                     return;
@@ -347,6 +344,7 @@ impl Core {
         let mut st = self.state();
         if !st.is_host {
             st.waiting.over();
+            st.clock.prepared = None;
         }
     }
 

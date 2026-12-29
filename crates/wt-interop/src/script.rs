@@ -117,7 +117,6 @@ struct Order {
     time: Option<f64>,
     received_at: f64,
     timed: bool,
-    receipt: Option<(String, i64)>,
 }
 
 impl Order {
@@ -130,7 +129,6 @@ impl Order {
             time: number(msg.get("time")),
             received_at: number(msg.get("receivedAt")).unwrap_or(0.0),
             timed: truthy(msg.get("timed")),
-            receipt: number(msg.get("rsClock")).map(|n| (msg.from_name().to_owned(), n as i64)),
         }
     }
 }
@@ -143,6 +141,46 @@ struct Fill {
     grew_at: i64,
     sent: i64,
     sent_at: i64,
+}
+
+impl Fill {
+    fn new(margin: f64, now: i64) -> Self {
+        Self {
+            margin,
+            best: -1.0,
+            grew_at: now,
+            sent: 0,
+            sent_at: 0,
+        }
+    }
+}
+
+/// Where the host wants this page to stand before a common start.
+#[derive(Clone, Debug)]
+struct Preparing {
+    id: i64,
+    time: f64,
+    hash: Option<String>,
+    jumps: u8,
+    fill: Fill,
+}
+
+/// The film stands here until `at`, when it is to go on at `time`.
+#[derive(Clone, Copy, Debug)]
+struct Start {
+    at: f64,
+    time: f64,
+    /// What is left then is for the speed.
+    close: bool,
+}
+
+/// One second after a common start: how far off is this film?
+#[derive(Clone, Copy, Debug)]
+struct Measure {
+    due: f64,
+    start: Start,
+    lead: f64,
+    trip: f64,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -222,8 +260,10 @@ pub struct Script {
     me: String,
     serial: i64,
     action: Option<i64>,
-    prepare: Option<(i64, f64)>,
-    play_at: Option<i64>,
+    held: bool,
+    preparing: Option<Preparing>,
+    start: Option<Start>,
+    measuring: Option<Measure>,
     trend: i32,
     last_hold: i64,
     acted: i64,
@@ -289,8 +329,10 @@ impl Script {
             me: String::new(),
             serial: now,
             action: None,
-            prepare: None,
-            play_at: None,
+            held: false,
+            preparing: None,
+            start: None,
+            measuring: None,
             trend: 0,
             last_hold: NEVER,
             acted: NEVER,
@@ -393,6 +435,8 @@ impl Script {
         if ignored || !self.shares_changes() {
             return;
         }
+        self.cancel_start(false);
+        self.held = false;
         self.acted = self.now;
         let kind = if paused { "pause" } else { "play" };
         let time = self.time();
@@ -412,6 +456,7 @@ impl Script {
         if ignored || !self.shares_changes() {
             return;
         }
+        self.cancel_start(true);
         self.acted = self.now;
         let paused = self.device.paused;
         self.say_with_ids(Msg::typed("seek").with("time", to).with("paused", paused));
@@ -501,12 +546,16 @@ impl Script {
     }
 
     fn state(&self) -> Value {
-        if self.play_at.is_some() || !self.is_playing_something() || self.is_next_film() {
+        if !self.is_playing_something() || self.is_next_film() {
             return Value::Null;
         }
         let mut msg = self.ids();
-        msg.set("paused", self.device.paused);
-        msg.set("time", self.time());
+        let (paused, time) = self.start.map_or_else(
+            || (self.device.paused, self.time()),
+            |s| (false, (s.time + self.now as f64 - s.at).max(0.0)),
+        );
+        msg.set("paused", paused);
+        msg.set("time", time);
         msg.set("length", self.device.length);
         Value::Obj(msg)
     }
@@ -526,28 +575,23 @@ impl Script {
     }
 
     fn step(&mut self) {
-        if self.due(self.play_at) {
-            self.play_at = None;
-            self.set_device_paused(false);
+        if let Some(start) = self.start.take_if(|s| self.now as f64 >= s.at) {
+            self.go_on();
+            if start.close && self.shell == Shell::Five {
+                self.close(start.time + self.now as f64 - start.at - self.time());
+            }
         }
-        if let Some((id, time)) = self.prepare
+        if let Some(m) = self.measuring.take_if(|m| self.now as f64 >= m.due)
             && self.is_playing_something()
-            && !self.device.stalled
-            && self.fill.is_none()
         {
-            self.silent_pause();
-            if (self.time() - time).abs() > 100.0 {
-                self.set_device_time(time);
-            }
-            if self.device.ahead >= (self.device.length - self.time()).min(3000.0) {
-                self.prepare = None;
-                self.say(
-                    Msg::typed("rs-clock")
-                        .with("what", "ready")
-                        .with("id", id)
-                        .with("time", self.time()),
-                );
-            }
+            let gap = self.time() - m.start.time - (self.now as f64 - m.start.at);
+            self.say(
+                Msg::typed("rs-clock")
+                    .with("what", "started")
+                    .with("lead", m.lead)
+                    .with("trip", m.trip)
+                    .with("gap", gap.round()),
+            );
         }
         if (self.until).is_some_and(|until| self.now as f64 >= until || self.device.state() != 3) {
             self.own_speed();
@@ -582,6 +626,7 @@ impl Script {
     }
 
     fn tick(&mut self) {
+        self.line_up();
         self.report_buffering();
         self.check_watched();
         if !self.in_player() {
@@ -668,7 +713,8 @@ impl Script {
             self.ready_at = 0;
             return;
         }
-        self.play_at = None;
+        self.cancel_start(false);
+        self.held = false;
         self.action = None;
         self.until = None;
         self.host = None;
@@ -775,7 +821,10 @@ impl Script {
         if self.ours
             && on
             && !self.admin_lock
-            && (self.action.is_some() || self.now < self.acted + CROSSING_MS)
+            && match self.clock_host {
+                Some(_) => self.action.is_some(),
+                None => self.now < self.acted + CROSSING_MS,
+            }
         {
             self.action = None;
             self.acted = NEVER;
@@ -822,7 +871,9 @@ impl Script {
         let eps = match order {
             _ if near && paused && target != self.stood => STANDING_EPS,
             o if o.exact => SEEK_EPS_EXACT,
-            o if near && o.timed && self.device.paused && !paused => SEEK_EPS_EXACT,
+            o if near && self.clock_host.is_some() && o.timed && self.device.paused && !paused => {
+                SEEK_EPS_EXACT
+            }
             _ if easy => SEEK_EPS_SYNC,
             _ => SEEK_EPS_FORCED,
         };
@@ -841,21 +892,13 @@ impl Script {
         {
             self.set_device_time(target.min(self.device.length - 1000.0).max(0.0));
         }
+        self.held = false;
         if self.device.paused != paused {
             self.set_device_paused(paused);
         }
         if near {
             self.stood = target.filter(|_| paused);
             self.follow(order, paused);
-        }
-        if self.clock_host.as_ref() == Some(&self.me)
-            && let Some((from, number)) = &order.receipt
-        {
-            self.say(
-                Msg::typed("rs-applied")
-                    .with("from", from)
-                    .with("number", *number),
-            );
         }
     }
 
@@ -868,8 +911,6 @@ impl Script {
     }
 
     fn on_own_action(&mut self) {
-        self.play_at = None;
-        self.trend = 0;
         self.own_speed();
         self.host = None;
         self.stood = None;
@@ -986,16 +1027,99 @@ impl Script {
         kind
     }
 
-    fn hold(&mut self, ms: f64) {
-        self.last_hold = self.now;
-        self.silent_pause();
-        self.play_at = Some(self.now + ms as i64);
-    }
-
     fn silent_pause(&mut self) {
         if self.in_player() && self.device.length > 0.0 && !self.device.paused {
             self.set_device_paused(true);
+            self.held = true;
         }
+    }
+
+    fn go_on(&mut self) {
+        if self.held && self.in_player() && self.device.length > 0.0 {
+            self.held = false;
+            self.set_device_paused(false);
+        }
+    }
+
+    fn cancel_start(&mut self, resume: bool) {
+        self.measuring = None;
+        self.preparing = None;
+        self.trend = 0;
+        if self.start.take().is_some() && resume {
+            self.go_on();
+        }
+    }
+
+    fn hold(&mut self, ms: f64) {
+        if self.start.is_some() || self.device.paused {
+            return;
+        }
+        self.last_hold = self.now;
+        self.silent_pause();
+        self.start = Some(Start {
+            at: self.now as f64 + ms,
+            time: self.time(),
+            close: false,
+        });
+    }
+
+    fn line_up(&mut self) {
+        let Some(mut p) = self.preparing.take() else {
+            return;
+        };
+        let ready = Msg::typed("rs-clock")
+            .with("what", "ready")
+            .with("id", p.id);
+        let other = |h: &String| video_key(h) != video_key(&self.location);
+        if !self.in_player() || p.hash.as_ref().is_some_and(other) {
+            return self.say(ready.with("away", true));
+        }
+        if self.is_playing_something() && !self.is_next_film() && self.fill.is_none() {
+            self.silent_pause();
+            let there = self.reserved(&mut p.fill);
+            let time = p.time.min(self.device.length - 1000.0).max(0.0);
+            if (self.time() - time).abs() > 100.0 && p.jumps < 2 {
+                self.set_device_time(time);
+                p.jumps += 1;
+                p.fill = Fill::new(FILL_MARGINS[0], self.now);
+            } else if there >= 1.0 {
+                return self.say(ready.with("time", self.time()));
+            }
+        }
+        self.preparing = Some(p);
+    }
+
+    fn start_at(&mut self, msg: &Msg, time: f64, plan: &Msg) {
+        let of_plan = |key| number(plan.get(key)).unwrap_or_default();
+        let (lead, trip, now) = (of_plan("lead"), of_plan("trip"), self.now as f64);
+        let at = number(msg.get("receivedAt")).unwrap_or_default() + lead;
+        let start = Start {
+            at,
+            time,
+            close: true,
+        };
+        if msg.kind() == Some("go") {
+            self.silent_pause();
+            self.held = true;
+            let late = (now - at).max(0.0);
+            if (self.time() - time).abs() > SEEK_EPS_EXACT || late > SEEK_EPS_SYNC {
+                self.set_device_time((time + late).min(self.device.length - 1000.0).max(0.0));
+            }
+            self.start = Some(start);
+        } else {
+            self.own_speed();
+            let ahead = self.time() - time + at - now;
+            if ahead > PLAYING_EPS && ahead <= SEEK_EPS_SYNC && self.now - self.last_hold >= 60_000
+            {
+                self.hold(ahead);
+            }
+        }
+        self.measuring = Some(Measure {
+            due: at.max(now) + 1000.0,
+            start,
+            lead,
+            trip,
+        });
     }
 
     fn on_node(&mut self, msg: &Msg) {
@@ -1006,14 +1130,12 @@ impl Script {
             "status" => {
                 let host = msg.str("rsClock").map(str::to_owned);
                 if self.clock_host != host {
-                    if self.play_at.take().is_some() {
-                        self.set_device_paused(false);
-                    }
-                    self.prepare = None;
+                    self.cancel_start(true);
+                    self.own_speed();
                     self.action = None;
                     self.clock_host = host;
                     self.me = msg.str("me").unwrap_or_default().to_owned();
-                    self.on_own_action();
+                    self.last_hold = NEVER;
                 }
                 self.lock(truthy(msg.get("admin")) && !truthy(msg.get("host")));
                 if truthy(msg.get("host")) {
@@ -1031,26 +1153,31 @@ impl Script {
                     return;
                 };
                 if msg.str("what") == Some("prepare") {
-                    self.prepare = number(msg.get("id")).map(|id| (id as i64, time));
-                } else if let Some(t) = msg.obj("rsClock")
+                    self.preparing = number(msg.get("id")).map(|id| Preparing {
+                        id: id as i64,
+                        time,
+                        hash: hash.map(str::to_owned),
+                        jumps: 0,
+                        fill: Fill::new(FILL_MARGINS[0], self.now),
+                    });
+                    self.line_up();
+                } else if let Some(plan) = msg.obj("rsClock")
                     && msg.str("what") == Some("meet")
-                    && self.device.state() == 3
+                    && self.shell == Shell::Five
+                    && !self.waiting
+                    && !self.waited_for
+                    && self.fill.is_none()
+                    && self.is_playing_something()
+                    && same(self)
                 {
-                    let left = number(msg.get("receivedAt")).unwrap_or_default()
-                        + number(t.get("lead")).unwrap_or_default()
-                        - self.now as f64;
-                    let ahead = self.time() - time + left;
-                    if ahead > PLAYING_EPS
-                        && ahead <= SEEK_EPS_SYNC
-                        && self.now - self.last_hold >= 60_000
-                    {
-                        self.hold(ahead);
-                    }
+                    self.start_at(msg, time, plan);
                 }
                 return;
             }
             "wait" => {
-                self.play_at = None;
+                if self.start.is_some() {
+                    self.cancel_start(true);
+                }
                 self.waiting = !truthy(msg.get("mine"));
                 self.waited_for = !self.waiting;
                 if self.waiting {
@@ -1060,26 +1187,21 @@ impl Script {
                 return;
             }
             "go" => {
+                self.cancel_start(false);
+                self.action = None;
                 self.waiting = false;
                 self.waited_for = false;
                 self.fill = None;
                 if !same(self) {
                     return;
                 }
-                self.action = None;
-                self.prepare = None;
                 if let Some(plan) = msg.obj("rsClock")
                     && self.clock_host.is_some()
                     && self.is_playing_something()
                     && !msg.flag("paused")
+                    && let Some(time) = number(msg.get("time"))
                 {
-                    self.silent_pause();
-                    self.play_at = Some(
-                        (number(msg.get("receivedAt")).unwrap_or_default()
-                            + number(plan.get("lead")).unwrap_or_default())
-                            as i64,
-                    );
-                    return;
+                    return self.start_at(msg, time, plan);
                 }
                 let order = Order {
                     kind: "sync".to_owned(),
@@ -1112,6 +1234,8 @@ impl Script {
             return;
         }
         if kind == "open" {
+            self.cancel_start(true);
+            self.action = None;
             self.pending = None;
             self.open_hash(msg, false);
             return;
@@ -1121,18 +1245,23 @@ impl Script {
         }
         let order = Order::of(msg);
         if kind != "sync" {
-            self.play_at = None;
-            self.trend = 0;
+            if self.clock_host.as_ref() == Some(&self.me)
+                && let Some(number) = number(msg.get("rsClock"))
+            {
+                self.say(
+                    Msg::typed("rs-applied")
+                        .with("from", msg.from_name())
+                        .with("number", number as i64),
+                );
+            }
+            self.cancel_start(true);
         } else if self.clock_host.is_some() {
-            let heard = msg
-                .obj("rsClock")
+            let heard = (msg.obj("rsClock"))
                 .and_then(|c| c.obj("heard"))
                 .and_then(|h| number(h.get(&self.me)));
-            if self.play_at.is_some()
-                || self.prepare.is_some()
-                || self.waiting
-                || self.action.is_some_and(|n| heard != Some(n as f64))
-            {
+            self.action.take_if(|n| heard == Some(*n as f64));
+            let busy = self.start.is_some() || self.preparing.is_some() || self.waiting;
+            if (busy || self.action.is_some()) && same(self) {
                 return;
             }
         } else if self.ours && !order.force && self.early(&order, CROSSING_MS) {
@@ -1245,23 +1374,20 @@ impl Script {
 
     fn start_fill(&mut self) {
         let level = self.stalls.len().clamp(1, FILL_MARGINS.len()) - 1;
-        self.fill = Some(Fill {
-            margin: FILL_MARGINS[level],
-            best: -1.0,
-            grew_at: self.now,
-            sent: 0,
-            sent_at: 0,
-        });
+        self.fill = Some(Fill::new(FILL_MARGINS[level], self.now));
         self.silent_pause();
         self.update_fill();
     }
 
-    fn update_fill(&mut self) {
-        let Some(mut fill) = self.fill.take() else {
-            return;
-        };
-        if !self.is_playing_something() || !self.device.paused {
-            return self.end_buffer(None);
+    /// How much of a reserve is there, 1 for all of it.
+    fn reserved(&self, fill: &mut Fill) -> f64 {
+        if self.shell != Shell::Web && self.device.state() == 2 {
+            *fill = Fill {
+                sent: fill.sent,
+                sent_at: fill.sent_at,
+                ..Fill::new(fill.margin, self.now)
+            };
+            return 0.0;
         }
         let ahead = self.device.ahead;
         let need = fill
@@ -1271,11 +1397,22 @@ impl Script {
             fill.best = ahead;
             fill.grew_at = self.now;
         }
-        let mut progress = if need <= 0.0 { 1.0 } else { ahead / need };
         let patience = if ahead >= 2000.0 { 6000 } else { 20_000 };
-        if self.now - fill.grew_at > patience {
-            progress = 1.0;
+        if need <= 0.0 || self.now - fill.grew_at > patience {
+            1.0
+        } else {
+            ahead / need
         }
+    }
+
+    fn update_fill(&mut self) {
+        let Some(mut fill) = self.fill.take() else {
+            return;
+        };
+        if !self.is_playing_something() || !self.device.paused {
+            return self.end_buffer(None);
+        }
+        let progress = self.reserved(&mut fill);
         let pct = (progress * 100.0).floor().clamp(0.0, 100.0) as i64;
         if pct != fill.sent && (pct >= 100 || self.now - fill.sent_at >= 1000) {
             fill.sent = pct;

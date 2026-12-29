@@ -247,14 +247,14 @@ function afterJump({ fresh, again }) {
 }
 
 function together({ delay, lead }) {
-  const clock = new Clock(), ready = [], logs = [], starts = [], reserves = [];
+  const clock = new Clock(), ready = [], started = [], starts = [], reserves = [];
   const members = ['A', 'B', 'C'];
   const pages = members.map((me, i) => new Page(clock, { line: i ? 1.15 : 5, opens: i * 500 + 100 }, msg => {
     if (msg.what === 'ready') {
       ready.push([i, msg.id, msg.time]);
       reserves.push(pages[i].player.ahead);
     }
-    if (msg.type === 'debug' && msg.text.includes('gap_ms=')) logs.push(msg.text);
+    if (msg.what === 'started') started.push([msg.lead, msg.trip, msg.gap]);
   }));
   pages.forEach((page, i) => {
     page.hears({ type: 'status', connected: true, host: !i, me: members[i], rsClock: 'A', members });
@@ -273,7 +273,7 @@ function together({ delay, lead }) {
     pages.forEach((p, i) => { if (p.player.plays && starts[i] === undefined) starts[i] = clock.ms - sent; });
   }
   const at = pages.map(p => p.player.at);
-  return { starts, ready, logs, reserves, apart: Math.max(...at) - Math.min(...at) };
+  return { starts, ready, started, reserves, apart: Math.max(...at) - Math.min(...at) };
 }
 
 for await (const line of readline.createInterface({ input: process.stdin })) {

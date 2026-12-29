@@ -5,6 +5,7 @@ mod connection;
 mod fast;
 mod harness;
 mod host_controls;
+mod meeting;
 mod messages;
 mod ports;
 mod role;

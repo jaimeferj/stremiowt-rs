@@ -60,11 +60,12 @@ async function stands(what, act) {
   await host.play();
   await plays();
 }
-// A film that is being brought closer when something happens goes on at the person's own speed.
+// A film that is being brought closer when something happens goes on at the person's own speed. The gap is too small for the room to
+// meet instead, and it has to last for three of the host's messages.
 async function ownSpeed(who, what, act) {
-  await who.do('shift', { by: -900 });
+  await who.do('shift', { by: -250 });
   const speed = async () => (await who.do('frames')).speed;
-  try { await until('a faster film', async () => await speed() > 1, 10000); } catch { return check(false, `the film of somebody ${what} was faster before`, await speed()); }
+  try { await until('a faster film', async () => await speed() > 1, 30000); } catch { return check(false, `the film of somebody ${what} was faster before`, await speed()); }
   await act();
   await sleep(1000);
   check(await speed() === 1, `somebody ${what}`, await speed());

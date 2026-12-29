@@ -526,8 +526,7 @@ impl Core {
                 Some(event) = page_events.recv() => match event {
                     PageEvent::Attached => {
                         self.push_status();
-                        let prepare = self.state().waiting.line_up.as_ref().map(|line| line.request());
-                        if let Some(prepare) = prepare { self.to_page(&prepare); }
+                        self.remind_page_of_meeting();
                         match go.take() {
                             Some(go) => drop(self.begin(self.clone().join(go))),
                             None => {
@@ -651,14 +650,20 @@ impl Core {
     }
 
     async fn send_sync(&self, force: bool) {
-        // Never attach a newer receipt to an older answer from the page.
-        let before = self.state().clock.revision;
-        if let Some(state) = self.page_state().await {
+        loop {
+            let before = self.state().clock.revision;
+            let Some(state) = self.page_state().await else {
+                return;
+            };
             let mut sync = room::sync(state, force);
             let sent = {
                 let st = self.state();
-                if !st.is_host || st.clock.revision != before {
+                if !st.is_host {
                     return;
+                }
+                // Never attach a newer receipt to an older answer from the page.
+                if st.clock.revision != before {
+                    continue;
                 }
                 if st.clock.host.is_some() {
                     sync.set("rsClock", Msg::new().with("heard", st.clock.heard.clone()));
@@ -667,6 +672,7 @@ impl Core {
                 self.post(&sync)
             };
             let _ = sent.await;
+            return;
         }
     }
 
