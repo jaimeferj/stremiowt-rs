@@ -33,6 +33,8 @@ const INSTALLED: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall";
 /// What opens `stremiowt-rs://`, for this person only. `stremiowt://` is the original's.
 const LINKS: &str = r"Software\Classes\stremiowt-rs";
 const OPENS: &str = r"shell\open\command";
+/// What the registry says about a key or a value that does not exist: `ERROR_FILE_NOT_FOUND`.
+const NOT_THERE: i32 = 0x8007_0002_u32.cast_signed();
 
 /// Where our things are.
 #[derive(Clone, Debug)]
@@ -160,15 +162,18 @@ impl Places {
     /// The same for what opens our links: only what starts our program is ours, and what was never finished.
     fn links_are_ours(&self) -> Result<(), String> {
         let command = CURRENT_USER.open(format!(r"{}\{OPENS}", self.links));
-        match command.and_then(|command| command.get_string("")) {
-            Ok(other) if !other.starts_with(&format!("\"{}\" ", self.program.display())) => {
-                Err(format!(
-                    r"HKEY_CURRENT_USER\{}: this opens stremiowt-rs:// links with another program, {other}. Remove that key first.",
-                    self.links
-                ))
+        let found = match command.and_then(|command| command.get_string("")) {
+            Ok(command) if command.starts_with(&format!("\"{}\" ", self.program.display())) => {
+                return Ok(());
             }
-            _ => Ok(()),
-        }
+            Err(e) if e.code().0 == NOT_THERE => return Ok(()),
+            Ok(other) => other,
+            Err(e) => e.message(),
+        };
+        Err(format!(
+            r"HKEY_CURRENT_USER\{}: this does not open stremiowt-rs:// links with our program ({found}). Remove that key first.",
+            self.links
+        ))
     }
 
     /// What we have outside the data folder. The menu entry first: if something fails later, no entry leads to nothing.

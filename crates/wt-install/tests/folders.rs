@@ -408,6 +408,9 @@ fn what_opens_our_links_with_another_program_stays() {
     assert_eq!(home.uninstall(false, Consent::Given).0, Ok(()));
     assert_eq!(command.get_string("").unwrap(), other);
     assert_eq!(home.ours(), set(&[]));
+    // Neither do we take over what we cannot read.
+    command.set_u32("", 1).unwrap();
+    home.install("newer").unwrap_err();
 }
 
 #[test]
