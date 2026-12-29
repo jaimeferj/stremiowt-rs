@@ -45,14 +45,15 @@ pub struct Door {
 }
 
 pub async fn role(places: &Places, starts_the_program: bool) -> io::Result<Role<impl Stream>> {
-    places.make_lock_dir()?;
-    let lock = File::options()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(&places.lock)?;
     let begin = Instant::now();
     while begin.elapsed() < WITHIN {
+        places.make_lock_dir()?;
+        // Each time: on Windows it goes with the program when that is uninstalled.
+        let lock = File::options()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(&places.lock)?;
         match lock.try_lock() {
             Ok(()) if starts_the_program => {
                 let listener = Listener::open(places)?;
@@ -147,7 +148,12 @@ async fn answer(stream: impl Stream, remote: Remote) {
         };
         line.push('\n');
         // They pressed Ctrl+C. What they asked for goes on, as it does for the panel.
-        if to.write_all(line.as_bytes()).await.is_err() || is_last {
+        if to.write_all(line.as_bytes()).await.is_err() {
+            return;
+        }
+        if is_last {
+            // On Windows, what they have not read yet is lost if we end now.
+            let _ = to.flush().await;
             return;
         }
     }

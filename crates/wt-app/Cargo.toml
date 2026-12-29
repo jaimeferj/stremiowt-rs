@@ -22,6 +22,9 @@ wt-session.workspace = true
 wt-roulette.workspace = true
 wt-invite.workspace = true
 wt-i18n.workspace = true
+wt-install.workspace = true
+wt-stremio.workspace = true
+arboard.workspace = true
 async-trait.workspace = true
 futures-util.workspace = true
 regex.workspace = true
@@ -30,11 +33,19 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
-wt-install.workspace = true
-wt-stremio.workspace = true
-arboard.workspace = true
 ksni.workspace = true
 zbus.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+filedescriptor.workspace = true
+interprocess.workspace = true
+rand.workspace = true
+whoami.workspace = true
+widestring.workspace = true
+winsafe = { workspace = true, features = ["advapi", "gui"] }
+
+[build-dependencies]
+winresource.workspace = true
 
 [dev-dependencies]
 wt-relay.workspace = true

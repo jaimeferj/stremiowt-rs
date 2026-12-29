@@ -36,8 +36,8 @@ pub struct Connected {
 pub type Connection = Result<Connected, String>;
 
 /// The whole program, from its arguments to its exit code: 0 if it worked, 1 if not, 2 if it was not understood.
-/// `connect` gives the Stremio, `ours_is_open` tells whether there is still one from before (`wt_stremio` has both), and
-/// `adjust` changes the options, for tests.
+/// `connect` gives the Stremio, `ours_is_open` tells whether there is still one from before, and `adjust` changes the
+/// options, for tests.
 pub fn run(
     connect: impl AsyncFnOnce(Texts) -> Connection,
     ours_is_open: fn() -> io::Result<bool>,
