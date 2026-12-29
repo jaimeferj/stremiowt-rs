@@ -212,8 +212,9 @@ impl eframe::App for Window {
         // Another camera of our own.
         let turn = |seen: &Seen| seen.own().map(|film| film.turn);
         let is_new = turn(&seen).is_some() && turn(&seen) != turn(&previous);
-        self.windows
-            .retain(|w| w.id.map_or(visible.is_empty(), |id| visible.contains_key(&id)));
+        self.windows.retain(|w| {
+            w.id.map_or(visible.is_empty(), |id| visible.contains_key(&id))
+        });
         for &id in visible.keys() {
             if !self.windows.iter().any(|w| w.id == Some(id)) {
                 self.add(Some(id));

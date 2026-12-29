@@ -27,7 +27,8 @@ The user asked for the place. How it is done is the agents' choice.
 - **A picture travels as a JPEG in base64, over the link that our script in the page already has.** That is a WebSocket on Linux and Chromium's
   debugging port on Windows, so it is the same on both, and no new port is opened.
 - **Smooth film is first.** The next picture is only made when the page has drawn the last one. If the page is busy, pictures are left out and none
-  wait. A picture is never larger than it is shown. Nothing is made for one that is hidden, or while nobody has a camera on.
+  wait. A picture is never larger than it is shown. Nothing is made for one that is hidden, or while nobody has a camera on. They are made from
+  the copy in ordinary memory that every picture gets first, because a graphics card does not always give a picture back later.
 - **Nothing is sent to the others before you can see that you film.** Stremio's page first shows the camera-on sign. Then the camera opens. When the page
   says that it has drawn your picture, or the sign if you hide it, sending starts.
 - **When Stremio shows nothing, your camera closes.** That is after three seconds, for example when Stremio is minimized, loads its page again, or was
@@ -39,6 +40,8 @@ The user asked for the place. How it is done is the agents' choice.
   shown in Stremio and that you have to open its window first.
 - **Pictures you look at come back.** If a friend's camera stops for a moment, for the same reason, their picture returns without a click. Those you
   closed stay closed. If your own camera is off and you never asked for pictures, still nothing opens on its own.
+- **An open panel does not cover the pictures.** The panel is where you turn the camera on. While it is open, all pictures stand beside it, in the same
+  order and size, and go back when it closes. One that you move meanwhile stays where you put it.
 - Move, resize, hide and names work as before, also in full screen, and clicks beside the pictures still go to the film. The page remembers the
   places as a part of its window, so they fit after the window changes size. The cross on somebody's picture stops receiving it. The cross on the
   sign, when it is alone, turns your camera off.

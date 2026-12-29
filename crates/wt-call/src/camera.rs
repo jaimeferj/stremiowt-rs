@@ -13,6 +13,7 @@ use iroh_live::media::{
 
 use tokio::time::timeout;
 
+use crate::memory::in_memory;
 use crate::own::{self, Own};
 use crate::pictures::Pictures;
 use crate::wire::{Is, Join, say};
@@ -120,7 +121,12 @@ impl Own for Camera {
                 Ok(opened) => opened,
                 Err(error) => return Some(own::why(&error)),
             };
-            if !self.is_seen(Some(source.frames()), SHOWN_WITHIN).await {
+            let (frames, mut copying) = in_memory(source.frames());
+            let is_seen = tokio::select! {
+                is_seen = self.is_seen(Some(frames), SHOWN_WITHIN) => is_seen,
+                why = copying.failed() => return Some(why),
+            };
+            if !is_seen {
                 if is_on {
                     continue;
                 }
@@ -133,6 +139,8 @@ impl Own for Camera {
             Self::say(true, None, None);
             tokio::select! {
                 error = own::failed(&self.broadcast, |status| &status.video, || {}) => return Some(error),
+                // Nobody is seen without seeing themselves.
+                why = copying.failed() => return Some(why),
                 () = self.pictures.unseen() => self.broadcast.clear_video(),
             }
             say(&Is::Camera {

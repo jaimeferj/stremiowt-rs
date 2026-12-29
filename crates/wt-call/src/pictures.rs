@@ -44,7 +44,7 @@ pub struct Seen {
 impl Seen {
     /// Someone else's.
     pub fn shown(&self, id: EndpointId) -> bool {
-        self.wanted && !self.closed.contains(&id)
+        self.wanted && self.films.contains_key(&id) && !self.closed.contains(&id)
     }
 
     /// Our own.
@@ -321,6 +321,8 @@ mod tests {
         pictures.set(ana, None);
         let seen = pictures.seen.borrow().clone();
         assert!(seen.visible().keys().eq([&bea]) && !seen.all_shown());
+        // Or it would still be sent to us, for nobody.
+        assert!(!seen.shown(ana));
     }
 
     #[test]

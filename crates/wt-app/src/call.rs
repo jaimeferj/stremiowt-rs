@@ -46,6 +46,7 @@ const UNSEEN: &str = "Ta caméra est coupée. Son image s'affiche dans Stremio :
 const PAUSED: &str = "Caméra en pause : Stremio n'affiche pas ton image. Elle revient toute seule si Stremio l'affiche de nouveau d'ici une minute.";
 const NO_ENCODER: &str = "pas d'encodeur H.264 disponible, tu peux toujours parler";
 const NO_DECODER: &str = "Les caméras des autres ne peuvent pas s'afficher ici : pas de décodeur H.264 disponible. Tu peux toujours parler.";
+const NO_COPY: &str = "Les caméras des autres ne peuvent pas s'afficher ici : la carte graphique ne donne pas leurs images. Tu peux toujours parler.";
 const NO_WINDOW: &str = "La fenêtre des caméras ne s'ouvre pas ({0}).";
 const NO_SPEAKER: &str = "Tu n'entends pas l'appel : le son ne s'ouvre pas ({0}).";
 pub const NOT_IN_CALL: &str = "Tu n'es pas dans l'appel.";
@@ -711,6 +712,7 @@ impl State {
                 match error.as_deref() {
                     None => {}
                     Some("no-decoder") => self.say(texts.t(NO_DECODER)),
+                    Some("no-copy") => self.say(texts.t(NO_COPY)),
                     Some(why) => self.say(texts.f(NO_WINDOW, &[why])),
                 }
             }
@@ -1639,6 +1641,8 @@ mod tests {
         assert_eq!(answer.await.unwrap(), "Camera off.");
         call.says(r#"{"is":"pictures","shown":false,"error":"no-decoder"}"#);
         bea.reads("no H.264 decoder available").await;
+        call.says(r#"{"is":"pictures","shown":false,"error":"no-copy"}"#);
+        bea.reads("the graphics card does not hand over").await;
         bea.order(Order::Leave);
         let now = bea.sees(|call| call.joined == Joined::No).await;
         assert!(!now.camera && !now.has_window && !now.people[0].camera);
