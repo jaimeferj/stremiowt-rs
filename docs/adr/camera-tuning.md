@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-29
 - **Decided by:** user and agent
-- **Built:** yes; tried with made-up pictures on Linux and one Intel card, not with a real camera, nor pictures on a real Windows computer
+- **Built:** yes, tried with made-up pictures on Linux and one Intel card, not with a real camera, nor pictures on a real Windows computer
 
 ## What the user asked
 

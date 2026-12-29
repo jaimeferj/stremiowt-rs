@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-29
 - **Decided by:** user and agent
-- **Built:** yes; tried in containers on one computer, not on a real slow connection or next to a film or a torrent
+- **Built:** yes, tried in containers on one computer, not on a real slow connection or next to a film or a torrent
 
 ## What the user asked
 

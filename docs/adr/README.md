@@ -67,8 +67,8 @@ None at the moment.
 | [Closing your own picture stops the camera, hiding it does not](hide-or-stop.md) | agent | yes, on Linux; tried with made-up cameras and screens, not on a real desktop |
 | [You can choose the microphone for the call](choose-the-microphone.md) | user and agent | yes, on PipeWire and Windows; tried with made-up microphones on Linux |
 | [Voice and camera run in our own program, without a browser](voice-without-a-browser.md) | user and agent | partly: voice and cameras on Linux and Windows; on Windows only voice and a missing video encoder tested |
-| [On a slow connection, give speech priority over the camera](call-quality.md) | user and agent | yes, tried in containers on one computer, not on a real slow connection |
-| [Camera tuning is local to each Linux or Windows computer](camera-tuning.md) | user and agent | yes, tried with made-up pictures on Linux and one Intel card, not on Windows |
+| [On a slow connection, give speech priority over the camera](call-quality.md) | user and agent | yes, tried in containers on one computer, not on a real slow connection or next to a film or a torrent |
+| [Camera tuning is local to each Linux or Windows computer](camera-tuning.md) | user and agent | yes, tried with made-up pictures on Linux and one Intel card, not with a real camera, nor pictures on a real Windows computer |
 
 ### Privacy
 
