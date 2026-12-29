@@ -332,8 +332,7 @@
           if (sign && Math.abs(trend) < 3 && Math.abs(gap) <= 2000) return;
           if (Math.abs(gap) > SEEK_EPS_EXACT && Math.abs(gap) <= SEEK_EPS_SYNC && steady() - lastHold >= 60000) {
             if (gap > 0) toNode({ type: 'rs-clock', what: 'gap', time: dev.now });
-            // Both clocks take half a round trip for the way there. So a message looks at least as old as they can be wrong together.
-            else if (now() - msg.receivedAt < -gap) return hold(-gap);
+            else if (-gap > msg.doubt) return hold(-gap); // so much the two clocks may be wrong together
           }
         }
         close(gap);
@@ -815,7 +814,9 @@
     }
     if (typeof msg.hash === 'string' && msg.hash.indexOf('#/player/') !== 0) return;
     if (msg.type === 'open') {
+      const place = sameVideo(msg.hash, location.hash) ? preparing : null; // stremiowt-rs: the host still waits to hear from us
       cancelStart(true);
+      preparing = place;
       action = pending = null;
       const opened = openHash(msg);
       if (opened === 'player') toast(T('{0} a lancé une vidéo', msg.from));

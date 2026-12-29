@@ -53,6 +53,16 @@ impl Agreement {
         self.behind.clear();
     }
 
+    /// What the host's `sync` says.
+    pub fn of_sync(&self) -> Msg {
+        let said = Msg::new().with("heard", self.heard.clone());
+        match self.trip {
+            Some(trip) if trip.best > 0 => said.with("best", trip.best),
+            // Usually the relay is on the host's computer.
+            _ => said,
+        }
+    }
+
     fn longest_trip(&self, members: &[String]) -> Option<u32> {
         let others = members.iter().filter_map(|name| self.others.get(name));
         Some(others.copied().fold(self.trip?.latest, u32::max))
@@ -152,6 +162,13 @@ impl Core {
         let st = self.state();
         let mut got = st.clock.got.iter();
         st.is_host || got.all(|(who, number)| heard.and_then(|m| m.get(who)) == Some(number))
+    }
+
+    /// By how many ms our clock and the host's may be wrong together: neither by more than its shortest round trip.
+    pub fn clock_doubt(&self, sync: &Msg) -> i64 {
+        let theirs = sync.obj("rsClock").and_then(|m| integer(m, "best"));
+        let ours = self.state().clock.trip.map_or(10_000, |t| t.best.into());
+        theirs.unwrap_or(0).max(0).saturating_add(ours)
     }
 
     pub fn forget_clock_of(&self, who: &str) {

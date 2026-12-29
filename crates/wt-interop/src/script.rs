@@ -118,6 +118,7 @@ struct Order {
     time: Option<f64>,
     received_at: f64,
     timed: bool,
+    doubt: Option<f64>,
 }
 
 impl Order {
@@ -130,6 +131,7 @@ impl Order {
             time: number(msg.get("time")),
             received_at: number(msg.get("receivedAt")).unwrap_or(0.0),
             timed: truthy(msg.get("timed")),
+            doubt: number(msg.get("doubt")),
         }
     }
 }
@@ -969,7 +971,7 @@ impl Script {
                             .with("what", "gap")
                             .with("time", self.time()),
                     );
-                } else if self.now as f64 - at < -gap {
+                } else if order.doubt.is_some_and(|doubt| -gap > doubt) {
                     self.hold(-gap);
                     return;
                 }
@@ -1252,7 +1254,9 @@ impl Script {
             return;
         }
         if kind == "open" {
+            let place = self.preparing.take().filter(|_| same(self));
             self.cancel_start(true);
+            self.preparing = place;
             self.action = None;
             self.pending = None;
             self.open_hash(msg, false);

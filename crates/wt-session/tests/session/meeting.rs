@@ -279,6 +279,22 @@ async fn a_sync_from_before_somebodys_action_does_not_undo_it() {
     assert_eq!(read(&room.shown, "sync").len(), 1);
 }
 
+/// The page must not take a difference between the clocks for one between the films.
+#[tokio::test(start_paused = true)]
+async fn a_sync_says_how_wrong_the_clocks_may_be() {
+    let mut room = Room::hosted_by("Ana").await;
+    let sync = r##""type":"sync","hash":"#/player/a","time":60000,"paused":false,"rsClock":{"heard":{},"best":60}"##;
+    room.says("Ana", sync).await;
+    let shown = read(&room.shown, "sync");
+    assert!(shown[0].flag("timed"));
+    assert_eq!(number(&shown[0], "doubt"), 60.0);
+    // Somebody with the original came in, and then small gaps are left alone.
+    room.hears(r#"{"type":"host-is","who":"Ana","you":false,"admin":false}"#)
+        .await;
+    room.says("Ana", sync).await;
+    assert!(!read(&room.shown, "sync")[0].flag("timed"));
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_page_that_comes_back_hears_where_to_stand() {
     let mut room = Room::hosted_by("Ana").await;

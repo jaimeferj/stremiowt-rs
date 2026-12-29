@@ -269,7 +269,7 @@ same moment for all, however long the message was on its way.
 | Message | From | |
 |---|---|---|
 | `play`, `pause`, `seek` with `rsClock`: a number | a guest | The number of this action. Each one is higher than the last |
-| `sync` with `rsClock`: `heard` | the host | By name, the last action that the host's page had heard of when it said this. It comes at once after an action, not only every 5 s. A guest passes over a `sync` that does not know an action the guest knows, their own or someone else's |
+| `sync` with `rsClock`: `heard`, `best` | the host | `heard`: by name, the last action that the host's page had heard of when it said this. It comes at once after an action, not only every 5 s. A guest passes over a `sync` that does not know an action the guest knows, their own or someone else's. `best`: the host's shortest round trip, if it is not 0 |
 | `rs-clock`, `what: "prepare"` with `id`, `time`, `hash` | the host | Stand there and load a reserve. The last thing to wait for before a `go` |
 | `rs-clock`, `"ready"` with `id`, `time` or `away: true` | a guest | Done, and where the film stands; or this person is not at that film |
 | `go` with `rsClock`: `id`, `lead`, `trip` | the host | The film goes on at `time` at that moment |
@@ -287,7 +287,8 @@ same moment for all, however long the message was on its way.
 - After a `go` or `meet` the host sends no `sync` with something its page said before it. So a guest who gets one that does not fit
   the plan, more than a second off or paused, drops the plan.
 - Usually everyone is ready in less than a second. Only after that does the host say in a `wait` who is not.
-- One person can make the room meet once a minute, and only for a gap from 0.3 to 2.5 s that is wider than the clocks may be wrong.
+- One person can make the room meet once a minute, and only for a gap from 0.3 to 2.5 s that is wider than the clocks may be wrong:
+  the shortest round trip of the host and of that guest together. Nobody stands by themselves for less either.
 
 ## 10. Why like this
 

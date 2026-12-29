@@ -667,7 +667,7 @@ impl Core {
                     continue;
                 }
                 if st.clock.host.is_some() {
-                    sync.set("rsClock", Msg::new().with("heard", st.clock.heard.clone()));
+                    sync.set("rsClock", st.clock.of_sync());
                 }
                 // Before anybody else can announce a start: whatever comes after one was asked for after it.
                 self.post(&sync)

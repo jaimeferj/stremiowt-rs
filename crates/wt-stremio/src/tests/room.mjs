@@ -258,6 +258,7 @@ function together({ delay, lead, again }) {
       reserves.push(pages[i].player.ahead);
     }
     if (msg.what === 'started') started.push([msg.lead, msg.trip, msg.gap]);
+    if (msg.type === 'open' && clock.ms > 3000) pages.forEach((page, j) => j !== i && clock.in(WAY_MS, () => page.hears({ ...msg, from: members[i] })));
   }));
   pages.forEach((page, i) => {
     page.hears({ type: 'status', connected: true, host: !i, me: members[i], rsClock: 'A', members });

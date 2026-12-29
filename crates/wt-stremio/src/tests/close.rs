@@ -555,14 +555,25 @@ async fn whoever_is_ahead_stands_until_the_others_are_there() {
     room.page.until("player.log.length").await;
     assert_eq!(room.told().await, plays);
 
-    // By itself it does not do that again and again.
-    let mut told = String::new();
-    for _ in 0..3 {
-        told = room.host_is(-400).await;
+    // By itself it does that too, but not again and again, nor if it may be the clocks.
+    for (played, doubt, does) in [
+        (5000, 100, speed("0.96")),
+        (60000, 500, speed("0.96")),
+        (5000, 100, stands.clone()),
+    ] {
+        room.starts_over().await;
+        room.plays_on(played, played).await;
+        let mut told = String::new();
+        for _ in 0..3 {
+            told = room
+                .host_says(-400, &format!("timed: true, doubt: {doubt}"))
+                .await;
+        }
+        assert_eq!(told, does, "{doubt}");
     }
-    assert_eq!(told, speed("0.96"));
 
     // What a person does ends it at once.
+    room.starts_over().await;
     room.plays_on(60000, 60000).await;
     room.guest_does(&meet(400)).await;
     assert_eq!(room.told().await, stands);

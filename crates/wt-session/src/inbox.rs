@@ -82,7 +82,10 @@ impl Core {
                 } else {
                     msg
                 };
-                let msg = page::received_at(msg, said.at);
+                let mut msg = page::received_at(msg, said.at);
+                if timed && kind == "sync" {
+                    msg.set("doubt", self.clock_doubt(&msg));
+                }
                 match kind.as_str() {
                     "open" | "go" => self.surely_to_page(&msg),
                     _ => self.to_page(&msg),
