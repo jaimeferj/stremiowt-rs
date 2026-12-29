@@ -62,17 +62,31 @@ pub(crate) struct State {
     pub torrent: Torrent,
     pub waiting: Waiting,
     pub subtitle: Option<Shared>,
-    /// What the room opened last, until our page has heard it.
-    pub to_open: Option<Msg>,
+    /// The last `open` of the room, and its last `wait` or `go`, until our page has heard them.
+    unheard: Vec<Said>,
+    said: u64,
     syncs_asked: usize,
     /// Someone asked when there were [`SYNCS_ASKED`] already.
     sync_again: bool,
 }
 
-struct PageCall {
+/// What our page must hear, also when it is away.
+#[derive(Clone)]
+struct Said {
+    number: u64,
+    is_open: bool,
     js: String,
-    reply: oneshot::Sender<Result<Value, PageError>>,
-    _space: Option<OwnedSemaphorePermit>,
+}
+
+enum PageCall {
+    Eval {
+        js: String,
+        reply: oneshot::Sender<Result<Value, PageError>>,
+        _space: Option<OwnedSemaphorePermit>,
+    },
+    Say(Said, OwnedSemaphorePermit),
+    /// By the time it is its turn, the page may have heard it, or the room have said something newer.
+    SayAgain(Said),
 }
 
 pub(crate) struct Core {
@@ -149,7 +163,7 @@ impl Core {
         };
         let _ = core.roulette.set(roulette(Arc::new(port)));
         core.begin(Line::new(way, joining, post_queue, long_queue, news_queue).run());
-        core.begin(call_page(stremio, call_queue));
+        core.begin(core.clone().call_page(stremio, call_queue));
         core.begin(core.clone().run(page_events, news, go));
         (core, session_events)
     }
@@ -226,47 +240,85 @@ impl Core {
         _space: Option<OwnedSemaphorePermit>,
     ) -> oneshot::Receiver<Result<Value, PageError>> {
         let (reply, answer) = oneshot::channel();
-        let _ = self.calls.send(PageCall { js, reply, _space });
+        let _ = self.calls.send(PageCall::Eval { js, reply, _space });
         answer
     }
 
     pub fn to_page(&self, msg: &Msg) {
         match page::deliver(msg) {
-            Ok(js) => drop(self.tell_page(js)),
+            Ok(js) => {
+                if let Some(space) = self.space_for(&js) {
+                    drop(self.call(js, Some(space)));
+                }
+            }
             Err(e) => warn!("message for the page: {e}"),
         }
     }
 
     /// `None` when too much waits for the page already.
-    fn tell_page(&self, js: String) -> Option<oneshot::Receiver<Result<Value, PageError>>> {
+    fn space_for(&self, js: &str) -> Option<OwnedSemaphorePermit> {
         let space = self.page_space.clone();
-        match space.try_acquire_many_owned(js.len() as u32) {
-            Ok(space) => Some(self.call(js, Some(space))),
-            Err(_) => {
-                warn!("message for the page dropped: too many wait");
-                None
-            }
+        let space = space.try_acquire_many_owned(js.len() as u32).ok();
+        if space.is_none() {
+            warn!("message for the page dropped: too many wait");
         }
+        space
     }
 
     /// The page can be away for a moment, or Stremio be closed. What the room says meanwhile about the film is made good by
-    /// the next `sync`, but nothing says again which one it is. So this is said until it is heard.
-    pub fn open_on_page(self: &Arc<Self>) {
-        let Some(msg) = self.state().to_open.clone() else {
-            return;
+    /// the next `sync`, but nothing says again which film it is, or that the wait for someone is over. So those are said
+    /// until they are heard.
+    pub fn surely_to_page(&self, msg: &Msg) {
+        let js = match page::deliver(msg) {
+            Ok(js) => js,
+            Err(e) => return warn!("message for the page: {e}"),
         };
-        let Ok(js) = page::deliver(&msg) else { return };
-        let Some(answer) = self.tell_page(js) else {
-            return;
-        };
-        let core = self.clone();
-        self.begin(async move {
-            if matches!(answer.await, Ok(Err(PageError::Detached))) {
-                return;
+        let is_open = msg.kind() == Some("open");
+        let mut st = self.state();
+        st.said += 1;
+        let number = st.said;
+        #[rustfmt::skip]
+        let said = Said { number, is_open, js };
+        st.unheard.retain(|last| last.is_open != is_open);
+        st.unheard.push(said.clone());
+        // Before anybody else can say something newer, so that the page hears that one last.
+        if let Some(space) = self.space_for(&said.js) {
+            let _ = self.calls.send(PageCall::Say(said, space));
+        }
+    }
+
+    async fn call_page(
+        self: Arc<Self>,
+        stremio: Arc<dyn Page>,
+        mut queue: mpsc::UnboundedReceiver<PageCall>,
+    ) {
+        let eval = async |js: &str| {
+            let answer = stremio.eval(js).await;
+            if let Err(e) = &answer {
+                debug!("page: {e}");
             }
-            // Unless the room has opened something else by now.
-            core.state().to_open.take_if(|last| *last == msg);
-        });
+            answer
+        };
+        while let Some(call) = queue.recv().await {
+            let (said, _space) = match call {
+                PageCall::Eval { js, reply, _space } => {
+                    let _ = reply.send(eval(&js).await);
+                    continue;
+                }
+                PageCall::Say(said, space) => (said, Some(space)),
+                PageCall::SayAgain(said) => {
+                    let unheard = |last: &Said| last.number == said.number;
+                    if !self.state().unheard.iter().any(unheard) {
+                        continue;
+                    }
+                    (said, None)
+                }
+            };
+            if !matches!(eval(&said.js).await, Err(PageError::Detached)) {
+                let unheard = &mut self.state().unheard;
+                unheard.retain(|last| last.number != said.number);
+            }
+        }
     }
 
     pub async fn page_state(&self) -> Option<Msg> {
@@ -348,7 +400,10 @@ impl Core {
                         match go.take() {
                             Some(go) => drop(self.begin(self.clone().join(go))),
                             None => {
-                                self.open_on_page();
+                                let unheard = self.state().unheard.clone();
+                                for said in unheard {
+                                    let _ = self.calls.send(PageCall::SayAgain(said));
+                                }
                                 self.remind_page_of_subtitle();
                                 self.stremio_back();
                             }
@@ -477,16 +532,6 @@ impl Core {
             self.post(&room::need_sync());
         }
         self.changed();
-    }
-}
-
-async fn call_page(stremio: Arc<dyn Page>, mut queue: mpsc::UnboundedReceiver<PageCall>) {
-    while let Some(call) = queue.recv().await {
-        let answer = stremio.eval(&call.js).await;
-        if let Err(e) = &answer {
-            debug!("page: {e}");
-        }
-        let _ = call.reply.send(answer);
     }
 }
 
