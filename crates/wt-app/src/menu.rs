@@ -280,6 +280,7 @@ mod tests {
                 has_window: false,
                 preview: true,
                 shows_address: true,
+                codec: view::Codec::Quiet,
                 people: vec![caller],
             });
             let room = Room { call, ..room() };

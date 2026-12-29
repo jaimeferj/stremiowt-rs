@@ -3,9 +3,8 @@
 The people in a room can talk to each other, and see each other. Why it is made like this is in
 [Voice and camera run in our own program, without a browser](adr/voice-without-a-browser.md).
 
-**Built:** voice and cameras on Linux and Windows. **Not tested yet:** pictures on Windows.
-Both [downloads](https://github.com/jaimeferj/stremiowt-rs/releases) include the call program. The Linux one has
-[voice only](adr/linux-download-without-pictures.md): for cameras there, [build it](#building-it).
+**Built:** voice and cameras on Linux and Windows. **Not tested yet:** pictures on Windows. **Not ready:** pictures on Linux, where somebody
+who tried did not see their own. Both [downloads](https://github.com/jaimeferj/stremiowt-rs/releases) include the call program.
 Everybody who wants to join a call needs that program, and so does whoever opens the room. Use the same version.
 
 ## For the people in the room

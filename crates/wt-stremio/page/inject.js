@@ -1498,6 +1498,7 @@
       choosingMic = false;
       sec.append(button('phone', T("Rejoindre l'appel"), '', () => send('call', { on: true })));
       sec.append(make('div', 'wt-hint', call.hint));
+      codecChoices(sec, call);
       return sec;
     }
     if (call.joined === 'joining') sec.append(make('div', 'wt-hint', T("Connexion à l'appel…")));

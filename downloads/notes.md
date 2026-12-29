@@ -10,6 +10,6 @@ Watch Stremio together, in your normal Stremio app.
 Unpack it and follow the `README.txt` inside. Keep the programs that are in there next to each other.
 
 - **Both downloads include voice chat.** Join **Voice call** in the panel, then turn on your microphone. Headphones help keep the film out of the call. You can choose which microphone to use; on Linux that needs PipeWire, with `pipewire-pulse` and `pipewire-alsa`.
-- **Cameras are only in the Windows download, and untested there:** nobody has seen a picture on a real Windows computer yet. They need a graphics card with H.264. The Linux download has voice only. Cameras on Linux are not ready: somebody who built them from the source did not see their own picture.
+- **Cameras are not ready.** On Windows nobody has seen a picture on a real computer yet, and they need a graphics card with H.264. On Linux the panel offers a video codec from Cisco for them, and somebody who tried did not see their own picture.
 - **Windows may warn you** because the programs are unsigned. The Windows checks use a test tone, not real microphones or a film. A call between two homes is still untested.
 - Friends with the original StremioWT 4.2.x can be in the same room, without the calls.

@@ -54,7 +54,12 @@ const THEIRS: [&str; 4] = [
     "roulette-list.json",
     "something else",
 ];
-const MADE_AGAIN: [&str; 3] = ["stremiowt-rs.log", "cloudflared", "genres.json"];
+const MADE_AGAIN: [&str; 4] = [
+    "stremiowt-rs.log",
+    "cloudflared",
+    "genres.json",
+    "libopenh264-2.7.0-linux64.8.so",
+];
 
 struct Home(TempDir);
 

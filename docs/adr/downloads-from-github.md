@@ -35,7 +35,7 @@
 
 ## Not built or not tested
 
-- **No camera in the Linux download**: [it has voice only](linux-download-without-pictures.md). The Windows one has cameras, but nobody has seen a picture on a real Windows computer yet.
+- **Cameras on real computers.** On Linux they need [Cisco's codec](linux-cameras-with-ciscos-codec.md), and somebody who tried did not see their own picture. On Windows nobody has seen a picture on a real computer yet.
 - **The checks use test tones and a local relay, not real microphones or a film.** Before and after installing, the main program must find the call program and show its commands in `--help`. Two copies of the helper must each detect the other's tone.
 
 ## See also
