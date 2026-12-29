@@ -405,7 +405,14 @@ fn random_client_id() -> String {
     format!("{:016x}", random & !0xf000 | 0x4000)
 }
 
+/// For `wt-bench`, whose time is made up: without this, a slow computer would seem to be a slow network.
+#[doc(hidden)]
+pub static MADE_UP_DATE: OnceLock<fn() -> i64> = OnceLock::new();
+
 pub(crate) fn unix_ms() -> i64 {
+    if let Some(made_up) = MADE_UP_DATE.get() {
+        return made_up();
+    }
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as i64)

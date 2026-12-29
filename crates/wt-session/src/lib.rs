@@ -21,6 +21,9 @@ use wt_ports::{
     BoxStream, Page, PageEvent, RelayControl, RoomState, RouletteFactory, SessionEvent,
 };
 
+#[doc(hidden)]
+pub use core::MADE_UP_DATE;
+
 pub struct SessionConfig {
     /// The relay's address, without a trailing `/`. `None` when it can only be reached through `streams`.
     pub server: Option<String>,

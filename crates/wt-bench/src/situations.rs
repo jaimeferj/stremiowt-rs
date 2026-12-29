@@ -214,10 +214,12 @@ async fn act(situation: Situation, room: &Room, reactions: &mut Vec<f64>) -> Out
         }
         Situation::Buffering => {
             last.act(|s, now| s.stall(now, true));
-            room.pass(5.0).await;
+            let waiting = |p: &Person| p.paused() || p.name == last.name;
+            let noticed = room.until_all("the others wait", waiting).await?;
+            room.pass(5.0 - noticed / 1000.0).await;
             last.act(|s, now| s.stall(now, false));
             let on = |p: &Person| p.watching(FILM);
-            reactions.push(room.until_all("everyone goes on", on).await?);
+            reactions.extend([noticed, room.until_all("everyone goes on", on).await?]);
         }
         Situation::Talk => {
             for (index, text) in TALK.iter().enumerate() {
