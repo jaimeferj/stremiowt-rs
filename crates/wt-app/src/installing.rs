@@ -4,18 +4,14 @@
 use std::io::{self, IsTerminal, stdin, stdout};
 
 use wt_i18n::Texts;
-use wt_install::{Consent, Program};
+use wt_install::{Consent, yes_in};
 
-use super::paths::Places;
-use super::socket::{self, Role};
-use super::terminal::say;
+use crate::only_one::{self, Role};
+use crate::system::{self, Places};
+use crate::terminal::say;
 
 pub async fn install() -> Result<(), String> {
-    let program = Program {
-        file: "/proc/self/exe".as_ref(),
-        icon: include_str!("../../linux/stremiowt-rs.svg"),
-        menu: include_str!("../../linux/stremiowt-rs.desktop"),
-    };
+    let program = system::this_program().map_err(|e| e.to_string())?;
     let places = wt_install::Places::of_the_user()?;
     wt_install::install(&places, &program, &mut stdout())?;
     if let Err(e) = wt_stremio::Stremio::find().await {
@@ -28,12 +24,14 @@ pub async fn uninstall(
     ours_is_open: fn() -> io::Result<bool>,
     yes: bool,
     everything: bool,
+    is_read: bool,
 ) -> Result<(), String> {
     // Before the lock, which would be the administrator's.
-    let places = wt_install::Places::of_the_user()?;
+    let installed = wt_install::Places::of_the_user()?;
+    let places = Places::of_the_user()?;
     let refused = |why: &str| format!("Nothing was removed: {why}");
     // Nobody can start the program from here on, not even while the question waits for its answer.
-    let door = match socket::role(&Places::of_the_user()?, true).await {
+    let door = match only_one::role(&places, true).await {
         Ok(Role::Program(door)) => door,
         Ok(_) => {
             return Err(refused(
@@ -57,15 +55,19 @@ pub async fn uninstall(
         }
     }
 
-    let mut answers = stdin().lock();
+    let mut in_the_terminal = |_: &str| yes_in(&mut stdin().lock(), &mut stdout());
+    let mut in_a_window;
     let consent = if yes {
         Consent::Given
-    } else if answers.is_terminal() {
-        Consent::Ask(&mut answers)
+    } else if stdin().is_terminal() {
+        Consent::Ask(&mut in_the_terminal)
+    } else if let (Some(ask), false) = (system::ASK, is_read) {
+        in_a_window = ask;
+        Consent::Ask(&mut in_a_window)
     } else {
         Consent::NobodyThere
     };
-    let result = wt_install::uninstall(&places, everything, consent, &mut stdout());
-    door.close();
+    let result = wt_install::uninstall(&installed, everything, consent, &mut stdout());
+    system::leave(&places, door);
     result
 }

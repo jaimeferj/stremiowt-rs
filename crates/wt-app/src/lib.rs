@@ -5,18 +5,32 @@
 //! [`View`] it publishes, so no two places can disagree. What only exists on Linux is in [`linux`].
 
 mod app;
+mod clipboard;
 pub mod command;
 pub mod desktop;
+mod installing;
 #[cfg(target_os = "linux")]
-pub mod linux;
+mod linux;
+mod log;
+mod menu;
+mod name;
+mod only_one;
 mod page;
+mod program;
+mod real;
 pub mod settings;
 pub mod stremio;
+mod terminal;
 pub mod view;
+
+#[cfg(target_os = "linux")]
+use linux as system;
 
 pub use app::{App, OpenRoom, Options, Remote, Request};
 pub use command::{Command, Line, Talk};
 pub use desktop::{Answer, Desktop};
+pub use program::{Connected, Connection, run};
+pub use real::connect;
 pub use settings::Settings;
 pub use stremio::{Problem, Stremio};
 pub use view::View;

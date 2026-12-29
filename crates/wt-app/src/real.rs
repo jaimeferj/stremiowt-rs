@@ -10,7 +10,7 @@ use wt_i18n::Texts;
 use wt_ports::Page;
 use wt_stremio::{Link, Presence};
 
-use super::{Connected, Connection};
+use crate::program::{Connected, Connection};
 use crate::stremio::{Problem, Stremio};
 
 struct Flathub {
@@ -18,7 +18,7 @@ struct Flathub {
     link: Link,
 }
 
-/// For [`run`](super::run).
+/// For [`run`](crate::run).
 pub async fn connect(texts: Texts) -> Connection {
     let app = match wt_stremio::Stremio::find().await {
         Ok(app) => app,

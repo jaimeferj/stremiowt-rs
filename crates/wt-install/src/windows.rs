@@ -1,0 +1,251 @@
+//! In the person's own part of Windows, which needs no administrator.
+
+use std::env;
+use std::fs::{self, File, Metadata, OpenOptions};
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+
+use windows_registry::CURRENT_USER;
+use winsafe::prelude::*;
+use winsafe::{CoCreateInstance, CoInitializeEx, IPersistFile, IShellLink, IUnknown, co};
+
+use crate::NAME;
+use crate::files::{at, failed, put, remove_if_there, say, unfinished, with};
+use crate::uninstall::Thing;
+
+/// Of the files in the data folder: who the program is, and how to talk to it.
+pub const IN_USE: [&str; 2] = ["stremiowt-rs.lock", "stremiowt-rs.pipe"];
+
+const TITLE: &str = "Watch Together (stremiowt-rs)";
+/// What Windows can uninstall, for this person only.
+const INSTALLED: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall";
+
+/// Where our things are.
+#[derive(Clone, Debug)]
+pub struct Places {
+    program: PathBuf,
+    /// Settings, log, `cloudflared` and the roulette's files.
+    data: PathBuf,
+    menu: PathBuf,
+    /// Our entry in Windows' list of installed apps.
+    entry: String,
+}
+
+impl Places {
+    pub fn of_the_user() -> Result<Places, String> {
+        let dir = |name| {
+            env::var_os(name)
+                .map(PathBuf::from)
+                .filter(|p| p.is_absolute())
+                .ok_or_else(|| format!("{name} is not set"))
+        };
+        Ok(Places::at(
+            &dir("LOCALAPPDATA")?,
+            &dir("APPDATA")?,
+            INSTALLED,
+        ))
+    }
+
+    /// `installed` is the list of installed apps, below `HKEY_CURRENT_USER`.
+    pub fn at(local: &Path, roaming: &Path, installed: &str) -> Places {
+        Places {
+            program: local
+                .join("Programs")
+                .join(NAME)
+                .join(format!("{NAME}.exe")),
+            data: local.join(NAME),
+            menu: roaming
+                .join(r"Microsoft\Windows\Start Menu\Programs")
+                .join(format!("{TITLE}.lnk")),
+            entry: format!(r"{installed}\{NAME}"),
+        }
+    }
+
+    pub(crate) fn data(&self) -> &Path {
+        &self.data
+    }
+
+    /// Only ours: the others have been there before.
+    pub(crate) fn folders(&self) -> [&Path; 2] {
+        [&self.data, folder_of(&self.program)]
+    }
+
+    /// What we have outside the data folder. The menu entry first: if something fails later, no entry leads to nothing.
+    pub(crate) fn things(&self) -> Vec<Thing> {
+        let menu = [self.menu.clone(), unfinished(&self.menu)];
+        let menu = menu.into_iter().filter_map(|file| Thing::at(file, ""));
+        let programs = [old(&self.program), unfinished(&self.program)];
+        let programs = programs.into_iter().filter_map(|file| Thing::at(file, ""));
+        menu.chain(programs)
+            .chain(Thing::new(self.program.clone(), "", remove_program))
+            .chain(self.entry())
+            .collect()
+    }
+
+    fn entry(&self) -> Option<Thing> {
+        let (entry, program) = (self.entry.clone(), self.program.clone());
+        CURRENT_USER.open(&entry).ok()?;
+        Some(Thing {
+            text: "its entry in Windows' list of installed apps".to_owned(),
+            remove: Box::new(move || {
+                if program.is_file() {
+                    // That one could not be removed, and the person can try again from here.
+                    return Ok(());
+                }
+                (CURRENT_USER.remove_tree(&entry)).map_err(|e| format!("{entry}: {}", e.message()))
+            }),
+        })
+    }
+}
+
+fn folder_of(file: &Path) -> &Path {
+    file.parent().expect("a folder of the person")
+}
+
+/// What gets installed.
+pub struct Program {
+    pub file: PathBuf,
+}
+
+/// Also puts a newer version in the place of an older one.
+pub fn install(places: &Places, program: &Program, out: &mut dyn Write) -> Result<(), String> {
+    let target = &places.program;
+    let update = target.symlink_metadata().is_ok();
+    // From the last time. One that still runs stays.
+    let _ = remove_if_there(&old(target));
+
+    if !is_the_same(&program.file, target) {
+        let file = File::open(&program.file).map_err(at(&program.file))?;
+        put(target, file, 0)?;
+        let _ = remove_if_there(&old(target));
+    }
+    add_to_the_list(places).map_err(|e| format!("{}: {}", places.entry, e.message()))?;
+    // Last: a menu entry never leads to something that is not there yet.
+    put_shortcut(&places.menu, target)?;
+    say(out, &report(places, update))
+}
+
+fn is_the_same(one: &Path, other: &Path) -> bool {
+    matches!((one.canonicalize(), other.canonicalize()), (Ok(one), Ok(other)) if one == other)
+}
+
+fn report(places: &Places, update: bool) -> String {
+    let program = places.program.display();
+    let mut text = if update {
+        "Installed again. If it is running, that is still the old one: quit it and start it again.\n"
+            .to_owned()
+    } else {
+        format!("Installed. It is in the Start menu, as \"{TITLE}\".\n")
+    };
+    text += "These are its files:\n";
+    for file in [&places.program, &places.menu] {
+        text += &format!("  {}\n", file.display());
+    }
+    text += &format!("In a terminal: & \"{program}\" --help\n");
+    text + "To remove it: the list of installed apps in Windows' settings, or the same command with uninstall\n"
+}
+
+fn add_to_the_list(places: &Places) -> windows_registry::Result<()> {
+    let program = places.program.display();
+    let entry = CURRENT_USER.create(&places.entry)?;
+    entry.set_string("DisplayName", TITLE)?;
+    entry.set_string("DisplayVersion", env!("CARGO_PKG_VERSION"))?;
+    entry.set_string("DisplayIcon", program.to_string())?;
+    entry.set_string(
+        "InstallLocation",
+        folder_of(&places.program).display().to_string(),
+    )?;
+    // It asks in a window of its own.
+    let uninstall = format!("\"{program}\" uninstall");
+    entry.set_string("UninstallString", format!("{uninstall} --no-terminal"))?;
+    entry.set_string("QuietUninstallString", format!("{uninstall} --yes"))?;
+    entry.set_u32("NoModify", 1)?;
+    entry.set_u32("NoRepair", 1)?;
+    let size = places.program.metadata().map_or(0, |about| about.len());
+    entry.set_u32(
+        "EstimatedSize",
+        size.div_ceil(1024).try_into().unwrap_or(u32::MAX),
+    )
+}
+
+/// Windows writes the file itself.
+fn put_shortcut(file: &Path, program: &Path) -> Result<(), String> {
+    let folder = folder_of(file);
+    fs::create_dir_all(folder).map_err(at(folder))?;
+    let new = unfinished(file);
+    remove_if_there(&new).map_err(at(&new))?;
+    let text = |path: &Path| match path.to_str() {
+        Some(path) => Ok(path.to_owned()),
+        None => Err(failed(path, "Windows makes no shortcut with such a path")),
+    };
+    let write = |program: &str, to: &str| {
+        let _com = CoInitializeEx(co::COINIT::APARTMENTTHREADED | co::COINIT::DISABLE_OLE1DDE)?;
+        let link = CoCreateInstance::<IShellLink>(
+            &co::CLSID::ShellLink,
+            None::<&IUnknown>,
+            co::CLSCTX::INPROC_SERVER,
+        )?;
+        link.SetPath(program)?;
+        link.SetArguments("--no-terminal")?;
+        // Not ours: a Stremio that stays open would keep our folder from being removed.
+        link.SetWorkingDirectory("%USERPROFILE%")?;
+        link.SetDescription("Watch Stremio in sync with friends")?;
+        // For the black window that older versions of Windows open first.
+        link.SetShowCmd(co::SW::SHOWMINNOACTIVE)?;
+        link.QueryInterface::<IPersistFile>()?.Save(Some(to), true)
+    };
+    let written: winsafe::HrResult<()> = write(&text(program)?, &text(&new)?);
+    (written.map_err(io::Error::other))
+        .and_then(|()| fs::rename(&new, file))
+        .map_err(|e| {
+            let _ = fs::remove_file(&new);
+            failed(file, e)
+        })
+}
+
+/// The name of a program that was replaced while it was running.
+fn old(program: &Path) -> PathBuf {
+    with(program, ".old")
+}
+
+pub fn create(file: &Path, _mode: u32) -> io::Result<File> {
+    // Never through a link that somebody left there.
+    OpenOptions::new().write(true).create_new(true).open(file)
+}
+
+/// Windows lets nobody replace the file of a running program, but it can get another name.
+pub fn take_the_place(new: &Path, of: &Path) -> io::Result<()> {
+    let why = match fs::rename(new, of) {
+        Ok(()) => return Ok(()),
+        Err(why) => why,
+    };
+    if !of.symlink_metadata().is_ok_and(|there| there.is_file()) {
+        return Err(why);
+    }
+    let old = old(of);
+    fs::rename(of, &old).map_err(|_| {
+        io::Error::other("the old one is still running, and so is the one before. Quit it first.")
+    })?;
+    fs::rename(new, of).inspect_err(|_| {
+        let _ = fs::rename(&old, of);
+    })
+}
+
+/// It may be the one that is running: this one.
+fn remove_program(program: &Path) -> io::Result<()> {
+    let is_us = env::current_exe().is_ok_and(|us| is_the_same(&us, program));
+    match is_us {
+        // It is gone from its folder at once, and from the disk when we have ended.
+        true => self_replace::self_delete_at(program),
+        false => fs::remove_file(program),
+    }
+}
+
+pub fn remove_file_or_link(file: &Path) -> io::Result<()> {
+    // Links to a folder are folders here.
+    fs::remove_file(file).or_else(|e| fs::remove_dir(file).map_err(|_| e))
+}
+
+pub fn on_the_disk(about: &Metadata) -> u64 {
+    about.len()
+}

@@ -16,8 +16,7 @@ fn main() -> std::process::ExitCode {
     use std::sync::Arc;
 
     use tokio::io::{AsyncBufReadExt, BufReader, stdin};
-    use wt_app::Options;
-    use wt_app::linux::{Connected, run};
+    use wt_app::{Connected, Options, run};
     use wt_invite::InviteError;
 
     use fake::FakeStremio;

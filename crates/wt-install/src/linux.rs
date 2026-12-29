@@ -1,10 +1,82 @@
-use std::env;
-use std::fs::{self, File, OpenOptions, Permissions};
-use std::io::{self, Read, Write};
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-use std::path::Path;
+//! In the home, where programs from outside the distribution go.
 
-use crate::{NAME, Places, at, failed, unfinished};
+use std::env;
+use std::fs::{self, File, Metadata, OpenOptions, Permissions};
+use std::io::{self, Write};
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::path::{Path, PathBuf};
+
+use crate::NAME;
+use crate::files::{at, failed, put, say, unfinished};
+use crate::uninstall::Thing;
+
+/// Of the files in the data folder. Ours are in `$XDG_RUNTIME_DIR`.
+pub const IN_USE: [&str; 0] = [];
+
+/// Where our things are in a person's home.
+#[derive(Clone, Debug)]
+pub struct Places {
+    bin: PathBuf,
+    /// Settings, log, `cloudflared` and the roulette's files.
+    data: PathBuf,
+    menu: PathBuf,
+    icon: PathBuf,
+    /// What our Stremio's server keeps, inside the Stremio app's own data.
+    server: PathBuf,
+}
+
+impl Places {
+    pub fn of_the_user() -> Result<Places, String> {
+        if nix::unistd::geteuid().is_root() {
+            // It would end up in the administrator's home, or belong to them in the person's.
+            return Err("Run this as yourself, without sudo: it only writes in your home.".into());
+        }
+        let dir = |name| {
+            env::var_os(name)
+                .map(PathBuf::from)
+                .filter(|p| p.is_absolute())
+        };
+        let home = dir("HOME").ok_or("HOME is not set")?;
+        let data = dir("XDG_DATA_HOME").unwrap_or_else(|| home.join(".local/share"));
+        Ok(Places::at(&home, &data))
+    }
+
+    /// `data` is `$XDG_DATA_HOME`, by default `~/.local/share`.
+    pub fn at(home: &Path, data: &Path) -> Places {
+        Places {
+            bin: home.join(".local/bin"),
+            data: data.join(NAME),
+            menu: data.join("applications").join(format!("{NAME}.desktop")),
+            icon: data
+                .join("icons/hicolor/scalable/apps")
+                .join(format!("{NAME}.svg")),
+            server: home.join(".var/app/com.stremio.Stremio/data").join(NAME),
+        }
+    }
+
+    fn program(&self) -> PathBuf {
+        self.bin.join(NAME)
+    }
+
+    pub(crate) fn data(&self) -> &Path {
+        &self.data
+    }
+
+    /// Only ours: the others have been there before.
+    pub(crate) fn folders(&self) -> [&Path; 1] {
+        [&self.data]
+    }
+
+    /// What we have outside the data folder. The menu entry first: if something fails later, no entry leads to nothing.
+    pub(crate) fn things(&self) -> Vec<Thing> {
+        let files = [self.menu.clone(), self.icon.clone(), self.program()]
+            .into_iter()
+            .flat_map(|file| [unfinished(&file), file])
+            .filter_map(|file| Thing::at(file, ""));
+        let films = "films that our Stremio kept to play them";
+        files.chain(Thing::at(self.server.clone(), films)).collect()
+    }
+}
 
 /// What gets installed.
 pub struct Program<'a> {
@@ -62,39 +134,29 @@ fn report(places: &Places, update: bool, in_path: bool) -> String {
     text + &format!("To remove it: {command} uninstall\n")
 }
 
-pub(crate) fn say(out: &mut dyn Write, text: &str) -> Result<(), String> {
-    out.write_all(text.as_bytes())
-        .and_then(|()| out.flush())
-        .map_err(|e| e.to_string())
+pub fn create(file: &Path, mode: u32) -> io::Result<File> {
+    let file = OpenOptions::new()
+        .write(true)
+        // Never through a link that somebody left there.
+        .create_new(true)
+        .mode(mode)
+        .open(file)?;
+    // The mode above went through the person's umask.
+    file.set_permissions(Permissions::from_mode(mode))?;
+    Ok(file)
 }
 
-/// All of it or nothing: it is written next to its place and takes the name in one step. A program that is running keeps
-/// the file it was started from.
-fn put(file: &Path, mut content: impl Read, mode: u32) -> Result<(), String> {
-    let dir = file.parent().expect("a folder of the person");
-    fs::create_dir_all(dir).map_err(at(dir))?;
-    let new = unfinished(file);
-    let written = (|| {
-        match fs::remove_file(&new) {
-            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
-            _ => {}
-        }
-        let mut out = OpenOptions::new()
-            .write(true)
-            // Never through a link that somebody left there.
-            .create_new(true)
-            .mode(mode)
-            .open(&new)?;
-        io::copy(&mut content, &mut out)?;
-        // The mode above went through the person's umask.
-        out.set_permissions(Permissions::from_mode(mode))?;
-        out.sync_all()?;
-        fs::rename(&new, file)
-    })();
-    written.map_err(|e| {
-        let _ = fs::remove_file(&new);
-        failed(file, e)
-    })
+pub fn take_the_place(new: &Path, of: &Path) -> io::Result<()> {
+    fs::rename(new, of)
+}
+
+pub fn remove_file_or_link(file: &Path) -> io::Result<()> {
+    fs::remove_file(file)
+}
+
+/// A film that is only half there has the size of a whole one.
+pub fn on_the_disk(about: &Metadata) -> u64 {
+    about.blocks() * 512
 }
 
 /// Whole paths in the place of the names: menus often look for programs in a PATH without `~/.local/bin`.

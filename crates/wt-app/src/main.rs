@@ -4,7 +4,7 @@ use std::process::ExitCode;
 
 #[cfg(target_os = "linux")]
 fn main() -> ExitCode {
-    wt_app::linux::run(wt_app::linux::connect, wt_stremio::ours_is_open, |_| {})
+    wt_app::run(wt_app::connect, wt_stremio::ours_is_open, |_| {})
 }
 
 #[cfg(not(target_os = "linux"))]

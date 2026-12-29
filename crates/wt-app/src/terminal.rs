@@ -1,9 +1,6 @@
 //! What is printed, and whether anybody reads it.
 
-use std::fs::File;
-use std::io::{IsTerminal, Write, stderr, stdin, stdout};
-use std::os::fd::{AsFd, BorrowedFd};
-use std::os::unix::fs::FileTypeExt;
+use std::io::{Write, stderr, stdout};
 
 use tokio::sync::mpsc::UnboundedReceiver;
 
@@ -14,24 +11,14 @@ use crate::command::{Command, Line};
 pub enum Reader {
     /// A person at a terminal, or another program.
     Terminal,
-    /// Started from the desktop. What is printed then ends in the system's log, and the invite must not.
+    /// Started from the desktop, where nobody sees what is printed.
     Desktop,
 }
 
 impl Reader {
-    pub fn of(command: &Command) -> Reader {
-        let is_pipe = |fd: BorrowedFd| {
-            let file = fd.try_clone_to_owned().map(File::from);
-            file.and_then(|file| file.metadata())
-                .is_ok_and(|about| about.file_type().is_fifo())
-        };
-        let is_read = stdin().is_terminal()
-            || stdout().is_terminal()
-            || stderr().is_terminal()
-            || is_pipe(stdout().as_fd())
-            // Nobody asks for this without wanting to read it, into a file for example.
-            || matches!(command, Command::Status { .. });
-        match is_read {
+    pub fn of(command: &Command, is_read: bool) -> Reader {
+        // Nobody asks for this without wanting to read it, into a file for example.
+        match is_read || matches!(command, Command::Status { .. }) {
             true => Reader::Terminal,
             false => Reader::Desktop,
         }

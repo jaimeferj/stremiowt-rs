@@ -7,24 +7,22 @@
 use std::borrow::Cow;
 use std::fs::{File, OpenOptions};
 use std::io::{self, Write};
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 use std::sync::{LazyLock, Mutex};
 
 use regex::{Captures, Regex};
 use tracing_subscriber::EnvFilter;
 
+use crate::system::only_for_the_user;
+
 /// An evening gives some kilobytes. Something that goes wrong in a loop must not fill the disk.
 const FULL: usize = 5 << 20;
 
 /// Everything `tracing` hears goes there from now on, and so do panics.
 pub fn start(file: &Path) -> io::Result<()> {
-    let file = OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(file)?;
+    let mut options = OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    let file = only_for_the_user(&mut options).open(file)?;
     let filter =
         EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("warn,wt_=info"));
     tracing_subscriber::fmt()

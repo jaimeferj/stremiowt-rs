@@ -3,12 +3,11 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::Cursor;
 use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 
 use tempfile::TempDir;
-use wt_install::{Consent, Places, Program, install, uninstall};
+use wt_install::{Consent, Places, Program, install, uninstall, yes_in};
 
 /// The original's own files (`linux/install.sh` and `src/`), the settings both could reach, and Stremio's.
 const NOT_OURS: &[&str] = &[
@@ -311,7 +310,8 @@ fn it_says_what_goes_and_waits_for_a_yes() {
     home.use_it();
     let all = home.files();
     for answer in ["", "\n", "n\n", "no\n", "yeah no\n", "stremiowt-rs\n"] {
-        let (result, said) = home.uninstall(false, Consent::Ask(&mut Cursor::new(answer)));
+        let mut ask = |_: &str| yes_in(&mut answer.as_bytes(), &mut Vec::new());
+        let (result, said) = home.uninstall(false, Consent::Ask(&mut ask));
         assert_eq!(result, Err("Nothing was removed.".to_owned()), "{answer:?}");
         assert_eq!(home.files(), all, "{answer:?}");
         let (goes, stays) = said.split_once("This stays").unwrap();
@@ -326,7 +326,8 @@ fn it_says_what_goes_and_waits_for_a_yes() {
     assert!(result.unwrap_err().contains("--yes"));
     assert_eq!(home.files(), all);
 
-    let (result, _) = home.uninstall(false, Consent::Ask(&mut Cursor::new("Y\n")));
+    let mut ask = |_: &str| yes_in(&mut "Y\n".as_bytes(), &mut Vec::new());
+    let (result, _) = home.uninstall(false, Consent::Ask(&mut ask));
     assert_eq!(result, Ok(()));
     assert!(!home.has(OURS[0]));
 }
