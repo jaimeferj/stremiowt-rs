@@ -130,6 +130,7 @@ impl Call {
 }
 
 #[test]
+#[ignore = "plays a tone if a speaker is available"]
 fn they_hear_each_other() {
     let mut call = call();
     call.ana.tell(json!({"do": "mic", "on": true}));
@@ -152,7 +153,7 @@ fn without_an_encoder_voice_still_works() {
     let mut call = call();
     call.ana.tell(json!({"do": "camera", "on": true}));
     let off = call.ana.says(json!({"is": "camera", "on": false}));
-    assert!(off["error"].is_string(), "{off}");
+    assert_eq!(off["error"], "no-encoder", "{off}");
     call.ana.tell(json!({"do": "mic", "on": true}));
     call.bea
         .says(json!({"is": "person", "id": call.ana_is, "talks": true}));

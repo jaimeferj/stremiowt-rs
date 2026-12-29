@@ -87,6 +87,7 @@ It has to be in the same folder as `stremiowt-rs`.
 
 Keep `stremiowt-rs-call.exe` next to `stremiowt-rs.exe`. Start only `stremiowt-rs.exe`. If you install it, it takes both files along.
 
+- SmartScreen may warn that it does not recognise the program. Check that you got it from the project's releases and verify the checksum before running it.
 - Windows may ask whether to let the program through the firewall. Allow it on your private network if you trust that network. You do not need to
   open a port on your router.
 - If Windows denies access, check **Settings → Privacy & security → Microphone** and **Camera**. Allow access for desktop apps. Windows may not ask
@@ -105,8 +106,7 @@ leaves to you), `default` is the bare hardware: install it if the microphone doe
 With more than one camera, it takes the one with the largest picture: many laptops have a second one that only sees infrared, to recognise a face. Only one
 program at a time can use a camera. If another one has it, the panel says so, and the voice goes on.
 
-Everybody sends 640 by 360 with 15 pictures a second, as H.264, which every version of our program can read. More would cost each computer in the call
-more work while it plays the film.
+Both systems send 640 by 360 at up to 15 pictures a second, as H.264. More would cost each computer in the call more work while it plays the film.
 
 ## Building it
 

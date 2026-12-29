@@ -68,8 +68,11 @@ const REASONS: [(&str, &[&str]); 3] = [
     ("blocked", &["(os error -2147024891)", "(0x80070005)"]),
 ];
 
-/// Why it does not work: `busy`, `missing` and `blocked`, which the program has words for, or what the system says.
+/// A reason the program can translate, or what the system says.
 pub fn why(error: &Error) -> String {
+    if matches!(error, Error::NoEncoder { .. }) {
+        return "no-encoder".into();
+    }
     // By itself the error only says "device failed". What it comes from is more use.
     reason(format!("{error:#}"))
 }
