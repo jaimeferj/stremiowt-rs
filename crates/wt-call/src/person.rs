@@ -8,8 +8,8 @@ use std::time::{Duration, Instant};
 use iroh::{EndpointId, TransportAddr};
 use iroh_live::layout::LiveLayout;
 use iroh_live::media::{
-    Adaptation, AudioMode, Delay, NetworkSample, Player, PlayerConfig, RenditionMode, SlotState,
-    SubscriptionExt,
+    Adaptation, AudioMode, Delay, Error as MediaError, NetworkSample, Player, PlayerConfig,
+    RenditionMode, SlotState, SubscriptionExt, video,
 };
 use iroh_live::node::{LinkId, ServingLink};
 use iroh_live::{Node, Reach};
@@ -346,6 +346,9 @@ async fn listen_once(
     theirs.set_network(move || *sample.borrow());
     let mut path = None;
     let mut generation = 0;
+    let mut hevc_failure = None;
+    // The attempt that ended without a decoder.
+    let mut blind = None;
     let mut tick = tokio::time::interval(LOOK_EVERY);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
@@ -371,11 +374,33 @@ async fn listen_once(
                         let hevc = video.keys().any(|name| name.contains(codec::HEVC));
                         (Offered::new(sizes), hevc)
                     });
-            let camera = viewer.offered(camera, Instant::now());
             let (requested, retry) = {
                 let seen = seen.borrow_and_update();
                 (seen.are_wanted, seen.retry)
             };
+            let (error, failure) = {
+                let status = status.borrow();
+                let failure = match &status.video {
+                    SlotState::Failed(error) => Some(error.clone()),
+                    _ => None,
+                };
+                (status.switch_error.clone(), failure)
+            };
+            // After a change to H.264, the player says for a moment longer how H.265 failed.
+            let no_decoder = showing == Some(true)
+                && camera.is_some()
+                && !hevc
+                && failure != hevc_failure
+                && failure.as_ref().is_some_and(|error| has_no_decoder(error));
+            if no_decoder {
+                blind = Some(retry);
+            }
+            let mut camera = viewer.offered(camera, Instant::now());
+            if camera.is_none() {
+                blind = None;
+            } else if blind == Some(retry) {
+                camera = None;
+            }
             let link = subscription.serving_link();
             let share = viewer.allowance(camera, link.as_ref(), requested, retry);
             let current = link
@@ -391,14 +416,12 @@ async fn listen_once(
             network.delivery = Some(network.delivery.unwrap_or(least).min(share));
             signals.send_replace(network);
             let show = share > 0;
-            let (error, has_failed) = {
-                let status = status.borrow();
-                let has_failed = matches!(status.video, SlotState::Failed(_));
-                (status.switch_error.clone(), has_failed)
-            };
             // The player may still show another size, whose decoder opened before.
-            if show && hevc && (has_failed || (error.is_some() && error != last_error)) {
+            if show && hevc && (failure.is_some() || (error.is_some() && error != last_error)) {
                 codecs.decoder_failed();
+            }
+            if hevc {
+                hevc_failure = failure;
             }
             last_error = error;
             if showing != Some(show) {
@@ -409,6 +432,13 @@ async fn listen_once(
                 });
                 viewer.pictures.set(id, show.then(|| player.video_frames()));
                 showing = Some(show);
+            }
+            // Better no picture than a black one that nobody explains. The voice goes on.
+            if no_decoder {
+                say(&Is::Pictures {
+                    shown: viewer.pictures.has_window(),
+                    error: Some("no-decoder".into()),
+                });
             }
             tokio::select! {
                 () = &mut offers, if reading => reading = false,
@@ -421,6 +451,20 @@ async fn listen_once(
                 _ = tick.tick() => {}
             }
         }
+    }
+}
+
+fn has_no_decoder(error: &MediaError) -> bool {
+    match error {
+        MediaError::NoDecoder { .. } => true,
+        // This is how a program built without any decoder says it.
+        MediaError::Decoder { source, .. } => {
+            matches!(
+                source.downcast_ref::<video::Error>(),
+                Some(video::Error::UnsupportedConfig(_))
+            )
+        }
+        _ => false,
     }
 }
 

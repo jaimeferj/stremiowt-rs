@@ -23,6 +23,7 @@ jobs:
       matrix:
         include:
           - { artifact: linux, program: stremiowt-rs, package: wt-app, manifest: Cargo.toml }
+          # Without its default feature, which is OpenH264 built from source.
           - { artifact: linux-call, program: stremiowt-rs-call, package: wt-call, manifest: crates/wt-call/Cargo.toml, flags: --no-default-features }
     runs-on: ubuntu-24.04
     # A program needs the C library it was built with, or a newer one. This is the oldest Ubuntu that still gets updates.

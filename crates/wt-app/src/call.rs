@@ -40,6 +40,7 @@ const NOT_FOUND: &str = "introuvable";
 const NO_ANSWER: &str = "pas de réponse";
 const BLOCKED: &str = "accès bloqué dans les paramètres de confidentialité de Windows";
 const NO_ENCODER: &str = "pas d'encodeur H.264 disponible, tu peux toujours parler";
+const NO_DECODER: &str = "Les caméras des autres ne peuvent pas s'afficher ici : pas de décodeur H.264 disponible. Tu peux toujours parler.";
 const NO_WINDOW: &str = "La fenêtre des caméras ne s'ouvre pas ({0}).";
 const NO_SPEAKER: &str = "Tu n'entends pas l'appel : le son ne s'ouvre pas ({0}).";
 pub const NOT_IN_CALL: &str = "Tu n'es pas dans l'appel.";
@@ -675,8 +676,11 @@ impl State {
             }
             Some("pictures") => {
                 mine.has_window = msg.flag("shown");
-                if let Some(why) = error {
-                    self.say(self.setup.texts.f(NO_WINDOW, &[&why]));
+                let texts = &self.setup.texts;
+                match error.as_deref() {
+                    None => {}
+                    Some("no-decoder") => self.say(texts.t(NO_DECODER)),
+                    Some(why) => self.say(texts.f(NO_WINDOW, &[why])),
                 }
             }
             Some("speaker") => {
@@ -1560,6 +1564,8 @@ mod tests {
         bea.reads("No camera (no answer)").await;
         call.says(r#"{"is":"pictures","shown":false,"error":"no screen"}"#);
         bea.reads("does not open (no screen)").await;
+        call.says(r#"{"is":"pictures","shown":false,"error":"no-decoder"}"#);
+        bea.reads("no H.264 decoder available").await;
         bea.order(Order::Leave);
         let now = bea.sees(|call| call.joined == Joined::No).await;
         assert!(!now.camera && !now.has_window && !now.people[0].camera);

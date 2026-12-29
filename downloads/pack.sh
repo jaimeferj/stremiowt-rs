@@ -9,8 +9,9 @@ work=$(mktemp -d)
 trap 'rm -r "$work"' EXIT
 mkdir "$out"
 
+# The call program as release.yml builds it. The main program has no features to leave out.
 for package in wt-app wt-call; do
-  cargo about generate --locked --fail --config downloads/licenses.toml --manifest-path crates/$package/Cargo.toml \
+  cargo about generate --locked --fail --no-default-features --config downloads/licenses.toml --manifest-path crates/$package/Cargo.toml \
     --output-file "$work/$package.txt" downloads/licenses.hbs
 done
 
