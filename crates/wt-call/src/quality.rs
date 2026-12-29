@@ -159,6 +159,8 @@ impl Uplink {
         if active < self.too_much {
             self.carried = None;
         }
+        // What went well for long is no longer a try, whatever comes after it.
+        self.raised = (self.raised).filter(|(since, _)| now.duration_since(*since) < PROVEN);
         if let Some((since, before)) = &mut self.raised
             && active <= *before
         {
@@ -193,9 +195,7 @@ impl Uplink {
             full.waiting = full.waiting.min(waiting);
             full.severe = severe.then(|| full.severe.unwrap_or(now));
             let elapsed = now.duration_since(full.since);
-            let a_try = self
-                .raised
-                .is_some_and(|(since, before)| before == 0 && now.duration_since(since) < PROVEN);
+            let a_try = self.raised.is_some_and(|(_, before)| before == 0);
             let too_much = full
                 .severe
                 .is_some_and(|since| now.duration_since(since) >= Duration::from_secs(1));
@@ -230,9 +230,7 @@ impl Uplink {
             self.limit = Some(target);
             (self.full, self.carried) = (None, None);
             let raised = self.raised.take();
-            if raised.is_some_and(|(since, before)| {
-                active > before && now.duration_since(since) < PROVEN
-            }) {
+            if raised.is_some_and(|(_, before)| active > before) {
                 self.too_much = active;
                 self.failures += 1;
             }
@@ -414,14 +412,14 @@ mod tests {
         assert_eq!(apply(50, sample(400, 0.0), 48), (48, false));
         assert_eq!(apply(51, sample(400, 0.0), 48), (48, true));
 
-        // After it went well for long, it gets as much time as any other.
+        // After it went well for long, it gets as much time as any other, also when it stops for a moment.
         let mut uplink = Uplink {
             raised: Some((start, 0)),
             ..Uplink::default()
         };
-        for seconds in 30..36 {
+        for (seconds, active) in [(30, 0), (31, 48), (32, 48), (33, 48), (34, 48), (35, 48)] {
             let now = start + Duration::from_secs(seconds);
-            uplink.record(now, sample(400, 0.0), Some(100_000), 128, 48, 48);
+            uplink.record(now, sample(400, 0.0), Some(100_000), 128, 48, active);
             assert!(!uplink.waits());
         }
     }
