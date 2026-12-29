@@ -6,6 +6,9 @@ use std::fs;
 use std::os::windows::fs::symlink_file;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Barrier;
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+use std::thread;
 
 use tempfile::TempDir;
 use windows_registry::CURRENT_USER;
@@ -53,6 +56,10 @@ impl Home {
 
     fn path(&self, file: &str) -> PathBuf {
         self.dir.path().join(file)
+    }
+
+    fn lock(&self) -> PathBuf {
+        self.path(DATA).with_extension("installing")
     }
 
     fn write(&self, file: &str, content: impl AsRef<[u8]>) {
@@ -296,18 +303,50 @@ fn a_folder_with_the_name_of_our_file_stays() {
 #[test]
 fn a_file_of_theirs_with_the_name_of_our_lock_stays() {
     let home = Home::new();
-    let lock = home.path(DATA).with_extension("installing");
-    fs::create_dir_all(lock.parent().unwrap()).unwrap();
+    let lock = home.lock();
     fs::write(&lock, "theirs").unwrap();
     assert!(home.places().alone().is_err());
     assert_eq!(fs::read(&lock).unwrap(), b"theirs");
+}
 
-    // One of ours, after a power cut.
+#[test]
+fn the_lock_of_one_that_a_power_cut_ended_serves_again() {
+    let home = Home::new();
+    let lock = home.lock();
     fs::write(&lock, "").unwrap();
-    let alone = home.places().alone().unwrap().unwrap();
-    assert!(home.places().alone().unwrap().is_none());
-    drop(alone);
-    assert!(!lock.exists());
+    for _ in 0..2 {
+        let alone = home.places().alone().unwrap().unwrap();
+        assert!(home.places().alone().unwrap().is_none());
+        drop(alone);
+        assert!(lock.exists());
+    }
+}
+
+#[test]
+fn of_many_at_the_same_moment_one_is_alone() {
+    let home = Home::new();
+    let (places, lock) = (home.places(), home.lock());
+    let (is_held, start) = (AtomicBool::new(false), Barrier::new(8));
+    for _ in 0..50 {
+        let took_it = || {
+            start.wait();
+            // Never an error: the file of another one of ours is not a strange one.
+            let alone = places.alone().unwrap();
+            if alone.is_some() {
+                assert!(!is_held.swap(true, SeqCst), "two at once");
+                thread::yield_now();
+                is_held.store(false, SeqCst);
+            }
+            alone.is_some()
+        };
+        let one_was = thread::scope(|threads| {
+            let all: Vec<_> = (0..8).map(|_| threads.spawn(took_it)).collect();
+            let took_it = all.into_iter().map(|one| one.join().unwrap());
+            took_it.filter(|took_it| *took_it).count() > 0
+        });
+        assert!(one_was);
+        assert!(!lock.exists());
+    }
 }
 
 #[test]
@@ -321,13 +360,17 @@ fn a_link_with_the_name_of_our_file_goes_and_not_what_it_leads_to() {
     symlink_file(&us, &program).unwrap();
     home.uninstall(false, Consent::Given).0.unwrap();
     assert!(us.exists() && !program.is_symlink());
+}
 
+#[test]
+#[ignore = "Wine 10 makes no links, and Windows makes this kind only for administrators and developers"]
+fn a_link_with_the_name_of_our_lock_stays() {
+    let home = Home::new();
     let theirs = home.path("theirs.txt");
     fs::write(&theirs, "").unwrap();
-    let ours = home.path(DATA).with_extension("installing");
-    symlink_file(&theirs, &ours).unwrap();
-    drop(home.places().alone().unwrap().unwrap());
-    assert!(theirs.exists() && !ours.is_symlink());
+    symlink_file(&theirs, home.lock()).unwrap();
+    assert!(home.places().alone().is_err());
+    assert!(theirs.exists() && home.lock().is_symlink());
 }
 
 /// With the kind of link that needs no administrator.

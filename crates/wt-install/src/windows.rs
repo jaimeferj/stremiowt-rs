@@ -89,22 +89,23 @@ impl Places {
     /// Until it is dropped, nobody else installs or removes. None: another one is at work.
     pub fn alone(&self) -> io::Result<Option<File>> {
         let ours = self.data.with_extension("installing");
-        // Ours is empty. After a power cut it is still there, and then it serves again.
-        if (ours.symlink_metadata()).is_ok_and(|there| there.is_file() && there.len() > 0) {
-            let why = format!("{} is not ours. Move it away first.", ours.display());
-            return Err(io::Error::other(why));
-        }
-        let file = File::options()
-            .create(true)
-            .truncate(false)
+        let made = File::options()
+            .create_new(true)
             .write(true)
             .share_mode(0)
-            // It goes when we end, however that is: after `uninstall`, nobody would take it away. If there is a link with
-            // that name, the link goes, and not what it leads to.
+            // It goes when we end, however that is: after `uninstall`, nobody would take it away.
             .custom_flags(
                 (co::FILE_FLAG::DELETE_ON_CLOSE | co::FILE_FLAG::OPEN_REPARSE_POINT).raw(),
             )
-            .open(ours);
+            .open(&ours);
+        let file = match made {
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => match from_before(&ours) {
+                // The other one has ended since.
+                Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+                there => there,
+            },
+            made => made,
+        };
         match file {
             Ok(file) => Ok(Some(file)),
             Err(e) if e.raw_os_error() == Some(co::ERROR::SHARING_VIOLATION.raw() as i32) => {
@@ -181,6 +182,22 @@ impl Places {
             }),
         })
     }
+}
+
+/// The lock of one that a power cut ended: it is empty, and serves as it is. We did not make it, so it stays, whatever
+/// it is. Only what we have open counts: the name can be another file's a moment later.
+fn from_before(ours: &Path) -> io::Result<File> {
+    let file = File::options()
+        .read(true)
+        .share_mode(0)
+        .custom_flags(co::FILE_FLAG::OPEN_REPARSE_POINT.raw())
+        .open(ours)?;
+    let about = file.metadata()?;
+    if about.is_file() && about.len() == 0 {
+        return Ok(file);
+    }
+    let why = format!("{} is not ours. Move it away first.", ours.display());
+    Err(io::Error::other(why))
 }
 
 fn folder_of(file: &Path) -> &Path {
@@ -343,4 +360,24 @@ pub fn which(file: &Path, about: &Metadata) -> Which {
 
 pub fn on_the_disk(about: &Metadata) -> u64 {
     about.len()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `alone` found the name taken, and by now it is another file's.
+    #[test]
+    fn what_comes_before_we_open_the_lock_stays() {
+        let dir = tempfile::tempdir().unwrap();
+        let ours = dir.path().join("stremiowt-rs.installing");
+        assert_eq!(
+            from_before(&ours).unwrap_err().kind(),
+            io::ErrorKind::NotFound
+        );
+        fs::write(&ours, "theirs").unwrap();
+        let why = from_before(&ours).unwrap_err().to_string();
+        assert!(why.contains("is not ours"), "{why}");
+        assert_eq!(fs::read(&ours).unwrap(), b"theirs");
+    }
 }

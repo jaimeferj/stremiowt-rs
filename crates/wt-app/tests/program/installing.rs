@@ -135,7 +135,8 @@ fn only_one_installs_or_removes() {
         let why = ana.is_refused(command);
         assert!(why.contains("already"), "{why}");
     }
-    drop(other);
+    // Not by closing it: a program that another test starts right now has it open too, for a moment.
+    other.unlock().unwrap();
     // Over ssh, for example, there may be no login session.
     let output = (ana.command("install").env_remove("XDG_RUNTIME_DIR"))
         .output()

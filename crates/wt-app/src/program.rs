@@ -161,9 +161,8 @@ impl Start {
                     return self.be_the_program(places, door, connect, adjust).await;
                 }
                 Role::Client(stream) => {
-                    let may_ask_again = starts_the_program && begin.elapsed() < only_one::WITHIN;
                     let texts = texts(&places);
-                    if let Some(result) = self.be_a_client(stream, &texts, may_ask_again).await {
+                    if let Some(result) = self.be_a_client(stream, &texts, begin).await {
                         return result;
                     }
                 }
@@ -180,12 +179,13 @@ impl Start {
         }
     }
 
-    /// `None`: the program was ending and did nothing with the command. Soon this one can take its place.
+    /// `None`: the program was ending and did nothing with the command. Soon this one can take its place. Only
+    /// in the first seconds since `begin` (`WITHIN`): then it asks again, and what `role` waits comes on top.
     async fn be_a_client(
         &self,
         stream: impl Stream,
         texts: &Texts,
-        may_ask_again: bool,
+        begin: Instant,
     ) -> Option<Result<(), String>> {
         let mut last = String::new();
         let answer = only_one::hand_over(stream, &self.args, |text| {
@@ -203,7 +203,12 @@ impl Start {
             }
             Some(Err(why)) => Err(why),
             None if self.command == Command::Quit => Ok(()),
-            None if may_ask_again && last.is_empty() => return None,
+            None if self.command.starts_the_program()
+                && last.is_empty()
+                && begin.elapsed() < only_one::WITHIN =>
+            {
+                return None;
+            }
             None => Err(texts.t("stremiowt-rs s'est arrêté.")),
         })
     }
@@ -288,22 +293,25 @@ mod tests {
 
     use super::*;
 
+    fn start(command: &str) -> Start {
+        let args: Vec<String> = command.split_whitespace().map(str::to_owned).collect();
+        let Ok(Typed::Command(command)) = Command::parse(&args) else {
+            panic!("{args:?}");
+        };
+        Start {
+            command,
+            args,
+            reader: Reader::Terminal,
+            desktop: Arc::default(),
+        }
+    }
+
     async fn types(
         places: Places,
         command: &str,
         connect: impl AsyncFnOnce(Texts) -> Connection,
     ) -> Result<(), String> {
-        let args: Vec<String> = command.split_whitespace().map(str::to_owned).collect();
-        let Ok(Typed::Command(command)) = Command::parse(&args) else {
-            panic!("{args:?}");
-        };
-        let start = Start {
-            command,
-            args,
-            reader: Reader::Terminal,
-            desktop: Arc::default(),
-        };
-        start.take_a_role(places, connect, |_| {}).await
+        start(command).take_a_role(places, connect, |_| {}).await
     }
 
     async fn old(places: &Places) -> Door {
@@ -347,5 +355,23 @@ mod tests {
         let asks = types(places, "status", async |_| unreachable!());
         let (answer, ()) = tokio::join!(asks, old.hangs_up());
         assert_eq!(answer.unwrap_err(), ended);
+    }
+
+    /// The time is what it is when it hung up, and not when we asked.
+    #[tokio::test]
+    async fn who_waited_long_for_nothing_does_not_ask_again() {
+        let texts = Texts::new("en");
+        let almost_all = only_one::WITHIN - Duration::from_millis(50);
+        for (waited, asks_again) in [(Duration::ZERO, true), (almost_all, false)] {
+            let (ours, theirs) = tokio::io::duplex(1024);
+            let start = start("");
+            let begin = Instant::now() - waited;
+            let hangs_up = async {
+                sleep(Duration::from_millis(100)).await;
+                drop(theirs);
+            };
+            let (result, ()) = tokio::join!(start.be_a_client(ours, &texts, begin), hangs_up);
+            assert_eq!(result.is_none(), asks_again, "{result:?}");
+        }
     }
 }
