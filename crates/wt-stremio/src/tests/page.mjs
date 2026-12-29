@@ -37,7 +37,9 @@ function makePlayer() {
   webview.postMessage = text => {
     const [what, args] = JSON.parse(text).args;
     player.log.push([what, ...args]);
-    if (what === 'mpv-set-prop') player.late ? setTimeout(tell, player.late, ...args) : tell(...args);
+    // mpv says nothing of a speed that did not last until it came to say so.
+    if (what === 'mpv-set-prop' && player.busy) player.props[args[0]] = args[1];
+    else if (what === 'mpv-set-prop') player.late ? setTimeout(tell, player.late, ...args) : tell(...args);
     else if (args[0] === 'stop') say('mpv-event-ended', { error: null, reason: 'stop' });
     else if (args[0] === 'loadfile') setTimeout(() => { for (const p of [['pause', false], ['duration', 120], ['time-pos', 0]]) tell(...p); if (windows) say('mpv-event-video-ready', { ready: true }); }, 20);
   };
