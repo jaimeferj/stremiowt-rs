@@ -209,6 +209,9 @@ export class Windows extends Ours {
     const since = Date.now();
     await super.pause();
     await sleep(1500);
+    // A page that stood still tells of the key only after that: first it has to answer, and then to tell.
+    await this.do('ask', { js: '1' });
+    await sleep(500);
     if (this.changes('pause', since).length || !this.changes('speed', since).includes(2)) return;
     console.log(`      ${this.name}'s space bar was taken for held: once more`);
     await super.pause();
