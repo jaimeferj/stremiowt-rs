@@ -81,7 +81,7 @@ await until('the panel follows', async () => !await inPanel());
 check((await panel()).includes('Off: everyone can'), 'off, with the command, and the panel follows');
 
 console.log('\n--- the invite');
-await press('#wt-panel button', 'Copy code');
+await press('#wt-panel button', 'Copy long code');
 await sleep(500);
 now = await status();
 check((await clipboard()).includes(now.invite) && now.invite.startsWith('WT-'), 'the code is in the clipboard, and it is the invite of "status"');

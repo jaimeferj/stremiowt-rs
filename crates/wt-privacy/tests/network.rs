@@ -372,6 +372,7 @@ async fn the_program(data: &Path) {
                 ..direct
             })
         }),
+        lookup: LOOKUP.to_owned(),
         reach: str::to_owned,
         patience: Duration::from_secs(1),
     };

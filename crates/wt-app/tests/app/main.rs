@@ -6,6 +6,7 @@ mod direct;
 mod ending;
 mod fake;
 mod host;
+mod lookup;
 mod rooms;
 mod stremio;
 
@@ -77,6 +78,8 @@ impl Person {
                 open_room: Arc::new(|_, _| Box::pin(wt_invite::host_at(ADDRESS, 0))),
                 // They would ask the free meeting servers.
                 direct: Arc::new(|_| None),
+                // Not the free one of iroh. Nobody listens there either.
+                lookup: "http://127.0.0.1:1/pkarr".to_owned(),
                 reach: |address| address.replace(&ADDRESS.to_string(), "127.0.0.1"),
                 // Longer than any test waits.
                 patience: Duration::from_secs(60),

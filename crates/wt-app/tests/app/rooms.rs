@@ -460,8 +460,10 @@ async fn nobody_answers() {
 async fn what_is_no_invite() {
     let bea = Person::start("Bea", "").await;
     bea.is_at_the_start().await;
-    let refused = bea.types("join hello there").await.unwrap_err();
-    assert_eq!(refused, "This code is not valid: it must start with WT-");
+    let refused = bea.types("join hello you").await.unwrap_err();
+    let expected =
+        "This code is not valid: a short code has 10 characters, and a long code starts with WT-.";
+    assert_eq!(refused, expected);
     // Typed in a terminal, so the panel has nothing to do with it.
     assert_eq!(bea.is_at_the_start().await.str("message"), Some(""));
 
@@ -470,15 +472,10 @@ async fn what_is_no_invite() {
         .stremio
         .panel("an error", |panel| panel.flag("error"))
         .await;
-    assert!(
-        panel
-            .str("message")
-            .unwrap()
-            .starts_with("Short codes don't work here")
-    );
+    assert_eq!(panel.str("message"), Some(expected));
     assert_eq!(panel.str("invite"), Some("K7MQ-2X9F"));
     // The page shows nothing of what needs a server unless it is told that there is one.
-    assert!(!panel.contains("shortCodes") && !panel.contains("gifs"));
+    assert!(!panel.contains("gifs"));
 }
 
 #[tokio::test]

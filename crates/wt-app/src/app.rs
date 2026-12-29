@@ -5,7 +5,7 @@
 //! dropped, which also closes it.
 
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use futures_util::future::BoxFuture;
@@ -13,6 +13,7 @@ use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 use tokio::time::{sleep, timeout};
 use wt_i18n::Texts;
+use wt_invite::lookup::{self, Record, RoomCode};
 use wt_invite::{HostOptions, HostedRoom, Invite, InviteError, ShortCodes, Step};
 use wt_ports::{BoxStream, Fatal, PageEvent, RelayControl, SessionEvent};
 use wt_protocol::{DEFAULT_NAME, MAX_NAME, Msg, PROTOCOL_VERSION, page, text};
@@ -26,7 +27,7 @@ use crate::page::{Offers, RoomPage, keep_panel};
 use crate::settings::Settings;
 use crate::stremio::Stremio;
 use crate::view::{
-    self, Friends, Hosted, NO_ANSWER_YET, Place, SOON_HOST, Start, StremioIs, View, WHO_CAN,
+    self, Friends, Hosted, NO_ANSWER_YET, Place, SOON_HOST, Short, Start, StremioIs, View, WHO_CAN,
 };
 
 /// Opens a room and says what it is busy with. [`wt_invite::host_early`], except in tests.
@@ -56,6 +57,8 @@ pub struct Options {
     pub open_url: Arc<dyn Fn(&str) + Send + Sync>,
     pub open_room: OpenRoom,
     pub direct: Direct,
+    /// Keeps the invites of rooms under their short codes. [`lookup::LOOKUP`], except in tests.
+    pub lookup: String,
     /// Where to find the relay with this address in an invite. Right there, except in tests: they have no local
     /// network.
     pub reach: fn(&str) -> String,
@@ -130,7 +133,7 @@ enum RoomNews {
     /// The invite this short code stands for.
     Found(String, Result<Invite, InviteError>),
     /// The short code of our own room.
-    ShortCode(String),
+    Short(Short),
     Friends(Friends),
     /// Nothing from the room for a while.
     Late,
@@ -189,6 +192,35 @@ struct Room {
 struct Ours {
     _open: Box<Opened>,
     hosted: Hosted,
+    published: Option<Published>,
+}
+
+/// Our invite in the lookup.
+struct Published {
+    keeps: Job,
+    /// Empty until its keys are made.
+    record: Arc<OnceLock<Record>>,
+}
+
+impl Published {
+    /// Whoever comes later is told that there is no such room.
+    async fn take_back(self) {
+        // First, or it would write the invite again.
+        self.keeps.stop().await;
+        if let Some(record) = self.record.get()
+            && let Err(e) = record.close().await
+        {
+            tracing::warn!("the short code may be found for a while: {e}");
+        }
+    }
+}
+
+/// What to put on the clipboard.
+#[derive(Clone, Copy)]
+enum Give {
+    Link,
+    Code,
+    LongCode,
 }
 
 impl Drop for Room {
@@ -312,7 +344,7 @@ impl App {
     pub async fn run(mut self, first: Command) -> Result<(), String> {
         let settings = &self.options.settings;
         let offers = Offers {
-            short_codes: settings.short_code_server().is_some(),
+            short_codes: settings.short_codes() || settings.short_code_server().is_some(),
             gifs: settings.gif_server().is_some(),
         };
         let _panel = Job::spawn(keep_panel(
@@ -619,10 +651,12 @@ impl App {
             "pass-host" => Command::PassHost(Some(text("to")).filter(|to| !to.is_empty())),
             "answer-host" => Command::AnswerHost(msg.flag("yes")),
             "leave" => Command::Leave,
+            "dismiss" => Command::Dismiss,
             // It has the click browsers ask for, so it usually can do it by itself.
-            "copy-link" | "copy-code" if !msg.flag("done") => {
-                return self.copy_invite(action == "copy-link", false);
-            }
+            _ if msg.flag("done") => return,
+            "copy-link" => return self.copy_invite(Give::Link, false),
+            "copy-code" => return self.copy_invite(Give::Code, false),
+            "copy-long" => return self.copy_invite(Give::LongCode, false),
             _ => return,
         };
         let talk = Talk::nobody();
@@ -663,6 +697,13 @@ impl App {
                 if let Some(talk) = self.may_begin(talk) {
                     self.join(&text, name, talk);
                 }
+            }
+            Command::Link(link) => self.ask_about(&link, &talk),
+            Command::Dismiss => {
+                if let At::Start(start) = &mut self.at {
+                    *start = Start::default();
+                }
+                talk.done(Ok(()));
             }
             Command::Controls(on) => {
                 let result = self.set_controls(on);
@@ -729,7 +770,7 @@ impl App {
                 self.quitting.push(talk);
                 self.ending = Some(Ok(()));
             }
-            Command::CopyInvite => self.copy_invite(true, true),
+            Command::CopyInvite => self.copy_invite(Give::Link, true),
             Command::AlwaysTunnel(on) => {
                 self.options.settings.set_always_tunnel(on);
                 talk.done(Ok(()));
@@ -787,12 +828,14 @@ impl App {
         Ok(())
     }
 
-    /// The link if there is one and it is wanted, else the code.
-    fn copy_invite(&self, link: bool, say_so: bool) {
+    fn copy_invite(&self, what: Give, say_so: bool) {
         let At::Room(room) = &self.at else { return };
         let Some(hosted) = room.hosted() else { return };
-        let link = hosted.link.as_deref().filter(|_| link);
-        let text = link.unwrap_or(hosted.code()).to_owned();
+        let text = match what {
+            Give::Link => hosted.link(),
+            Give::Code => hosted.code().to_owned(),
+            Give::LongCode => hosted.invite.clone(),
+        };
         let copied = self.t("Code d'invitation copié : colle-le à tes amis.");
         let failed = self.t(
             "Impossible de copier l'invitation. Tape « stremiowt-rs status » dans un terminal pour la voir.",
@@ -850,51 +893,115 @@ impl App {
         };
     }
 
-    fn join(&mut self, text: &str, name: Option<String>, talk: Talk) {
-        let short = || ShortCodes::find(text, false).or_else(|| ShortCodes::find(text, true));
-        if let Some(invite) = Invite::parse(text) {
-            let direct = self.reach(&invite);
-            if invite.server.is_none() && direct.is_none() {
-                let why = match self.options.settings.always_tunnel() {
-                    true => self.options.texts.f(
-                        "Cette invitation ne marche que par une connexion directe, et « {0} » est coché. Décoche-le dans le menu de l'icône, ou demande à ton ami d'ouvrir un autre salon.",
-                        &[&self.t(view::ALWAYS_TUNNEL)],
-                    ),
-                    false => self.t(
-                        "Cette invitation ne marche que par une connexion directe, et ce n'est pas possible ici. Demande à ton ami d'ouvrir un autre salon.",
-                    ),
-                };
-                return self.refuse(why, text, &talk);
+    /// A link comes from anywhere, a web page for one, and joining shows the room's host the person's name and IP
+    /// address. So they are asked, and until they answer nothing is contacted.
+    fn ask_about(&mut self, link: &str, talk: &Talk) {
+        let is_code = |code: &&str| Invite::parse(code).is_some() || RoomCode::read(code).is_some();
+        let result = match (&self.at, lookup::code_in_link(link).filter(is_code)) {
+            (At::Opening { .. }, _) => Err("Un salon est déjà en cours d'ouverture."),
+            (At::Room(_), _) => Err("Tu es déjà dans un salon : quitte-le d'abord."),
+            (At::Start(_), None) => Err("Ce lien ne mène à aucun salon."),
+            (At::Start(_), Some(code)) => Ok(code),
+        };
+        // Whoever clicked is looking at something else.
+        match result {
+            Ok(code) => {
+                self.visit += 1;
+                self.at = At::Start(Start {
+                    invite: code.to_owned(),
+                    asks: Some(self.visit),
+                    ..Start::default()
+                });
+                let text = self.t(view::ANSWER_THERE);
+                self.notify(text.clone());
+                talk.say(text);
+                talk.done(Ok(()));
             }
-            self.take_name(name);
-            self.waiting = Some(talk);
-            self.enter(invite, Relay::There(direct));
-        } else if let Some(code) = short() {
-            let Some(server) = self.options.settings.short_code_server() else {
-                let why = self.t(
-                    "Les codes courts ne marchent pas ici : demande à ton ami le lien d'invitation, ou le code qui commence par WT-.",
-                );
-                return self.refuse(why, text, &talk);
-            };
+            Err(why) => {
+                let why = self.t(why);
+                self.notify(why.clone());
+                talk.done(Err(why));
+            }
+        }
+    }
+
+    fn join(&mut self, text: &str, name: Option<String>, talk: Talk) {
+        let settings = &self.options.settings;
+        let text = lookup::code_in_link(text).unwrap_or(text);
+        let theirs = || ShortCodes::find(text, false).or_else(|| ShortCodes::find(text, true));
+        if let Some(invite) = Invite::parse(text) {
+            match self.way_in(&invite) {
+                Ok(way) => {
+                    self.take_name(name);
+                    self.waiting = Some(talk);
+                    self.enter(invite, way, None);
+                }
+                Err(why) => self.refuse(why, text, &talk),
+            }
+        } else if let Some(code) = RoomCode::read(text).filter(|_| settings.short_codes()) {
+            let address = self.options.lookup.clone();
+            self.find(code.to_string(), name, talk, async move {
+                lookup::look_up(&address, &code).await
+            });
+        } else if let Some(code) = theirs().filter(|_| settings.short_code_server().is_some()) {
             let codes = ShortCodes {
-                server: server.to_owned(),
+                server: settings.short_code_server().unwrap_or_default().to_owned(),
             };
-            self.take_name(name);
-            self.waiting = Some(talk);
-            self.visit += 1;
-            let report = self.reporter();
-            self.at = At::Opening {
-                message: self.t("Invitation reçue, connexion au salon…"),
-                lan: false,
-                job: Job::spawn(async move {
-                    let invite = codes.resolve(&code).await;
-                    report(RoomNews::Found(code, invite));
-                }),
-            };
+            self.find(code.clone(), name, talk, async move {
+                codes.resolve(&code).await
+            });
         } else {
-            let why = self.t("Ce code n'est pas valide : il doit commencer par WT-");
+            let is_short = RoomCode::read(text).is_some() || theirs().is_some();
+            let why = self.t(match (settings.short_codes(), is_short) {
+                (true, _) => {
+                    "Ce code n'est pas valide : un code court a 10 caractères, et un code long commence par WT-."
+                }
+                (false, true) => {
+                    "Les codes courts ne marchent pas ici : demande à ton ami le code long, qui commence par WT-."
+                }
+                (false, false) => "Ce code n'est pas valide : il doit commencer par WT-",
+            });
             self.refuse(why, text, &talk);
         }
+    }
+
+    /// Asks what a short code stands for.
+    fn find(
+        &mut self,
+        code: String,
+        name: Option<String>,
+        talk: Talk,
+        search: impl Future<Output = Result<Invite, InviteError>> + Send + 'static,
+    ) {
+        self.take_name(name);
+        self.waiting = Some(talk);
+        self.visit += 1;
+        let report = self.reporter();
+        self.at = At::Opening {
+            message: self.t("Invitation reçue, connexion au salon…"),
+            lan: false,
+            job: Job::spawn(async move {
+                let invite = search.await;
+                report(RoomNews::Found(code, invite));
+            }),
+        };
+    }
+
+    /// The way into a friend's room, or why there is none.
+    fn way_in(&self, invite: &Invite) -> Result<Relay, String> {
+        let direct = self.reach(invite);
+        if invite.server.is_some() || direct.is_some() {
+            return Ok(Relay::There(direct));
+        }
+        Err(match self.options.settings.always_tunnel() {
+            true => self.options.texts.f(
+                "Cette invitation ne marche que par une connexion directe, et « {0} » est coché. Décoche-le dans le menu de l'icône, ou demande à ton ami d'ouvrir un autre salon.",
+                &[&self.t(view::ALWAYS_TUNNEL)],
+            ),
+            false => self.t(
+                "Cette invitation ne marche que par une connexion directe, et ce n'est pas possible ici. Demande à ton ami d'ouvrir un autre salon.",
+            ),
+        })
     }
 
     /// An invite that is no use. The panel shows it only if it was typed there.
@@ -903,6 +1010,7 @@ impl App {
             self.at = At::Start(Start {
                 error: Some(why.clone()),
                 invite: text.to_owned(),
+                asks: None,
             });
         }
         talk.done(Err(why));
@@ -920,8 +1028,8 @@ impl App {
         wt_direct::reach(invite.direct.as_ref()?, &settings, invite.server.is_none())
     }
 
-    /// Starts the session.
-    fn enter(&mut self, invite: Invite, relay: Relay) {
+    /// Starts the session. `short` is the code that led to the invite, if one did.
+    fn enter(&mut self, invite: Invite, relay: Relay, short: Option<String>) {
         self.visit += 1;
         let options = &self.options;
         let page = RoomPage::new(self.stremio.page());
@@ -978,6 +1086,7 @@ impl App {
                     jobs.push(self.watch_friends(reachable.clone()));
                     jobs.extend(self.register(&invite));
                 }
+                let published = (!lan).then(|| self.publish_invite(&invite)).flatten();
                 // After the job has begun to watch, which misses no change this way.
                 let friends = match (&invite.server, *reachable.borrow()) {
                     (None, _) => Friends::OnlyDirect,
@@ -987,12 +1096,16 @@ impl App {
                 Some(Ours {
                     hosted: Hosted {
                         invite: code.clone(),
-                        short_code: None,
-                        link: (options.settings.invite_page()).map(|page| format!("{page}#{code}")),
+                        short: match published {
+                            Some(_) => Short::NotYet,
+                            None => Short::None,
+                        },
+                        page: (options.settings.invite_page()).map(|page| format!("{page}#{code}")),
                         lan,
                         friends,
                     },
                     _open: opened,
+                    published,
                 })
             }
             None => None,
@@ -1002,7 +1115,8 @@ impl App {
             events,
             to_session,
             page,
-            came_with: code,
+            // It leads to the newest invite.
+            came_with: short.unwrap_or(code),
             relay,
             direct,
             was_connected: false,
@@ -1029,6 +1143,30 @@ impl App {
         })
     }
 
+    /// Puts the invite into the lookup under a new code, unless that is off or there is another server for codes.
+    fn publish_invite(&self, invite: &Invite) -> Option<Published> {
+        let settings = &self.options.settings;
+        if !settings.short_codes() || settings.short_code_server().is_some() {
+            return None;
+        }
+        let record = Arc::new(OnceLock::new());
+        let (address, invite) = (self.options.lookup.clone(), invite.clone());
+        let (report, place) = (self.reporter(), record.clone());
+        let keeps = Job::spawn(async move {
+            let new = Record::new(&address).await;
+            let record = place.get_or_init(|| new);
+            let code = record.code.to_string();
+            let tell = |is_there| {
+                report(RoomNews::Short(match is_there {
+                    true => Short::Code(code.clone()),
+                    false => Short::NotYet,
+                }));
+            };
+            record.keep(&invite, tell).await;
+        });
+        Some(Published { keeps, record })
+    }
+
     /// Asks for a short code, if there is a server for them.
     fn register(&self, invite: &Invite) -> Option<Job> {
         let codes = ShortCodes {
@@ -1037,7 +1175,7 @@ impl App {
         let (report, invite) = (self.reporter(), invite.clone());
         Some(Job::spawn(async move {
             match codes.register(&invite).await {
-                Ok(code) => report(RoomNews::ShortCode(code)),
+                Ok(code) => report(RoomNews::Short(Short::ForTheAddress(code))),
                 // The long one works without it.
                 Err(e) => tracing::warn!("no short code: {e}"),
             }
@@ -1129,45 +1267,51 @@ impl App {
                 let lan = matches!(self.at, At::Opening { lan: true, .. });
                 let invite = opened.room.invite.clone();
                 let opened = Box::new(opened);
-                self.enter(invite, Relay::Here { opened, lan });
+                self.enter(invite, Relay::Here { opened, lan }, None);
             }
             RoomNews::Opened(Err(e)) => {
                 tracing::warn!("no room: {e}");
                 let why = self.explain(e);
                 self.at = At::Start(Start {
                     error: Some(why.clone()),
-                    invite: String::new(),
+                    ..Start::default()
                 });
                 self.answer(Err(why));
             }
-            RoomNews::Found(_, Ok(invite)) => {
-                // A short code only knows the address.
-                self.enter(invite, Relay::There(None));
-            }
-            RoomNews::Found(code, Err(e)) => {
-                let why = match e {
+            RoomNews::Found(code, found) => {
+                let found = found.map(|invite| (self.way_in(&invite), invite));
+                let why = match found {
+                    Ok((Ok(way), invite)) => return self.enter(invite, way, Some(code)),
+                    Ok((Err(why), _)) => why,
+                    Err(e) => match e {
                     InviteError::Unknown => self.options.texts.f(
                         "Aucun salon ne correspond au code {0}. Vérifie-le, ou demande le lien d'invitation.",
                         &[&code],
                     ),
                     e => {
                         tracing::warn!("short code: {e}");
-                        self.t("Impossible de vérifier ce code pour le moment. Demande le lien d'invitation à ton ami.")
+                        self.t("Impossible de vérifier ce code pour le moment. Demande à ton ami le code long, qui commence par WT-.")
                     }
+                    },
                 };
                 self.at = At::Start(Start {
                     error: Some(why.clone()),
                     invite: code,
+                    asks: None,
                 });
                 self.answer(Err(why));
             }
-            RoomNews::ShortCode(code) => {
+            RoomNews::Short(short) => {
                 let Some((hosted, is_given)) = self.hosted() else {
                     return;
                 };
-                hosted.short_code = Some(code.clone());
-                if is_given {
+                hosted.short = short;
+                let (code, link) = (hosted.short().map(str::to_owned), hosted.short_link());
+                if let Some(code) = code.filter(|_| is_given) {
                     self.tell(&format!("{}: {code}", self.t("Code d'invitation")));
+                    if let Some(link) = link {
+                        self.tell(&link);
+                    }
                 }
             }
             RoomNews::Friends(friends) => {
@@ -1274,6 +1418,7 @@ impl App {
         self.leave(Start {
             error: Some(why),
             invite,
+            asks: None,
         })
         .await;
     }
@@ -1310,8 +1455,18 @@ impl Room {
 }
 
 /// Leaves. A host elsewhere gives the role back first, or the others would be without a host until the relay notices.
-async fn go(room: Box<Room>) {
-    let _ = timeout(GIVES_BACK_WITHIN, room.session.give_back()).await;
+/// And our own short code must not lead here any more.
+async fn go(mut room: Box<Room>) {
+    let published = room.relay.as_mut().and_then(|ours| ours.published.take());
+    let last_words = async {
+        let taken_back = async {
+            if let Some(published) = published {
+                published.take_back().await;
+            }
+        };
+        tokio::join!(room.session.give_back(), taken_back);
+    };
+    let _ = timeout(GIVES_BACK_WITHIN, last_words).await;
 }
 
 fn name(options: &Options) -> String {

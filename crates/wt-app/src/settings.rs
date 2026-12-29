@@ -8,11 +8,11 @@ use wt_direct::MeetingServer;
 use wt_protocol::{MAX_NAME, Msg, Value, json, text};
 
 /// A JSON object: `name`, `language`, `shortCodeServer`, `gifServer`, `invitePage`, `alwaysTunnel`, `meetingServers`,
-/// `openPort`. Keys we do not know are kept.
+/// `openPort`, `shortCodes`. Keys we do not know are kept.
 ///
 /// The three addresses are for somebody who runs a server of their own. They are only there if the person wrote them,
-/// and what depends on a missing one is off and not offered. The last three are about direct connections, which are on
-/// without any of them.
+/// and what depends on a missing one is off and not offered. The next three are about direct connections, which are on
+/// without any of them, and so are the short codes that need no server of one's own.
 #[derive(Clone, Debug, Default)]
 pub struct Settings {
     file: Option<PathBuf>,
@@ -21,7 +21,7 @@ pub struct Settings {
 
 impl Settings {
     /// A file that cannot be read counts as empty, and is then left as it is. It may have said that friends must not
-    /// see the person's IP address, so there are no direct connections.
+    /// see the person's IP address, or that no server may hear of the room: no direct connections, no short codes.
     pub fn load(file: &Path) -> Settings {
         let read = match fs::read_to_string(file) {
             Ok(text) => json::parse_msg(&text)
@@ -39,7 +39,9 @@ impl Settings {
                 tracing::warn!("the settings cannot be read, going on without them: {e}");
                 Settings {
                     file: None,
-                    all: Msg::new().with("alwaysTunnel", true),
+                    all: Msg::new()
+                        .with("alwaysTunnel", true)
+                        .with("shortCodes", false),
                 }
             }
         }
@@ -55,6 +57,15 @@ impl Settings {
 
     pub fn short_code_server(&self) -> Option<&str> {
         self.address("shortCodeServer")
+    }
+
+    /// Whether iroh's lookup may keep the invite of a room, and be asked for one.
+    pub fn short_codes(&self) -> bool {
+        // Someone who wrote "no" did not want them.
+        matches!(
+            self.all.get("shortCodes"),
+            None | Some(Value::Null | Value::Bool(true))
+        )
     }
 
     pub fn gif_server(&self) -> Option<&str> {
@@ -241,6 +252,7 @@ mod tests {
             assert_eq!(settings.short_code_server(), None);
             assert_eq!(settings.gif_server(), None);
             assert_eq!(settings.invite_page(), None);
+            assert!(settings.short_codes(), "they need no server of ours");
             // Nor is any of them written down along with the name.
             settings.set_name("Ana");
         }
@@ -364,6 +376,7 @@ mod tests {
             settings.set_name("Bea");
             assert_eq!(settings.name(), Some("Bea"));
             assert!(settings.always_tunnel() && settings.direct().is_none());
+            assert!(!settings.short_codes());
             settings.set_always_tunnel(false);
             assert!(settings.direct().is_some());
             assert_eq!(fs::read_to_string(&file).unwrap(), broken);

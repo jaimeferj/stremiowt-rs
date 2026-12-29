@@ -5,6 +5,7 @@
 //! relay runs here and we have joined it.
 
 use wt_i18n::Texts;
+use wt_invite::lookup;
 use wt_ports::RoomState;
 use wt_protocol::{Msg, Value};
 
@@ -41,6 +42,9 @@ pub struct Start {
     pub error: Option<String>,
     /// Put into the field for the code, so that trying again is one click.
     pub invite: String,
+    /// A link was clicked, and this is the question whether to join the room of `invite`. Anybody can make a link. Each
+    /// question has another number, never 0, and the panel opens for each once.
+    pub asks: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -56,12 +60,24 @@ pub struct Room {
 pub struct Hosted {
     /// `WT-…`
     pub invite: String,
-    /// 8 characters that stand for it, if a server for them is configured.
-    pub short_code: Option<String>,
-    /// A page that explains everything to a friend, if one is configured.
-    pub link: Option<String>,
+    pub short: Short,
+    /// A page that explains everything to a friend, if one is configured, with the invite in it.
+    pub page: Option<String>,
     pub lan: bool,
     pub friends: Friends,
+}
+
+/// The characters that stand for the invite.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Short {
+    /// There are none, and none are awaited.
+    None,
+    /// The lookup has not answered yet, or somebody else has taken our place there.
+    NotYet,
+    /// They lead to this room.
+    Code(String),
+    /// From a server like the original's, which only knows the address.
+    ForTheAddress(String),
 }
 
 /// Whether friends can get in.
@@ -94,10 +110,28 @@ impl Hosted {
         self.short().unwrap_or(&self.invite)
     }
 
-    /// The short code stands for the address alone, so it is worth nothing once that leads nowhere.
-    fn short(&self) -> Option<&str> {
-        let short = self.short_code.as_deref();
-        short.filter(|_| self.friends != Friends::Lost)
+    pub fn short(&self) -> Option<&str> {
+        match &self.short {
+            Short::Code(code) => Some(code),
+            // Worth nothing once the address leads nowhere.
+            Short::ForTheAddress(code) if self.friends != Friends::Lost => Some(code),
+            _ => None,
+        }
+    }
+
+    pub fn link(&self) -> String {
+        match (&self.page, &self.short) {
+            (Some(page), _) => page.clone(),
+            (None, Short::Code(code)) => lookup::link(code),
+            // The others need the same server.
+            (None, _) => lookup::link(&self.invite),
+        }
+    }
+
+    /// The link, unless it only says the long code again.
+    pub fn short_link(&self) -> Option<String> {
+        let is_long = self.page.is_none() && !matches!(self.short, Short::Code(_));
+        (!is_long).then(|| self.link())
     }
 }
 
@@ -138,7 +172,7 @@ impl Room {
                 lines.push(format!("{name}: {short}"));
             }
             lines.push(format!("{name}: {}", hosted.invite));
-            lines.extend(hosted.link.clone());
+            lines.extend(hosted.short_link());
         }
         lines.extend(self.friends(texts));
         lines.extend(self.addresses(texts));
@@ -174,6 +208,11 @@ impl Room {
     }
 }
 
+/// For whoever is not looking at the panel.
+pub const ANSWER_THERE: &str =
+    "Un lien demande à rejoindre un salon : réponds dans le panneau Watch Together de Stremio.";
+pub const NO_SHORT_CODE: &str =
+    "Pas encore de code court. En attendant, le lien et le code long marchent aussi.";
 pub const NOT_YET: &str = "Tes amis ne peuvent pas encore entrer : l'adresse du salon se met en place. Ça peut prendre quelques minutes.";
 pub const WELCOME: &str = "Tes amis peuvent entrer.";
 /// For whoever opened the room, while someone else is the host.
@@ -217,7 +256,8 @@ impl View {
                 .with("mode", "idle")
                 .with("message", start.error.as_deref().unwrap_or(""))
                 .with("error", start.error.is_some())
-                .with("invite", &start.invite),
+                .with("invite", &start.invite)
+                .with("asks", start.asks.is_some()),
             Place::Opening(message) => state
                 .with("mode", "busy")
                 .with("message", message)
@@ -247,8 +287,11 @@ impl View {
                 }
                 if let Some(hosted) = &room.hosted {
                     state.set("code", hosted.code());
-                    if let Some(link) = &hosted.link {
-                        state.set("link", link);
+                    state.set("longCode", hosted.invite.as_str());
+                    state.set("link", hosted.link());
+                    state.set("hasPage", hosted.page.is_some());
+                    if hosted.short == Short::NotYet {
+                        state.set("codeNote", texts.t(NO_SHORT_CODE));
                     }
                 }
                 if let Some(notice) = room.notice(texts) {
@@ -266,6 +309,7 @@ impl View {
             Place::Start(start) => {
                 lines.push(texts.t("Aucun salon en cours."));
                 lines.extend(start.error.clone());
+                lines.extend(start.asks.map(|_| texts.t(ANSWER_THERE)));
             }
             Place::Opening(message) => lines.push(message.clone()),
             Place::Room(room) => {
@@ -296,6 +340,13 @@ impl View {
                 let on = texts.t(if state.admin { "Oui" } else { "Non" });
                 lines.push(format!("{}: {on}", texts.t("Hébergeur admin")));
                 lines.extend(room.lines(texts));
+                if room
+                    .hosted
+                    .as_ref()
+                    .is_some_and(|it| it.short == Short::NotYet)
+                {
+                    lines.push(texts.t(NO_SHORT_CODE));
+                }
                 lines.extend(room.stays_here().map(|notice| texts.t(notice)));
             }
         }
@@ -357,6 +408,7 @@ impl View {
             .with("notWaited", names(|s| &s.not_waited))
             .with("invite", hosted.map(|h| h.invite.clone()))
             .with("shortCode", hosted.and_then(Hosted::short))
+            .with("link", hosted.map(Hosted::link))
             .with(
                 "friendsCanJoin",
                 hosted.map(|h| h.friends == Friends::Welcome),
@@ -425,8 +477,8 @@ mod tests {
             },
             hosted: Some(Hosted {
                 invite: "WT-longlonglong".into(),
-                short_code: None,
-                link: None,
+                short: Short::None,
+                page: None,
                 lan: false,
                 friends: Friends::Welcome,
             }),
@@ -457,15 +509,16 @@ mod tests {
         };
         assert_eq!(
             panel(&view),
-            r#"{"name":"Ana","mode":"idle","message":"","error":false,"invite":""}"#
+            r#"{"name":"Ana","mode":"idle","message":"","error":false,"invite":"","asks":false}"#
         );
         view.place = Place::Start(Start {
             error: Some("No".into()),
             invite: "WT-x".into(),
+            asks: None,
         });
         assert_eq!(
             panel(&view),
-            r#"{"name":"Ana","mode":"idle","message":"No","error":true,"invite":"WT-x"}"#
+            r#"{"name":"Ana","mode":"idle","message":"No","error":true,"invite":"WT-x","asks":false}"#
         );
         view.place = Place::Opening("Wait".into());
         assert_eq!(
@@ -480,7 +533,11 @@ mod tests {
         let told = in_room(room.clone()).panel(&Texts::new("en"));
         assert_eq!(told.str("mode"), Some("room"));
         assert_eq!(told.str("code"), Some("WT-longlonglong"));
-        assert!(!told.contains("link") && !told.contains("notice"));
+        assert_eq!(
+            told.str("link"),
+            Some("stremiowt-rs://join/WT-longlonglong")
+        );
+        assert!(!told.contains("codeNote") && !told.contains("notice"));
         // What the original's Linux version sends to keep the switch on.
         assert!(!told.contains("adminLocked") && !told.contains("adminHint"));
         let members: Vec<_> = told.arr("members").unwrap().iter().collect();
@@ -497,8 +554,8 @@ mod tests {
         );
 
         let hosted = room.hosted.as_mut().unwrap();
-        hosted.short_code = Some("K7MQ2X9F".into());
-        hosted.link = Some("https://page.example#WT-longlonglong".into());
+        hosted.short = Short::ForTheAddress("K7MQ2X9F".into());
+        hosted.page = Some("https://page.example#WT-longlonglong".into());
         hosted.friends = Friends::NotYet;
         let told = in_room(room.clone()).panel(&Texts::new("fr"));
         assert_eq!(told.str("code"), Some("K7MQ2X9F"));
@@ -511,10 +568,38 @@ mod tests {
         let view = in_room(room);
         let told = view.panel(&Texts::new("fr"));
         assert_eq!(told.str("code"), Some("WT-longlonglong"));
+        assert_eq!(told.str("longCode"), Some("WT-longlonglong"));
         assert_eq!(view.status_json().str("shortCode"), None);
         assert!(!view.status(&Texts::new("fr")).join("").contains("K7MQ"));
         let notice = told.str("notice").unwrap();
         assert!(notice.starts_with(LOST_FOR_SOME) && notice.contains("adresse IP"));
+    }
+
+    #[test]
+    fn a_code_from_the_lookup() {
+        let mut room = hosting();
+        let hosted = room.hosted.as_mut().unwrap();
+        hosted.short = Short::NotYet;
+        let view = in_room(room.clone());
+        let told = view.panel(&Texts::new("fr"));
+        assert_eq!(told.str("code"), Some("WT-longlonglong"));
+        assert_eq!(told.str("codeNote"), Some(NO_SHORT_CODE));
+        assert!(
+            view.status(&Texts::new("fr"))
+                .contains(&NO_SHORT_CODE.to_owned())
+        );
+
+        // It leads to the whole invite, so it is still good without the tunnel.
+        let hosted = room.hosted.as_mut().unwrap();
+        hosted.short = Short::Code("K7MQ2-X9F01".into());
+        hosted.friends = Friends::Lost;
+        let view = in_room(room);
+        let told = view.panel(&Texts::new("fr"));
+        assert_eq!(told.str("code"), Some("K7MQ2-X9F01"));
+        assert_eq!(told.str("longCode"), Some("WT-longlonglong"));
+        assert_eq!(told.str("link"), Some("stremiowt-rs://join/K7MQ2-X9F01"));
+        assert!(!told.contains("codeNote"));
+        assert_eq!(view.status_json().str("shortCode"), Some("K7MQ2-X9F01"));
     }
 
     /// Issue #7: the role can move to someone else while the relay stays.
@@ -609,7 +694,7 @@ mod tests {
         );
         assert_eq!(
             json::write_msg(&view.status_json()).unwrap(),
-            r#"{"running":true,"stremio":"open","place":"room","message":null,"room":"4F21AB","host":true,"hostName":null,"asksMe":null,"asked":null,"saidYes":null,"canHost":[],"connected":true,"controls":false,"people":["Ana","Bea","Carla"],"loading":["Bea"],"notWaited":["Carla"],"invite":"WT-longlonglong","shortCode":null,"friendsCanJoin":true,"direct":false}"#
+            r#"{"running":true,"stremio":"open","place":"room","message":null,"room":"4F21AB","host":true,"hostName":null,"asksMe":null,"asked":null,"saidYes":null,"canHost":[],"connected":true,"controls":false,"people":["Ana","Bea","Carla"],"loading":["Bea"],"notWaited":["Carla"],"invite":"WT-longlonglong","shortCode":null,"link":"stremiowt-rs://join/WT-longlonglong","friendsCanJoin":true,"direct":false}"#
         );
         let mut room = hosting();
         room.state.members = vec!["Bea\nYour friends can get in.\u{1b}[2J".into()];
@@ -623,7 +708,7 @@ mod tests {
         };
         assert_eq!(
             json::write_msg(&start.status_json()).unwrap(),
-            r#"{"running":true,"stremio":"open","place":"start","message":null,"room":null,"host":null,"hostName":null,"asksMe":null,"asked":null,"saidYes":null,"canHost":[],"connected":null,"controls":null,"people":[],"loading":[],"notWaited":[],"invite":null,"shortCode":null,"friendsCanJoin":null,"direct":null}"#
+            r#"{"running":true,"stremio":"open","place":"start","message":null,"room":null,"host":null,"hostName":null,"asksMe":null,"asked":null,"saidYes":null,"canHost":[],"connected":null,"controls":null,"people":[],"loading":[],"notWaited":[],"invite":null,"shortCode":null,"link":null,"friendsCanJoin":null,"direct":null}"#
         );
     }
 }

@@ -246,6 +246,7 @@ impl Start {
                 Box::pin(wt_invite::host_early(options, on_step))
             }),
             direct: Arc::new(Settings::direct),
+            lookup: wt_invite::lookup::LOOKUP.to_owned(),
             reach: str::to_owned,
             patience: Duration::from_secs(20),
         };
