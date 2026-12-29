@@ -1,4 +1,4 @@
-//! Our own camera. Whoever turns it on also sees themselves, for as long as it is on.
+//! Our own camera. Sending the picture and looking at it are independent.
 
 use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
@@ -185,7 +185,7 @@ impl Own for Camera {
         let (frames, mut copying) = in_memory(source.frames());
         // Nobody is seen without seeing themselves.
         tokio::select! {
-            () = self.pictures.preview(self.node.id(), frames) => {}
+            () = self.pictures.before_sending(self.node.id(), frames) => {}
             why = copying.failed() => return Some(why),
         }
         let mut status = self.broadcast.status();

@@ -364,6 +364,7 @@ async fn listen_once(
         let status = player.status();
         set(shared, Some(player.clone()));
         let mut showing = None;
+        let mut had_picture = None;
         let mut last_error = None;
         let mut copying = None;
         loop {
@@ -379,7 +380,7 @@ async fn listen_once(
                     });
             let (requested, retry) = {
                 let seen = seen.borrow_and_update();
-                (seen.are_wanted, seen.retry)
+                (seen.asked_for(id), seen.retry)
             };
             let (error, failure) = {
                 let status = status.borrow();
@@ -434,15 +435,20 @@ async fn listen_once(
                 } else {
                     RenditionMode::Off
                 });
-                let copies = show.then(|| in_memory(player.video_frames()));
+                showing = Some(show);
+            }
+            // One that the person closed or never asked for can still be shown. One that the connection can't take can't.
+            let has_picture = show || (camera.is_some() && !requested);
+            if had_picture != Some(has_picture) {
+                let copies = has_picture.then(|| in_memory(player.video_frames()));
                 let (frames, new) = copies.unzip();
                 viewer.pictures.set(id, frames);
                 copying = new;
-                showing = Some(show);
+                had_picture = Some(has_picture);
             }
             if let Some(error) = trouble.take() {
                 say(&Is::Pictures {
-                    shown: viewer.pictures.has_window(),
+                    shown: viewer.pictures.all_shown(),
                     error: Some(error.to_owned()),
                 });
             }
@@ -452,11 +458,10 @@ async fn listen_once(
                 // The loudspeaker appeared.
                 Ok(()) = speaker.changed() => break,
                 Ok(()) = catalog.changed() => {}
-                Ok(_) = seen.wait_for(|seen| seen.are_wanted != requested || seen.retry != retry) => {}
+                Ok(_) = seen.wait_for(|seen| seen.asked_for(id) != requested || seen.retry != retry) => {}
                 Ok(()) = viewer.wanted.changed() => {}
                 _ = tick.tick() => {}
-                why = failed(&mut copying) => {
-                    tracing::error!(why, "can't copy the pictures from the graphics card");
+                _ = failed(&mut copying) => {
                     copying = None;
                     blind = Some(retry);
                     trouble = Some("no-copy");

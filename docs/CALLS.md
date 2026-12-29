@@ -4,8 +4,8 @@ The people in a room can talk to each other, and see each other. Why it is made 
 [Voice and camera run in our own program, without a browser](adr/voice-without-a-browser.md).
 
 **Built:** voice and cameras on Linux and Windows. **Not tested yet:** pictures on Windows.
-Both [downloads](https://github.com/jaimeferj/stremiowt-rs/releases) include the call program. The Linux one has
-[voice only](adr/linux-download-without-pictures.md): for cameras there, [build it](#building-it).
+Both [downloads](https://github.com/jaimeferj/stremiowt-rs/releases) include the call program. For cameras they need
+[the graphics card's own video codec](adr/linux-cameras-in-the-graphics-card.md), and on Linux its driver.
 Everybody who wants to join a call needs that program, and so does whoever opens the room. Use the same version.
 
 ## For the people in the room
@@ -19,10 +19,14 @@ Everybody who wants to join a call needs that program, and so does whoever opens
   The choice stays on this computer for future calls. Change it while talking or while muted. If a chosen microphone goes away, you stay in the
   call with the microphone off. Plug it back in or choose another, then turn the microphone on yourself.
 - **Only people who can be seen in the room** and who joined the call can hear and see you.
-- **The cameras are in a small window of their own**, which stays above the film. It opens when you turn your camera on. When somebody
-  else turns theirs on, the panel shows that and has a button "Show the cameras". When the last camera turns off, the window closes.
-  It stays closed until you ask again or turn on your camera. Pictures that you don't look at are not even sent to you.
-- **Closing that window turns your camera off**, so that nobody is filmed without seeing it.
+- Each camera has [its own window](adr/camera-pictures.md) above the film. Turn your camera on or choose **Show the cameras** to see them.
+  Drag a picture to move it. Pull a corner to resize it. Close someone else's picture to stop receiving it. **Show the cameras** brings it back.
+  While you have pictures open, somebody else's new camera opens too. Otherwise nothing opens on its own.
+- **The crossed-out eye hides your picture only for you.** Use **Show my own picture** or `stremiowt-rs camera preview on|off` to change that.
+  [Closing your own window](adr/hide-or-stop.md) with Alt+F4 turns your camera off.
+  Positions, sizes and whether to show your own picture are saved in `camera-pictures.json`, not the names or identifiers of the people in the call.
+- **To stop sending, turn Camera off.** While it is on, a red dot stays on the pictures. If you hide them all, the sign stays on its own.
+  Closing that sign turns your camera off. Nothing is sent until the program has drawn your picture or, if you hid it, the sign.
 - **For a slow connection**, start with the call panel's targets of 256 kbit/s up and 256 kbit/s down, and at most 240p for your camera.
   Lower the upload if your picture interferes with speech. If the film stalls when you watch others, lower the download or untick **Receive cameras**.
   Choose **Off** for the resolution to disable your own camera. The choices are saved on this computer. They never turn on your microphone or camera.
@@ -42,7 +46,7 @@ Everybody who wants to join a call needs that program, and so does whoever opens
   program: some of it stays audible to the others.
 - Friends with the original StremioWT stay in the room, and notice nothing. A room that one of them opened has no calls, because their computer has no relay
   for them.
-- **Without a video codec you can still talk**, as in our download for Linux. The panel says so when you turn your camera on or ask to see the others. The others
+- **Without a video codec you can still talk.** The panel says so when you turn your camera on or ask to see the others. The others
   hear you as always.
 - If the call fails, the film goes on.
 - `stremiowt-rs-call` has to be in the same folder as `stremiowt-rs` when that starts. Without it the panel, the icon's menu and `--help` say nothing of calls, and the rest works.
@@ -193,7 +197,7 @@ That puts it next to our other programs, where `stremiowt-rs` looks for it and `
 sound. Before the slow connection settings, the Linux result was 50 MB. In a sandbox without a graphics card, each person's took 50 to 55 MB of memory and 10% of a processor core with voice only,
 and 183 to 206 MB and up to 54% of a core with two cameras on.
 
-The Linux program has OpenH264 inside, built from source. `--no-default-features` leaves it out, and the cameras with it: that is how our downloads are built.
+The Linux program has OpenH264 inside, built from source, for computers whose graphics card has no H.264. `--no-default-features` leaves it out: that is how our downloads are built.
 
 On 64-bit Windows, install Rust for `x86_64-pc-windows-msvc` and Visual Studio Build Tools with **Desktop development with C++**. In PowerShell:
 

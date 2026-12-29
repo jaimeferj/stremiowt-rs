@@ -30,7 +30,10 @@ pub fn in_memory(mut frames: VideoFrames) -> (VideoFrames, Copying) {
                     slot.send(frame);
                 }
                 Err(_) if failures + 1 < TRIES => failures += 1,
-                Err(why) => return why,
+                Err(why) => {
+                    tracing::error!(why, "can't copy the pictures from the graphics card");
+                    return why;
+                }
             }
         }
         // The window keeps the last one.
@@ -66,14 +69,10 @@ async fn copy(frame: Arc<Frame>) -> Result<Arc<Frame>, String> {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
     use iroh_live::media::video::Size;
     use iroh_live::moq_net::Timestamp;
 
     use super::*;
-
-    const PATIENCE: Duration = Duration::from_secs(10);
 
     fn ordinary() -> Arc<Frame> {
         let surface = Surface::rgba(&[128; 16], Size::new(2, 2)).unwrap();
@@ -122,19 +121,23 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[tokio::test]
     async fn says_that_pictures_cannot_be_copied() {
+        use std::time::Duration;
+
         let slot = FrameSlot::new();
         let (mut copies, mut copying) = in_memory(slot.frames());
         let failed = copying.failed();
         tokio::pin!(failed);
-        for _ in 1..TRIES {
-            slot.send(unreadable());
-            let wait = tokio::time::timeout(Duration::from_millis(20), &mut failed);
-            assert!(wait.await.is_err(), "gave up too early");
-        }
         // One that works, and it starts again from the beginning.
-        slot.send(ordinary());
-        assert!(copies.next().await.is_some());
-        let why = tokio::time::timeout(PATIENCE, async {
+        for _ in 0..2 {
+            for _ in 1..TRIES {
+                slot.send(unreadable());
+                let wait = tokio::time::timeout(Duration::from_millis(20), &mut failed);
+                assert!(wait.await.is_err(), "gave up too early");
+            }
+            slot.send(ordinary());
+            assert!(copies.next().await.is_some());
+        }
+        let why = tokio::time::timeout(Duration::from_secs(10), async {
             loop {
                 slot.send(unreadable());
                 tokio::select! {

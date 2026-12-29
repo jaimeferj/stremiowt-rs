@@ -1533,6 +1533,7 @@
     microphoneChoices(sec, call);
     const quality = call.quality;
     sec.append(toggle('camera', T('Caméra'), call.camera, !quality || quality.height > 0 || call.camera, on => send('camera', { on })));
+    sec.append(toggle('camera', T('Voir ma propre image'), call.preview, true, on => send('preview', { on })));
     if (quality) callQuality(sec, quality);
     if (call.hiddenCameras) sec.append(button('camera', T('Voir les caméras'), '', () => send('cameras')));
     sec.append(button('leave', T("Quitter l'appel"), 'danger', () => send('call', { on: false })));
