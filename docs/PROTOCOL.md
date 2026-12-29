@@ -272,7 +272,7 @@ security check, not a convenience.
 A short code is 8 characters of `0123456789ABCDEFGHJKMNPQRSTVWXYZ`, with at least one digit and one letter; `O` is read as `0`, `I`
 and `L` as `1`. A server keeps them: `POST /room` with `{"code","s","r"}` answers `{"ok":true}`, or 409 when the code is taken;
 `GET /room/{code}` answers `{"s","r"}`, or 404. The only such server belongs to the original author, and stremiowt-rs
-[never uses it](adr/short-codes-and-gifs-off.md).
+[never uses it](adr/no-telemetry.md). Ours have 10 characters and [another way](adr/short-codes-in-irohs-lookup.md).
 
 ## 9. Not ported
 

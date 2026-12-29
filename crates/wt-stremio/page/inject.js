@@ -1529,7 +1529,7 @@
     panelEl.textContent = '';
     const s = panelState;
     if (nameVal == null) nameVal = s.name || '';
-    if (s.invite && !codeVal) codeVal = s.invite;
+    if (s.invite && !codeVal && !s.asks) codeVal = s.invite;
 
     const head = make('div', 'wt-head');
     const logo = make('div', 'wt-logo'); logo.innerHTML = icon('users', 18);
@@ -1565,12 +1565,16 @@
       panelEl.append(rou);
       if (s.code) { // stremiowt-rs: whoever opened the room keeps the invite, also when someone else is the host
         const inv = section('link', T('Inviter des amis'));
+        // stremiowt-rs: there is always a link, and the long code comes last. The page copies by itself.
+        const isShort = s.code !== s.longCode;
         // Code court (« K7MQ2X9F ») : assez court pour être lu à voix haute ou recopié.
-        if (/^[0-9A-Z]{8}$/.test(s.code)) inv.append(make('div', 'wt-code', s.code));
-        // stremiowt-rs: the page copies by itself, and there is a link only if the user has a page for invitations.
-        if (s.link) inv.append(button('link', T("Copier le lien d'invitation"), 'primary', async b => { flash(b, T('Lien copié ✓').replace(' ✓', '')); send('copy-link', { done: await copy(s.link) }); }));
-        inv.append(button('copy', T('Copier le code'), s.link ? '' : 'primary', async b => { flash(b, T('Code copié ✓').replace(' ✓', '')); send('copy-code', { done: await copy(s.code) }); }));
-        if (s.link) inv.append(make('div', 'wt-hint', T("Le lien fait aussi télécharger StremioWT aux amis qui ne l'ont pas.")));
+        if (isShort) inv.append(make('div', 'wt-code', s.code));
+        const give = (ic, text, kind, done, action, what) => inv.append(button(ic, T(text), kind, async b => { flash(b, T(done).replace(' ✓', '')); send(action, { done: await copy(what) }); }));
+        give('link', "Copier le lien d'invitation", 'primary', 'Lien copié ✓', 'copy-link', s.link);
+        if (isShort) give('copy', 'Copier le code', '', 'Code copié ✓', 'copy-code', s.code);
+        if (s.codeNote) inv.append(make('div', 'wt-hint', s.codeNote));
+        give('copy', 'Copier le code long', '', 'Code copié ✓', 'copy-long', s.longCode);
+        inv.append(make('div', 'wt-hint', T(s.hasPage ? "Le lien fait aussi télécharger StremioWT aux amis qui ne l'ont pas." : "Un ami qui a StremioWT a besoin du code long : le reste ne marche qu'avec stremiowt-rs.")));
         panelEl.append(inv);
       }
       const who = section('users', T('Participants'));
@@ -1610,18 +1614,26 @@
       const hb = button('play', T('Héberger un salon'), 'primary', () => send('host', { name: nameVal }));
       hb.disabled = busy;
       host.append(hb);
-      panelEl.append(host);
+      if (!s.asks) panelEl.append(host);
 
       const join = section('login', T('Rejoindre un salon'));
-      const doJoin = () => { if (codeVal.trim()) send('join', { name: nameVal, code: codeVal.trim() }); };
-      // stremiowt-rs: 8 characters are only offered with a server for short codes.
-      const [codeF, codeIn] = input('link', codeVal, s.shortCodes ? T("Colle ou tape le code reçu (8 caractères ou WT-…)") : T("Colle ou tape le code reçu (WT-…)"), v => { codeVal = v; }, doJoin);
+      const doJoin = () => { const code = s.asks ? s.invite : codeVal.trim(); if (code) send('join', { name: nameVal, code }); };
+      // stremiowt-rs: short codes can be off.
+      const [codeF, codeIn] = input('link', codeVal, s.shortCodes ? T("Colle le lien ou tape le code reçu") : T("Colle ou tape le code reçu (WT-…)"), v => { codeVal = v; }, doJoin);
       codeIn.dataset.key = 'code'; codeIn.disabled = busy;
-      nameIn.wtEnter = doJoin;
+      if (!s.asks) nameIn.wtEnter = doJoin; // stremiowt-rs: whoever types their name has not said yes to a link
       const jb = button('login', T('Rejoindre'), '', doJoin);
       jb.disabled = busy;
       join.append(codeF, jb);
-      panelEl.append(join);
+      if (!s.asks) panelEl.append(join);
+      else { // stremiowt-rs: a link was clicked, and any web page can have made it
+        const ask = section('login', T('Rejoindre ce salon ?'));
+        const which = make('div', s.invite.length > 20 ? 'wt-hint' : 'wt-code', s.invite); // to compare with the friend's
+        which.style.wordBreak = 'break-all';
+        ask.append(which, make('div', 'wt-hint', T("Celui qui l'a ouvert verra ton pseudo et ton adresse IP. Dis oui seulement si le lien vient d'un ami.")),
+          button('login', T('Rejoindre'), 'primary', doJoin), button('x', T('Non'), '', () => send('dismiss')));
+        panelEl.append(ask);
+      }
 
       if (s.message) {
         const m = make('div', 'wt-msg' + (s.error ? ' err' : ''));
@@ -2412,7 +2424,7 @@
     const same = onlyTalkIsNew(panelState, s); // stremiowt-rs
     panelState = s;
     if (same) return; // stremiowt-rs
-    if (s.open && first) panelOpen = true;
+    if (s.open && (first || s.asks)) panelOpen = true; // stremiowt-rs: a link asks to join a room
     if (s.mode === 'room' && first) panelOpen = false;
     ensureFab();
     renderPanel();

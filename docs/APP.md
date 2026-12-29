@@ -13,15 +13,15 @@ library with it. Desktops without a tray (Fedora's GNOME, for one) lose nothing 
 
 **Names.** The original's Linux program is called `stremiowt`, with `stremiowt.desktop`, the `stremiowt://` links and
 `~/.local/share/StremioWT`. Both can be installed on one machine, so ours uses other names everywhere: `stremiowt-rs`,
-`stremiowt-rs.desktop`, `~/.local/share/stremiowt-rs`. It does not register itself for `stremiowt://` links, and never reads or writes
-the original's folders.
+`stremiowt-rs.desktop`, `~/.local/share/stremiowt-rs`. Its links are `stremiowt-rs://`: it does not register itself for `stremiowt://`, and never
+reads or writes the original's folders.
 
 ## Commands
 
 ```
 stremiowt-rs                          start; if it is already running, open Stremio again
 stremiowt-rs host [--name N] [--lan]  open a room
-stremiowt-rs join <invite> [--name N] join one; the invite is found anywhere in the text, as Invite::parse does
+stremiowt-rs join <invite> [--name N] join one: a short code alone, or a link or a long code anywhere in the text
 stremiowt-rs controls on|off          "Host controls", for the host
 stremiowt-rs pass [name]              ask that person to be the host; without a name, take the question back
 stremiowt-rs accept | decline         answer that question
@@ -36,6 +36,10 @@ stremiowt-rs quit
 stremiowt-rs install                  put itself in the person's home and menu, also over an older version
 stremiowt-rs uninstall [--yes] [--everything]   show what goes, ask, and take it away; not while the program or its Stremio is open
 ```
+
+`stremiowt-rs stremiowt-rs://join/…` is what a clicked link starts. It joins nothing: it opens the panel with the question whether to. Anybody
+can make a link, so nothing else may follow it, and nobody is contacted before the answer: see
+[the decision](adr/short-codes-in-irohs-lookup.md). In a room, it only says that one has to leave first.
 
 The last two are decided in [one file that installs and removes itself](adr/uninstall-keeps-films-and-settings.md). They run where they are typed.
 
@@ -78,6 +82,8 @@ Participants (untick someone to stop waiting for them) / Join or leave the call 
   show the same thing. Nothing sends `adminLocked` or calls `set_admin(true)` by itself.
 - Whether we are the host comes from `RoomState::is_host`, whether the room's relay runs here from holding the `HostedRoom`. Once the host was
   [passed on](FAST.md#8-passing-the-host) these are two people, so neither is worked out from the other, nor from how the room was started.
+- **The short code** comes after the room, and the room never waits for it. While it is not there, or when the lookup does not answer, the
+  panel has the long code and one sentence about it, and the program goes on trying (`wt_invite::lookup::Record`). Leaving empties the record.
 - A room that is still opening can be given up: in the panel ("Cancel"), in the tray and with `leave`.
 - `Fatal` ends the room and goes back to the start, with the reason in the panel.
 
@@ -90,8 +96,12 @@ Participants (untick someone to stop waiting for them) / Join or leave the call 
 | `open` | true only the first time |
 | `window` | not sent: the page hides the button that opens the original's window |
 | `code` | only for whoever opened the room, also while somebody else is the host: the short code if there is one, otherwise the long one |
-| `link` | only if an invite page is configured. Without it the page offers the code alone |
-| `shortCodes`, `gifs` | only sent, as `true`, when the settings name a server for them. Without them the page has no GIF button and does not speak of 8 characters |
+| `longCode` | with `code`: always the long one, for a friend with the original |
+| `link` | with `code`: `stremiowt-rs://join/` and the short code, or the long one until there is a short one. With an invite page, the address of that page |
+| `hasPage` | with `code`: whether `link` is that page, which also helps friends without any program |
+| `codeNote` | with `code`: why there is no short code yet, in one sentence |
+| `asks` | at the start: whether `invite` came from a link, so that the panel asks before it joins |
+| `shortCodes`, `gifs` | only sent, as `true`, when they are there: short codes unless the settings turn them off, GIFs when the settings name a server. Without them the page has no GIF button and does not speak of short codes |
 | `notice` | in a room, lines under its status: "friends cannot get in yet, the address is still being set up", who can see whose IP address, and so on |
 | `call` | in a room that can have one: `joined` (`no`, `joining`, `yes`), `mic`, `camera`, `hiddenCameras` (somebody's camera is on, and the window that shows it is not there), `people` (`name`, `lost`, `talks`, `camera`) and `hint`, what to know before joining. See [CALLS.md](CALLS.md) |
 | `adminLocked`, `adminHint` | never sent |
@@ -103,8 +113,11 @@ copies when `done` is missing or false.
 
 A JSON file in the data folder: `name`, `language`, `microphone` (local `id` and `name`, absent or null for the system default), and three addresses that are absent by default and never filled in by the program:
 `shortCodeServer`, `gifServer`, `invitePage`. They are for somebody who runs a server of their own. The original's author has such a
-server, and it is [never to be used](adr/short-codes-and-gifs-off.md). With none set, nothing is sent and the panel does not offer
-what depends on them.
+server, and it is [never to be used](adr/no-telemetry.md). Without `gifServer` the panel has no GIF search, and without `invitePage` the link
+opens the program itself.
+
+`shortCodes` is on unless it says `false`. Then nobody asks [iroh's lookup](adr/short-codes-in-irohs-lookup.md), and a room only has its long
+code. With a `shortCodeServer`, the room's code comes from there, with eight characters as in the original.
 
 Three more are about [direct connections](DIRECT.md#design): `alwaysTunnel`, which the tray menu also changes, `meetingServers` and `openPort`.
 

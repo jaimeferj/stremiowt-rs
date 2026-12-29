@@ -3,7 +3,7 @@
 Issue #6. When host and guest both run stremiowt-rs, the guest reaches the host's relay directly. When that doesn't work, it joins as the original
 does: through the host's Cloudflare tunnel. The connection is made with [iroh](https://github.com/n0-computer/iroh) 1.7.0 (MIT or Apache-2.0).
 
-**Built:** all of the design below. **Not tested:** two real home networks, a real Windows computer, and a real router that is asked to open a port.
+**Built:** all of the design below. **Not tested:** more than one pair of home networks, a real Windows computer, and a real router that is asked to open a port.
 
 The first half of this page is what was measured, the second is the design.
 
@@ -16,7 +16,7 @@ Where a result comes from matters more than the number. Four kinds:
   can behave worse. The delays are made up: 50 ms there and back directly, 130 ms through the meeting server.
 - **real servers**: the program with a stand-in for Stremio, on 2026-12-29, through iroh's own servers and a real tunnel. All of it on one laptop, so
   it says nothing about getting through two home routers.
-- **two networks**: two real Internet connections. **None yet.**
+- **two networks**: two computers on two real Internet connections, on 2026-12-29. One pair so far.
 
 Every simulated number comes from three runs, on a laptop that was also building programs.
 
@@ -68,6 +68,22 @@ after 4 s, the session goes on through the tunnel as soon as anything gets throu
   why. It costs little: the room's messages never go through it. We wait up to 6 s for the choice, then go on without a door.
 - **A tunnel tells the host's computer each guest's address.** Cloudflare adds `Cf-Connecting-IP` and `X-Forwarded-For` to every request. Our relay neither reads nor keeps them, but the
   original's tunnel does the same, and whoever runs the computer could look. So "always use the tunnel" hides the host's address from the guests, not theirs from the host.
+
+### Between two home connections
+
+Two networks. The host was a laptop on home connection A, the guest a second Linux computer on home connection B, both on Wi-Fi and without a public IPv6 address of
+their own. The program with a stand-in for Stremio, no film. The guest joined with the short code, each time as somebody new:
+
+| The guest | In the room after | Direct after |
+|---|---|---|
+| as it comes, 3 times | 2.2 s | 0.9 to 1.0 s |
+| `alwaysTunnel`, 3 times | 1.6 to 1.8 s | never, as it should be |
+
+- **Direct every time.** The two met through iroh's server and were still direct 20 s later. Both computers also have Tailscale: the program did not listen on it, and
+  the guest's log has no address of it.
+- **The tunnel's address was slow to work**: 6 min 42 s after the room opened, and in another room it didn't exist after 8 minutes. The three direct guests got in
+  while it did not work at all. Why it takes so long is an open question: #67.
+- **It says little about other routers.** This is one pair, on one evening.
 
 To do it again, with a data folder and a runtime folder of its own for each person:
 
@@ -136,7 +152,7 @@ server it was given and the computer's name server, nobody else. With real serve
 | Who | When | Sees |
 |---|---|---|
 | Meeting server | while the endpoint is open | our IP address, a public key, who we talk to through it, how much and when. Not what is said: that is encrypted between the two apps |
-| `dns.iroh.link` | only with iroh's usual settings | would see our key, and could tell anyone who has the key where we are. **Not needed**: the test program puts everything in the invite and never contacts it |
+| `dns.iroh.link` | only with iroh's usual settings | would see our key, and could tell anyone who has the key where we are. **Not needed** for a direct connection: the test program puts everything in the invite and never contacts it. The program uses it for something else, [short codes](adr/short-codes-in-irohs-lookup.md), with a key made from the code |
 | The computer's name server | with a meeting server | the meeting server's name |
 | Cloudflare's, Google's and Quad9's public name servers | when the computer's own one fails, with iroh's own lookup | the meeting server's name. **We use the system's lookup instead**, as in the rest of the program |
 | The home router (UPnP, NAT-PMP, PCP) | on unless switched off | a request to open a port |
@@ -209,8 +225,8 @@ less and less often up to every 5 min, and starts over once a stream has lasted 
 | `m` | the meeting server's address, if there is one |
 | `a` | the addresses of the computer with the door, `["203.0.113.7:50000"]`, only without a meeting server |
 
-With a meeting server the addresses are left out: they would show an IP address to anyone who sees the invite, and they go out of date. The server for short codes
-keeps only `s` and `r`, so those guests use the tunnel.
+With a meeting server the addresses are left out: they would show an IP address to anyone who sees the invite, and they go out of date. A server for
+short codes like the original's keeps only `s` and `r`, so those guests use the tunnel. Our own short codes lead to the whole invite.
 
 **An invite must not point the app at any other machine.** Today it can only name a Cloudflare tunnel or a home network. So:
 
@@ -251,11 +267,11 @@ In a room, the panel and `status` say that host and guest can see each other's I
 
 **A door that nobody could find** is not kept: when no meeting server answers, the invite has no `d`.
 
-**Whom the program contacts.** iroh's free servers are in `SERVICES` (`wt-privacy`) and in the README. `wt-privacy/tests/network.rs` checks that by default nobody
+**Whom a direct connection contacts.** iroh's free servers are in `SERVICES` (`wt-privacy`) and in the README. `wt-privacy/tests/network.rs` checks that by default nobody
 else is contacted, that `meetingServers` replaces them, and that without any there is nobody.
 
 ### Later
 
 - The relay could tell guests who came directly the address of the tunnel once there is one. Then losing the direct connection would never end their session.
-- A guest who came with a short code could get the `d` field from the relay and change to a direct connection.
+- A guest who came with a short code of eight characters could get the `d` field from the relay and change to a direct connection.
 - Voice and camera (#1) can open streams of their own on the same connection.

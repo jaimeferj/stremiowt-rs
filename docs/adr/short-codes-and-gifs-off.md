@@ -1,6 +1,6 @@
 # Short codes, GIF search and the invite page are off, and no server is built in
 
-- **Status:** accepted
+- **Status:** replaced by [A room has a short code and a link, and iroh's public lookup keeps what they lead to](short-codes-in-irohs-lookup.md)
 - **Date:** 2026-12-28
 - **Decided by:** user and agent
 - **Built:** yes
@@ -26,4 +26,5 @@ Asked whether our program should use that server for short codes, GIF search and
 
 ## See also
 
+- [GIF search and the invite page are off](gif-search-and-invite-page-off.md): that part still holds
 - [No telemetry](no-telemetry.md), [the program's settings](../APP.md)

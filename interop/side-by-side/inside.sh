@@ -40,7 +40,8 @@ person() {
 # Every file that is ours, or that is not: a file that was written, replaced or given another mode has another line.
 files() { cd "$HOME" && find . ! -type d "$@" -printf '%p %M %i %s %C@ %l\n' | sort; }
 ours() { files -path '*stremiowt-rs*'; }
-theirs() { files ! -path '*stremiowt-rs*'; }
+# mimeinfo.cache, the desktop's list of what opens which link, is made anew from the menu entries of both.
+theirs() { files ! -path '*stremiowt-rs*' ! -path ./.local/share/applications/mimeinfo.cache; }
 
 install_theirs() {
   local data=$HOME/.local/share/StremioWT
@@ -126,6 +127,7 @@ before=$(theirs)
 check "ours installs" install_ours
 check "ours is three files" test "$(ours | wc -l)" = 3
 check "and nothing of the original changes" same "$before" "$(theirs)"
+check "its links are its own" links_are_theirs
 check "ours starts" ours_starts
 use_ours
 check "ours can be removed" remove_ours --everything

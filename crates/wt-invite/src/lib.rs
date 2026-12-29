@@ -2,6 +2,7 @@
 
 #[cfg_attr(windows, path = "lan_windows.rs")]
 mod lan;
+pub mod lookup;
 mod short;
 #[cfg(test)]
 mod testing;
@@ -45,6 +46,10 @@ pub struct Invite {
 impl Invite {
     /// `WT-…`
     pub fn code(&self) -> String {
+        format!("WT-{}", BASE64.encode(self.json()))
+    }
+
+    fn json(&self) -> String {
         let mut invite = Msg::new();
         if let Some(server) = &self.server {
             invite.set("s", server.as_str());
@@ -53,8 +58,7 @@ impl Invite {
         if let Some(direct) = &self.direct {
             invite.set("d", direct.clone());
         }
-        let json = json::write_msg(&invite).expect("`parse` and `wt-direct` see to it");
-        format!("WT-{}", BASE64.encode(json))
+        json::write_msg(&invite).expect("`parse` and `wt-direct` see to it")
     }
 
     /// Finds an invite anywhere in a text, such as a pasted message.
@@ -62,8 +66,12 @@ impl Invite {
         static CODE: LazyLock<Regex> =
             LazyLock::new(|| Regex::new("WT-([A-Za-z0-9_-]{8,})").unwrap());
         // Only the first one counts, as in the original, even if it turns out to be unreadable.
-        let json = BASE64.decode(&CODE.captures(text)?[1]).ok()?;
-        let invite = json::parse_msg(&String::from_utf8_lossy(&json)).ok()??;
+        Invite::from_json(&BASE64.decode(&CODE.captures(text)?[1]).ok()?)
+    }
+
+    /// What is in a `WT-…`, or was found under a short code. It comes from outside either way.
+    fn from_json(json: &[u8]) -> Option<Invite> {
+        let invite = json::parse_msg(&String::from_utf8_lossy(json)).ok()??;
         // JSON at the deepest level allowed can be read and not written, and `code` must work with whatever this gives.
         let can_be_written =
             |direct: &Msg| json::write_msg(&Msg::new().with("d", direct.clone())).is_ok();
