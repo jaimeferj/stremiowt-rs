@@ -85,7 +85,9 @@ function addTag(req, res) {
 const emit = http.Server.prototype.emit;
 http.Server.prototype.emit = function (event, req, res) {
   try {
-    if (event === 'request' && req.method === 'GET' && req.url === `${PAGE}?wt=${MARK}`) addTag(req, res);
+    // The mark is no secret: everybody on this computer can see how the app was started. So the tag, which has one in it, is only for
+    // who comes through the proxy below, which knows whose connections it takes.
+    if (event === 'request' && req.method === 'GET' && req.url === `${PAGE}?wt=${MARK}` && req.socket.localPort === PROXY) addTag(req, res);
   } catch {}
   return emit.apply(this, arguments);
 };
@@ -243,7 +245,16 @@ const guarded = act => (req, to, head) => {
   to.on('error', () => to.destroy()); // one that nobody hears would end the server
   try { act(req, to, head); } catch { to.destroy(); }
 };
+// Everybody on this computer can reach 127.0.0.1, but only the person's own programs may use the proxy. `server.rs` does the same.
+function isOurs({ remotePort }) {
+  const at = port => '0100007F:' + port.toString(16).toUpperCase().padStart(4, '0');
+  try {
+    const [, line] = readFileSync('/proc/net/tcp', 'latin1').split(`: ${at(remotePort)} ${at(PROXY)} `);
+    return +line.split(/\s+/)[4] === process.getuid();
+  } catch { return false; }
+}
 const proxy = new http.Server();
+proxy.prependListener('connection', socket => { if (!isOurs(socket)) socket.destroy(); });
 proxy.on('request', guarded(answer)).on('connect', guarded(tunnel)).on('upgrade', guarded(upgrade));
 const open = () => listen.call(proxy, PROXY, '127.0.0.1');
 proxy.on('error', () => setTimeout(open, 500).unref());
