@@ -144,8 +144,8 @@ debugging port of the browser in the app: [why, and who else can use it](adr/win
 - `Emulation.setDefaultBackgroundColorOverride` keeps the page transparent, at once and every three seconds. The film is behind the page.
 
 `page/windows.js` makes a WebSocket out of that for `page/bridge.js`. A page is not told when a debugger leaves, so the program sends a beat every
-second, and after five without one the page takes the program for gone. So if the debugger's connection breaks while the program lives, what the
-person does in those seconds is not told to the room.
+second. After five without one the page asks once more, and two seconds later it takes the program for gone. So if the debugger's connection breaks
+while the program lives, what the person does in those seconds is not told to the room.
 
 Not needed here: the proxy, the folder for a second server, keeping the screen on and opening links, because the app does those itself or there is
 only one of it.
@@ -238,4 +238,5 @@ opens a torrent: beyond the limit it deletes the files read longest ago, whole, 
 - **On Windows: a person without administrator rights**, which is the usual case. For Wine every program is one of an administrator,
   so there our link goes through the policy. The variable for everybody else is only covered by tests with a stand-in for Stremio. It is what the
   original uses too.
-- **On Windows: a real PC**: see [what passing under Wine means](WINDOWS.md#what-passing-there-means).
+- **On Windows: a real PC**: see [what passing under Wine means](WINDOWS.md#what-passing-there-means). One thing to look at there: nobody keeps the
+  page transparent after our program has died. Under Wine the film stays to be seen, but the page is in no picture there, with or without us.

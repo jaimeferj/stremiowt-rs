@@ -71,7 +71,7 @@ console.log(`      attached after ${(Date.now() - from) / 1000} s`);
 check(policy() === null, 'the policy is gone again', policy());
 check(await p.ask('start') === 'start Ok(())', 'started again, its window comes to the front', p.lines.at(-1));
 await sleep(3000);
-check(stremios() === 1, 'and there is one Stremio', stremios());
+await until('there is one Stremio', () => stremios() === 1); // the second one says goodbye by itself
 check(await p.eval('new Promise(r => setTimeout(r, 50, [1, "é", null]))').then(JSON.stringify) === '[1,"é",null]', 'a promise gives its value');
 check(await p.raw('nothing.here') === '!Script("nothing is not defined")', 'an error in the script', await p.raw('nothing.here'));
 check((await p.eval('"é".repeat(3000000)')).length === 3000000, 'a value of 6 MB');
@@ -114,7 +114,7 @@ check((await p.state())?.time > 3000 && !p.events.some(e => e.at > from && e.tex
 await screenshot('hidden');
 check(await p.ask('start') === 'start Ok(())', 'started again, the window is back', p.lines.at(-1));
 await sleep(3000);
-check(stremios() === 1, 'and there is one Stremio', stremios());
+await until('there is one Stremio', () => stremios() === 1); // the second one says goodbye by itself
 await screenshot('shown-again');
 await set(p, true);
 from = Date.now();
@@ -138,7 +138,7 @@ await ask(clock);
 check((await seen()).ours > 0, 'our things are in the page');
 await screenshot('killed-before');
 p.process.kill('SIGKILL');
-await sleep(8000);
+await sleep(9000);
 await screenshot('killed-after'); // to be looked at: the film, with nobody to keep the page transparent
 let then = await seen();
 check(then.ours === 0 && then.hash === player('a'), 'nothing of ours is seen any more, the film is still open', then);
@@ -161,7 +161,7 @@ await screenshot('taken-over');
 
 console.log('\n--- killed again: the page is loaded again once no film is open');
 p.process.kill('SIGKILL');
-await sleep(8000);
+await sleep(9000);
 check((await seen()).script, 'our script is still in the page');
 await ask(`location.hash = '#/'; 1`);
 await until('the page without it', async () => !(await seen().catch(() => ({ script: true }))).script);
