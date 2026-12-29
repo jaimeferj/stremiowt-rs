@@ -59,7 +59,6 @@ None at the moment.
 | [The screen stays on while a film plays, and for one minute after it stops](screen-on-while-a-film-plays.md) | agent | yes, on Linux; tried in a sandbox with GNOME's own service, not on a real desktop |
 | [Move and resize each picture and hide your own without turning the camera off](camera-pictures.md) | user and agent | yes, on Linux; tried with made-up cameras and screens, not on a real desktop |
 | [Closing your own picture stops the camera, hiding it does not](hide-or-stop.md) | agent | yes, on Linux; tried with made-up cameras and screens, not on a real desktop |
-| [Voice and camera run in our own program, without a browser](voice-without-a-browser.md) | user and agent | partly: voice on Linux and Windows, cameras on Linux |
 | [Voice and camera run in our own program, without a browser](voice-without-a-browser.md) | user and agent | partly: voice and cameras on Linux and Windows; on Windows only voice and a missing video encoder tested |
 
 ### Privacy
