@@ -2,7 +2,7 @@
 
 `wt-bench` measures how much our program sends and receives, how often, and how fast a room reacts. It compares the
 numbers with `crates/wt-bench/limits.json` and fails when one is over its limit, so a change that makes the program
-slower or heavier is seen before it goes in.
+heavier is seen before it goes in. Times have no limit: the report shows them, next to what they were before.
 
 ```sh
 cargo build --release -p wt-bench
@@ -58,8 +58,8 @@ What it said on 29 December 2026, for each guest in a room of 4 during a film of
 
 ## The limits
 
-`limits` writes 15 % above the measured number, and 5 % for the film of two hours. The second one catches a change that
-makes everything a little worse and nothing much worse.
+Bytes, bursts and requests have one. `limits` writes 15 % above the measured number, and 5 % for the film of two hours.
+The second one catches a change that makes everything a little worse and nothing much worse.
 
 A situation without a limit fails, and so does a limit without a situation: otherwise a number could stop being watched
 without anyone noticing. When a limit has to go up, the pull request says why.

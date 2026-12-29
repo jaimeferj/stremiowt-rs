@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use tokio::io::{AsyncReadExt, AsyncWriteExt, copy_bidirectional};
+use tokio::io::{AsyncReadExt, AsyncWriteExt, copy};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use tokio::time::{sleep, timeout};
@@ -145,18 +145,24 @@ async fn an_evening() {
     let relay_port = relay.port();
     let server = format!("http://127.0.0.1:{relay_port}");
     let host = Person::join("Ana", &server, Some(relay), data.path().join("ana"));
-    let (door, asked) = door(relay_port).await;
+    let (door, passed) = door(relay_port).await;
     let guest = Person::join("Bob", &door, None, data.path().join("bob"));
     let both = || {
         let together = |p: &Person| p.session.state().members.len() == 2;
         together(&host) && together(&guest)
     };
     until("both are in the room", both).await;
-    until("the guest is on the fast protocol", || {
-        let fast = format!("GET {} ", websocket::PATH);
-        asked.lock().unwrap().iter().any(|a| a.starts_with(&fast))
-    })
-    .await;
+    // How much the relay said over an open stream.
+    let streamed = || {
+        let (fast, passed) = (format!("GET {} ", websocket::PATH), passed.lock().unwrap());
+        let streams = passed.iter().filter(|(asked, answer)| {
+            asked.starts_with(&fast) && answer.starts_with(b"HTTP/1.1 101 ")
+        });
+        streams.map(|(_, answer)| answer.len()).sum::<usize>()
+    };
+    let is_open = || streamed() > 0;
+    until("the guest is on the fast protocol", is_open).await;
+    let opened = streamed();
 
     for person in [&host, &guest] {
         person.evening().await;
@@ -166,6 +172,7 @@ async fn an_evening() {
     })
     .await;
     until("the host got the chat", || host.was_told("hello from Bob")).await;
+    assert!(streamed() > opened + 200, "it went another way");
     for person in [&host, &guest] {
         until("the search says it is off", || {
             person.was_told(r#""type":"gifs""#) && person.was_told(r#""off":true"#)
@@ -211,12 +218,15 @@ async fn an_evening() {
     );
 }
 
-/// A way to the relay that notes the start of every request.
-async fn door(relay: u16) -> (String, Arc<Mutex<Vec<String>>>) {
+/// The start of a request, and all that came back.
+type Passed = Arc<Mutex<Vec<(String, Vec<u8>)>>>;
+
+/// A way to the relay that notes what passes.
+async fn door(relay: u16) -> (String, Passed) {
     let door = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = format!("http://{}", door.local_addr().unwrap());
-    let asked = Arc::<Mutex<Vec<String>>>::default();
-    let notes = asked.clone();
+    let passed = Passed::default();
+    let notes = passed.clone();
     tokio::spawn(async move {
         while let Ok((mut guest, _)) = door.accept().await {
             let notes = notes.clone();
@@ -225,13 +235,32 @@ async fn door(relay: u16) -> (String, Arc<Mutex<Vec<String>>>) {
                 let mut start = [0; 256];
                 let length = guest.read(&mut start).await.unwrap_or(0);
                 let text = String::from_utf8_lossy(&start[..length]).into_owned();
-                notes.lock().unwrap().push(text);
+                let at = {
+                    let mut notes = notes.lock().unwrap();
+                    notes.push((text, Vec::new()));
+                    notes.len() - 1
+                };
                 let _ = relay.write_all(&start[..length]).await;
-                let _ = copy_bidirectional(&mut guest, &mut relay).await;
+                let (mut from_guest, mut to_guest) = guest.split();
+                let (mut from_relay, mut to_relay) = relay.split();
+                let back = async {
+                    let mut some = [0; 4096];
+                    while let Ok(length @ 1..) = from_relay.read(&mut some).await {
+                        notes.lock().unwrap()[at].1.extend(&some[..length]);
+                        if to_guest.write_all(&some[..length]).await.is_err() {
+                            break;
+                        }
+                    }
+                };
+                // Either end closes both.
+                tokio::select! {
+                    _ = copy(&mut from_guest, &mut to_relay) => {}
+                    () = back => {}
+                }
             });
         }
     });
-    (address, asked)
+    (address, passed)
 }
 
 /// All of it, with nothing set: `wt_stremio::Link` and the commands too. Only the terminal, the tray and the

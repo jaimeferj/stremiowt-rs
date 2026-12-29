@@ -1,4 +1,5 @@
-//! The header that one of our apps adds to the requests of 3.6. The original reads no header but `Content-Length`.
+//! What one of our apps adds to the requests of 3.6, as a header: the original reads none but `Content-Length`. And
+//! the first line of what a relay of ours answers to its polls.
 
 use std::fmt;
 
@@ -17,7 +18,7 @@ pub struct Place {
     pub seen: u32,
 }
 
-/// On the answer to a poll.
+/// Before the messages in the answer to a poll, each of which has a line of its own.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Answered {
     pub visit: u64,

@@ -93,8 +93,7 @@ pub fn secs(s: f64) -> Duration {
 // ---- The server ----
 
 enum Answer {
-    /// Our header first, if any.
-    Reply(String, u16, String),
+    Reply(u16, String),
     HangUp,
 }
 
@@ -194,13 +193,12 @@ impl Server {
     }
 
     pub fn reply(&self, status: u16, body: &str) {
-        self.reply_as("", status, body);
+        let _ = self.answers.send(Answer::Reply(status, body.to_owned()));
     }
 
-    /// With this in our header.
-    pub fn reply_as(&self, note: &str, status: u16, body: &str) {
-        let (note, body) = (note.to_owned(), body.to_owned());
-        let _ = self.answers.send(Answer::Reply(note, status, body));
+    /// The same as a relay of ours, which says this first.
+    pub fn say_as(&self, note: &str, messages: &[&str]) {
+        self.reply(200, &[&[note], messages].concat().join("\n"));
     }
 
     pub fn open_sockets(&self, yes: bool) {
@@ -256,7 +254,6 @@ async fn serve(mut stream: TcpStream, shared: Arc<Shared>) {
     let target = head.split(' ').nth(1).unwrap().to_owned();
     let path = target.split('?').next().unwrap().to_owned();
     let note = header(&head, "x-wt-fast");
-    let mut answer_note = String::new();
     let answer = if path == "/fast" && shared.script.lock().unwrap().sockets {
         let accept = derive_accept_key(header(&head, "sec-websocket-key").as_bytes());
         let answer = format!(
@@ -275,10 +272,7 @@ async fn serve(mut stream: TcpStream, shared: Arc<Shared>) {
         let mut gone = [0];
         tokio::select! {
             answer = async { shared.answers.lock().await.recv().await } => match answer {
-                Some(Answer::Reply(note, status, body)) => {
-                    answer_note = note;
-                    Some((status, body))
-                }
+                Some(Answer::Reply(status, body)) => Some((status, body)),
                 Some(Answer::HangUp) | None => return,
             },
             // The client gave up: the answer is for its next poll.
@@ -320,11 +314,8 @@ async fn serve(mut stream: TcpStream, shared: Arc<Shared>) {
         let _ = stream.read(&mut [0]).await;
         return;
     };
-    if !answer_note.is_empty() {
-        answer_note = format!("X-WT-Fast: {answer_note}\r\n");
-    }
     let answer = format!(
-        "HTTP/1.1 {status} X\r\n{answer_note}Content-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        "HTTP/1.1 {status} X\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     );
     let _ = stream.write_all(answer.as_bytes()).await;

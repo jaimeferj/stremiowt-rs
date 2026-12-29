@@ -27,10 +27,10 @@ X-WT-Fast: 1; turn=1
 ```
 
 The first number is the highest version the sender knows; both use the lower one. The hello and the welcome (section 3)
-say it again as `fast`. Our relay answers such a poll with the same header (section 5). The original reads no header but
-`Content-Length`, so it answers as always, and from then on the guest sends plain 3.6 requests, without the header, for as
-long as the session lasts. Our relay sends the header only to whoever sent it, so an original guest gets the answers of
-3.6 byte for byte.
+say it again as `fast`. The body of our relay's answer to such a poll begins with that number too (section 5). The original
+reads no header but `Content-Length`, so it answers as always, with an array, and from then on the guest sends plain 3.6
+requests, without the header, for as long as the session lasts. Our relay answers in the new form only to whoever sent the
+header, so an original guest gets the answers of 3.6 byte for byte.
 
 This header, until the first answer, is the only thing an original relay ever gets that an original guest would not send.
 
@@ -90,28 +90,36 @@ the last one that the other side has, and both count.
 
 **visit** names one stay in the room; the relay draws it when someone joins. The numbers belong to it. A guest that was
 away for longer than 45 s has left the room, as in 3.6. It gets a new visit, starts at 1 again and drops what it still
-wanted to say. A visit that the relay does not know gets a new one, too.
+wanted to say. A visit that the relay does not know gets a new one, too. Until the guest hears of it, it goes on naming
+the old one, or none, and the relay knows that this is the same guest.
 
 **turn** says which way is the newest. The guest counts every poll and every hello, and the relay gives the messages to
-the highest turn only, never to two. A poll that was slower than the hello sent after it is closed without an answer. The
-relay already had this rule: in 3.6 a newer poll takes the place of an older one.
+the highest turn only, never to two. A poll that was slower than the hello sent after it is closed without an answer, and
+so is one that was still held, or whose answer was still being written. The relay already had this rule: in 3.6 a newer
+poll takes the place of an older one.
 
 So a guest can change between polls and streams, or from one stream to another, at any moment and in the middle of
 anything. The others are not told: joining and leaving depend on the person's place in the room, not on the connection.
 
 ## 5. Falling back
 
-When no stream works, the guest polls and posts as in 3.6, with the numbers in the header:
+When no stream works, the guest polls and posts as in 3.6, with the numbers in the header `X-WT-Fast`:
 
-| | `X-WT-Fast:` |
+| | |
 |---|---|
 | poll | `1; visit=…; turn=…; seen=…` |
-| its answer | `1; visit=…; last=…; ago=…,…` (number of the last message in it, or of the last one the guest has; how long ago each one was said, in ms) |
 | send | `1; visit=…; number=…; ago=…` (of this message) |
 
+The answer to a poll is text. Its first line is `1; visit=…; last=…; ago=…,…`: the number of the last message in it, or of
+the last one the guest has, and how long ago each one was said, in ms. Then comes one message per line. The numbers are
+not in a header, because if someone on the way dropped it, the guest would take the answer for one of 3.6, count the
+messages as delivered and get them again. And they are not in an array, which would be one level deeper than each message
+alone: too deep for some that a stream carries.
+
 `visit` is hexadecimal; a guest without one sends only `1; turn=…`. A `send` that the relay already has gets the 204 it
-would have got. One with another visit gets `403 not in room`. The guest sends one at a time, and the same one again
-after 1.5 s until it is there. Before the first answer it does not know the relay, so what it says is sent once, as in 3.6.
+would have got. One with another visit gets `403 not in room`. A message over 8192 bytes, which 3.6 refuses, is not sent.
+The guest sends one at a time, and the same one again after 1.5 s until it is there. Before the first answer it does not
+know the relay, so what it says is sent once, as in 3.6.
 
 The guest tries a WebSocket as soon as it knows that the relay is ours. When a stream ends or does not open, it goes on
 polling and tries again after 1 s, 5 s, 30 s and then every 5 minutes. A stream that lasted 2 minutes starts this list
@@ -131,6 +139,10 @@ What only a stream makes possible has limits of its own:
 - Before the hello is complete: 16 streams at a time, 10 s, 2048 bytes. The next one is closed at once.
 - 64 streams in all. The next one is told `busy` and polls instead.
 - An unknown frame, or one longer than its kind may be, closes the stream.
+
+And what a numbered poll makes possible: its answer stays in the queue until the next one says that it arrived. Each
+person has one answer on its way at most, for 45 s at most. Otherwise someone who asks again and again and reads nothing
+would fill the relay's memory.
 
 Someone's `id` is what lets a stream take their place, as it is with polls in 3.6. So it must never reach anyone but the
 relay. It is in the hello and in the address of requests, never in a message. A stream with the host's id can do what a

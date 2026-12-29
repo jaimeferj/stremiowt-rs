@@ -60,6 +60,8 @@ pub(crate) struct Queued {
 #[derive(Clone, Copy)]
 struct Fast {
     visit: u64,
+    /// The visit they thought they were on when this one began. They go on saying so until they hear of this one.
+    before: Option<u64>,
     /// Of the poll or stream that has the place.
     turn: u32,
     /// The last message that is known to have arrived. The queue holds the ones after it.
@@ -182,6 +184,10 @@ impl Rooms {
         find(self.rooms.get_mut(room)?, id)
     }
 
+    pub fn has(&mut self, room: &str, id: &str) -> bool {
+        self.client(room, id).is_some()
+    }
+
     /// A poll of 3.6: what it is given counts as delivered.
     pub fn poll(&mut self, room: &str, id: &str, name: &str, now: Now) -> Poll {
         let Some(client) = self.enter(room, id, name, now) else {
@@ -214,13 +220,17 @@ impl Rooms {
         let Some(client) = self.enter(room, id, name, now) else {
             return Claim::Full;
         };
-        let known = client.fast.filter(|fast| Some(fast.visit) == place.visit);
+        let known = client.fast.filter(|fast| {
+            let visits = [Some(fast.visit), fast.before];
+            visits.contains(&place.visit)
+        });
         if known.is_some_and(|fast| place.turn < fast.turn) {
             return Claim::Late;
         }
         // Someone we do not know, or who was away for too long. What waits for them stays, and gets new numbers.
         let fast = known.unwrap_or_else(|| Fast {
             visit: rand::random(),
+            before: place.visit,
             turn: 0,
             seen: 0,
             got: 0,
@@ -229,7 +239,7 @@ impl Rooms {
             turn: place.turn,
             ..fast
         });
-        if known.is_some() {
+        if place.visit == Some(fast.visit) {
             client.confirm(place.seen);
         }
         client.wake();
@@ -271,12 +281,13 @@ impl Rooms {
         }
     }
 
-    /// A place that was claimed is free again, unless someone newer has it.
+    /// Nobody waits in a place that was claimed any more, unless it is someone newer. Until then it is still this
+    /// one's.
     pub fn hang_up(&mut self, room: &str, id: &str, waiter: &Arc<Notify>, now: Now) {
         if let Some(client) = self.client(room, id) {
             client.last_seen = now.wall;
             if client.is_held_by(waiter) {
-                client.let_go();
+                client.polling = false;
             }
         }
     }

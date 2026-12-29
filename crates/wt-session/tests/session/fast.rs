@@ -32,8 +32,7 @@ impl Someone {
     async fn polling() -> Self {
         let mut me = Someone::new("Invite", false, false).await;
         me.attach();
-        me.server
-            .reply_as("1; visit=a; last=1; ago=0", 200, &format!("[{JOINED}]"));
+        me.server.say_as("1; visit=a; last=1; ago=0", &[JOINED]);
         assert_eq!(me.posted().await, INFO);
         assert_eq!(flow(me.server.posted()).await.0, NEED_SYNC);
         settle().await;
@@ -113,8 +112,7 @@ async fn a_relay_of_ours_is_asked_for_a_websocket() {
     me.attach();
     assert_eq!(me.note().await, "1; turn=1");
     let joined = JOINED.replace("Invite", "Zoé");
-    me.server
-        .reply_as("1; visit=a; last=1; ago=0", 200, &format!("[{joined}]"));
+    me.server.say_as("1; visit=a; last=1; ago=0", &[&joined]);
     assert_eq!(me.note().await, "1; turn=2; visit=a; seen=1");
     let mut stream = Stream::open(now(me.server.streams.recv()).await.unwrap()).await;
     let hello = &stream.hello;
@@ -200,8 +198,7 @@ async fn back_to_polls_when_the_stream_ends() {
         let post = (format!("1; visit=a; number={number}"), seek(number));
         assert_eq!(me.posted_as().await, post);
     }
-    me.server
-        .reply_as("1; visit=a; last=4; ago=0", 200, &format!("[{}]", play(6)));
+    me.server.say_as("1; visit=a; last=4; ago=0", &[&play(6)]);
     assert_eq!(me.shown().await, play(6));
     me.is_told_nothing().await;
     assert!(me.session.state().connected);
@@ -264,7 +261,7 @@ async fn a_stream_is_dead_when_a_beat_is_not_answered() {
 async fn a_websocket_that_does_not_open_is_tried_again_ever_later() {
     let mut me = Someone::new("Invite", false, false).await;
     me.attach();
-    me.server.reply_as("1; visit=a; last=0", 200, "[]");
+    me.server.say_as("1; visit=a; last=0", &[]);
     for wait in [0.0, 1.0, 5.0, 30.0] {
         let tried = async { while me.server.others.recv().await.unwrap() != "/fast" {} };
         let (_, after) = flow(tried).await;
@@ -438,8 +435,7 @@ async fn what_was_said_in_an_earlier_visit_is_over() {
     drop(stream);
     me.page_says(&seek(1));
     assert_eq!(me.posted().await, seek(1));
-    me.server
-        .reply_as("1; visit=b; last=1; ago=0", 200, &format!("[{JOINED}]"));
+    me.server.say_as("1; visit=b; last=1; ago=0", &[JOINED]);
     settle().await;
     me.page_says(&seek(2));
     let first = ("1; visit=b; number=1".to_owned(), seek(2));
@@ -459,9 +455,8 @@ async fn how_old_a_message_is_when_it_arrives() {
         unix.unwrap().as_millis() as u64 - at
     };
     let mut me = Someone::polling().await;
-    let both = format!("[{},{}]", play(1), play(2));
     me.server
-        .reply_as("1; visit=a; last=3; ago=20000,3000", 200, &both);
+        .say_as("1; visit=a; last=3; ago=20000,3000", &[&play(1), &play(2)]);
     assert!((20_000..21_000).contains(&received(&mut me).await));
     assert!((3_000..4_000).contains(&received(&mut me).await));
     drop(me);
@@ -472,12 +467,50 @@ async fn how_old_a_message_is_when_it_arrives() {
 
 #[tokio::test(start_paused = true)]
 async fn a_message_that_is_too_long_does_not_end_the_stream() {
-    let (me, mut stream) = Someone::streaming().await;
-    let long = |length: usize| format!(r#"{{"type":"x","t":"{}"}}"#, "x".repeat(length - 19));
-    me.page_says(&long(8193));
-    me.page_says(&seek(1));
-    assert_eq!(stream.heard().await, seek(1));
-    stream.quiet().await;
+    // Longer than any message may be, and longer than any frame can be.
+    for length in [8193, 70_000] {
+        let long = format!(r#"{{"type":"seek","t":"{}"}}"#, "x".repeat(length - 22));
+        assert_eq!(long.len(), length);
+        let (me, mut stream) = Someone::streaming().await;
+        me.page_says(&long);
+        me.page_says(&seek(1));
+        assert_eq!(stream.heard().await, seek(1));
+        stream.quiet().await;
+
+        // Said before anyone knows what the relay speaks.
+        let mut me = Someone::new("Invite", false, false).await;
+        me.attach();
+        me.server.next_posts(&[PostFate::NeverAnswered]);
+        me.page_says(&seek(1));
+        me.page_says(&long);
+        me.page_says(&seek(2));
+        assert_eq!(me.posted().await, seek(1));
+        me.server.say_as("1; visit=a; last=1; ago=0", &[JOINED]);
+        assert_eq!(flow(me.server.posted()).await.0, seek(2));
+    }
+}
+
+/// A list of messages in a list is one level deeper than the reader goes.
+#[tokio::test(start_paused = true)]
+async fn a_message_that_cannot_be_read_does_not_hold_up_the_others() {
+    let mut me = Someone::polling().await;
+    let deep = |levels: usize| {
+        let (open, close) = ("[".repeat(levels), "]".repeat(levels));
+        format!(r#"{{"type":"seek","time":1,"deep":{open}{close},"from":"Hote"}}"#)
+    };
+    me.server.say_as(
+        "1; visit=a; last=4; ago=0,0,0",
+        &[&deep(63), &deep(64), &play(1)],
+    );
+    assert_eq!(me.shown().await, deep(63));
+    assert_eq!(me.shown().await, play(1));
+    assert!(
+        flow(me.server.notes.recv())
+            .await
+            .0
+            .unwrap()
+            .ends_with("; seen=4")
+    );
 }
 
 /// Somebody else's app may know a version after ours. Ours is used then.
@@ -485,11 +518,8 @@ async fn a_message_that_is_too_long_does_not_end_the_stream() {
 async fn a_relay_that_knows_a_newer_version() {
     let mut me = Someone::with_streams(true).await;
     me.attach();
-    me.server.reply_as(
-        "2; visit=a; last=1; ago=0; hat=9",
-        200,
-        &format!("[{JOINED}]"),
-    );
+    me.server
+        .say_as("2; visit=a; last=1; ago=0; hat=9", &[JOINED]);
     assert_eq!(me.note().await, "1; turn=1");
     assert_eq!(me.note().await, "1; turn=2; visit=a; seen=1");
     let (here, mut there) = duplex(4096);

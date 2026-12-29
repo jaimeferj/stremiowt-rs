@@ -133,7 +133,14 @@ async fn next_stream(streams: &mut Option<mpsc::UnboundedReceiver<BoxStream>>) -
 }
 
 enum Polled {
-    Answer(Vec<Msg>, Option<Answered>),
+    /// As in 3.6.
+    Answer(Vec<Msg>),
+    /// From a relay of ours: with how long ago each was said.
+    Numbered {
+        visit: u64,
+        last: u32,
+        messages: Vec<(Msg, u32)>,
+    },
     Failed(String),
     Fatal(Fatal),
 }
@@ -187,13 +194,16 @@ impl Line {
         pending().await
     }
 
-    fn take(&mut self, post: Post) {
-        // The original relay says 400 to these, ours would have to close a stream.
-        if self.speaks == Speaks::Fast && post.body.len() > MAX_BODY as usize {
-            warn!("post {}: too long", post.kind);
-        } else {
-            self.outbox.push_back(post);
-        }
+    /// The original relay says 400 to these, ours would have to close a stream. Not while a message without a number
+    /// is on its way: the first one has to stay.
+    fn drop_too_long(&mut self) {
+        self.outbox.retain(|post| {
+            let fits = post.body.len() <= MAX_BODY as usize;
+            if !fits {
+                warn!("post {}: too long", post.kind);
+            }
+            fits
+        });
     }
 
     /// The relay has our messages up to this number. How many were still here.
@@ -232,6 +242,9 @@ impl Line {
             }
             if posting.is_none() {
                 numbered = self.speaks == Speaks::Fast;
+                if numbered {
+                    self.drop_too_long();
+                }
                 posting = self.send(post_after);
             }
             if self.speaks == Speaks::Fast && opening.is_none() {
@@ -239,17 +252,28 @@ impl Line {
             }
             tokio::select! {
                 _ = &mut self.go, if !self.joining => self.joining = true,
-                Some(post) = self.posts.recv() => self.take(post),
+                Some(post) = self.posts.recv() => self.outbox.push_back(post),
                 sent = finish(&mut posting) => {
                     post_after = self.sent(sent);
                 }
                 polled = finish(&mut polling) => {
                     poll_after = Duration::ZERO;
                     match polled {
-                        Polled::Answer(messages, note) => {
-                            if self.answered(messages, note) {
+                        Polled::Answer(messages) => {
+                            self.speaks = Speaks::Original;
+                            let now = unix_ms();
+                            let messages = messages.into_iter().map(|msg| (msg, now)).collect();
+                            self.tell(News::Messages(messages));
+                        }
+                        Polled::Numbered { visit, last, messages } => {
+                            self.speaks = Speaks::Fast;
+                            if self.stay(visit) {
                                 (posting, post_after) = (None, Duration::ZERO);
                             }
+                            self.place.seen = last;
+                            let now = unix_ms();
+                            let said = |(msg, ago)| (msg, now - i64::from(ago));
+                            self.tell(News::Messages(messages.into_iter().map(said).collect()));
                         }
                         Polled::Failed(why) => {
                             self.tell(News::Failed(why));
@@ -284,24 +308,6 @@ impl Line {
             Sent::Again => return RETRY_AFTER,
         }
         Duration::ZERO
-    }
-
-    /// Whether an earlier stay in the room is over.
-    fn answered(&mut self, messages: Vec<Msg>, note: Option<Answered>) -> bool {
-        let now = unix_ms();
-        let Some(Answered { visit, last, ago }) = note else {
-            self.speaks = Speaks::Original;
-            let messages = messages.into_iter().map(|msg| (msg, now)).collect();
-            self.tell(News::Messages(messages));
-            return false;
-        };
-        self.speaks = Speaks::Fast;
-        let left = self.stay(visit);
-        self.place.seen = last;
-        let said = ago.into_iter().map(|ago| now - i64::from(ago));
-        let messages = messages.into_iter().zip(said.chain(repeat(now)));
-        self.tell(News::Messages(messages.collect()));
-        left
     }
 
     fn poll(&mut self, after: Duration) -> Work<Polled> {
@@ -429,6 +435,7 @@ impl Line {
         let end = loop {
             let now = Instant::now();
             let mut beat = heard >= BEAT_AFTER || now >= beat_at;
+            self.drop_too_long();
             for post in self.outbox.iter().skip(told) {
                 write.say(relay.there(self.clock.at(post.said)), &post.body);
                 beat = true;
@@ -447,7 +454,7 @@ impl Line {
                     Err(e) => break e,
                 },
                 Some(post) = self.posts.recv() => {
-                    self.take(post);
+                    self.outbox.push_back(post);
                     continue;
                 }
                 () = sleep_until(beat_at) => continue,
@@ -469,12 +476,9 @@ impl Line {
                     self.place.seen += 1;
                     heard += 1;
                     let ago = since(relay.there(self.clock.now()), said);
-                    match json::parse_msg(&text) {
-                        Ok(Some(msg)) => {
-                            let said = unix_ms() - i64::from(ago);
-                            self.tell(News::Messages(vec![(msg, said)]));
-                        }
-                        _ => warn!("message from the room dropped: unreadable"),
+                    if let Some(msg) = readable(&text) {
+                        let said = unix_ms() - i64::from(ago);
+                        self.tell(News::Messages(vec![(msg, said)]));
                     }
                 }
             }
@@ -503,26 +507,47 @@ impl Line {
 async fn poll(request: reqwest::RequestBuilder) -> Polled {
     let answer = timeout(POLL_TIMEOUT, async {
         let answer = request.send().await?;
-        let status = answer.status();
-        let note = answer.headers().get(HEADER);
-        let note = note.and_then(|note| Answered::read(note.to_str().ok()?));
-        Ok((status, note, answer.text().await?))
+        Ok((answer.status(), answer.text().await?))
     });
     match answer.await {
         Err(_) => Polled::Failed("no answer in time".to_owned()),
         Ok(Err(e)) => Polled::Failed(reason(e)),
-        Ok(Ok((StatusCode::CONFLICT, _, body))) => Polled::Fatal(Fatal::Version {
+        Ok(Ok((StatusCode::CONFLICT, body))) => Polled::Fatal(Fatal::Version {
             host: body.trim().to_owned(),
         }),
-        Ok(Ok((StatusCode::FORBIDDEN, _, body))) if body.contains("plein") => {
+        Ok(Ok((StatusCode::FORBIDDEN, body))) if body.contains("plein") => {
             Polled::Fatal(Fatal::RoomFull)
         }
-        Ok(Ok((status, ..))) if !status.is_success() => Polled::Failed(status.to_string()),
-        Ok(Ok((_, note, body))) => match json::parse_msgs(&body) {
-            Ok(messages) => Polled::Answer(messages, note),
+        Ok(Ok((status, _))) if !status.is_success() => Polled::Failed(status.to_string()),
+        Ok(Ok((_, body))) => numbered(&body).unwrap_or_else(|| match json::parse_msgs(&body) {
+            Ok(messages) => Polled::Answer(messages),
             Err(e) => Polled::Failed(e.to_string()),
-        },
+        }),
     }
+}
+
+/// None when it is an answer of 3.6, which is an array.
+fn numbered(body: &str) -> Option<Polled> {
+    let mut lines = body.split('\n');
+    let Answered { visit, last, ago } = Answered::read(lines.next()?)?;
+    let messages = lines
+        .zip(ago.into_iter().chain(repeat(0)))
+        .filter_map(|(text, ago)| Some((readable(text)?, ago)))
+        .collect();
+    Some(Polled::Numbered {
+        visit,
+        last,
+        messages,
+    })
+}
+
+/// One that cannot be read is no reason to ask for it again.
+fn readable(text: &str) -> Option<Msg> {
+    let msg = json::parse_msg(text).ok().flatten();
+    if msg.is_none() {
+        warn!("message from the room dropped: unreadable");
+    }
+    msg
 }
 
 /// An error has the relay's answer, if there was one, and the reason in words.

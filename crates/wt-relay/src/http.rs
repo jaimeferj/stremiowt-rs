@@ -6,6 +6,7 @@ use std::net::Shutdown;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
+use tokio::time::timeout;
 use wt_fast::notes::{Answered, HEADER, Numbered, Place, is_ours};
 use wt_fast::websocket::{self, WebSocket};
 use wt_protocol::{
@@ -92,7 +93,7 @@ async fn poll(
         // The connection is not watched meanwhile: like the original, a poll whose client is gone still counts as
         // one, and takes with it what arrives.
         Poll::Hold(waiter) => {
-            let _ = tokio::time::timeout(shared.timings.hold, waiter.notified()).await;
+            let _ = timeout(shared.timings.hold, waiter.notified()).await;
             let now = shared.now();
             shared.rooms().release(room, id, &waiter, now)
         }
@@ -100,7 +101,9 @@ async fn poll(
     respond(stream, "200 OK", JSON, &answer).await
 }
 
-/// A poll of a guest that counts messages. The answer says what their numbers are and how old they are.
+/// A poll of a guest that counts messages. The first line of the answer says what their numbers are and how old they
+/// are, and each has a line of its own: with a header instead, someone between the two who drops headers would make
+/// it look like the answer of an original.
 async fn numbered_poll(
     stream: &mut TcpStream,
     shared: &Shared,
@@ -123,22 +126,39 @@ async fn numbered_poll(
         .as_ref()
         .is_some_and(|(messages, _)| messages.is_empty())
     {
-        let _ = tokio::time::timeout(shared.timings.hold, held.waiter.notified()).await;
+        let _ = timeout(shared.timings.hold, held.waiter.notified()).await;
         news = after();
     }
     let now = shared.now();
     shared.rooms().hang_up(room, id, &held.waiter, now);
-    let (messages, last) = news.unwrap_or((Vec::new(), held.seen));
+    // Overtaken while it was held, which is late too.
+    let Some((messages, last)) = news else {
+        return Ok(());
+    };
     let ago = |said| wt_fast::clock::since(now.clock, said);
     let note = Answered {
         visit: held.visit,
         last,
         ago: messages.iter().map(|message| ago(message.said)).collect(),
     };
-    let texts: Vec<&str> = messages.iter().map(|message| &*message.text).collect();
-    let answer = format!("[{}]", texts.join(","));
-    let note = format!("{HEADER}: {note}\r\n");
-    respond_with(stream, "200 OK", JSON, &note, &answer).await
+    let mut answer = note.to_string();
+    for message in &messages {
+        answer.push('\n');
+        answer.push_str(&message.text);
+    }
+    // What is in it stays in the queue. Without an end to this, someone who asks again and again and never reads
+    // would have as many copies as they like.
+    let overtaken = async {
+        while shared.rooms().after(room, id, &held.waiter, last).is_some() {
+            held.waiter.notified().await;
+        }
+    };
+    tokio::select! {
+        done = timeout(shared.timings.gone, respond(stream, "200 OK", TEXT, &answer)) => {
+            done.unwrap_or(Ok(()))
+        }
+        () = overtaken => Ok(()),
+    }
 }
 
 async fn send(
@@ -154,6 +174,10 @@ async fn send(
     }
     let mut body = vec![0; length as usize];
     stream.read_exact(&mut body).await?;
+    // `hear` asks this too, but reading JSON for a stranger would be work for nothing.
+    if !shared.rooms().has(room, id) {
+        return respond(stream, "403 Forbidden", TEXT, "not in room").await;
+    }
     let msg = json::parse_msg(&String::from_utf8_lossy(&body));
     let note = request.header(HEADER).and_then(Numbered::read);
     let now = shared.now();
@@ -171,19 +195,8 @@ async fn send(
 }
 
 async fn respond(stream: &mut TcpStream, status: &str, kind: &str, body: &str) -> io::Result<()> {
-    respond_with(stream, status, kind, "", body).await
-}
-
-/// `note` is a line that the original does not have. Only someone who sent us one gets one.
-async fn respond_with(
-    stream: &mut TcpStream,
-    status: &str,
-    kind: &str,
-    note: &str,
-    body: &str,
-) -> io::Result<()> {
     let head = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n{note}\r\n",
+        "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
         body.len()
     );
     stream.write_all(head.as_bytes()).await?;
