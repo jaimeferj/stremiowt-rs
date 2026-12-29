@@ -41,27 +41,37 @@ impl Places {
 
     /// Only for the user: the log says who watched what with whom.
     ///
-    /// It can be a link, to a bigger disk for example, but not to a folder of the original StremioWT, which has files with
-    /// the same names. The settings can be a link too, and not to theirs either.
+    /// It can be a link, to a bigger disk for example, and so can what is in it.
     pub fn make_data_dir(&self) -> io::Result<()> {
         DirBuilder::new()
             .recursive(true)
             .mode(0o700)
             .create(&self.data)?;
+        self.is_ours()
+    }
+
+    /// The original StremioWT has files with the same names, and they are not ours to read or to write. So nothing here may
+    /// be a link that leads into one of its folders.
+    pub fn is_ours(&self) -> io::Result<()> {
         self.refuse_theirs(env::var_os("HOME").map(PathBuf::from).as_deref())
     }
 
     /// Theirs are where ours would be, and in the usual place whatever `XDG_DATA_HOME` says to us.
     fn refuse_theirs(&self, home: Option<&Path>) -> io::Result<()> {
         let usual = home.map(|home| home.join(".local/share"));
+        let inside = fs::read_dir(&self.data).into_iter().flatten().flatten();
+        let ours: Vec<PathBuf> = [self.data.clone()]
+            .into_iter()
+            .chain(inside.map(|entry| entry.path()))
+            .collect();
         for dir in self.data.parent().into_iter().chain(usual.as_deref()) {
             for theirs in ["StremioWT", "stremiowt"].map(|name| dir.join(name)) {
                 // Not everybody has the original.
                 let Ok(real) = theirs.canonicalize() else {
                     continue;
                 };
-                for ours in [&self.data, &self.data.join("settings.json")] {
-                    if ours.canonicalize().is_ok_and(|p| p.starts_with(&real)) {
+                for ours in &ours {
+                    if leads_to(ours).is_some_and(|p| p.starts_with(&real)) {
                         let [ours, theirs] = [ours, &theirs].map(|p| p.display());
                         let why = format!("{ours} leads into {theirs}");
                         return Err(io::Error::other(why));
@@ -71,6 +81,14 @@ impl Places {
         }
         Ok(())
     }
+}
+
+/// Writing to a link makes the file it names, so that counts before there is one.
+fn leads_to(path: &Path) -> Option<PathBuf> {
+    path.canonicalize().ok().or_else(|| {
+        let named = path.parent()?.join(fs::read_link(path).ok()?);
+        named.parent()?.canonicalize().ok()
+    })
 }
 
 /// For someone who has not chosen a name. Without one the program takes a word from the texts.
@@ -139,11 +157,14 @@ mod tests {
             fs::write(at(dir).join("settings.json"), "{}").unwrap();
         }
         let is_fine = || places.refuse_theirs(Some(&at("home"))).is_ok();
-        let settings = places.data.join("settings.json");
-        for dir in [disk, beside, usual] {
-            symlink(at(dir).join("settings.json"), &settings).unwrap();
-            assert_eq!(is_fine(), dir == disk, "the settings in {dir}");
-            fs::remove_file(&settings).unwrap();
+        // The second name is of a file that is not there yet.
+        for name in ["settings.json", "roulette.json"] {
+            for dir in [disk, beside, usual] {
+                let link = places.data.join(name);
+                symlink(at(dir).join(name), &link).unwrap();
+                assert_eq!(is_fine(), dir == disk, "{name} in {dir}");
+                fs::remove_file(&link).unwrap();
+            }
         }
         assert!(is_fine());
         fs::remove_dir(&places.data).unwrap();
