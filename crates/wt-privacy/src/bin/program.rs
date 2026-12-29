@@ -36,7 +36,7 @@ fn main() -> std::process::ExitCode {
         });
         Ok(connected)
     };
-    run(connect, |_| {})
+    run(connect, wt_stremio::ours_is_open, |_| {})
 }
 
 #[cfg(not(target_os = "linux"))]

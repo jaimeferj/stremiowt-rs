@@ -11,7 +11,6 @@ use std::process::{Child, Command, Output, Stdio};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use wt_install::{Consent, Places, Program, install, uninstall};
 use wt_invite::Invite;
 use wt_privacy::record;
 
@@ -36,13 +35,10 @@ fn the_program_reaches_only_known_services() {
 
 fn an_evening() {
     let home = PathBuf::from(std::env::var("HOME").unwrap());
-    let person = Person::new(&home);
-    let places = Places::of_the_user().unwrap();
-    let built = Program {
-        file: Path::new(env!("CARGO_BIN_EXE_program")),
-        icon: "<svg/>",
-    };
-    install(&places, &built, &mut Vec::new()).unwrap();
+    let mut person = Person::new(&home);
+    // The one that was downloaded installs itself, and from there on it is the installed one.
+    assert!(person.gets("install").contains("Installed."));
+    person.program = home.join(".local/bin/stremiowt-rs");
 
     assert!(person.gets("--help").contains("controls on|off"));
     assert!(person.gets("--version").contains("StremioWT 3.6"));
@@ -85,7 +81,7 @@ fn an_evening() {
     assert!(program.child.wait().unwrap().success());
     assert_eq!(opened().trim(), TRAILER, "one link, and no other");
 
-    uninstall(&places, true, Consent::Given, &mut Vec::new()).unwrap();
+    person.gets("uninstall --yes --everything");
     let mut left = Vec::new();
     list(&home, &mut left);
     // What the stand-in for the browser wrote, and the lock, which goes away when the person logs out.
@@ -108,7 +104,7 @@ impl Person {
         let runtime = home.join("run");
         fs::create_dir(&runtime).unwrap();
         Person {
-            program: home.join(".local/bin/stremiowt-rs"),
+            program: env!("CARGO_BIN_EXE_program").into(),
             runtime,
         }
     }

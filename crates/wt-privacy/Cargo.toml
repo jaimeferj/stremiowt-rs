@@ -19,16 +19,15 @@ tempfile.workspace = true
 wt-app.workspace = true
 wt-ports.workspace = true
 wt-protocol.workspace = true
+wt-stremio.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
 wt-i18n.workspace = true
-wt-install.workspace = true
 wt-interop.workspace = true
 wt-invite.workspace = true
 wt-relay.workspace = true
 wt-roulette.workspace = true
 wt-session.workspace = true
-wt-stremio.workspace = true
 async-trait.workspace = true
 reqwest.workspace = true
