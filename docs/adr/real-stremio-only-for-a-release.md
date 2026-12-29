@@ -51,4 +51,5 @@ Later the same day, about Windows:
 
 ## See also
 
-- [Issue 33](https://github.com/jaimeferj/stremiowt-rs/issues/33), [tests in a sandbox](tests-in-a-sandbox.md), [tests against the original](../INTEROP.md)
+- [Issue 33](https://github.com/jaimeferj/stremiowt-rs/issues/33), [tests in a sandbox](tests-in-a-sandbox.md),
+  [`./check` on GitHub after all](check-on-github.md), [tests against the original](../INTEROP.md)

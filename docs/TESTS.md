@@ -5,10 +5,14 @@ clock, and the real Stremio is only tested for a release.
 
 ```
 ./check edit      while you work: the crates you changed
-./check           a commit is ready
-./check pr        before a pull request, and again on the result of the merge
+./check           everything that needs neither Windows nor the original
+./check pr        also what the change can break there: GitHub runs this one
 ./check plan      what `./check pr` would add for this change, and why
 ```
+
+[GitHub runs `./check pr`](adr/check-on-github.md) on the proposed merge for each pull request and again on `main` after each push.
+Run `./check edit` locally while you work. You can run the other checks locally too if you want the results before you push.
+If a stage fails on GitHub, open the last step of the Check job for its full log.
 
 It goes from cheap to dear and stops at the first failure. What passed is not run again for the same commit, so `./check pr` after
 `./check` only runs what is new. Everything the tests said is in `target/check/`.

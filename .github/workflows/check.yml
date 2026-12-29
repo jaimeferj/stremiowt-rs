@@ -40,15 +40,12 @@ jobs:
           sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0
           rustup toolchain install stable --profile minimal --component clippy,rustfmt
           rustup default stable
-          mkdir -p target
-          rustc --version > target/rustc.txt
+          rustc --version
+      # Cache downloaded crates only. Never upload our call program or the codecs it builds.
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
-          path: |
-            ~/.cargo/registry
-            target
-            !target/check
-          key: check-${{ hashFiles('target/rustc.txt', 'Cargo.lock', 'crates/wt-call/Cargo.lock') }}
+          path: ~/.cargo/registry/cache
+          key: check-crates-${{ hashFiles('Cargo.lock', 'crates/wt-call/Cargo.lock') }}
       - name: Get the streaming server that the original's installer downloads, if that installer will run
         run: |
           if ./check plan | grep '^with  beside'; then

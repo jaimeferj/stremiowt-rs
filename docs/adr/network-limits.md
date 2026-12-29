@@ -36,4 +36,5 @@ The repository is private, so each run uses up some of the account's minutes on 
 ## See also
 
 - [How it measures, and what each number means](../BENCH.md)
+- [The other tests run on GitHub too](check-on-github.md)
 - [Issue 4](https://github.com/jaimeferj/stremiowt-rs/issues/4)
