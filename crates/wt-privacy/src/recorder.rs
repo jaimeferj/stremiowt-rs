@@ -66,7 +66,9 @@ pub fn record(test: &str, scenario: impl FnOnce()) -> Option<BTreeSet<String>> {
             "refusing: without {file:?} the real one would run"
         );
     }
-    let path = std::env::var("PATH").unwrap_or_default();
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let path = std::iter::once(STAND_INS.into()).chain(std::env::split_paths(&path));
+    let path = std::env::join_paths(path).expect("no `:` in the folder of the checkout");
 
     let mut command = if is_sealed() {
         // Someone already runs all the tests in the sandbox, and one does not start inside another.
@@ -97,7 +99,7 @@ pub fn record(test: &str, scenario: impl FnOnce()) -> Option<BTreeSet<String>> {
         .arg(std::env::current_exe().unwrap())
         .args(["--exact", test, "--nocapture", "--include-ignored"])
         .env(INSIDE, test)
-        .env("PATH", format!("{STAND_INS}:{path}"))
+        .env("PATH", path)
         .env("HOME", &home)
         .env("XDG_DATA_HOME", home.join("data"))
         .env("XDG_CONFIG_HOME", home.join("config"))
