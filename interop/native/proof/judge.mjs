@@ -3,7 +3,7 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { BASE, stopAll } from './computers.mjs';
 
 export const say = text => console.log(text);
-export const seconds = ms => ms === null ? '?' : (ms / 1000).toFixed(1) + ' s';
+export const seconds = ms => Number.isNaN(ms) ? '?' : (ms / 1000).toFixed(1) + ' s';
 let failed = 0;
 export function check(ok, what, seen) {
   if (!ok) failed++;

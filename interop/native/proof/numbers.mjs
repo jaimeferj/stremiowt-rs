@@ -16,13 +16,20 @@ async function film(what, person, others = []) {
   const begin = await read(), since = Date.now();
   await until('the film is nearly over', () => person.position() > LENGTH - 10000, LENGTH + 60000);
   const end = await read(), time = end.at - begin.at;
-  const programs = Object.fromEntries(Object.entries(end.programs).map(([name, it]) =>
-    [name, { cpu: 100 * (it.cpu - (begin.programs[name]?.cpu ?? 0)) / time, rss: it.rss, pss: it.pss }]));
+  const programs = {}, gone = begin.programs.filter(it => !end.programs.some(({ id }) => id === it.id)).map(it => it.name);
+  for (const { id, name, cpu, rss, pss } of end.programs) {
+    const all = programs[name] ??= { cpu: 0, rss: 0, pss: 0 };
+    all.cpu += 100 * (cpu - (begin.programs.find(it => it.id === id)?.cpu ?? 0)) / time; all.rss += rss; all.pss += pss;
+  }
+  check(!gone.length && programs.stremio, 'the same programs run from the start to the end', { gone, there: Object.keys(programs) });
   const it = { what, seconds: time / 1000, load: [begin.load, end.load], shown: end.shown - begin.shown, late: end.late - begin.late,
     undecoded: end.undecoded - begin.undecoded, delayed: end.delayed - begin.delayed, decoder: end.decoder, programs };
   say(`      ${what}, ${it.seconds.toFixed(0)} s: ${it.shown} pictures, ${it.late + it.undecoded} dropped, ${it.delayed} late (${it.decoder}); load of the computer ${it.load.map(x => x.toFixed(1)).join(' to ')}`);
   for (const [name, { cpu, rss, pss }] of Object.entries(programs)) say(`        ${name.padEnd(22)} ${cpu.toFixed(2).padStart(6)} % of a core  ${rss.toFixed(1).padStart(6)} MB (${pss.toFixed(1)} of its own)`);
-  for (const p of [person, ...others]) check(!p.changes('pause', since).length && !p.jumps(since).length, `${p.name}'s film goes on without a pause or a jump`, { pauses: p.changes('pause', since), jumps: p.jumps(since) });
+  for (const p of [person, ...others]) {
+    const seen = { clip: p.clip, pauses: p.changes('pause', since), jumps: p.jumps(since), came: where(p, since + time) - where(p, since) - time };
+    check(seen.clip === 'a' && !seen.pauses.length && !seen.jumps.length && Math.abs(seen.came) < 1000, `${p.name}'s film goes on, without a pause or a jump`, seen);
+  }
   return it;
 }
 
@@ -51,30 +58,26 @@ async function enter(host, guest) {
 // Where somebody's film was at a moment, from the last time that mpv told before it.
 function where(person, at) {
   const last = person.events.findLast(e => e.what === 'time' && e.at <= at);
-  return last && at - last.at < 1000 ? last.value + at - last.at : null;
+  return last && at - last.at < 1000 ? last.value + at - last.at : NaN;
 }
 async function together() {
   const [host, guest] = here = [new Ours('Eva', PART), new Ours('Fran', PART)];
   await enter(host, guest);
-  const begin = Date.now();
-  await film('two of ours, the host', host, [guest]);
+  const { seconds } = await film('two of ours, the host', host, [guest]);
   const over = Date.now(), apart = [];
-  for (let at = begin; at < over; at += 1000) {
-    const [a, b] = [where(host, at), where(guest, at)];
-    if (a !== null && b !== null && a > 5000) apart.push([Math.round(a / 1000), Math.round(a - b)]);
-  }
+  for (let at = over - seconds * 1000; at < over; at += 1000) apart.push([Math.round(where(host, at) / 1000), Math.round(where(host, at) - where(guest, at))]);
   writeFileSync(`${BASE}/${PART}/apart.csv`, 'second of the film,host before guest in ms\n' + apart.map(row => row.join()).join('\n') + '\n');
   const far = apart.map(([, by]) => Math.abs(by));
   say(`      apart, once a second: half of the time under ${least(far, .5)} ms, 95 % under ${least(far, .95)} ms, at most ${Math.max(...far)} ms (${BASE}/${PART}/apart.csv)`);
   const thirds = [0, 1, 2].map(i => apart.slice(i * apart.length / 3, (i + 1) * apart.length / 3)).map(part => Math.round(part.reduce((sum, [, by]) => sum + by, 0) / part.length));
   say(`      the host is before the guest by ${thirds.join(', ')} ms on average in the three thirds of the film`);
-  check(Math.max(...far) < 1000, 'they are never a second apart', Math.max(...far));
+  check(far.length > LENGTH / 1000 - 30 && far.every(by => by < 1000), 'they are never a second apart', far);
 
   // The end: Stremio goes on with the next episode by itself, for both at nearly the same time.
   const end = Date.now();
   await sleep(40000);
   const both = here;
-  const ok = check(both.every(p => p.film === 'b' && p.paused === false && JSON.stringify(p.changes('film', end).filter(Boolean)) === '["b"]'), 'after the end both are in the next episode, and it plays', both.map(p => ({ name: p.name, films: p.changes('film', end), paused: p.paused })));
+  const ok = check(both.every(p => p.clip === 'b' && p.plays && JSON.stringify(p.changes('film', end).filter(Boolean)) === '["b"]'), 'after the end both are in the next episode, and it plays', both.map(p => ({ name: p.name, films: p.changes('film', end), paused: p.paused })));
   check(Math.abs(host.position() - guest.position()) < 2500, `and there ${Math.round(Math.abs(host.position() - guest.position()))} ms apart`, both.map(p => p.position()));
   if (!ok) evidence(both, end);
   for (const p of both) await p.picture('next');

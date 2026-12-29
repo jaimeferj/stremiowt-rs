@@ -16,7 +16,8 @@ export CLIPS=$BASE/clips
 picture=640x360:rate=25 over= quality=(-g 25)
 if [ "${1:-}" = numbers ]; then
   # As a film is: full HD, 24 pictures a second, and noise, so that there is something to decode.
-  export LENGTH=${LENGTH_OF_FILM:-240000} CLIPS=$BASE/film DIRECTOR=numbers.mjs WT_POLITE=
+  export LENGTH=${LENGTH_OF_FILM:-240000} DIRECTOR=numbers.mjs WT_POLITE=
+  CLIPS=$BASE/film-$LENGTH
   picture=1920x1080:rate=24 over=noise=alls=12:allf=t, quality=(-g 48 -b:v 6M -maxrate 9M -bufsize 12M)
 fi
 export DOTNET=${DOTNET:-$(command -v dotnet || echo "$HOME/.dotnet/dotnet")} DOTNET_CLI_TELEMETRY_OPTOUT=1
@@ -33,7 +34,9 @@ clip a testsrc2; clip b smptehdbars
 cd "$HERE/.."
 [ -e upstream/.git ] || ./fetch-upstream.sh
 built=$(nice "$DOTNET" build dotnet/session -c Release --nologo -v q -o out/session 2>&1) || { echo "$built"; exit 1; }
-cd .. && nice cargo build -q --release -p wt-app && nice cargo build -q -p wt-interop --bin original
+cd ..
+nice cargo build -q --release -p wt-app
+nice cargo build -q -p wt-interop --bin original
 target=$(cargo metadata --format-version 1 --no-deps | sed 's/.*"target_directory":"\([^"]*\)".*/\1/')
 export ORIGINAL=$target/debug/original OURS=$target/release/stremiowt-rs
 exec node "$HERE/proof/$DIRECTOR" "$@"

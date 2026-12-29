@@ -4,8 +4,8 @@ import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, readlinkSync, rmSync } from 'node:fs';
 import { basename } from 'node:path';
 import readline from 'node:readline';
-import { FOLDER, attached, command, env, findPage, memory, panel, prepare, press, run, says, status } from '../program.mjs';
-import { app, closeWindow, keys, player, screenshot, sleep, until } from '../stremio.mjs';
+import { FOLDER, attached, command, env, findPage, memory, panel, prepare, press, run, status } from '../program.mjs';
+import { app, closeWindow, keys, player, screenshot, until } from '../stremio.mjs';
 import { proxy, serve } from './net.mjs';
 
 const [name] = process.argv.slice(2);
@@ -26,7 +26,7 @@ const WATCH = `(() => {
       if (event === 'mpv-event-ended') note('ended', about);
     } catch {} });
   }, 10);
-  window.__watch = /^(time-pos|pause|duration|paused-for-cache|seeking)$/;
+  window.__watch = /^(time-pos|pause|path|duration|paused-for-cache|seeking)$/;
   setInterval(() => rows.length && fetch('http://127.0.0.1:8798/tell', { method: 'POST', body: JSON.stringify(rows.splice(0)) }), 200);
 })();`;
 app.told = text => tell({ rows: JSON.parse(text) });
@@ -39,17 +39,19 @@ let ours = null, alone = null;
 const mpv = (...order) => app.ask(`window.chrome.webview.postMessage(${JSON.stringify(JSON.stringify({ id: 9000, type: 6, object: 'transport', method: 'onEvent', args: ['mpv-command', order] }))}) ?? 1`);
 // This computer has no sound, and without it mpv ends every film with an error, and Stremio stays there. This output only keeps the time.
 const silent = () => mpv('set', 'ao', 'null');
-// The programs of this computer that belong to a film, with the time of a processor they have used, in ms, and their memory, in MB.
+// The programs of this computer that belong to a film, each with the time of a processor it has used, in ms, and its memory, in MB.
 function programs() {
-  const all = {};
-  for (const pid of readdirSync('/proc').filter(name => /^\d+$/.test(name))) try {
-    let name = basename(readlinkSync(`/proc/${pid}/exe`));
-    if (name === 'node') name = /server\.js/.test(readFileSync(`/proc/${pid}/cmdline`, 'utf8')) ? "Stremio's server" : null;
-    if (!name || !/^(stremio|WebKit|gnome-shell)|Stremio/.test(name)) continue;
-    const ticks = readFileSync(`/proc/${pid}/stat`, 'utf8').replace(/.*\) /, '').split(' ').slice(11, 13).reduce((a, b) => a + +b, 0);
-    const it = all[name] ??= { cpu: 0, rss: 0, pss: 0 };
-    it.cpu += ticks * 10; it.rss += memory(pid, 'Rss'); it.pss += memory(pid, 'Pss');
-  } catch {} // it has just ended
+  const all = [];
+  for (const pid of readdirSync('/proc').filter(name => /^\d+$/.test(name))) {
+    let name;
+    try {
+      name = basename(readlinkSync(`/proc/${pid}/exe`));
+      if (name === 'node') name = /server\.js/.test(readFileSync(`/proc/${pid}/cmdline`, 'utf8')) ? "Stremio's server" : '';
+      if (!/^(stremio|WebKit|gnome-shell)|Stremio/.test(name)) continue;
+      const stat = readFileSync(`/proc/${pid}/stat`, 'utf8').replace(/.*\) /, '').split(' ');
+      all.push({ id: `${pid} since ${stat[19]}`, name, cpu: (+stat[11] + +stat[12]) * 10, rss: memory(pid, 'Rss'), pss: memory(pid, 'Pss') });
+    } catch (e) { if (name && existsSync('/proc/' + pid)) throw e; } // else it has just ended, or is none of ours to look at
+  }
   return all;
 }
 const does = {
@@ -67,7 +69,6 @@ const does = {
   // Stremio as it is without us, to compare with.
   async alone() {
     alone = spawn('flatpak', ['run', 'com.stremio.Stremio'], { env: { ...env, WT_ALONE: '1' }, stdio: 'ignore' });
-    alone.gone = new Promise(end => alone.on('exit', end));
     await until('Stremio has drawn its page', () => app.ask(`document.querySelectorAll('#app a').length > 5`), 60000);
     if (await app.ask('!!window.__wt')) throw new Error('our script is in this page');
     await silent();
@@ -79,18 +80,13 @@ const does = {
     return +port;
   },
   status,
-  command: ({ args }) => command(...args),
   ask: ({ js }) => app.ask(js),
-  attached,
-  panel,
   async open_panel() { if (!await panel()) await press('#wt-fab'); await until('the panel', panel); },
   async close_panel() { if (await panel()) await press('#wt-fab'); await until('no panel', async () => !await panel()); },
   press: ({ selector, text }) => press(selector, text),
-  says: ({ text }) => says(text),
   keys: ({ names, held }) => keys(names, held),
   open: ({ film }) => app.ask(`location.hash = ${JSON.stringify(player(film))}`),
   screenshot: ({ as }) => screenshot(as),
-  closeWindow,
   uses: () => ({ at: Date.now(), programs: programs() }),
   // The app does not pass these counts on, but mpv can write them down itself.
   async frames() {
@@ -102,13 +98,13 @@ const does = {
     const [shown, late, undecoded, delayed, decoder] = readFileSync(file, 'utf8').trim().split(' ');
     return { shown: +shown, late: +late, undecoded: +undecoded, delayed: +delayed, decoder };
   },
-  log: () => readFileSync(`${FOLDER}/stremiowt-rs.log`, 'utf8'),
 };
 tell({ ready: true });
 for await (const line of readline.createInterface({ input: process.stdin })) {
   const { id, order, ...rest } = JSON.parse(line);
   try { tell({ id, answer: await does[order](rest) ?? null }); } catch (e) { tell({ id, error: e.message }); }
 }
-if (ours && ours.code === undefined) { await command('quit'); await Promise.race([ours.ended, sleep(10000)]); }
-if (alone) { await closeWindow(); await Promise.race([alone.gone, sleep(10000)]); }
+// Whatever does not end now is a fault: `until` throws.
+if (ours && ours.code === undefined) { await command('quit'); await until('our program ends', () => ours.code !== undefined, 10000); }
+if (alone) { await closeWindow(); await until('Stremio ends', () => alone.exitCode !== null, 10000); }
 process.exit(0);

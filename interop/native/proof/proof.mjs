@@ -13,9 +13,12 @@ function told(who, since) {
   return heard.filter(m => m.at >= since && ACTIONS.includes(m.msg.type)).map(m => m.msg.type);
 }
 
+// What nobody meant since then: a change of a player, or something told to the room.
+const unmeant = since => people.flatMap(p => [...['pause', 'film', 'clip'].flatMap(what => p.changes(what, since)), ...p.jumps(since), ...told(p, since)].map(it => [p.name, it]));
+
 // `actor` does something and `other` has to follow. `wanted`: what the person tells the room (`type`), the changes of `pause`, how
-// many jumps, and where both are at the end. A film of its own: `film`.
-async function step(what, actor, other, act, { type, pauses = [], jumps = 0, film, near }) {
+// many jumps and how far (`by`), and where both are at the end (`near`). A film of its own, from its start: `film`.
+async function step(what, actor, other, act, { type, pauses = [], jumps = 0, by, film, near = film ? 0 : undefined }) {
   const since = Date.now(), wrong = {};
   await act();
   await sleep(film ? 9000 : 6500);
@@ -23,12 +26,16 @@ async function step(what, actor, other, act, { type, pauses = [], jumps = 0, fil
   // The original's player is looked at ten times a second, but what it tells the room is noted at once.
   const begun = Math.min(first(actor), ...actor.posted.filter(m => m.at >= since && m.msg.type === type).map(m => m.at));
   for (const p of both) {
-    const did = { pauses: p.changes('pause', since), jumps: p.jumps(since).map(j => [seconds(j.from), seconds(j.to)]), films: p.changes('film', since).filter(Boolean) }; // the script leaves the player before it opens another film
+    const jumped = p.jumps(since), did = { pauses: p.changes('pause', since), jumps: jumped.map(j => [seconds(j.from), seconds(j.to)]) };
+    // The script leaves the player before it opens another film.
+    [did.films, did.clips] = ['film', 'clip'].map(what => p.changes(what, since).filter(Boolean));
     // Everybody waits until all have the film: pauses are part of it, but at the end both play.
-    if (film ? p.paused : !same(did.pauses, pauses)) wrong[p.name + ' pauses'] = did.pauses;
+    if (film ? p.paused !== false : !same(did.pauses, pauses)) wrong[p.name + ' pauses'] = did.pauses;
     if (!film && did.jumps.length !== jumps) wrong[p.name + ' jumps'] = did.jumps;
-    if (!same(did.films, film ? [film] : [])) wrong[p.name + ' films'] = did.films;
-    if (near !== undefined && Math.abs(p.position() - near) > 12000) wrong[p.name + ' is at'] = seconds(p.position());
+    if (by && p === actor && !jumped.every(j => Math.abs(j.to - j.from - by) < 1500)) wrong[p.name + ' jumps far'] = did.jumps;
+    if (!same([did.films, did.clips], film ? [[film], [film]] : [[], []])) wrong[p.name + ' films'] = [did.films, did.clips];
+    if (near !== undefined && !(p.position() > near - 1000 && p.position() < near + 12000)) wrong[p.name + ' is at'] = seconds(p.position());
+    if (p.paused ? p.came() !== 0 : !p.plays) wrong[p.name + ' came in two seconds'] = seconds(p.came());
   }
   if (!same(told(actor, since), [type])) wrong[actor.name + ' tells'] = told(actor, since);
   if (told(other, since).length) wrong[other.name + ' tells'] = told(other, since);
@@ -39,23 +46,30 @@ async function step(what, actor, other, act, { type, pauses = [], jumps = 0, fil
   if (!ok) evidence(people, since);
 }
 // `guest` tries what only `host` may do: the film of the host goes on as if nothing were, and the guest is brought back.
-async function refused(what, guest, host, act) {
+async function refused(what, guest, host, act, tried) {
   const since = Date.now(), wrong = {};
   await act();
   await sleep(6500);
-  if (host.changes('pause', since).length || host.jumps(since).length || host.changes('film', since).length) wrong[host.name] = 'did not go on';
+  if (host.changes('pause', since).length || host.jumps(since).length || host.changes('film', since).length || !host.plays) wrong[host.name] = 'did not go on';
   if (told(guest, since).length) wrong[guest.name + ' tells'] = told(guest, since);
-  const did = guest.changes('pause', since).length + guest.jumps(since).length;
-  if (!did) wrong[guest.name] = 'has done nothing at all';
+  if (!tried(since)) wrong[guest.name] = 'has not done it at all';
   const apart = Math.abs(guest.position() - host.position());
-  if (guest.paused || !(apart < 2500)) wrong.end = { paused: guest.paused, apart: seconds(apart) };
+  if (!guest.plays || !(apart < 2500)) wrong.end = { paused: guest.paused, came: seconds(guest.came()), apart: seconds(apart) };
   if (!check(!Object.keys(wrong).length, `${what}: ${host.name}'s film goes on, and ${guest.name} is back; ${seconds(apart)} apart`, wrong)) evidence(people, since);
 }
+// The keys of the chat are also keys of the player.
 async function chat(from, to, text, way) {
+  const since = Date.now();
   await from.say(text, way);
   await sleep(1500);
-  const [there, here] = [await to.lines(text), await from.lines(text)];
-  check(there === 1 && here === 1, `${from.name} writes in the chat: once in both pages`, { [to.name]: there, [from.name]: here });
+  const seen = { [to.name]: await to.lines(text), [from.name]: await from.lines(text), unmeant: unmeant(since) };
+  if (!check(seen[to.name] === 1 && seen[from.name] === 1 && !seen.unmeant.length, `${from.name} writes in the chat: once in both pages, and no film notices`, seen)) evidence(people, since);
+}
+async function controls(host, guest, on) {
+  const since = Date.now();
+  await host.controls(on);
+  await until(`${guest.name} knows`, async () => await guest.locked() === on, 10000);
+  if (!check(!unmeant(since).length, `${host.name} turns the host controls ${on ? 'on' : 'off'}: ${guest.name} knows, and no film notices`, unmeant(since))) evidence(people, since);
 }
 
 async function room(part, title, host, guest) {
@@ -78,31 +92,35 @@ async function room(part, title, host, guest) {
       say(`--- ${me.name} (${who}) acts`);
       await step(`${me.name} pauses`, me, other, () => me.pause(), { type: 'pause', pauses: [true] });
       await step(`${me.name} resumes`, me, other, () => me.play(), { type: 'play', pauses: [false] });
-      await step(`${me.name} goes 10 s on`, me, other, () => me.on(), { type: 'seek', jumps: 1 });
+      await step(`${me.name} goes 10 s on`, me, other, () => me.on(), { type: 'seek', jumps: 1, by: 10000 });
       await step(`${me.name} goes to the middle`, me, other, () => me.middle(), { type: 'seek', jumps: 1, near: LENGTH / 2 });
       await step(`${me.name} opens the ${next === 'a' ? 'first' : 'next'} episode`, me, other, () => me.open(next), { type: 'open', film: next });
     }
     await chat(guest, host, 'nice film', 'page');
+    await chat(host, guest, 'it is a good one', 'page');
     await host.picture('film'); await guest.picture('film');
 
     say('--- host controls');
-    await host.controls(true);
-    await until(`${guest.name} knows`, () => guest.locked(), 10000);
-    await refused(`on, and ${guest.name} pauses`, guest, host, () => guest.pause());
-    await refused(`on, and ${guest.name} goes to the middle`, guest, host, () => guest.middle());
+    await controls(host, guest, true);
+    await refused(`on, and ${guest.name} pauses`, guest, host, () => guest.pause(), since => guest.changes('pause', since).includes(true));
+    await refused(`on, and ${guest.name} goes to the middle`, guest, host, () => guest.middle(), since => guest.jumps(since).length);
     await step(`on, and ${host.name} pauses`, host, guest, () => host.pause(), { type: 'pause', pauses: [true] });
     await step(`on, and ${host.name} resumes`, host, guest, () => host.play(), { type: 'play', pauses: [false] });
-    await host.controls(false);
-    await until(`${guest.name} knows`, async () => !await guest.locked(), 10000);
+    await controls(host, guest, false);
     await step(`off again, and ${guest.name} pauses`, guest, host, () => guest.pause(), { type: 'pause', pauses: [true] });
     await step(`off again, and ${guest.name} resumes`, guest, host, () => guest.play(), { type: 'play', pauses: [false] });
 
     say(`--- ${guest.name} goes`);
-    const since = Date.now();
+    const since = Date.now(), at = guest.position(), { clip } = guest;
     await guest.leaves();
-    await until(`${host.name} sees that ${guest.name} is gone`, async () => !await host.sees(guest.name), 70000);
-    await sleep(2000);
-    check(!host.paused && !host.jumps(since).length && !host.changes('pause', since).length && host.film, `${host.name}'s film goes on without ${guest.name}`, { pauses: host.changes('pause', since), jumps: host.jumps(since) });
+    await until(`${host.name} sees that ${guest.name} is gone`, async () => await host.sees(host.name) && !await host.sees(guest.name), 70000);
+    await sleep(8000); // our program loads the page again, and Stremio opens the film again
+    check(host.plays && !host.jumps(since).length && !host.changes('pause', since).length, `${host.name}'s film goes on without ${guest.name}`, { pauses: host.changes('pause', since), jumps: host.jumps(since) });
+    if (guest instanceof Ours) {
+      await until(`${guest.name}'s film plays`, () => guest.plays, 20000);
+      const now = guest.position(), late = Date.now() - since;
+      if (!check(guest.clip === clip && now > at - 1000 && now < at + late + 1000, `${guest.name}'s film goes on from where it was: ${seconds(at)}, and ${seconds(late)} later ${seconds(now)}`, { clip: guest.clip })) evidence(people, since);
+    }
   } catch (e) {
     check(false, 'the room came to an end: ' + e.message, people.map(p => ({ name: p.name, paused: p.paused, film: p.film, at: seconds(p.position()) })));
     evidence(people, Date.now() - 20000);
