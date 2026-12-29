@@ -31,7 +31,7 @@ How to install and remove it is the agents' choice.
 - **What stays, because the person made it:** the settings, how often the roulette was right, and its list of films. `--everything` removes these too. So does anything in our folder that we don't know.
 - **Not while it is in use.** It refuses while our program is running, and while our Stremio is still open, which can be long after our program ended. If it cannot find out, it refuses too. Our program cannot start while it is being removed.
 - **It keeps to what it showed.** If those files change while the question waits, it removes nothing.
-- **It refuses where files of somebody else could go with ours.** Without `--everything`, that is when the settings are in the folder with the films, which an unusual `XDG_DATA_HOME` can cause. In any case, when a link next to our folder leads into it: the original may keep its files there.
+- **It refuses where files of somebody else could go with ours.** Without `--everything`, that is when the settings are in the folder with the films, which an unusual `XDG_DATA_HOME` can cause. In any case, when a link next to our folder, or in `~/.local/share`, leads into it: the original may keep its files there.
 - **It deletes by full name, never by pattern**, and nothing above our own two folders. Shared folders such as `~/.local/bin` stay, even when they are empty.
 - An empty file for [the one copy](one-copy-in-the-foreground.md) stays in `$XDG_RUNTIME_DIR`. The system empties that folder at logout.
 - Nothing of the original or of Stremio is touched, and the person's own Stremio keeps its films, login and settings.

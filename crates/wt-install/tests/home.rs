@@ -402,15 +402,21 @@ fn settings_next_to_the_films_stay() {
 
 #[test]
 fn a_link_of_the_original_to_our_data_stops_it() {
-    let home = Home::new();
-    home.install("the program").unwrap();
-    home.use_it();
-    symlink(home.path(DATA), home.path(".local/share/StremioWT")).unwrap();
-    let before = home.files();
-    for everything in [false, true] {
-        let why = home.uninstall(everything, Consent::Given).0.unwrap_err();
-        assert!(why.contains("share/StremioWT is a link"), "{why}");
-        assert_eq!(home.files(), before);
+    // The second is with `XDG_DATA_HOME`, which the original may not have.
+    for data in [".local/share", "elsewhere"] {
+        let home = Home::new();
+        home.write(&format!("{data}/stremiowt-rs/cloudflared"), "for both");
+        home.write(".local/share/something", "");
+        let ours = home.path(data).join("stremiowt-rs");
+        symlink(ours, home.path(".local/share/StremioWT")).unwrap();
+        let before = home.files();
+        let places = Places::at(home.0.path(), &home.path(data));
+        for everything in [false, true] {
+            let result = uninstall(&places, everything, Consent::Given, &mut Vec::new());
+            let why = result.unwrap_err();
+            assert!(why.contains("share/StremioWT is a link"), "{why}");
+            assert_eq!(home.files(), before);
+        }
     }
 }
 

@@ -104,7 +104,7 @@ impl Plan {
                 places.server.display()
             ));
         }
-        if let Some(link) = link_into(&places.data)? {
+        if let Some(link) = link_into(places)? {
             return Err(format!(
                 "Nothing was removed: {} is a link into {}, so what is there may not be ours. Remove that link first.",
                 link.display(),
@@ -166,17 +166,23 @@ fn has_settings(places: &Places) -> bool {
         || SETTINGS.iter().any(|name| is_file(&server.join(name)))
 }
 
-/// A link next to our data folder that leads into it. Whoever made it, the original for instance, has files there.
-fn link_into(data: &Path) -> Result<Option<PathBuf>, String> {
-    let (false, Ok(ours), Some(dir)) = (data.is_symlink(), data.canonicalize(), data.parent())
-    else {
+/// A link into our data folder, next to it or where data usually is. Whoever made it, the original for instance, has files
+/// there.
+fn link_into(places: &Places) -> Result<Option<PathBuf>, String> {
+    let (false, Ok(ours)) = (places.data.is_symlink(), places.data.canonicalize()) else {
         // Nothing in there goes.
         return Ok(None);
     };
-    for file in fs::read_dir(dir).map_err(at(dir))? {
-        let path = file.map_err(at(dir))?.path();
-        if path.is_symlink() && path.canonicalize().is_ok_and(|to| to.starts_with(&ours)) {
-            return Ok(Some(path));
+    for dir in places.data.parent().into_iter().chain([&*places.usual]) {
+        let files = match fs::read_dir(dir) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+            files => files.map_err(at(dir))?,
+        };
+        for file in files {
+            let path = file.map_err(at(dir))?.path();
+            if path.is_symlink() && path.canonicalize().is_ok_and(|to| to.starts_with(&ours)) {
+                return Ok(Some(path));
+            }
         }
     }
     Ok(None)
