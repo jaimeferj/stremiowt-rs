@@ -22,7 +22,7 @@
 - On Linux, both have been [installed on one made-up computer](../SIDE-BY-SIDE.md#tried), in both orders, and both have had a room at the same
   time. A real login, the Internet and a film in the original's own window [have not been tried](../SIDE-BY-SIDE.md#not-tried-yet).
 - On Windows nothing has been tried.
-- An invite cannot be opened in our program with a click: [it is pasted](install-from-one-file.md).
+- An invite cannot be opened in our program with a click: [it is pasted](uninstall-keeps-films-and-settings.md).
 
 ## See also
 

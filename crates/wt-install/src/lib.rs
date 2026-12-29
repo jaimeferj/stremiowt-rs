@@ -1,5 +1,5 @@
 //! Puts the program in its place on Linux, and takes it away again: only files with our own name, only in the person's
-//! home, next to the original StremioWT. Why it is like this is in `docs/adr/install-from-one-file.md`.
+//! home, next to the original StremioWT. Why it is like this is in `docs/adr/uninstall-keeps-films-and-settings.md`.
 //!
 //! It contacts nobody and starts no other program. Whoever calls [`uninstall`] makes sure before that neither our program nor
 //! our Stremio is running, and that they cannot start meanwhile.
