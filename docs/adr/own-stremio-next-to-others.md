@@ -20,6 +20,7 @@ Stremio's page always comes from port 11470 of the computer. The first Stremio, 
 - **Our Stremio never takes port 11470.** The original and a normal Stremio can always have it, whichever starts first.
 - **Our Stremio starts without the desktop's message bus**, which is what makes it a separate one.
 - **The same way in every case**, also when no other Stremio is open.
+- **One of ours that is still open from last time is waited for.** Quitting our program leaves its Stremio open, because somebody may be watching a film in it. Started again, the program would open a second one, and both would keep their films in one folder and could delete each other's. So it says that the old one is still open, does not close it, and goes on by itself once it is closed.
 
 ## Two Stremio open at once share one profile
 

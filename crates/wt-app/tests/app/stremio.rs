@@ -1,5 +1,8 @@
 //! Stremio starts, closes, and loads its page again.
 
+use std::time::Duration;
+
+use tokio::time::sleep;
 use wt_app::view::StremioIs;
 use wt_app::{Answer, Problem};
 
@@ -47,6 +50,91 @@ async fn a_room_asked_for_before_it_is_there() {
     });
     joined.unwrap();
     bea.is_with(2).await;
+}
+
+const STILL_OPEN: &str =
+    "The Stremio from last time is still open. This goes on by itself once it is closed.";
+
+async fn with_the_old_one(name: &str, first: &str) -> Person {
+    let person = Person::start_with(name, first, |setup| {
+        setup.stremio.change(|now| now.old = true);
+    })
+    .await;
+    person
+        .view("the old one", |view| view.stremio == StremioIs::Waiting)
+        .await;
+    person
+        .desktop
+        .until("the notice", |shown| shown.notifications == [STILL_OPEN])
+        .await;
+    person
+}
+
+#[tokio::test]
+async fn ours_from_last_time_is_waited_for() {
+    let ana = Person::start("Ana", "host").await;
+    let bea = with_the_old_one("Bea", &format!("join {}", ana.invite().await)).await;
+    assert_eq!(bea.types("").await.unwrap(), [STILL_OPEN]);
+    let status = bea.types("status").await.unwrap();
+    assert_eq!(status, ["No room at the moment.", STILL_OPEN]);
+    // The invite is still in front.
+    let second = bea.types("host").await.unwrap_err();
+    assert_eq!(second, "A room is already being opened.");
+    // It has looked again meanwhile, and says it once.
+    sleep(Duration::from_millis(1500)).await;
+    assert_eq!(bea.stremio.now().starts, 0);
+    let said = bea.terminal.borrow().clone();
+    assert_eq!(said.iter().filter(|line| *line == STILL_OPEN).count(), 1);
+    assert_eq!(bea.desktop.shown().notifications.len(), 1);
+
+    bea.stremio.change(|now| now.old = false);
+    bea.is_with(2).await;
+    assert_eq!(bea.stremio.now().starts, 1);
+
+    // Later it is our own that was closed, whatever is still ending of it.
+    bea.stremio.close();
+    bea.view("closed", |view| view.stremio == StremioIs::Closed)
+        .await;
+    bea.stremio.change(|now| now.old = true);
+    bea.types("").await.unwrap();
+    bea.is_with(2).await;
+    assert_eq!(bea.stremio.now().starts, 2);
+}
+
+#[tokio::test]
+async fn an_invite_given_while_waiting_for_it() {
+    let ana = Person::start("Ana", "host").await;
+    let bea = with_the_old_one("Bea", "").await;
+    let join = format!("join {}", ana.invite().await);
+    let (joined, ()) = tokio::join!(bea.types(&join), async {
+        // Behind the other one, so the room is asked for by then.
+        assert!(bea.types("host").await.is_err());
+        assert_eq!(bea.stremio.now().starts, 0);
+        bea.stremio.change(|now| now.old = false);
+    });
+    let said = joined.unwrap();
+    assert_eq!(said[0], STILL_OPEN);
+    assert_eq!(said[1], "Starting Stremio in Watch Together mode…");
+    bea.is_with(2).await;
+}
+
+#[tokio::test]
+async fn quitting_while_waiting_for_it() {
+    let bea = with_the_old_one("Bea", "host").await;
+    let stremio = bea.stremio.clone();
+    bea.types("quit").await.unwrap();
+    assert_eq!(bea.ends().await, Ok(()));
+    assert_eq!(stremio.now().starts, 0);
+}
+
+#[tokio::test]
+async fn nobody_can_tell_whether_it_is_open() {
+    let ana = Person::start_with("Ana", "", |setup| {
+        setup.stremio.change(|now| now.unclear = true);
+    })
+    .await;
+    ana.is_at_the_start().await;
+    assert_eq!(ana.desktop.shown().notifications, [""; 0]);
 }
 
 #[tokio::test]

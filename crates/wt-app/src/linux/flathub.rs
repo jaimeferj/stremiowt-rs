@@ -1,5 +1,6 @@
 //! The real Stremio: the app from Flathub, through `wt-stremio`.
 
+use std::io;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -38,6 +39,11 @@ pub async fn connect(texts: Texts) -> Connection {
 impl Stremio for Flathub {
     fn page(&self) -> Arc<dyn Page> {
         Arc::new(self.link.clone())
+    }
+
+    async fn ours_is_open(&self) -> io::Result<bool> {
+        // TODO: `wt_stremio::ours_is_open`, which is being added on the branch `stremio`.
+        Ok(false)
     }
 
     async fn another_is_open(&self) -> bool {

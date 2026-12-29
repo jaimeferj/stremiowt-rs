@@ -1,5 +1,6 @@
 //! Stremio, the desktop and a web server, as the tests need them.
 
+use std::io;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -41,6 +42,10 @@ pub struct Now {
     pub slow: bool,
     /// It does not let go of its page, until this is false.
     pub stuck: bool,
+    /// Ours from last time is still open.
+    pub old: bool,
+    /// Nobody can tell whether it is.
+    pub unclear: bool,
     /// Somebody's own is open too.
     pub another: bool,
     /// Why it does not start.
@@ -145,6 +150,14 @@ impl FakeStremio {
 impl Stremio for FakeStremio {
     fn page(&self) -> Arc<dyn Page> {
         Arc::new(self.clone())
+    }
+
+    async fn ours_is_open(&self) -> io::Result<bool> {
+        let now = self.now();
+        match now.unclear {
+            true => Err(io::Error::other("no /proc")),
+            false => Ok(now.old),
+        }
     }
 
     async fn another_is_open(&self) -> bool {

@@ -17,6 +17,8 @@ pub struct View {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StremioIs {
+    /// The one from last time is still open, and ours starts once it is closed.
+    Waiting,
     Starting,
     Open,
     Closed,
@@ -174,8 +176,10 @@ impl View {
                 }
             }
         }
-        if self.stremio == StremioIs::Starting {
-            lines.push(texts.t(STARTING));
+        match self.stremio {
+            StremioIs::Waiting => lines.push(texts.t(WAITING)),
+            StremioIs::Starting => lines.push(texts.t(STARTING)),
+            StremioIs::Open | StremioIs::Closed => {}
         }
         lines
     }
@@ -193,6 +197,7 @@ impl View {
             .with(
                 "stremio",
                 match self.stremio {
+                    StremioIs::Waiting => "waiting",
                     StremioIs::Starting => "starting",
                     StremioIs::Open => "open",
                     StremioIs::Closed => "closed",
@@ -231,6 +236,7 @@ impl View {
 }
 
 pub const STARTING: &str = "Lancement de Stremio en mode Watch Together…";
+pub const WAITING: &str = "Le Stremio de la dernière fois est encore ouvert. La suite se fait toute seule dès qu'il est fermé.";
 
 impl Hosted {
     /// The invite and what is to be known about it.

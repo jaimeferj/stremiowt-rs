@@ -66,6 +66,7 @@ impl Tray {
         match (&self.view.place, self.view.stremio) {
             (Place::Room(room), _) => view::room_line(room, &self.texts),
             (Place::Opening(message), _) => message.clone(),
+            (Place::Start(_), StremioIs::Waiting) => self.t(view::WAITING),
             (Place::Start(_), StremioIs::Starting) => self.t(view::STARTING),
             (Place::Start(_), _) => self.t("Aucun salon en cours."),
         }
@@ -271,6 +272,14 @@ mod tests {
         assert_eq!(
             menu(view(StremioIs::Starting, start()))[0],
             "(Starting Stremio in Watch Together mode…)"
+        );
+        assert_eq!(
+            menu(view(StremioIs::Waiting, start())),
+            [
+                "(The Stremio from last time is still open. This goes on by itself once it is closed.)",
+                "Host a room",
+                "Quit"
+            ]
         );
         assert_eq!(
             menu(view(StremioIs::Open, Place::Opening("Wait".into()))),
