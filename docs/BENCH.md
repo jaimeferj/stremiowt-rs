@@ -2,8 +2,8 @@
 
 `wt-bench` measures how much our program sends and receives, how often, and how fast a room reacts. It compares the
 numbers with `crates/wt-bench/limits.json` and fails when one is over its limit, so a change that makes the program
-heavier is seen before it goes in. GitHub is set up to run it for each pull request that touches the code, with the
-tables on the page of that run ([why, and what it costs](adr/network-limits.md)). Times have no limit: the report shows
+heavier is seen before it goes in. GitHub runs it for each pull request that touches the code, with the tables on the
+page of that run ([why, and what it costs](adr/network-limits.md)). Times have no limit: the report shows
 them, next to what they were before.
 
 ```sh
@@ -26,9 +26,12 @@ For protocol 3.6 the proxy takes our `X-WT-Fast` header out of every request. Th
 the other, as in a room with one ([FAST.md](FAST.md)).
 
 Time is made up, dates included: two hours pass in seconds, and 40 ms are 40 ms however slow or busy the computer is. So
-a limit can be close to the number. Two runs side by side on a busy laptop gave the same times, bursts and requests
-everywhere, and the same bytes for 3.6. The bytes of the fast protocol differ by 0.6 % when everyone joins and by less than
-0.05 % in the rest: messages that arrive at the same instant are not always compressed in the same order.
+a limit can be close to the number. 14 runs on a busy laptop and one on GitHub gave the same bursts everywhere, and the
+same bytes and requests for 3.6. Between our own programs, what happens at the same instant does not always happen in the
+same order. When everyone joins, that is 12 to 15 requests and 1.2 % of the bytes; in the rest, less than 0.2 % of the bytes.
+
+Wait a minute before you run it again. Each run leaves about 18 500 of the computer's 28 000 free ports taken for that long.
+Without ports it stops with "everyone watches: not for …", and other programs cannot connect either.
 
 ## The numbers
 

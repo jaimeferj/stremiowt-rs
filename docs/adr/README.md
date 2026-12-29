@@ -80,7 +80,7 @@ None at the moment.
 | [Every feature has a decision record, and one index says what holds today](decision-records.md) | user and agent | yes |
 | [Each part is a crate built on its own branch, on the computer that has CPU to spare](one-crate-per-part.md) | user and agent | yes |
 | [Tests run sealed off from the Stremio and the room somebody may be using](tests-in-a-sandbox.md) | user and agent | yes |
-| [Every change is measured on the network, and one that costs more than its limit does not pass](network-limits.md) | user and agent | partly: the program that measures and the workflow exist, but it has not run on GitHub yet |
+| [Every change is measured on the network, and one that costs more than its limit does not pass](network-limits.md) | user and agent | yes, and it has run on GitHub |
 
 ## Proposed
 

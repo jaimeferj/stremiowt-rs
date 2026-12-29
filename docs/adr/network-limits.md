@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-29
 - **Decided by:** user and agent
-- **Built:** partly: the program that measures and the workflow exist, but it has not run on GitHub yet
+- **Built:** yes, and it has run on GitHub
 
 ## What the user asked
 
@@ -12,14 +12,14 @@
 ## What the agent chose
 
 - **A program of ours, `wt-bench`, plays fixed situations** with the real relay and real sessions on one computer: joining, watching, pausing, changing the film, chatting, losing the connection, and rooms of 2 to 20 people. Each is played in 3.6 and in [our faster way](fast-protocol.md).
-- **Made-up time.** Two hours pass in seconds, and a busy computer gives the same counts as an idle one. That is what lets a limit be close to the number.
+- **Made-up time.** Two hours pass in seconds, and a busy computer gives nearly the same counts as an idle one. That is what lets a limit be close to the number.
 - **The limits are in the repository** (`crates/wt-bench/limits.json`), 15 % above what was measured, and 5 % for a whole film. Whoever needs more has to change that file, so it shows.
 - **Each change is compared with `main`** in a table on the page of the run.
 - **It is the first automatic check on GitHub.** It runs on Linux only, as one job of at most 15 minutes, and only when the code changes.
 
 ## What it costs
 
-The repository is private, so each run uses up some of the account's minutes on GitHub. It runs on every push to `main` that touches the code, and on pull requests. How long one takes is known after the first.
+The repository is private, so each run uses up some of the account's minutes on GitHub. It runs on every push to `main` that touches the code, and on pull requests. The first took 2 minutes, most of them to build.
 
 ## Set aside
 
@@ -29,7 +29,7 @@ The repository is private, so each run uses up some of the account's minutes on 
 
 ## Not built or not tested
 
-- The workflow on GitHub.
+- The comparison with `main` on GitHub. There is nothing to compare with until this is on `main`.
 - What Cloudflare and encryption add. That is measured by hand, through a real tunnel.
 - A room with both protocols: each guest costs there what they cost in a room of their own kind.
 
