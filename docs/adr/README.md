@@ -32,7 +32,7 @@ None at the moment.
 | --- | --- | --- |
 | [It speaks the original's protocol 3.6, odd cases included](same-protocol.md) | user and agent | yes, and compared in whole rooms with the original's code built for Linux |
 | [Everyone in the room can control playback, unless the host keeps it for themselves](guests-control-playback.md) | user and agent | partly: the room does it, also between ours and the original's, with the switch off, on and changed during a session; the switch is in the panel, the tray and the commands, on Linux |
-| [The host can pass their role to someone else in the room](pass-the-host.md) | user and agent | partly: the role can be passed, tried with two real Stremio apps in a sandbox on Linux and with the Windows program in Wine; the room cannot move |
+| [The host can pass their role to someone else in the room](pass-the-host.md) | user and agent | partly: the role can be passed, tried in the middle of a film with two real Stremio apps in a sandbox, on Linux and between Linux and the Windows program in Wine; the room cannot move |
 | [Between our own programs, the same messages travel a faster way](fast-protocol.md) | user and agent | yes, but a whole film through a real tunnel is not proved yet |
 | [One person's subtitle can be used for everyone, from each one's own list if it is there](share-the-subtitle.md) | user and agent | yes, on Linux; seen between two real Stremio apps in a sandbox, and in rooms with the original |
 
