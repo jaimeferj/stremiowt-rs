@@ -447,6 +447,8 @@ impl Core {
                         return;
                     }
                 },
+                // Both are gone when the program closes, and this may be the last task to hear of it.
+                else => return,
             }
         }
     }
@@ -620,5 +622,48 @@ mod tests {
         assert!(id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')));
         assert_eq!(&id[12..13], "4");
         assert_ne!(id, random_client_id());
+    }
+
+    #[tokio::test]
+    async fn the_loop_ends_when_nothing_more_can_come() {
+        let (_streams, streams) = mpsc::unbounded_channel();
+        let config = SessionConfig {
+            server: None,
+            streams: Some(streams),
+            room: "ABC123".to_owned(),
+            name: "Ana".to_owned(),
+            relay: None,
+            client_id: None,
+            texts: Texts::new("en"),
+            gif_server: None,
+            streaming_server: String::new(),
+        };
+        let (_, page_events) = mpsc::unbounded_channel();
+        let (core, _events) = Core::start(
+            config,
+            Arc::new(Nobody),
+            page_events,
+            Box::new(|_| Arc::new(Nobody)),
+        );
+        let ((_, page_events), (_, news)) = (mpsc::unbounded_channel(), mpsc::unbounded_channel());
+        core.clone()
+            .run(page_events, news, oneshot::channel().0)
+            .await;
+        core.close();
+    }
+
+    struct Nobody;
+
+    #[async_trait]
+    impl Page for Nobody {
+        async fn eval(&self, _js: &str) -> Result<Value, PageError> {
+            Err(PageError::Detached)
+        }
+    }
+
+    impl RoulettePort for Nobody {
+        fn on_room(&self, _kind: &str, _msg: Msg) {}
+        fn on_page(&self, _kind: &str, _msg: Msg) {}
+        fn on_watched(&self, _imdb: &str) {}
     }
 }
