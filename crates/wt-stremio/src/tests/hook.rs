@@ -213,6 +213,52 @@ async fn what_is_not_a_whole_page_goes_through() {
     }
 }
 
+/// The network was away for a moment. Nobody can load a page again in the app, so the app is told to do it.
+#[tokio::test]
+async fn a_page_that_did_not_come_is_asked_for_again() {
+    let (log, _guard) = Log::start();
+    let (link, _events) = link_on(no_desktop()).await;
+    let refresh = |head: &str| {
+        let (_, value) = head.split_once("\r\nrefresh: ")?;
+        value.lines().next()?.parse::<u32>().ok()
+    };
+
+    let app = App::start("away every other time", &script_address(&link)).await;
+    for _ in 0..2 {
+        let (head, body) = app.get_marked().await;
+        assert!(head.starts_with("http/1.1 500"), "{head}");
+        assert!(!body.contains("<script"), "{body}");
+        assert_eq!(refresh(&head), Some(1), "{head}");
+        let (head, body) = app.get_marked().await;
+        assert!(head.starts_with("http/1.1 200"), "{head}");
+        assert!(body.contains("<script crossorigin"), "{body}");
+        assert_eq!(refresh(&head), None, "{head}");
+    }
+    log.wait_for("Stremio's page did not come (500, asked for again in 1 s)")
+        .await;
+
+    // Only the page.
+    let app = App::start("away", &script_address(&link)).await;
+    let (head, _) = app.get_through_proxy("http://127.0.0.1:11470/").await;
+    assert!(head.starts_with("http/1.1 500"), "{head}");
+    assert_eq!(refresh(&head), None, "{head}");
+    // It has an end. The page without the mark, which our program leaves behind, is no different.
+    let plain = format!("http://127.0.0.1:11470{PATH}");
+    let mut pauses = Vec::new();
+    for n in 0..14 {
+        let (head, _) = match n % 2 {
+            0 => app.get_marked().await,
+            _ => app.get_through_proxy(&plain).await,
+        };
+        pauses.push(refresh(&head));
+    }
+    let expected = [1, 2, 4, 8, 16, 30, 30, 30, 30, 30, 30, 30].map(Some);
+    assert_eq!(pauses[..12], expected);
+    assert_eq!(pauses[12..], [None, None]);
+    log.wait_for("Stremio's page did not come (500, not asked for again)")
+        .await;
+}
+
 #[tokio::test]
 async fn without_the_program_the_page_is_as_it_was() {
     // One that is stuck: it takes the connection and says nothing.
@@ -457,11 +503,7 @@ async fn a_port_that_is_taken_for_a_moment() {
 /// Starts the server of our Stremio in this home, and gives the folder that it is told to use. The log has what the
 /// program says when the page is asked for.
 async fn folder_in(home: &Path) -> (String, String) {
-    let log = Log::default();
-    let writer = log.clone();
-    let subscriber = tracing_subscriber::fmt().with_writer(move || writer.clone());
-    // For this thread, on which the whole test runs.
-    let _guard = tracing::subscriber::set_default(subscriber.finish());
+    let (log, _guard) = Log::start();
     let (link, _events) = link_on(no_desktop()).await;
     let proxy = free_port();
     let hook = hook::hook(&script_address(&link), proxy, &Msg::new());
@@ -470,12 +512,35 @@ async fn folder_in(home: &Path) -> (String, String) {
     let app = start("writeHead").await;
     let (_, page) = app.get_marked().await;
     assert!(page.contains("<script crossorigin"), "{page}");
-    let log = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
-    (folder, log)
+    (folder, log.text())
 }
 
 #[derive(Clone, Default)]
 struct Log(Arc<Mutex<Vec<u8>>>);
+
+impl Log {
+    /// For this thread, on which the whole test runs.
+    fn start() -> (Log, tracing::subscriber::DefaultGuard) {
+        let log = Log::default();
+        let writer = log.clone();
+        let subscriber = tracing_subscriber::fmt().with_writer(move || writer.clone());
+        (log, tracing::subscriber::set_default(subscriber.finish()))
+    }
+
+    fn text(&self) -> String {
+        String::from_utf8(self.0.lock().unwrap().clone()).unwrap()
+    }
+
+    async fn wait_for(&self, line: &str) {
+        let there = async {
+            while !self.text().contains(line) {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        };
+        let there = timeout(SOON, there).await;
+        assert!(there.is_ok(), "no {line:?} in {}", self.text());
+    }
+}
 
 impl io::Write for Log {
     fn write(&mut self, text: &[u8]) -> io::Result<usize> {

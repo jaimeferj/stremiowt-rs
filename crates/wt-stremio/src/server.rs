@@ -152,6 +152,9 @@ impl Expected {
                     "no folder for the server of our Stremio ({why}): it shares films and settings with any other Stremio"
                 );
             }
+            if let Some(what) = request.only("x-wt-no-page") {
+                warn!("Stremio's page did not come ({what})");
+            }
             let answer = format!(
                 "HTTP/1.1 200 OK\r\nContent-Type: text/javascript; charset=utf-8\r\nContent-Length: {}\r\n\
                  Access-Control-Allow-Origin: {ORIGIN}\r\nCache-Control: no-store\r\n\
