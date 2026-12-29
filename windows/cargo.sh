@@ -11,17 +11,16 @@ image=stremiowt-windows
 "$root/windows/image.sh" "$image" "$root/windows" \
   --build-arg USER_ID="$(id -u)" --build-arg GROUP_ID="$(id -g)"
 
-# What the caller has set for cargo. Someone may be watching a film on this machine.
-light=(--env CARGO_BUILD_JOBS --env RUST_TEST_THREADS)
-if pgrep -x stremiowt >/dev/null; then
-  light+=(--cpus 2 --env CARGO_BUILD_JOBS=2)
-fi
+# A low priority does not reach into a container, so it gets fewer processors: what `interop/slot.sh` says, or at most 2 when
+# someone may be watching a film.
+cores=${CARGO_BUILD_JOBS:-$(nproc)}
+if pgrep -x stremiowt >/dev/null && (( cores > 2 )); then cores=2; fi
 terminal=()
 [ ! -t 1 ] || terminal=(--tty)
 
 # The source is read-only. Its own network: ports in use here are free in there.
 mkdir -p "$root/target/windows"
-exec docker run --rm --init --interactive "${terminal[@]}" "${light[@]}" \
+exec docker run --rm --init --interactive "${terminal[@]}" --cpus "$cores" --env CARGO_BUILD_JOBS="$cores" --env RUST_TEST_THREADS \
   --volume "$root:$root:ro" --volume "$root/target/windows:$root/target/windows" --workdir "$root" \
   --volume stremiowt-windows-cargo:/cargo --env CARGO_TARGET_DIR="$root/target/windows" \
   "$image" nice cargo "$@"
