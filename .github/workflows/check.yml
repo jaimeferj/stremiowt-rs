@@ -46,9 +46,11 @@ jobs:
         with:
           path: ~/.cargo/registry/cache
           key: check-crates-${{ hashFiles('Cargo.lock', 'crates/wt-call/Cargo.lock') }}
-      - name: Get the streaming server that the original's installer downloads, if that installer will run
+      - name: Prepare the original's installer if it will run
         run: |
           if ./check plan | grep '^with  beside'; then
+            # The installer cannot download anything or install packages inside its sandbox.
+            sudo apt-get install -qq --no-install-recommends ffmpeg desktop-file-utils
             curl -fsSL -o "$RUNNER_TEMP/server.js" https://dl.strem.io/server/v4.20.12/desktop/server.js
             echo "SERVER_JS=$RUNNER_TEMP/server.js" >> "$GITHUB_ENV"
           fi
