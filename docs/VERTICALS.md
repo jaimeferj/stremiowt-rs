@@ -28,7 +28,7 @@ goes in a crate of its own; nothing in the table above may depend on it.
 
 - Read `PROTOCOL.md`, then the original source of your part (`interop/fetch-upstream.sh`). Port behaviour, odd cases
   included; do not improve the protocol. Where the original has a bug that shows on the wire, keep it and say so in a comment.
-- Tests that run the original follow `INTEROP.md`. Unit tests use a local server or `tokio::time::pause`, never the real
+- Tests that run the original follow `INTEROP.md`, and run only when somebody asks. Unit tests use a local server or `tokio::time::pause`, never the real
   Internet, Stremio, or ports 8787, 9333 and 11470.
 - Build messages with `wt_protocol::room` and `::page`. Look fields up with `Msg`, never with serde.
 - An outside address goes in `SERVICES` (`wt-privacy`) and in the README, with its reason. Never one of the original author's.

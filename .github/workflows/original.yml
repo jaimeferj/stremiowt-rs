@@ -1,0 +1,53 @@
+# The tests that run the original's code. Only by hand: never add a trigger here. See docs/adr/original-only-when-asked.md.
+name: With the original
+
+on:
+  workflow_dispatch:
+    inputs:
+      what:
+        description: What to run
+        type: choice
+        options: [original, beside, windows-original, windows-beside]
+
+permissions:
+  contents: read
+
+jobs:
+  part:
+    name: ${{ inputs.what }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      PART: ${{ inputs.what }}
+      # The same as in check.yml, or the libraries that `main` keeps don't fit.
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+      RUST_TEST_THREADS: 16
+      CHECK_ROOMS: 40
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: ${{ startsWith(inputs.what, 'windows') && 'windows-changed-part' || 'rooms-part' }}
+          workspaces: ${{ startsWith(inputs.what, 'windows') && '. -> target/windows' || '.' }}
+          save-if: false
+      - run: bash .github/prepare-check.sh
+      - env:
+          SERVER_JS: ${{ runner.temp }}/server.js
+        run: ./check part "$PART" ${PART//-/ }
+      - name: All that the failed stage said
+        if: failure()
+        run: cat target/check/*.failed
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: failed-${{ inputs.what }}
+          # What each person of the rooms saw and did, or what everyone said.
+          path: |
+            interop/out/rooms
+            interop/out/windows/*.log
+            interop/out/side-by-side

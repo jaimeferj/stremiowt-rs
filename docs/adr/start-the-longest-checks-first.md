@@ -48,3 +48,4 @@ call tests. The old separate camera cache (1.55 GB) is still in use until the ch
 ## See also
 
 - [How we test](../TESTS.md), [testing from Linux](../WINDOWS.md)
+- Since then, [the mixed rooms, the comparison of the relays and the two installations run only when somebody asks](original-only-when-asked.md).

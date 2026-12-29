@@ -1,7 +1,8 @@
 # How we test
 
 [The decision](adr/real-stremio-only-for-a-release.md) says why. In short: most tests are small, whole rooms run on a made-up
-clock, one smoke test runs the whole program, and the real Stremio is only tested for a release.
+clock, one smoke test runs the whole program, and the real Stremio is only tested for a release. What runs the original's code
+[runs only when somebody asks](adr/original-only-when-asked.md).
 
 ```
 ./check edit NAME while you work: only the tests matching NAME, in any crate
@@ -19,7 +20,7 @@ clock, one smoke test runs the whole program, and the real Stremio is only teste
 [GitHub runs `./check pr`](adr/start-the-longest-checks-first.md) on the ready pull request and again on `main` after each push,
 each part on a computer of its own. A passing `edit` does not mean the rooms or the privacy checks pass.
 
-Run `./check pr` locally only if you want an early answer on changes affecting rooms, the original or Windows.
+Run `./check pr` locally only if you want an early answer on changes affecting rooms or Windows.
 To repeat a failed part, run `./check part NAME`. On GitHub, its step "All that the failed stage said" has the full log. When it was a room, the run also
 keeps what each person in it saw and did, as `failed-rooms-…`.
 
@@ -72,17 +73,30 @@ Here, "always" means in the full check, not after each edit.
 | 3 | `evening`, the smoke test: two people with the whole program spend an evening together, each with a stand-in for Stremio | always |
 | 4 | `rooms` and `polling`: the scenarios with only our program, with and without WebSocket, on a made-up clock | always |
 | 5 | `recorded`: the same rooms on real threads, recorded by `strace`: nobody reaches outside | the app is made of what changed |
-| 6 | `beside`: both programs installed on one computer | `wt-install`, `installing.rs` or `interop/side-by-side` changed |
-| 7 | `windows`: clippy for Windows, and the tests of the crates that changed, under Wine | any crate, `windows/` or `.cargo/` changed |
-| 8 | `original`: the scenarios with the original's code, and its relay | what goes between people changed, or `interop/` |
-| 9 | `call`: clippy and the tests of the voice program, which is apart from the workspace. It needs [ALSA's headers](CALLS.md#building-it) | `wt-call` or `wt-direct` changed |
-| 10 | `./check windows`: the whole workspace under Wine, who our program contacts, and the original's Windows program both in a room with ours and installed beside it | for a release, or when somebody asks |
-| 11 | Everything with the real Stremio, and [what we cost the computer](PERFORMANCE.md) | for a release, or when somebody asks |
-| 12 | `python3 interop/calls/run.py`: [local two-person calls](../interop/calls/README.md) with synthetic sound and pictures, [timed separately](adr/measure-calls-once.md) | for a release, or when somebody asks |
+| 6 | `windows`: clippy for Windows, and the tests of the crates that changed, under Wine | any crate, `windows/` or `.cargo/` changed |
+| 7 | `call`: clippy and the tests of the voice program, which is apart from the workspace. It needs [ALSA's headers](CALLS.md#building-it) | `wt-call` or `wt-direct` changed |
+| 8 | `./check windows`: the whole workspace under Wine, and who our program contacts | for a release, or when somebody asks |
+| 9 | Everything with the real Stremio, and [what we cost the computer](PERFORMANCE.md) | for a release, or when somebody asks |
+| 10 | `python3 interop/calls/run.py`: [local two-person calls](../interop/calls/README.md) with synthetic sound and pictures, [timed separately](adr/measure-calls-once.md) | for a release, or when somebody asks |
+| 11 | `original`: the scenarios with the original's code, and its relay | only when somebody asks |
+| 12 | `beside`: both programs installed on one computer | only when somebody asks |
 
-For 5 to 9, `check` has the exact list of folders. What it does not know, such as `Cargo.lock`, runs 5, 7 and 8. To run one of them
-anyway, name it: `./check original`. Changes to `check`, its workflow or its setup script also select the calls and the two installations.
-Number 9 does not wait for the pull request: `./check` runs it too when its sources change.
+For 5 to 7, `check` has the exact list of folders. What it does not know, such as `Cargo.lock`, runs 5 and 6. To run one of them
+anyway, name it: `./check recorded`. Changes to `check`, its workflow or its setup script also select the calls.
+Number 7 does not wait for the pull request: `./check` runs it too when its sources change.
+
+### With the original's code
+
+No change starts 11 and 12, and a release doesn't either. Run them when the user says so, or when you have a good reason: you changed what
+goes over the wire, who sends what when, or what an installation writes. `./check commit` and `./check plan` print a line when a file that
+you changed may be such a reason. Say in the pull request whether you ran them.
+
+```
+./check original                    # its relay, and the rooms where somebody has it
+./check beside                      # both programs installed on one computer
+./check windows original beside     # number 8 and both of the above, also with its Windows program
+gh workflow run original.yml --ref BRANCH -f what=original      # on GitHub: also beside, windows-original or windows-beside
+```
 
 ## What decides the time on GitHub
 
@@ -94,10 +108,8 @@ All the parts start at once, so the longest one decides how long it takes. To ke
 - **Starting a program is not free.** Some computers look at all of it each time, which takes up to a second. A test that can use what already runs
   is better than one that starts something of its own.
 - **The longest scenarios start first.** `LONG` in `wt-interop/src/scenarios/mod.rs` has their names. Give out places in that order,
-  before starting the tasks. The `rooms` job plays `rs` first: its log says which scenarios need a third person in `original-rooms`.
-  GitHub plays up to 40 mixed rooms at once, a local run 16. `polling` (`rp`) runs with `evening` instead. When needed, `beside` runs
-  alongside them and the relay comparison runs on its own.
-- **Setup and cache restore overlap.** The original can build while the libraries arrive. Once they are back, Rust can start building
+  before starting the tasks. `polling` (`rp`) runs with `evening` and not with `rooms`.
+- **Setup and cache restore overlap.** Once the libraries are back, Rust can start building
   while the tools are still being installed. No test starts until setup succeeds. The normal commands in `./check` still check that
   each build is up to date. `evening` builds the app and `wt-interop`, so it saves the libraries
   for `rooms` too. The Linux camera tests use the same `call-part` cache as the Linux call tests, including the same Rust environment
@@ -113,7 +125,7 @@ As far up in the table as it can fail. A fault that was found lower down leaves 
 looked for again when the dear one runs, and for the real Stremio that is the next release.
 
 - What one crate decides by itself: a small test there.
-- What people see of each other: a scenario in `wt-interop`. It then also runs with the original.
+- What people see of each other: a scenario in `wt-interop`. It can then also run with the original.
 - That the parts of the program fit together, from its command line to its end: `interop/evening.sh`, seven seconds by itself. It stays one
   story; what can go wrong inside it belongs in a test above.
 - What the player does by itself: `interop/native/`, and a stand-in that does the same for the tests above it.

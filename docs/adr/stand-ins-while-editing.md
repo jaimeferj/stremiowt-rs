@@ -29,3 +29,4 @@ This changes when we run the checks, not the [ten rules](quick-checks-while-you-
 ## See also
 
 - [The short guide](../DEV-LOOP.md), [how we test](../TESTS.md#while-you-work)
+- Since then, [the original's code runs only when somebody asks](original-only-when-asked.md), so `./check pr` doesn't run it either

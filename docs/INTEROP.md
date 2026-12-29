@@ -1,7 +1,7 @@
 # Tests against the original
 
 "Identical" is shown by running the original C# code, not by reading it. .NET 9 SDK needed (`dotnet` or `~/.dotnet/dotnet`).
-[How we test](TESTS.md) says which of these runs when.
+Nothing here with the original's code runs by itself: [ask for it](TESTS.md#with-the-originals-code) when you have a reason.
 
 ```
 interop/fetch-upstream.sh      # the original's source, at the pinned commit, in interop/upstream/
