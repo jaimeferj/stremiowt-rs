@@ -1,6 +1,6 @@
 //! `install` and `uninstall`. What they do to each file is tested in `wt-install`.
 
-use std::fs;
+use std::fs::{self, File};
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::process::{Command, Stdio};
 
@@ -123,6 +123,21 @@ fn it_is_installed_used_and_removed() {
     ana.gets("uninstall --yes --everything");
     assert_eq!(ana.files(), [""; 0]);
     assert!(!ana.data().exists() && !ana.socket().exists());
+}
+
+#[test]
+fn only_one_installs_or_removes() {
+    let ana = Person::new("ana");
+    ana.has_stremio(true);
+    let other = File::create(ana.socket().with_extension("installing")).unwrap();
+    other.lock().unwrap();
+    for command in ["install", "uninstall --yes"] {
+        let why = ana.is_refused(command);
+        assert!(why.contains("already"), "{why}");
+    }
+    drop(other);
+    ana.gets("install");
+    ana.gets("uninstall --yes");
 }
 
 #[test]

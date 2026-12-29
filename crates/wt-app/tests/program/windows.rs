@@ -2,10 +2,11 @@
 
 use std::env;
 use std::fs::{self, File};
+use std::os::windows::fs::OpenOptionsExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
-use crate::program;
+use crate::{program, until};
 
 pub struct Person {
     dir: tempfile::TempDir,
@@ -53,4 +54,49 @@ impl Person {
         let pipe = format!(r"\\.\pipe\stremiowt-rs-{key}");
         File::options().read(true).write(true).open(pipe).unwrap()
     }
+}
+
+/// Without a folder for temporary files, the program has to get out of its own folder in another way. It is the same when
+/// that folder is on another disk.
+#[test]
+fn it_is_installed_and_removes_itself() {
+    let ana = Person::new("ana");
+    let programs = ana.home().join(r"AppData\Local\Programs");
+    let is_listed = || {
+        let list = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\stremiowt-rs";
+        let output = Command::new("reg").args(["query", list]).output().unwrap();
+        output.status.success()
+    };
+    let alone = ana.data().with_extension("installing");
+    let other = File::options()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .share_mode(0)
+        .open(&alone)
+        .unwrap();
+    assert!(ana.is_refused("install").contains("already"));
+    drop(other);
+    ana.gets("install");
+    assert!(is_listed() && !alone.exists());
+
+    let mut uninstall = Command::new(programs.join(r"stremiowt-rs\stremiowt-rs.exe"));
+    let like = ana.command("uninstall --yes");
+    uninstall.args(like.get_args()).env_clear();
+    uninstall.envs(
+        like.get_envs()
+            .filter_map(|(name, value)| Some((name, value?))),
+    );
+    let nowhere = ana.home().join("nowhere");
+    uninstall.env("TEMP", &nowhere).env("TMP", &nowhere);
+    let output = uninstall.output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert!(!is_listed() && !alone.exists());
+    until("nothing is left", || {
+        (fs::read_dir(&programs).unwrap().count() == 0).then_some(())
+    });
+    let left: Vec<_> = (fs::read_dir(ana.data()).unwrap())
+        .map(|file| file.unwrap().file_name())
+        .collect();
+    assert_eq!(left, ["settings.json"]);
 }

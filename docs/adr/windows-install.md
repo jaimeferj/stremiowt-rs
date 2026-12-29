@@ -13,8 +13,10 @@ The same commands and the same rules as [on Linux](uninstall-keeps-films-and-set
 - **No administrator rights**, no service, nothing that starts by itself, no kind of link, and `PATH` stays as it is. The installer prints the whole path to type in a terminal.
 - **Removing it from that list asks in a small window**, with the same text as in the terminal: what goes, what stays.
 - **Installing over one that is running works.** Windows does not let anybody replace the file of a running program, but it can be renamed. The old one goes the next time something is installed or removed.
-- **The program can remove itself.** Windows does not allow that directly either, so a copy in the folder for temporary files waits until it has ended, deletes it, and goes too. The crate `self-replace` does this.
+- **The program can remove itself.** Windows does not allow that directly either, so a copy in the folder for temporary files, or in `Programs` if that is on another disk, waits until it has ended, deletes it, and goes too. The crate `self-replace` does this.
 - **Stremio may stay open** while ours is removed. It is the person's normal Stremio, and unlike on Linux nothing of ours stays in its folders.
+- **One at a time installs or removes**, and on Linux too. `%LOCALAPPDATA%\stremiowt-rs.installing` is there meanwhile, and goes with whoever made it.
+- **It does nothing if the program's folder is a link**, because what is there may be somebody else's.
 - **There is no `--everything`.** On Linux it takes the whole data folder, after making sure that no link leads from there to somebody else's files. Windows has more kinds of links, and the Wine of the daily tests makes none, so nobody could show that it would be safe. Settings and what the roulette remembers stay, and it says where. That folder can be deleted by hand: `%LOCALAPPDATA%\stremiowt-rs`.
 
 ## Set aside

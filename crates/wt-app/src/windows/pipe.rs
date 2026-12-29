@@ -6,7 +6,9 @@
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::PathBuf;
+use std::time::Duration;
 
+use interprocess::ConnectWaitMode;
 use interprocess::os::windows::named_pipe::PipeListenerOptions;
 use interprocess::os::windows::named_pipe::pipe_mode::Bytes;
 use interprocess::os::windows::named_pipe::tokio::{DuplexPipeStream, PipeListener};
@@ -66,7 +68,9 @@ pub async fn connect(places: &Places) -> io::Result<Stream> {
     if key.len() != KEY_LEN || !key.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(io::ErrorKind::InvalidData.into());
     }
-    Stream::connect_by_path(name(&key)).await
+    // Whoever called us tries again, but not for ever.
+    let now = ConnectWaitMode::Timeout(Duration::ZERO);
+    Stream::connect_by_path_with_wait_mode(name(&key), now).await
 }
 
 fn name(key: &str) -> String {
@@ -117,7 +121,14 @@ mod tests {
             }
         });
         for text in [b"one!", b"two!"] {
-            let mut stream = connect(&places).await.unwrap();
+            let mut stream = loop {
+                match connect(&places).await {
+                    Ok(stream) => break stream,
+                    // Between two commands there is no room for a third.
+                    Err(e) => assert_eq!(e.kind(), io::ErrorKind::TimedOut),
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            };
             stream.write_all(text).await.unwrap();
             let mut answered = Vec::new();
             stream.read_to_end(&mut answered).await.unwrap();
@@ -141,6 +152,20 @@ mod tests {
         let _listener = Listener::open(&places).unwrap();
         assert_ne!(fs::read_to_string(&places.pipe).unwrap(), nobody);
         connect(&places).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn nobody_waits_for_a_program_that_hangs() {
+        let dir = tempfile::tempdir().unwrap();
+        let places = Places::in_folder(dir.path());
+        places.make_lock_dir().unwrap();
+        let _listener = Listener::open(&places).unwrap();
+        let _first = connect(&places).await.unwrap();
+        let second = tokio::time::timeout(Duration::from_secs(5), connect(&places)).await;
+        assert_eq!(
+            second.unwrap().err().unwrap().kind(),
+            io::ErrorKind::TimedOut
+        );
     }
 
     #[test]
