@@ -1,20 +1,23 @@
-//! One other person in the call: reaching them, hearing them, and saying how that goes.
+//! One other person in the call: reaching them, hearing and seeing them, and saying how that goes.
 
 use std::error::Error;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use iroh::{EndpointId, TransportAddr};
 use iroh_live::layout::LiveLayout;
-use iroh_live::media::{AudioMode, Delay, Player, PlayerConfig, SubscriptionExt};
+use iroh_live::media::{
+    AudioMode, Delay, Player, PlayerConfig, RenditionMode, SubscriptionExt,
+};
 use iroh_live::{Node, Reach};
 use n0_watcher::Watcher;
 
+use crate::pictures::Pictures;
 use crate::sound::Speaker;
 use crate::wire::{Is, Way, say};
 
-/// What everybody's voice is called under their own name.
-pub const VOICE: &str = "call";
+/// What everybody's voice and picture are called under their own name.
+pub const CALL: &str = "call";
 
 /// How far behind we play: the least, and the most on a connection that stutters. What comes later than that is left
 /// out, so a call never falls behind.
@@ -35,22 +38,39 @@ const FIRST_WAIT: Duration = Duration::from_millis(200);
 const LONGEST_WAIT: Duration = Duration::from_secs(2);
 
 /// Until it is dropped, it calls them again whenever the connection is lost.
-pub async fn hear(node: Node, id: EndpointId, speaker: Speaker) {
+pub async fn hear(node: Node, id: EndpointId, speaker: Speaker, pictures: Pictures) {
+    let _gone = Gone(id, &pictures);
     let player = Mutex::new(None);
     tokio::join!(
-        listen(&node, id, speaker, &player),
-        watch(&node, id, &player)
+        listen(&node, id, speaker, &player, &pictures),
+        watch(&node, id, &player, &pictures)
     );
 }
 
-async fn listen(node: &Node, id: EndpointId, mut speaker: Speaker, player: &Mutex<Option<Player>>) {
+struct Gone<'a>(EndpointId, &'a Pictures);
+
+impl Drop for Gone<'_> {
+    fn drop(&mut self) {
+        self.1.set(self.0, None);
+    }
+}
+
+async fn listen(
+    node: &Node,
+    id: EndpointId,
+    mut speaker: Speaker,
+    player: &Mutex<Option<Arc<Player>>>,
+    pictures: &Pictures,
+) {
     let mut wait = FIRST_WAIT;
     loop {
         let started = Instant::now();
-        let ended = listen_once(node, id, &mut speaker, player).await;
+        let ended = listen_once(node, id, &mut speaker, player, pictures).await;
         set(player, None);
         if let Err(error) = ended {
             tracing::debug!(%error, "not connected");
+            // Not at once: over a short interruption, the last picture stays.
+            pictures.set(id, None);
         }
         if started.elapsed() > LONGEST_WAIT * 5 {
             wait = FIRST_WAIT;
@@ -64,26 +84,50 @@ async fn listen_once(
     node: &Node,
     id: EndpointId,
     speaker: &mut Speaker,
-    player: &Mutex<Option<Player>>,
+    shared: &Mutex<Option<Arc<Player>>>,
+    pictures: &Pictures,
 ) -> Result<(), Box<dyn Error + Send + Sync>> {
-    let path = LiveLayout::default().path(id, VOICE)?;
+    let path = LiveLayout::default().path(id, CALL)?;
     let subscription = node.subscribe(path, Reach::Direct(id)).await?;
-    let voice = subscription.remote_broadcast();
+    let theirs = subscription.remote_broadcast();
+    let mut catalog = theirs.catalog();
+    let mut seen = pictures.follow();
     loop {
         let engine = speaker.borrow_and_update().clone();
         let config = PlayerConfig::default()
             .with_latency(DELAY)
-            .with_audio(AudioMode::play_or_decode(engine));
-        set(player, Some(voice.play(config)?));
-        tokio::select! {
-            () = voice.closed() => return Ok(()),
-            // The loudspeaker appeared.
-            Ok(()) = speaker.changed() => {}
+            .with_audio(AudioMode::play_or_decode(engine))
+            .with_rendition(RenditionMode::Off);
+        let player = Arc::new(theirs.play(config)?);
+        set(shared, Some(player.clone()));
+        let mut had_camera = None;
+        loop {
+            let has_camera = (catalog.borrow_and_update().as_ref())
+                .map(|catalog| !catalog.video.renditions.is_empty());
+            if let Some(has_camera) = has_camera
+                && had_camera != Some(has_camera)
+            {
+                had_camera = Some(has_camera);
+                pictures.set(id, has_camera.then(|| player.video_frames()));
+            }
+            // Pictures that nobody looks at are not sent.
+            let are_wanted = seen.borrow_and_update().are_wanted;
+            player.set_rendition(match are_wanted {
+                true => RenditionMode::Auto,
+                false => RenditionMode::Off,
+            });
+            tokio::select! {
+                () = theirs.closed() => return Ok(()),
+                // The loudspeaker appeared.
+                Ok(()) = speaker.changed() => break,
+                Ok(()) = catalog.changed() => {}
+                Ok(_) = seen.wait_for(|seen| seen.are_wanted != are_wanted) => {}
+            }
         }
     }
 }
 
-fn set(player: &Mutex<Option<Player>>, new: Option<Player>) {
+fn set(player: &Mutex<Option<Arc<Player>>>, new: Option<Arc<Player>>) {
     let old = std::mem::replace(
         &mut *player.lock().unwrap_or_else(PoisonError::into_inner),
         new,
@@ -92,7 +136,12 @@ fn set(player: &Mutex<Option<Player>>, new: Option<Player>) {
 }
 
 /// Says how it goes, each time that changes.
-async fn watch(node: &Node, id: EndpointId, player: &Mutex<Option<Player>>) {
+async fn watch(
+    node: &Node,
+    id: EndpointId,
+    player: &Mutex<Option<Arc<Player>>>,
+    pictures: &Pictures,
+) {
     let mut said = None;
     let mut last_voice = None;
     loop {
@@ -108,6 +157,7 @@ async fn watch(node: &Node, id: EndpointId, player: &Mutex<Option<Player>>) {
             id: id.to_string(),
             way: way(node, id),
             talks: last_voice.is_some_and(|at| at.elapsed() < STILL_TALKS),
+            camera: pictures.has(id),
         };
         if said.as_ref() != Some(&now) {
             say(&now);

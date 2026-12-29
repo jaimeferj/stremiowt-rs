@@ -1,15 +1,24 @@
-//! The loudspeaker, which is on for the whole call, and the microphone, which is off until the person turns it on.
+//! The loudspeaker, which is on for the whole call, and our own microphone.
 
 use std::time::Duration;
 
 use iroh_live::media::audio::playback::{Config, Engine};
 use iroh_live::media::spec::ParseSpecError;
-use iroh_live::media::{AudioSourceSpec, LocalBroadcast, MediaSpec, OpenOptions, SlotState};
+use iroh_live::media::{AudioSourceSpec, LocalBroadcast, MediaSpec, OpenOptions};
 use tokio::sync::watch;
 
+use crate::own::{self, Own};
 use crate::wire::{Is, say};
 
 const TRY_AGAIN: Duration = Duration::from_secs(5);
+
+/// On Linux through ALSA, which PipeWire and PulseAudio answer too. Asked directly, both hand over a microphone in
+/// blocks of two seconds unless told otherwise, the library does not tell them, and a call throws such blocks away.
+const MICROPHONE: Option<&str> = if cfg!(target_os = "linux") {
+    Some("alsa:default")
+} else {
+    None
+};
 
 /// `None` while there is none. Without one we still are in the call, and the others hear us.
 pub type Speaker = watch::Receiver<Option<Engine>>;
@@ -59,33 +68,17 @@ impl Microphone {
             broadcast,
             source: match made_up {
                 Some(sound) => sound.parse()?,
-                None => AudioSourceSpec::Microphone(None),
+                None => AudioSourceSpec::Microphone(MICROPHONE.map(Into::into)),
             },
             speaker,
             options: OpenOptions::default(),
             cancels_echo: false,
         })
     }
+}
 
-    /// Follows `on` until its other end is gone. Off means closed: the system's own sign for it goes out too.
-    pub async fn follow(mut self, mut on: watch::Receiver<Option<u64>>) {
-        while on.wait_for(Option::is_some).await.is_ok() {
-            let error = tokio::select! {
-                _ = on.wait_for(Option::is_none) => None,
-                error = self.run() => Some(error),
-            };
-            self.broadcast.clear_audio();
-            let has_failed = error.is_some();
-            say(&Is::Mic { on: false, error });
-            // Then it stays off until the person tries again.
-            if has_failed && on.changed().await.is_err() {
-                return;
-            }
-        }
-    }
-
-    /// Opens it and waits until it fails.
-    async fn run(&mut self) -> String {
+impl Own for Microphone {
+    async fn run(&mut self) -> Option<String> {
         if !self.cancels_echo {
             let speaker = self.speaker.borrow().clone();
             match self
@@ -104,22 +97,17 @@ impl Microphone {
             .with_audio(self.source.clone())
             .with_options(self.options.clone());
         if let Err(error) = self.broadcast.set_media(spec).await {
-            return error.to_string();
+            return Some(error.to_string());
         }
-        say(&Is::Mic {
-            on: true,
-            error: None,
-        });
-        let mut status = self.broadcast.status();
-        loop {
-            match &status.borrow_and_update().audio {
-                SlotState::Failed(error) => return error.to_string(),
-                SlotState::Ended => return "the microphone is gone".into(),
-                _ => {}
-            }
-            if status.changed().await.is_err() {
-                return "the call is over".into();
-            }
-        }
+        Self::say(true, None);
+        Some(own::failed(&self.broadcast, |status| &status.audio).await)
+    }
+
+    fn close(&mut self) {
+        self.broadcast.clear_audio();
+    }
+
+    fn say(on: bool, error: Option<String>) {
+        say(&Is::Mic { on, error });
     }
 }
