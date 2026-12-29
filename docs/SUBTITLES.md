@@ -30,7 +30,7 @@ Nothing here waits for anything: the film goes on in all cases.
   row.
 
 The short one only says which of the list to read, four at most each time the list grows. Without it, those with the same name and language are
-read. Files that Stremio already has are all compared, and each is read once. The text decides. The page keeps looking until 6 s after the film is ready, because add-ons answer late.
+read. Files that Stremio already has are all compared, and one that was another is not read again. The text decides. The page keeps looking until 6 s after the film is ready, because add-ons answer late.
 
 There is no hash of the subtitle's address. It may hold the key of somebody's account, and others could try keys until the hash is the same.
 

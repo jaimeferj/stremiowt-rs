@@ -127,7 +127,7 @@
   function format(text) {
     if (text.includes('\0')) return null;
     if (/^[ \t]*\[(Script Info|V4\+? Styles|Events)\]/im.test(text)) return /^[ \t]*Dialogue[ \t]*:[^,\n]*(,[ \t]*\d+:\d{2}:\d{2}[.:]\d+[ \t]*){2},/im.test(text) ? 'ass' : null;
-    if (!/^[ \t]*(\d+:)?\d{1,2}:\d{2}[,.]\d{1,3}[ \t]*-->[ \t]*(\d+:)?\d{1,2}:\d{2}[,.]\d/m.test(text)) return null;
+    if (!/^[ \t]*(\d+:)?\d{1,2}:\d{2}[,.]\d{1,3}[ \t]*-->[ \t]*(\d+:)?\d{1,2}:\d{2}[,.]\d{1,3}(?!\S)/m.test(text)) return null;
     return /^WEBVTT(\s|$)/.test(text) ? 'vtt' : 'srt';
   }
   const bytes = text => new TextEncoder().encode(text);
@@ -147,7 +147,10 @@
   }
 
   // An address is never told to anybody: it may hold the key of an account. Not even as a hash, which lets others try keys.
-  const clean = text => typeof text === 'string' && !/(\/|%(25)*2f){2}/i.test(text) ? text.replace(/\p{Cc}/gu, '').trim() : '';
+  const clean = text => {
+    const plain = typeof text === 'string' ? text.replace(/\p{Cc}/gu, '').trim() : '';
+    return /(\/|%(25)*2f){2}/i.test(plain) ? '' : plain;
+  };
   // A few digits to find it in the list of someone with the same add-on.
   async function itemHash(track) {
     const parts = [track.origin, track.addonSubtitleId, track.lang].map(clean);

@@ -199,6 +199,7 @@ async fn an_add_on_with_addresses_for_names() {
     for of in [
         "id: 'https://subs.example/key/7'",
         "id: '7', origin: '//subs.example/key'",
+        "id: '7', origin: 'https:/\\t/subs.example/key'",
         "id: '7', lang: '%2F%2fsubs.example/key'",
     ] {
         let mut room = Room::watching("", &format!("stremio.listed({{{of}, vtt: '{VTT}'}})")).await;
@@ -360,6 +361,7 @@ async fn what_is_no_subtitle_is_not_used() {
         ),
         (r"'WEBVTT\n\nNOTE no time -->'".into(), true),
         (r"'WEBVTT\n\n00:01.000 --> garbage'".into(), true),
+        (r"'WEBVTT\n\n00:01.000 --> 00:02.0garbage'".into(), true),
         (r"'[Events]\nDialogue: 0,0:00:01.00,garbage'".into(), true),
         (format!("'{SRT}\\n\\n\\n\\n'"), true),
         (format!("'{SRT}\\0'"), true),
