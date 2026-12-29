@@ -156,17 +156,23 @@ LIMIT=580 WT_NATIVE_DIR=/tmp/x interop/native/beside/run.sh ports.mjs
 WT_NATIVE_DIR=/tmp/x interop/native/beside/run.sh folder.mjs
 # Two Stremios and one profile.
 LIMIT=900 WT_NATIVE_DIR=/tmp/x interop/native/beside/run.sh profile.mjs
+# The original and ours, each with a room and people in it, whichever is there first. `interop/side-by-side.sh` builds the original.
+WT_NATIVE_DIR=/tmp/x interop/native/beside/original.sh
 # The whole program: a room from the panel, the switch, the invite, leaving, closing Stremio, `quit`. The tunnel is a stand-in.
 interop/native/app.sh
 ```
 
-For the three in `beside` the folder needs a film, `film.mp4`, of at least 30 seconds (H.264), and `server.js`, the streaming server the original
+For the four in `beside` the folder needs a film, `film.mp4`, of at least four minutes (H.264), and `server.js`, the streaming server the original
 installs: `https://dl.strem.io/server/v4.20.12/desktop/server.js`. Neither goes in the repository. All of them end with an error if something
 is wrong, except `profile.mjs`, which only shows what is lost.
 
 `ports.mjs` passed on 2026-12-29: ours alone, with the original's streaming server or another Stremio there first, with either of them opened
 later, with a film from an `https` address, and with bad requests to the proxy. Each time ours played, and whoever used 11470 did not lose
 one answer when ours came and went.
+
+`original.sh` passed on 2026-12-29. The original finds a stand-in for Stremio's page at port 9333, so it opens no Stremio of its own, and its
+service is one more real streaming server. The tunnel and the network at home are stand-ins too: `cloudflared` only says an address, and
+`lan.py` is there because the original refuses an invite to `127.0.0.1`.
 
 `profile.mjs` shows what gets lost when two Stremios are open. Stremio keeps two blocks in memory, `library_recent`/`library` (with how far
 each film got) and `profile` (login, add-ons and settings), and each save writes the whole block from memory. How far a film got is saved

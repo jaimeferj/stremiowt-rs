@@ -110,6 +110,9 @@ run anywhere else. The original's `install.sh`, its program and Stremio's `serve
 
 What everyone said stays in `interop/out/side-by-side/`.
 
+There ours is only installed and removed. `interop/native/beside/original.sh` then runs both, each with a room and a film: see
+[the link to Stremio](STREMIO.md).
+
 ## On Windows
 
 `interop/windows/room.sh` builds the original's `StremioWT.exe` (.NET Framework 4.8) from the pinned source and runs it under Wine. Needs
