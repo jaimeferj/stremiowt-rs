@@ -24,7 +24,7 @@ Everybody who wants to join a call needs that program, and so does whoever opens
   While you look at pictures, somebody else's new camera shows up too. Otherwise nothing shows up on its own.
 - **The crossed-out eye hides your picture only for you.** Use **Show my own picture** or `stremiowt-rs camera preview on|off` to change that.
   Stremio's page remembers the positions and sizes, and the settings whether to show your own picture. Neither keeps the names or identifiers of the people in the call.
-- **To stop sending, turn Camera off.** While it is on, a red dot stays on the pictures. If you hide them all, the sign stays on its own.
+- **To stop sending, turn Camera off.** While it is on, a red dot stays on your picture. If you hide that, the sign stays on its own.
   Closing that sign turns your camera off. Nothing is sent until Stremio has drawn your picture or, if you hid it, the sign.
 - **Your camera is shown in Stremio, so Stremio has to be open.** While it cannot show it, for example when you minimize it, your camera is paused and
   the panel says so. It opens again by itself when Stremio is back within a minute, unless you turned it off meanwhile.

@@ -31,6 +31,7 @@ The user asked for the place. How it is done is the agents' choice.
   the copy in ordinary memory that every picture gets first, because a graphics card does not always give a picture back later.
 - **Nothing is sent to the others before you can see that you film.** Stremio's page first shows the camera-on sign. Then the camera opens. When the page
   says that it has drawn your picture, or the sign if you hide it, sending starts.
+- **The sign is on your own picture, or alone if you hide that.** It is never on a friend's: there it would seem to be about their camera.
 - **When Stremio shows nothing, your camera closes.** That is after three seconds, for example when Stremio is minimized, loads its page again, or was
   closed. The voices go on. If Stremio is back within a minute, the camera opens again by itself, and again the sign is there first. Meanwhile the
   panel, the menu and `stremiowt-rs status` say that it is paused and will come back. Whoever turns it off in that minute has turned it off for good.

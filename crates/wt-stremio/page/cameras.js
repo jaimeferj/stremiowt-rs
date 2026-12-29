@@ -5,7 +5,7 @@
   if (!P) return;
   const { T, send, make, gone } = P;
 
-  const SHAPE = 16 / 9, LEAST = 144, BADGE = [150, 32], KEY = 'wt-cameras';
+  const SHAPE = 16 / 9, LEAST = 144, BADGE = [190, 32], KEY = 'wt-cameras';
   const UNSEEN = 1000, SILENT = 5000;
   const tiles = new Map(); // 0 is our own, the others are 1, 2, ...
   const closed = new Set(), ends = new Map(), silent = new Map();
@@ -41,7 +41,10 @@
   function usual(n) {
     const width = clamp(innerWidth * .25, LEAST, 320), right = innerWidth - 24, bottom = innerHeight - 110;
     const step = [width + 12, width / SHAPE + 12];
-    if (!n) { const own = Math.max(LEAST, width * .6); return { x: right - step[0] - own / 2, y: bottom - own / SHAPE / 2, width: own }; }
+    if (!n) {
+      const own = Math.max(LEAST, width * .6), alone = tiles.get(0).badge;
+      return { x: right - step[0] - (alone ? BADGE[0] : own) / 2, y: bottom - own / SHAPE / 2, width: own };
+    }
     const rows = Math.max(1, Math.floor(bottom / step[1])), at = n <= rows ? n - 1 : n; // the second column begins with ours
     return { x: right - width / 2 - Math.floor(at / rows) * step[0], y: bottom - width / SHAPE / 2 - at % rows * step[1], width };
   }
@@ -161,16 +164,14 @@
     arrange();
   }
 
-  // The sign is on our own picture. If we hide that, it is on someone else's, or alone if there is none.
+  // The sign is on our own picture, or alone if we hide that. On a friend's it would seem to be about their camera.
   function signs() {
     if (!filming) { if (sign) sign.remove(); return; }
     if (!sign) sign = make('div', 'wt-cam-sign', T('caméra activée'));
-    const own = tiles.get(0), others = [...tiles.keys()].filter(Boolean).sort((a, b) => a - b);
-    if (own && own.badge && others.length) { own.box.remove(); tiles.delete(0); }
+    const own = tileFor(0);
     tiles.forEach(lift);
-    const host = tiles.get(0) || tiles.get(others[0]) || tileFor(0);
-    if (host.n === 0 && !host.painted && !host.badge) face(host, true);
-    if (sign.parentNode !== host.box) host.box.append(sign);
+    if (!own.painted && !own.badge) face(own, true);
+    if (sign.parentNode !== own.box) own.box.append(sign);
   }
 
   function off(n) {
