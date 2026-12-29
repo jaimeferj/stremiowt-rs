@@ -421,7 +421,7 @@ scenarios! {
         ana.page.send(launch("list", "classic"));
         drawn(&ana, &[&bea], 2).await?;
         vote_opens(&ana, &[&bea], 2).await?;
-        let opened = std::time::Instant::now();
+        let opened = tokio::time::Instant::now();
         // A vote for the draw before, from a program that is late.
         room.raw_poll("zed", "Zed").await?;
         room.raw_send("zed", r#"{"type":"roulette-vote","round":1,"yes":true}"#).await?;
@@ -512,7 +512,7 @@ scenarios! {
         room.raw_poll("zed", "Zed").await?;
         room.wait(500).await;
         room.step("Zed says nothing");
-        let asked = std::time::Instant::now();
+        let asked = tokio::time::Instant::now();
         ana.page.send(launch("taste", "classic"));
         let spin = drawn(&ana, &[], 1).await?;
         let took = asked.elapsed().as_secs_f64();
@@ -533,7 +533,7 @@ scenarios! {
             r#"{{"type":"roulette-taste","round":2,"genres":{{"Drama":7,"Crime":-1,"{far}":1}},"titles":99999}}"#
         )).await?;
         ana.posts(r#"{"type":"roulette-check","round":2,"ids":["tt0000011","tt0000012"]}"#).await?;
-        let asked = std::time::Instant::now();
+        let asked = tokio::time::Instant::now();
         let spin = drawn(&ana, &[], 2).await?;
         let took = asked.elapsed().as_secs_f64();
         if !(4.5..7.0).contains(&took) {
