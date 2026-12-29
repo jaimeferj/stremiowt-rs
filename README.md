@@ -59,19 +59,18 @@ recorded in the real app, with a command of its own: see [the decision](docs/adr
 ## Install
 
 **[Download it](https://github.com/jaimeferj/stremiowt-rs/releases)** for Linux or Windows. Unpack everything and follow the `README.txt` inside.
-It can be there together with the original StremioWT: here is [how to try both at once](docs/SIDE-BY-SIDE.md#to-try-it-yourself).
+You can keep the original StremioWT installed. On Linux, here is [how to try both at once](docs/SIDE-BY-SIDE.md#to-try-it-yourself).
 
 - **On Linux** you need the [Stremio app from Flathub](https://flathub.org/apps/com.stremio.Stremio), and Ubuntu 22.04 or a system as new. In a terminal
   in the unpacked folder, `./stremiowt-rs install` puts it into your home, without `sudo`. It is then in the menu of your desktop as "Watch Together
   (stremiowt-rs)". If it is not there, or the command is not found, log out and in again: some systems only look into `~/.local/bin` if it was there at
   login.
-- **On Windows** you need [Stremio 5](https://www.stremio.com/downloads). Open `stremiowt-rs.exe`; Windows warns you, because nobody has signed it.
-  `.\stremiowt-rs.exe install`, in a terminal, puts it in the Start menu. On a real Windows only installing and removing it were tried, the rest under Wine.
-  There are no calls on Windows yet, nor in a room that was opened there.
-- **To talk to each other** there is a second program, `stremiowt-rs-call`. It is in the Linux download; keep the two next to each other. Everybody
+- **On Windows** you need [Stremio 5](https://www.stremio.com/downloads). Close Stremio first, then open `stremiowt-rs.exe`. Windows may warn you because it is unsigned.
+  `.\stremiowt-rs.exe install`, in a terminal, puts it in the Start menu.
+- **To talk to each other** choose **Voice call** in the panel. Both downloads include `stremiowt-rs-call`; keep it next to the main program. Everybody
   who wants to talk needs it, and so does whoever opens the room. Without it everything else works.
 - **A newer version:** the same steps with the new download.
-- **To remove it:** `stremiowt-rs uninstall`, or Windows' list of installed apps. It shows what goes and asks. Your settings stay, and so does the folder
+- **To remove it:** `~/.local/bin/stremiowt-rs uninstall`, or Windows' list of installed apps. It shows what goes and asks. Your settings stay, and so does the folder
   where our Stremio kept films to play them, which can be 2 GB. On Linux, `--everything` removes those too.
 
 ### From the source

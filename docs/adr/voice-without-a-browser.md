@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-29
 - **Decided by:** user and agent
-- **Built:** partly: voice on Linux
+- **Built:** partly: voice on Linux and Windows
 
 No browser is the user's decision. The rest is the agents'.
 
@@ -69,8 +69,7 @@ Before that, and still valid:
 - If both talk without a pause from the first second, the echo canceller cuts holes into both for about ten seconds. When they take turns, it does not.
 - With the ready-made app: through a real Cloudflare tunnel with two and four people, and between Linux and its Windows version under Wine, with a
   test picture and a test tone.
-- **Windows.** The program for calls is not built for it yet. `stremiowt-rs` works there without: it shows nothing of calls, and in a room that was
-  opened on Windows nobody can talk. The parts it is made of do work: the ready-made app above is made of them.
+- **Windows.** The [download checks](downloads-from-github.md) start a local relay and two copies of the helper with test tones, before and after installation. No real microphone or Stremio is involved.
 - **Not tested, because it needs people:** a real Windows 11, real microphones, speakers and cameras, and two real homes.
 - The film's sound comes from another program, so the echo canceller does not know it. In a simulation some of the film stayed audible to the others,
   28 dB quieter instead of 52. Headphones are better.

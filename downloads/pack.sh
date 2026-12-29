@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Puts the programs in the archives that people download: .github/workflows/release.yml runs it.
-#   downloads/pack.sh BUILT OUT      BUILT has a folder for what each job built: linux, linux-call, windows. OUT is made.
+#   downloads/pack.sh BUILT OUT      BUILT has linux, linux-call, windows and windows-call. OUT must not exist.
 # Needs cargo-about and zip.
 set -euo pipefail
 built=$(realpath "$1") out=$(realpath -m "$2")
@@ -17,15 +17,13 @@ done
 for system in linux windows; do
   to=$work/$system/stremiowt-rs
   mkdir -p "$to"
-  cp "$built/$system"*/* LICENSE NOTICE "$to"
+  cp "$built/$system"/* "$built/$system-call"/* LICENSE NOTICE "$to"
   cp "downloads/$system.txt" "$to/README.txt"
   {
     printf 'The libraries inside stremiowt-rs and their licences.\n'
     cat "$work/wt-app.txt"
-    if [ -d "$built/$system-call" ]; then
-      printf '\n\nThe libraries inside stremiowt-rs-call and their licences.\n'
-      cat "$work/wt-call.txt"
-    fi
+    printf '\n\nThe libraries inside stremiowt-rs-call and their licences.\n'
+    cat "$work/wt-call.txt"
   } > "$to/LIBRARIES.txt"
 done
 

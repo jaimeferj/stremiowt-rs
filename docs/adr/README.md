@@ -23,7 +23,7 @@ None at the moment.
 | [A new program in Rust, in its own repository, that uses the Stremio app and not Chromium](rust-version.md) | user and agent | yes, on Linux: the program itself, tried with the real Stremio app in a sandbox, not yet with a film and friends |
 | [First the original's protocol, then the Stremio app, then everything new](order-of-work.md) | user and agent | partly: the first stage passes its comparison with the original; of the second, the link to Stremio and the program are there on Linux, and nobody has watched a film with friends in it yet |
 | [The repository is public, the code is MIT, and GPL code stays apart](public-repository.md) | user and agent | yes |
-| [GitHub builds the programs to download, when a version gets its tag](downloads-from-github.md) | user and agent | partly: no calls in the one for Windows, their program does not exist there yet |
+| [GitHub builds the programs to download, when a version gets its tag](downloads-from-github.md) | user and agent | yes, voice on both systems |
 | [Speed and memory are measured first, and improved against numbers](performance.md) | user and agent | partly: the measuring and the limit for the size; some targets have no final number yet |
 | [The released program is optimized as a whole, and an error in one connection does not end the room](optimized-as-a-whole.md) | agent | yes |
 
@@ -57,7 +57,7 @@ None at the moment.
 | [Without a name of your own, the room sees your first name](default-name.md) | agent | yes, on Linux |
 | [If our program dies, the film goes on without us](film-goes-on-if-we-die.md) | agent | yes, on Linux |
 | [The screen stays on while a film plays, and for one minute after it stops](screen-on-while-a-film-plays.md) | agent | yes, on Linux; tried in a sandbox with GNOME's own service, not on a real desktop |
-| [Voice and camera run in our own program, without a browser](voice-without-a-browser.md) | user and agent | partly: voice on Linux |
+| [Voice and camera run in our own program, without a browser](voice-without-a-browser.md) | user and agent | partly: voice on Linux and Windows |
 
 ### Privacy
 
@@ -71,7 +71,7 @@ None at the moment.
 | Decision | Who decided | Built |
 | --- | --- | --- |
 | [On Windows it is the same program, with a named pipe, an icon near the clock and no window of its own](windows-program.md) | agent | yes, tried under Wine only |
-| [On Windows too, the program is one file that installs and removes itself](windows-install.md) | agent | yes, tried under Wine only |
+| [On Windows too, the program is one file that installs and removes itself](windows-install.md) | agent | yes, tests under Wine and a Windows check of installation, help, version, voice and removal |
 | [It runs on Windows too](windows.md) | user and agent | yes, tried under Wine only |
 | [Windows is tested from Linux, in a container with Wine and without a virtual machine](windows-tests-in-wine.md) | user and agent | yes |
 | [The Windows tests can also run the real Stremio 5, as a step of its own](windows-real-stremio.md) | user and agent | yes |

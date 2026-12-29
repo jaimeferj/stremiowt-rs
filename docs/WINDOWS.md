@@ -87,7 +87,7 @@ ready-made app of `iroh-live`, was built with MinGW and made a call with Linux, 
 - `cloudflared` ends with us through a job object, not `setpriv` (`wt-invite/src/tunnel/windows.rs`).
 - Programs we start get our open sockets unless told otherwise. Rust says so for listeners, not for the connections they accept: any code that
   accepts connections has to do what `keep_from_programs` does in `wt-relay`. iroh (`wt-direct`) accepts none, and the sockets it opens are already kept.
-- **No calls yet**: there is no `stremiowt-rs-call` for Windows, and without it `stremiowt-rs` offers none. See [CALLS.md](CALLS.md).
+- **Voice calls:** the download includes `stremiowt-rs-call.exe`, built separately with MSVC and `+crt-static`. Keep it next to `stremiowt-rs.exe`. See [CALLS.md](CALLS.md).
 - The workspace forbids `unsafe`, so Windows calls go through crates that wrap them: `win32job`, `netdev`, `socket2`.
 
 ## Reaching Stremio 5's page

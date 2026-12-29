@@ -3,13 +3,14 @@
 - **Status:** accepted
 - **Date:** 2026-12-29
 - **Decided by:** agent
-- **Built:** yes, tried under Wine only
+- **Built:** yes, tests under Wine and a Windows check of installation, help, version, voice and removal
 
 The same commands and the same rules as [on Linux](uninstall-keeps-films-and-settings.md). This page is about what differs.
 
 ## What the agent chose
 
 - **It writes three things, all with our name and all of the person**: the program in `%LOCALAPPDATA%\Programs\stremiowt-rs\`, "Watch Together (stremiowt-rs)" in the Start menu, and an entry in Windows' list of installed apps. That is where people look for how to remove a program.
+- **If `stremiowt-rs-call.exe` is next to it, it comes along.** The installer copies, updates and removes both together, as [on Linux](uninstall-keeps-films-and-settings.md). If there is no call program in the download, it keeps any previous one and says so.
 - **No administrator rights**, no service, nothing that starts by itself, no kind of link, and `PATH` stays as it is. The installer prints the whole path to type in a terminal.
 - **Removing it from that list asks in a small window**, with the same text as in the terminal: what goes, what stays.
 - **Installing over one that is running works.** Windows does not let anybody replace the file of a running program, but it can be renamed. The old one goes the next time something is installed or removed.
