@@ -109,8 +109,8 @@ pub async fn run() -> Result<(), Box<dyn Error + Send + Sync>> {
 mod tests {
     use std::time::Duration;
 
-    use iroh::SecretKey;
     use iroh::dns::DnsResolver;
+    use iroh::{RelayUrl, SecretKey};
     use iroh_relay::client::{Client, ClientBuilder};
     use iroh_relay::tls::{CaTlsConfig, default_provider};
     use n0_future::StreamExt;
@@ -119,7 +119,8 @@ mod tests {
     use super::*;
 
     async fn joins(lent: &Lent, who: &SecretKey, token: &str) -> Option<Client> {
-        let url = lent.server.http_url().unwrap();
+        let address = lent.server.http_addr().unwrap();
+        let url: RelayUrl = format!("http://{address}").parse().unwrap();
         let tls = CaTlsConfig::default().client_config(default_provider());
         ClientBuilder::new(url, who.clone(), DnsResolver::new())
             .tls_client_config(tls.unwrap())

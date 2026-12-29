@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-29
 - **Decided by:** user and agent
-- **Built:** partly: voice on Linux
+- **Built:** partly: voice and cameras, on Linux
 
 No browser is the user's decision. The rest is the agents'.
 
@@ -37,7 +37,7 @@ Before that, and still valid:
 - **The room says who is in the call.** Our programs send each other messages that begin with `rs-call`, and only accept calls from people named there. There is no link or code for a call that somebody could pass on. The original ignores these messages, so [the protocol 3.6 does not change](same-protocol.md) and friends with the original stay in the room without voice.
 - **[iroh's free servers](direct-connections.md) only tell each computer its own public address.** Before anybody is called, the program leaves them, so they never carry a call. If they do not answer, the call starts through the host.
 - **Microphone and camera stay off** until each person turns them on. The program says once that people in the call can see each other's IP address. "Always use the tunnel" covers calls too.
-- **Voice first, then cameras.** Cameras are shown in a small window of their own, only while one is on. This is an exception to [no window](no-window.md): Stremio's page cannot show them without passing every picture through the browser in it.
+- **Voice first, then cameras.** Cameras are shown in a small window of their own, which somebody else's camera never opens. Closing it turns your own camera off, so that nobody is filmed without seeing it. The pictures are 640 by 360. This is an exception to [no window](no-window.md): Stremio's page cannot show them without passing every picture through the browser in it.
 
 ## Set aside
 
@@ -52,7 +52,7 @@ Before that, and still valid:
 ## What it costs
 
 - **`iroh-live` is an early preview, written almost by one person.** We pin one exact version. Changing to the other library would stay inside `stremiowt-rs-call`.
-- **Size.** Ours is 52 MB on Linux with voice only. The ready-made app is 87 MB, and 95 MB on Windows with our tools.
+- **Size.** Ours is 67 MB on Linux, and 52 MB with voice only. The ready-made app is 87 MB, and 95 MB on Windows with our tools.
 - **The patents on H.264**, the format of the pictures, are not covered by a licence when we build the encoder ourselves. It matters if we ever publish this for others. Voice uses Opus, which is free.
 
 ## Not built or not tested
@@ -61,11 +61,14 @@ Before that, and still valid:
   PipeWire and PulseAudio: each heard the other 0.16 to 0.24 s later and never themselves. About 55 MB of memory and 10% of a processor core for
   each, 11 MB for the relay. A third person who knew the room's code but was not in the call heard nothing, and
   the relay did not let them in.
+- **Our program with cameras,** two people, a moving test picture each, directly and through the relay: each saw the other's picture move in the window and
+  heard them. 190 to 214 MB of memory and 67 to 79% of a processor core each, without a graphics card.
 - When the direct connection was cut in the middle of a sentence, nobody was silent for longer than 1.3 s. Until it came back the voices had small holes.
 - If both talk without a pause from the first second, the echo canceller cuts holes into both for about ten seconds. When they take turns, it does not.
 - With the ready-made app: through a real Cloudflare tunnel with two and four people, and between Linux and its Windows version under Wine, with a
   test picture and a test tone.
-- **Not tested, because it needs people:** a real Windows 11, real microphones, speakers and cameras, and two real homes.
+- **Not tested, because it needs people:** a real Windows 11, real microphones, speakers and cameras, two real homes, and whether the window stays above a
+  film that fills the screen of a real desktop.
 - The film's sound comes from another program, so the echo canceller does not know it. In a simulation some of the film stayed audible to the others,
   28 dB quieter instead of 52. Headphones are better.
 
