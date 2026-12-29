@@ -204,6 +204,10 @@ Times are milliseconds. `hash` is Stremio's address (`#/player/…`); `v5` is th
 - It can also cross a guest's `pause`, `play` or `seek`. That guest then does as it says, against everyone else, until
   the next one. Ours does not: its page passes over a `sync` with `force: false` from less than 1.5 s after its own action
   ([why](adr/own-action-counts.md)).
+- When the host goes on to the next episode, Stremio changes the address first and loads the film a moment later. A `sync` in
+  between has the new episode's address and the old film's time. Guests pass over it, except with
+  `force: true` or under "Host controls": then they may open the episode at that time. Our own page as host says nothing until
+  its player has the new film.
 - A page whose player is already paused by a `wait` does not report that it lacks data itself.
 - The page's copy of `wait` is `{type, names, mine, progress}`, with `toi` in place of our own name.
 
