@@ -20,7 +20,7 @@ fn seek(time: u32) -> String {
     format!(r#"{{"type":"seek","time":{time}}}"#)
 }
 
-/// What the page is told of it, `receivedAt` aside: when it was said is known.
+/// What the page is told of it when a stream brought it, `receivedAt` aside: when it was said is known.
 fn timed(msg: &str) -> String {
     format!(r#"{},"timed":true}}"#, msg.strip_suffix('}').unwrap())
 }
@@ -206,7 +206,7 @@ async fn back_to_polls_when_the_stream_ends() {
         assert_eq!(me.posted_as().await, post);
     }
     me.server.say_as("1; visit=a; last=4; ago=0", &[&play(6)]);
-    assert_eq!(me.shown().await, timed(&play(6)));
+    assert_eq!(me.shown().await, play(6));
     me.is_told_nothing().await;
     assert!(me.session.state().connected);
 
@@ -454,9 +454,10 @@ async fn what_was_said_in_an_earlier_visit_is_over() {
 /// The page adds the age of a message to the position in it, and must know if it is the whole age.
 #[tokio::test(start_paused = true)]
 async fn how_old_a_message_is_when_it_arrives() {
-    let received = async |me: &mut Someone| {
+    let received = async |me: &mut Someone, whole: bool| {
         let text = now(me.log.recv()).await.unwrap();
-        let at = text.split_once(r#","timed":true,"receivedAt":"#).unwrap().1;
+        assert_eq!(text.contains(r#","timed":true,"#), whole);
+        let at = text.split_once(r#","receivedAt":"#).unwrap().1;
         let at: u64 = at.trim_end_matches('}').parse().unwrap();
         let unix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
         unix.unwrap().as_millis() as u64 - at
@@ -464,12 +465,13 @@ async fn how_old_a_message_is_when_it_arrives() {
     let mut me = Someone::polling().await;
     me.server
         .say_as("1; visit=a; last=3; ago=20000,3000", &[&play(1), &play(2)]);
-    assert!((20_000..21_000).contains(&received(&mut me).await));
-    assert!((3_000..4_000).contains(&received(&mut me).await));
+    // An answer was on its way for a time that nobody knows.
+    assert!((20_000..21_000).contains(&received(&mut me, false).await));
+    assert!((3_000..4_000).contains(&received(&mut me, false).await));
     drop(me);
     let (mut me, mut stream) = Someone::streaming().await;
     stream.tell(7_000, &play(1)).await;
-    assert!((7_000..8_000).contains(&received(&mut me).await));
+    assert!((7_000..8_000).contains(&received(&mut me, true).await));
 }
 
 #[tokio::test(start_paused = true)]
@@ -509,8 +511,8 @@ async fn a_message_that_cannot_be_read_does_not_hold_up_the_others() {
         "1; visit=a; last=4; ago=0,0,0",
         &[&deep(63), &deep(64), &play(1)],
     );
-    assert_eq!(me.shown().await, timed(&deep(63)));
-    assert_eq!(me.shown().await, timed(&play(1)));
+    assert_eq!(me.shown().await, deep(63));
+    assert_eq!(me.shown().await, play(1));
     assert_eq!(me.note().await, "1;turn=3;visit=a;seen=4");
 }
 

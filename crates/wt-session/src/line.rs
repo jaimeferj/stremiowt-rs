@@ -66,7 +66,7 @@ pub(crate) struct Post {
 #[derive(Clone, Copy)]
 pub(crate) struct When {
     pub at: i64,
-    /// False if nobody told us, and this is only when it came.
+    /// False if that is not all: nobody told us how long it was on its way.
     pub known: bool,
 }
 
@@ -306,7 +306,8 @@ impl Line {
                                 (posting, post_after) = (None, Duration::ZERO);
                             }
                             self.place.seen = last;
-                            let said = |(msg, ago)| (msg, When::ago(ago));
+                            // As old as it was when the relay wrote the answer. Nobody knows how long that was on its way.
+                            let said = |(msg, ago)| (msg, When { known: false, ..When::ago(ago) });
                             self.tell(News::Messages(messages.into_iter().map(said).collect()));
                         }
                         Polled::Failed(why) => {
