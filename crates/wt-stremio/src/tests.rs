@@ -7,6 +7,7 @@ mod link;
 mod page;
 mod start;
 mod streaming;
+mod subtitles;
 mod windows;
 
 use std::path::Path;

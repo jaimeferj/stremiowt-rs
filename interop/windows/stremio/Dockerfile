@@ -42,7 +42,7 @@ RUN cd /tmp && for part in \
       && echo "$2  wine.deb" | sha256sum --check && dpkg-deb -x wine.deb / && rm wine.deb || exit 1; \
     done; rm /opt/wine-stable/lib/wine/*/*.a
 
-# A mouse and a keyboard, for ../proof.sh.
+# A mouse and a keyboard.
 RUN apt-get update && apt-get install -y --no-install-recommends xdotool && rm -rf /var/lib/apt/lists/*
 
 ARG USER_ID GROUP_ID

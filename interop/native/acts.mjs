@@ -42,6 +42,8 @@ export async function acts(p) {
     check(wanted(r), what, { ...r, sent: undefined, state: { paused: r.state?.paused, time: r.state?.time } });
   }
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  // What mpv plays may be told twice, because our script asks again: see mpv-observe-prop in inject.js.
+  const plays = (r, file) => r.paths.length > 0 && r.paths.every(path => path === file);
   const now = async () => (await p.state()).time;
   await follows('guest pauses', async () => guest('pause', { time: await now() })(), r => r.state.paused && same(r.pauses, [true]) && !r.jumps.length);
   await follows('guest plays', async () => guest('play', { time: await now() })(), r => !r.state.paused && same(r.pauses, [false]) && !r.jumps.length);
@@ -55,7 +57,7 @@ export async function acts(p) {
   await follows('somebody is still loading', () => p.deliver({ type: 'wait', names: ['Bruno'] }), r => r.state.paused && same(r.pauses, [true]));
   await follows('all are ready', async () => p.deliver({ type: 'go', time: await now(), paused: false, exact: true, hash: episode('a') }), r => !r.state.paused && same(r.pauses, [false]) && !r.jumps.length);
   r = await act(() => p.deliver({ type: 'open', from: 'Bruno', ...film('b') }), 7000);
-  check(same(r.sent.map(m => m.type), ['need-sync']) && same(r.paths, ['b.mp4']) && r.state.hash === episode('b') && !r.state.paused,
+  check(same(r.sent.map(m => m.type), ['need-sync']) && plays(r, 'b.mp4') && r.state.hash === episode('b') && !r.state.paused,
     'guest opens another episode: it plays, the room is asked where it is, no "open" goes back', { sent: r.sent.map(m => m.type), paths: r.paths, state: r.state?.time });
   await follows('and all start together', () => p.deliver({ type: 'go', time: 0, paused: false, exact: true, hash: episode('b') }), r => !r.state.paused && near(r.state.time, 2.5));
   await screenshot('guest-opened');
@@ -73,8 +75,7 @@ export async function acts(p) {
   await go('#/')();
   await sleep(2000);
   await tells('the other episode', go(player('a')), 'open', r => r.sent[0].hash === episode('a') && r.state?.hash === episode('a'), 6000);
-  // What it plays may be told twice, because our script asks again: see mpv-observe-prop in inject.js.
-  await tells('"next episode" in the player', key('N', 'KeyN', true), 'open', r => r.sent[0].hash === episode('b') && r.paths.length && r.paths.every(path => path === 'b.mp4') && r.state?.hash === episode('b'), 6000);
+  await tells('"next episode" in the player', key('N', 'KeyN', true), 'open', r => r.sent[0].hash === episode('b') && plays(r, 'b.mp4') && r.state?.hash === episode('b'), 6000);
 
   console.log('\n--- only the host may act');
   await p.deliver({ type: 'status', ...room, host: false, admin: true });

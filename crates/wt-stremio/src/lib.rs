@@ -2,6 +2,7 @@
 //! Linux, and Stremio 5 on Windows. How and why: `docs/STREMIO.md`.
 //!
 //! ```no_run
+//! # #[cfg(target_os = "linux")]
 //! # async fn example() -> Result<(), Box<dyn std::error::Error>> {
 //! use std::sync::Arc;
 //! use wt_stremio::{Link, Stremio};

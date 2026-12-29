@@ -80,12 +80,15 @@ impl Link {
     }
 
     /// Loads Stremio's page again, with our script: for leaving a room. Nothing of the room stays in the page.
-    /// `Detached { closed: false }` and `Attached` follow. Does nothing while no page is attached.
+    /// `Detached { closed: false }` and `Attached` follow.
+    ///
+    /// A page can lose the connection before it hears this, and be on its way back. It is then told as soon as it is here,
+    /// and nothing else is heard of it: `Attached` comes when it has been loaded again.
     ///
     /// If a film is open, it is stopped first, so `Detached` comes about half a second later. Stremio then opens it again by
     /// itself, about where it was, and the page says so with an `open`.
     pub fn reload(&self) {
-        self.0.shared.order("reload".to_owned());
+        self.0.shared.reload();
     }
 
     /// Loads Stremio's page again without our script, and never gives the script out again: for leaving the program.
@@ -146,12 +149,18 @@ struct Current {
     /// Counts connections and questions, so that a late word from an old page is never taken for one of the new.
     last_number: u64,
     released: bool,
+    /// The page of the Stremio that is running has been here.
+    is_up: bool,
+    /// `reload` was called, and no page has been loaded since.
+    reload_due: bool,
 }
 
 struct Connection {
     number: u64,
     orders: mpsc::UnboundedSender<String>,
     waiting: HashMap<u64, oneshot::Sender<Answer>>,
+    /// Its page came back only to be told that it has to load itself again.
+    leaving: bool,
 }
 
 /// Events are sent with the lock held: their order is the order of what happened.
@@ -175,11 +184,19 @@ impl Shared {
         }
     }
 
+    fn reload(&self) {
+        let mut page = self.page();
+        page.reload_due = page.is_up;
+        if let Some(connection) = &page.connection {
+            let _ = connection.orders.send("reload".to_owned());
+        }
+    }
+
     fn ask(&self, js: &str) -> Option<(u64, oneshot::Receiver<Answer>)> {
         let mut page = self.page();
         page.last_number += 1;
         let number = page.last_number;
-        let connection = page.connection.as_mut()?;
+        let connection = page.connection.as_mut().filter(|c| !c.leaving)?;
         let (answer, answered) = oneshot::channel();
         connection.waiting.insert(number, answer);
         let _ = connection.orders.send(format!("eval {number} {js}"));
@@ -193,38 +210,49 @@ impl Shared {
     }
 
     /// The number of the page that is there now, and what it is to be told. `None` if there is to be no page any more.
-    pub fn attach(&self) -> Option<(u64, mpsc::UnboundedReceiver<String>)> {
+    /// `again`: the page was connected before.
+    pub fn attach(&self, again: bool) -> Option<(u64, mpsc::UnboundedReceiver<String>)> {
         let mut page = self.page();
         if page.released {
             return None;
         }
+        page.reload_due &= again;
+        let leaving = page.reload_due;
         // After a reload the new page can be here before the old one's end has been noticed.
-        if page.connection.take().is_some() {
+        if page.connection.take().is_some_and(|old| !old.leaving) {
             self.emit(PageEvent::Detached { closed: false });
         }
         page.last_number += 1;
         let number = page.last_number;
         let (orders, receiver) = mpsc::unbounded_channel();
+        if leaving {
+            let _ = orders.send("reload".to_owned());
+        }
         page.connection = Some(Connection {
             number,
             orders,
             waiting: HashMap::new(),
+            leaving,
         });
+        page.is_up = true;
         self.extras.page_came();
         info!("attached to Stremio's page");
         self.attached.send_replace(true);
-        self.emit(PageEvent::Attached);
+        if !leaving {
+            self.emit(PageEvent::Attached);
+        }
         Some((number, receiver))
     }
 
     /// The page of that number has gone away.
     pub fn detach(&self, number: u64) {
         let mut page = self.page();
-        if page.connection.as_ref().is_some_and(|c| c.number == number) {
-            page.connection = None;
+        if let Some(gone) = page.connection.take_if(|c| c.number == number) {
             self.attached.send_replace(false);
             self.extras.page_left();
-            self.emit(PageEvent::Detached { closed: false });
+            if !gone.leaving {
+                self.emit(PageEvent::Detached { closed: false });
+            }
         }
     }
 
@@ -245,18 +273,21 @@ impl Shared {
 
     /// Stremio has ended.
     pub fn closed(&self) {
-        self.page().connection = None;
+        let mut page = self.page();
+        page.connection = None;
+        page.is_up = false;
+        page.reload_due = false;
         self.attached.send_replace(false);
         self.extras.closed();
         self.emit(PageEvent::Detached { closed: true });
         self.running.send_replace(false);
     }
 
-    /// The lock, if the page of this connection is still the one there is.
-    fn page_of(&self, connection: u64) -> Option<MutexGuard<'_, Current>> {
+    /// The lock, if the page of this connection is still the one there is, and stays.
+    fn page_of(&self, number: u64) -> Option<MutexGuard<'_, Current>> {
         let page = self.page();
-        let number = page.connection.as_ref()?.number;
-        (number == connection).then_some(page)
+        let connection = page.connection.as_ref()?;
+        (connection.number == number && !connection.leaving).then_some(page)
     }
 
     /// `text` is from the page of the number `from`.

@@ -23,6 +23,11 @@ const policy = () => may('reg', 'query', POLICY, '/v', EXE);
 const stremios = () => wine('tasklist').split('\n').filter(line => line.startsWith(EXE)).length;
 const isOpen = () => existsSync(PROFILE + '/lockfile');
 const closes = () => until('Stremio is gone', () => !isOpen() && !stremios(), 60000);
+// Without a window manager there is no cross, and the keys go to the window under the mouse.
+const cross = () => execFileSync('xdotool', ['mousemove', '640', '400', 'key', 'alt+F4']);
+// In the settings, "Quit on close".
+const setting = p => p.eval(`core.getState('ctx').then(c => c.profile.settings.quitOnClose)`);
+const set = (p, quitOnClose) => p.eval(`core.getState('ctx').then(c => core.dispatch({ action: 'Ctx', args: { action: 'UpdateSettings', args: { ...c.profile.settings, quitOnClose: ${quitOnClose} } } })).then(() => 1)`);
 const quit = p => p.eval(`chrome.webview.postMessage(JSON.stringify({ id: 1, type: 6, args: ['quit'] }))`); // as from its icon near the clock
 
 // A second way into the page, for when our program is gone. The debugger is there for one question at a time.
@@ -85,23 +90,40 @@ check(p.events.filter(e => e.at >= from && e.text).map(e => e.text).join() === '
 console.log('\n--- a film');
 await acts(p);
 
-console.log('\n--- the person closes the window, then quits, and Stremio is opened again');
+console.log('\n--- the person closes the window in the middle of the film, and opens Stremio again');
+check(await setting(p) === true, 'closing the window ends Stremio, unless the person has changed that', await setting(p));
 from = Date.now();
-wine('taskkill', '/IM', EXE);
-await sleep(5000);
-check((await p.state()).time > 0 && !p.events.some(e => e.at > from && e.text), 'closing the window only hides it', p.events.filter(e => e.at > from && e.text));
-await screenshot('hidden');
-await p.ask('start');
-await sleep(3000);
-await screenshot('shown-again');
-from = Date.now();
-await quit(p);
+cross();
 await p.event('detached true', from);
-check(await p.raw('1') === '!Detached', 'quit: detached at once');
+check(await p.raw('1') === '!Detached' && !isOpen() && !stremios(), 'closed: Stremio has ended, and we know', stremios());
 from = Date.now();
 check(await p.ask('start') === 'start Ok(())', 'it starts again', p.lines.at(-1));
 await p.event('attached', from);
+await drawn(p);
 check(await p.eval('window.__wt.shell') === 5, 'with our script');
+
+console.log('\n--- the same where the window only hides');
+await set(p, false);
+await until('it is set', async () => await setting(p) === false);
+await open(p, player('a'));
+await until('it plays', async () => (await p.state())?.time > 1000);
+from = Date.now();
+cross();
+await sleep(5000);
+check((await p.state())?.time > 3000 && !p.events.some(e => e.at > from && e.text), 'the film goes on, and so do we', p.events.filter(e => e.at > from && e.text));
+await screenshot('hidden');
+check(await p.ask('start') === 'start Ok(())', 'started again, the window is back', p.lines.at(-1));
+await sleep(3000);
+check(stremios() === 1, 'and there is one Stremio', stremios());
+await screenshot('shown-again');
+await set(p, true);
+from = Date.now();
+await quit(p);
+await p.event('detached true', from);
+check(await p.raw('1') === '!Detached', 'quit from its icon: detached at once');
+from = Date.now();
+check(await p.ask('start') === 'start Ok(())', 'it starts again', p.lines.at(-1));
+await p.event('attached', from);
 
 console.log('\n--- our program is killed in the middle of the film');
 await drawn(p);

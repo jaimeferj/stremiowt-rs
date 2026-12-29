@@ -33,6 +33,9 @@ windows-registry.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 tracing-subscriber.workspace = true
+wt-relay.workspace = true
+wt-roulette.workspace = true
+wt-session.workspace = true
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 zbus = { workspace = true, features = ["service", "p2p"] }
