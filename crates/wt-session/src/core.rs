@@ -65,7 +65,7 @@ pub(crate) struct State {
     pub subtitle: Option<Shared>,
     /// The last `open` of the room, and its last `wait` or `go`, until our page has heard them.
     unheard: Vec<Said>,
-    said: u64,
+    said: i64,
     syncs_asked: usize,
     /// Someone asked when there were [`SYNCS_ASKED`] already.
     sync_again: bool,
@@ -74,7 +74,7 @@ pub(crate) struct State {
 /// What our page must hear, also when it is away.
 #[derive(Clone)]
 struct Said {
-    number: u64,
+    number: i64,
     is_open: bool,
     js: String,
 }
@@ -148,7 +148,11 @@ impl Core {
             http,
             relay: config.relay,
             wait_turn: Default::default(),
-            state: Default::default(),
+            state: Mutex::new(State {
+                // A page can outlive a room, and must not take the next one's for something it has heard.
+                said: rand::random::<u32>().into(),
+                ..Default::default()
+            }),
             events,
             posts,
             long_posts,
@@ -270,14 +274,15 @@ impl Core {
     /// the next `sync`, but nothing says again which film it is, or that the wait for someone is over. So those are said
     /// until they are heard.
     pub fn surely_to_page(&self, msg: &Msg) {
-        let js = match page::deliver(msg) {
-            Ok(js) => js,
-            Err(e) => return warn!("message for the page: {e}"),
-        };
         let is_open = msg.kind() == Some("open");
         let mut st = self.state();
         st.said += 1;
         let number = st.said;
+        // For the page: it may hear this twice, see `call_page`.
+        let js = match page::deliver(&msg.clone().with("said", number)) {
+            Ok(js) => js,
+            Err(e) => return warn!("message for the page: {e}"),
+        };
         #[rustfmt::skip]
         let said = Said { number, is_open, js };
         st.unheard.retain(|last| last.is_open != is_open);
@@ -315,9 +320,15 @@ impl Core {
                     (said, None)
                 }
             };
-            if !matches!(eval(&said.js).await, Err(PageError::Detached)) {
-                let unheard = &mut self.state().unheard;
-                unheard.retain(|last| last.number != said.number);
+            match eval(&said.js).await {
+                // Again once it is attached.
+                Err(PageError::Detached) => {}
+                // It hangs. Whether it goes on and hears this, or never does, only an answer tells.
+                Err(PageError::Timeout) => drop(self.calls.send(PageCall::SayAgain(said))),
+                Ok(_) | Err(PageError::Script(_)) => {
+                    let unheard = &mut self.state().unheard;
+                    unheard.retain(|last| last.number != said.number);
+                }
             }
         }
     }
@@ -438,6 +449,8 @@ impl Core {
                         return;
                     }
                 },
+                // Both are gone when the program closes, and this may be the last task to hear of it.
+                else => return,
             }
         }
     }
@@ -611,5 +624,48 @@ mod tests {
         assert!(id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')));
         assert_eq!(&id[12..13], "4");
         assert_ne!(id, random_client_id());
+    }
+
+    #[tokio::test]
+    async fn the_loop_ends_when_nothing_more_can_come() {
+        let (_streams, streams) = mpsc::unbounded_channel();
+        let config = SessionConfig {
+            server: None,
+            streams: Some(streams),
+            room: "ABC123".to_owned(),
+            name: "Ana".to_owned(),
+            relay: None,
+            client_id: None,
+            texts: Texts::new("en"),
+            gif_server: None,
+            streaming_server: String::new(),
+        };
+        let (_, page_events) = mpsc::unbounded_channel();
+        let (core, _events) = Core::start(
+            config,
+            Arc::new(Nobody),
+            page_events,
+            Box::new(|_| Arc::new(Nobody)),
+        );
+        let ((_, page_events), (_, news)) = (mpsc::unbounded_channel(), mpsc::unbounded_channel());
+        core.clone()
+            .run(page_events, news, oneshot::channel().0)
+            .await;
+        core.close();
+    }
+
+    struct Nobody;
+
+    #[async_trait]
+    impl Page for Nobody {
+        async fn eval(&self, _js: &str) -> Result<Value, PageError> {
+            Err(PageError::Detached)
+        }
+    }
+
+    impl RoulettePort for Nobody {
+        fn on_room(&self, _kind: &str, _msg: Msg) {}
+        fn on_page(&self, _kind: &str, _msg: Msg) {}
+        fn on_watched(&self, _imdb: &str) {}
     }
 }

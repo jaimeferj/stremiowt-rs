@@ -51,7 +51,8 @@ impl Places {
     }
 
     /// The original StremioWT has files with the same names, and they are not ours to read or to write. So nothing here may
-    /// be a link that leads into one of its folders.
+    /// be a link that leads into one of its folders. A second name of one of its files cannot be told from a file of ours, but
+    /// does no harm: whatever we write is a new file in the place of the old one.
     pub fn is_ours(&self) -> io::Result<()> {
         self.refuse_theirs(env::var_os("HOME").map(PathBuf::from).as_deref())
     }
