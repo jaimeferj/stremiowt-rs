@@ -40,10 +40,23 @@ everywhere, and the same bytes for 3.6. The bytes of the fast protocol differ by
 
 The host's own session is on the same computer as the relay, so its traffic does not count.
 
-**Apart says little about a protocol.** The page corrects nobody who is less than 1 s away when the film starts or goes
-on, and nobody who is less than 2.5 s away later. So whoever starts 0.9 s away stays there, and whoever starts 1.1 s away
-ends up in place. That is why it is 710 ms in one case and 120 ms in the next, and why 3.6 has its 880 ms in the room of
-20. Staying closer is [issue 10](https://github.com/jaimeferj/stremiowt-rs/issues/10).
+**What makes people drift apart.** The original's rule corrects nobody who is less than 1 s away when the film starts or goes
+on, and nobody who is less than 2.5 s away later. So whoever starts 0.9 s away stays there, and whoever starts 1.1 s away ends
+up in place: chance, and not the protocol, made it 40 ms in one situation and 880 ms in another. Between our own programs a
+small gap is [closed with the speed](adr/stay-close.md). In the tables, with 3.6 the guest does not know when a message was
+said, so only a film that stands is lined up:
+
+| Situation, 29 December 2026 | People | Before, ms | Ours, ms | With 3.6, ms |
+|---|---:|---:|---:|---:|
+| Everyone joins while the host watches | 4 | 710 | 123 | 120 |
+| 10 minutes in which nobody does anything | 4 | 710 | 0 | 120 |
+| 10 minutes in which nobody does anything | 20 | 784 | 2 | 880 |
+| One guest's video stops for 5 s, the others wait | 4 | 570 | 79 | 93 |
+| One guest loses the connection for 10 s and misses a pause | 4 | 500 | 27 | 53 |
+| One guest's player falls 1.5 s behind | 4 | 737 | 153 | 620 |
+
+These are means over a minute, or ten, in which the gap is still being closed. The player of the model does at once what it is
+told; how close real ones get is measured by `interop/native/proof.sh apart` ([INTEROP.md](INTEROP.md#the-whole-program)).
 
 "A film of two hours" adds up the situations in a room of 4, each as many times as it happens in an evening (`times` in
 `situations.rs`), and divides by the 3 guests. How often each one happens is a guess.
