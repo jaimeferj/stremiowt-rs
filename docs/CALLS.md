@@ -37,7 +37,8 @@ Everybody who wants to join a call needs that program, and so does whoever opens
 - **H.265** gives a better face at the same bitrate, but it needs a graphics card that can encode it, and everybody else in the call must be able to show it.
   If not, your camera sends H.264, and nobody has to do anything. It is off until you turn it on.
 - With "Reduce video when upload is congested" (on by default) your picture gets smaller while your connection is full, and slowly better again. If even the
-  smallest one is too much for 6 seconds, your camera turns off and the voice goes on. For now this works only in a call of two.
+  smallest one is too much for 6 seconds, your camera turns off and the voice goes on. The panel says why, and you turn the camera on again yourself
+  when the connection is less busy. For now this works only in a call of two.
 - If your upload target cannot fit a picture for everyone, your camera turns off. Raise the target or wait for fewer people, then turn it on again.
   **Show the cameras** retries incoming video after a sustained slowdown. If even voice may exceed your target, the panel warns you rather than cutting people off.
 - **The people in the call can see each other's IP address**, except with "Always use the tunnel" in the icon's menu. The panel says so before you

@@ -227,10 +227,12 @@ impl Camera {
                 uplink = Uplink::default();
             }
             let mut rungs = quality::send(settings, people.len());
-            let ceiling = rungs.last().map_or(0, |top| top.kbps);
+            let Some(ceiling) = rungs.last().map(|top| top.kbps) else {
+                return Some("budget".into());
+            };
             uplink.apply(&mut rungs);
             if rungs.is_empty() {
-                return Some("budget".into());
+                return Some("full".into());
             }
             hevc_failed &= settings.hevc;
             let prefer = settings.hevc && !hevc_failed;
@@ -492,6 +494,64 @@ mod tests {
                 assert!(shown > 0, "{codec:?} at {size} shows nothing");
             }
         }
+    }
+
+    /// Says nothing without Cisco's file, whose path is in STREMIOWT_CODEC.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_encoder_keeps_to_the_bitrate() {
+        use iroh_live::media::video::{Frame, I420, Surface, encode};
+        use iroh_live::moq_net::Timestamp;
+
+        let Some(file) = std::env::var_os("STREMIOWT_CODEC") else {
+            eprintln!("no codec from Cisco");
+            return;
+        };
+        openh264_sys2::use_file(file.into());
+        let (rung, _) = plan(256, 240, 15, Codec::H264).rungs[2];
+        let size = size(&rung);
+        for kbps in [48, 75, 300] {
+            let mut settings = encode::Config::new(size.width, size.height, frame_rate(15));
+            settings.codec = Codec::H264;
+            settings.backend = encode::Backend::Software;
+            settings.bitrate = Some(Rate::from_kbps(kbps));
+            let mut encoder = encode::Encoder::new(&settings).unwrap();
+            let mut bytes = 0;
+            for at in 0..150 {
+                let picture = I420::new(size, blocks(size, at)).unwrap();
+                let at = Timestamp::from_millis(at as u64 * 1000 / 15).unwrap();
+                let picture = Surface::I420(picture);
+                encoder.encode(&Frame::new(at, picture)).unwrap();
+                while let Some(sent) = encoder.receive().unwrap() {
+                    bytes += sent.payload.len() as u64;
+                }
+            }
+            let sent = bytes * 8 / 10_000;
+            assert!(
+                (kbps * 8 / 10..=kbps * 11 / 10).contains(&sent),
+                "{sent} kbit/s instead of {kbps}"
+            );
+        }
+    }
+
+    /// Grey blocks that move slowly, with the noise of a camera. Enough for 300 kbit/s: the library's own made-up picture,
+    /// a white square, never needs more than 70.
+    #[cfg(target_os = "linux")]
+    fn blocks(size: Size, at: usize) -> Vec<u8> {
+        let dice = |x: usize, y: usize, z: usize| {
+            let mixed = (x * 73_856_093) ^ (y * 19_349_663) ^ (z * 83_492_791);
+            (mixed.wrapping_mul(2_654_435_761) >> 13) % 256
+        };
+        let (width, height) = (size.width as usize, size.height as usize);
+        let mut pixels = Vec::with_capacity(width * height * 3 / 2);
+        for y in 0..height {
+            for x in 0..width {
+                let grey = 40 + dice((x + at) / 6, y / 6, 0) / 2 + dice(x, y, at + 1) / 32;
+                pixels.push(u8::try_from(grey).unwrap());
+            }
+        }
+        pixels.resize(width * height * 3 / 2, 128);
+        pixels
     }
 
     #[test]
