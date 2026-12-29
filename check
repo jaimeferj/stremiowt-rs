@@ -61,16 +61,16 @@ start_notes() {
   fi
 }
 
-# Which part a stage is in. The longest part decides how long all of it takes, and GitHub lends us 20 computers at a time: about
-# three minutes in each. A stage that is not here is a part of its own. Each part is in .github/workflows/check.yml too.
+# Which part a stage is in. A stage that is not here is a part of its own. Each part is in .github/workflows/check.yml too.
 part_of() {
   case $1 in
     fmt | call-fmt | clippy | call-clippy*) echo lint ;;
     build | tests | doc-tests) echo tests ;;
     # The original's reads in the log of ours where there are three people.
-    rooms | evening | original-rooms) echo rooms ;;
-    windows-clippy | windows-changed) echo windows ;;
-    original-relay | beside) echo original ;;
+    rooms | original-rooms) echo rooms ;;
+    evening | polling | beside) echo evening ;;
+    windows-clippy) echo windows ;;
+    original-relay) echo original ;;
     call-*) echo call ;;
     *) echo "$1" ;;
   esac
@@ -136,8 +136,10 @@ core() {
   stage clippy cargo clippy --workspace --all-targets -- -D warnings
   stage build cargo test --workspace --no-run
   aside tests
+  if [ "$part" = evening ]; then aside heavy beside interop/side-by-side.sh; fi
   stage evening interop/evening.sh
-  stage rooms interop/rooms.sh rs rp
+  stage rooms interop/rooms.sh rs
+  stage polling interop/rooms.sh rp
   together
 }
 tests() {
@@ -148,11 +150,10 @@ tests() {
 heavy() { [ -z "${why[${1%%-*}]-}" ] || stage "$1" interop/slot.sh "${@:2}"; }
 # All of these in one turn.
 waiting() {
-  # Both of `original` need its code, and one of them has to get it.
-  if [ "$mode" != parts ] && [ -z "${part#original}" ] && [ -n "${why[original]-}${why[beside]-}" ]; then interop/fetch-upstream.sh > /dev/null; fi
+  if [ "$mode" != parts ] && [ -z "$part" ] && [ -n "${why[original]-}${why[beside]-}" ]; then interop/fetch-upstream.sh > /dev/null; fi
   aside heavy recorded cargo test -p wt-privacy --test rooms -- --ignored
   aside heavy original-relay interop/relay.sh
-  aside heavy beside interop/side-by-side.sh
+  if [ "$part" != evening ]; then aside heavy beside interop/side-by-side.sh; fi
   # A third person changes something only where there is one.
   local three=()
   [ ! -e $notes/rooms.log ] || mapfile -t three < <(awk '$1 == "ok" && $2 == "rs" && $4 > 2 { print "rs,rs,cs/" $3 }' $notes/rooms.log)
@@ -190,6 +191,7 @@ if [ "$mode" != all ]; then
       # Nothing of the original: the first two are in every `./check`, and the last one is for a release.
       interop/evening.sh | interop/home-network.sh | interop/performance.sh) ;;
       interop/*) need recorded original ;;
+      check | .github/workflows/check.yml | .github/prepare-check.sh) need recorded original beside windows call ;;
       docs/* | experiments/* | .github/* | *.md) ;;
       *) need recorded original windows ;;
     esac
@@ -209,7 +211,7 @@ if [ "$mode" = parts ] || [ -n "$part" ]; then
   core
   waiting
 else
-  if passed clippy build tests doc-tests evening rooms; then echo "ok    clippy, build, tests, doc-tests, evening and rooms, already"
+  if passed clippy build tests doc-tests evening rooms polling; then echo "ok    clippy, build, tests, doc-tests, evening, rooms and polling, already"
   else CHECK_STATE=$state ./check core; fi
   wanted=()
   for kind in recorded original beside; do [ -z "${why[$kind]-}" ] || wanted+=("$kind"); done

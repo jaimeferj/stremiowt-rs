@@ -95,7 +95,7 @@ None at the moment.
 | [Tests run sealed off from the Stremio and the room somebody may be using](tests-in-a-sandbox.md) | user and agent | yes |
 | [Most tests are small, whole rooms run on a made-up clock, and the real Stremio is tested only for a release](real-stremio-only-for-a-release.md) | user and agent | partly: everything but the small films of the Windows scripts |
 | [Every change is measured on the network, and one that costs more than its limit does not pass](network-limits.md) | user and agent | yes, and it has run on GitHub |
-| [The checks for a pull request run side by side on several of GitHub's computers, and end in about four minutes](checks-side-by-side.md) | user and agent | yes, in `check` and the Check and Windows calls workflows |
+| [Start the longest checks first and share the builds they use](start-the-longest-checks-first.md) | user and agent | yes, not yet timed on GitHub |
 
 ## Proposed
 
@@ -115,6 +115,7 @@ No longer true. Kept to know why things changed.
 | [The Linux download has voice but no cameras, and a build from source has both](linux-download-without-pictures.md) | [On Linux, cameras use Cisco's ready-made codec, which each person downloads by pressing a button](linux-cameras-with-ciscos-codec.md) |
 | [Voice and camera run in a browser page, directly between people, or through the host's computer](voice-and-camera.md) | [Voice and camera run in our own program, without a browser](voice-without-a-browser.md) |
 | [GitHub runs the checks for each pull request and each push to main](check-on-github.md) | [The checks for a pull request run side by side on several of GitHub's computers, and end in about four minutes](checks-side-by-side.md) |
+| [The checks for a pull request run side by side on several of GitHub's computers, and end in about four minutes](checks-side-by-side.md) | [Start the longest checks first and share the builds they use](start-the-longest-checks-first.md) |
 | [Speed and memory are measured first, and improved against numbers](performance.md) | [Measure typical messages in seconds instead of timing a whole film](message-costs.md) |
 
 ## Adding or changing a decision

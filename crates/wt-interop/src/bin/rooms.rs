@@ -228,9 +228,9 @@ async fn several_at_once(rooms: Vec<Planned>, jobs: usize) -> Result<usize, Stri
     let seats = Arc::new(Semaphore::new(jobs));
     let mut running = JoinSet::new();
     for room in rooms {
-        let seats = seats.clone();
+        let seat = seats.clone().acquire_owned().await.unwrap();
         running.spawn(async move {
-            let _seat = seats.acquire().await;
+            let _seat = seat;
             room.play().await
         });
     }
