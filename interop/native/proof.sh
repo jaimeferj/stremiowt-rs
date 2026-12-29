@@ -13,13 +13,14 @@
 set -eu
 export HERE=$(cd "$(dirname "$0")" && pwd)
 export BASE=${WT_PROOF_DIR:-/tmp/stremiowt-rs-proof} LENGTH=600000 DIRECTOR=proof.mjs
-export CLIPS=$BASE/clips
-picture=640x360:rate=25 over= quality=(-g 25)
+# Small films, because only where they are matters.
+export CLIPS=$BASE/clips-100k
+picture=320x180:rate=25 over= letters=24 quality=(-g 25 -b:v 100k -maxrate 150k -bufsize 200k)
 if [ "${1:-}" = numbers ]; then
   # As a film is: full HD, 24 pictures a second, and noise, so that there is something to decode.
   export LENGTH=${LENGTH_OF_FILM:-240000} DIRECTOR=numbers.mjs WT_POLITE=
   CLIPS=$BASE/film-$LENGTH
-  picture=1920x1080:rate=24 over=noise=alls=12:allf=t, quality=(-g 48 -b:v 6M -maxrate 9M -bufsize 12M)
+  picture=1920x1080:rate=24 over=noise=alls=12:allf=t, letters=48 quality=(-g 48 -b:v 6M -maxrate 9M -bufsize 12M)
 fi
 export DOTNET=${DOTNET:-$(command -v dotnet || echo "$HOME/.dotnet/dotnet")} DOTNET_CLI_TELEMETRY_OPTOUT=1
 mkdir -p "$CLIPS"
@@ -27,7 +28,7 @@ clip() {
   [ -s "$CLIPS/$1.mp4" ] && return
   local time=duration=$((LENGTH / 1000))
   nice ffmpeg -v error -y -f lavfi -i "$2=size=$picture:$time" -f lavfi -i "sine=220:$time" \
-    -vf "${over}drawtext=text='$1  %{pts\:hms}':fontsize=48:fontcolor=white:box=1:boxcolor=black:x=20:y=20" \
+    -vf "${over}drawtext=text='$1  %{pts\:hms}':fontsize=$letters:fontcolor=white:box=1:boxcolor=black:x=20:y=20" \
     -c:v libx264 -preset veryfast "${quality[@]}" -pix_fmt yuv420p -c:a aac -movflags +faststart "$CLIPS/$1.part.mp4"
   mv "$CLIPS/$1.part.mp4" "$CLIPS/$1.mp4"
 }
