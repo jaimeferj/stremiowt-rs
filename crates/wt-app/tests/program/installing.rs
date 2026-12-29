@@ -2,10 +2,9 @@
 
 use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
-use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
-use crate::{Person, Running, text, until};
+use crate::{Person, Running, text};
 
 const FILES: [&str; 3] = [
     ".local/bin/stremiowt-rs",
