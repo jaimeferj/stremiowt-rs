@@ -189,3 +189,34 @@ impl Pictures {
         self.seen.send_modify(|seen| seen.is_over = true);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use iroh::SecretKey;
+    use iroh_live::media::{OpenOptions, VideoSourceSpec};
+
+    use super::*;
+
+    /// With our own camera on we go on wanting pictures, so only this keeps the offer of the codec from coming back
+    /// right after a "no thanks".
+    #[tokio::test]
+    async fn a_camera_that_could_not_be_shown_waits_for_a_press() {
+        let [me, ana] = [1, 2].map(|key| SecretKey::from_bytes(&[key; 32]).public());
+        let picture: VideoSourceSpec = "test:bounce".parse().unwrap();
+        let source = picture.open(&OpenOptions::default()).await.unwrap();
+        let pictures = Pictures::default();
+        let seen = pictures.follow();
+        pictures.seen.send_modify(|seen| seen.me = Some(me));
+        pictures.set(me, Some(source.frames()));
+        pictures.set(ana, Some(source.frames()));
+        pictures.want(true);
+        assert!(seen.borrow().shown(ana));
+
+        pictures.cannot_show(ana);
+        pictures.set(ana, Some(source.frames()));
+        assert!(!seen.borrow().shown(ana));
+
+        pictures.want(true);
+        assert!(seen.borrow().shown(ana));
+    }
+}
