@@ -33,8 +33,8 @@ pub enum Role<S> {
     /// Nobody else is running, and nobody else can start until this is dropped.
     Program(Door),
     Client(S),
-    /// Nobody is running, and this command does not start the program.
-    Nothing,
+    /// Nobody is running, and this command does not start the program. Nobody else can either until this is dropped.
+    Nothing(File),
 }
 
 /// Not answered yet: those who connect wait. Dropping it closes it.
@@ -45,21 +45,12 @@ pub struct Door {
 }
 
 pub async fn role(places: &Places, starts_the_program: bool) -> io::Result<Role<impl Stream>> {
-    if starts_the_program {
-        places.make_lock_dir()?;
-    }
+    places.make_lock_dir()?;
     let lock = File::options()
-        .create(starts_the_program)
+        .create(true)
         .truncate(false)
         .write(true)
-        .open(&places.lock);
-    let lock = match lock {
-        // It never ran, or not since this computer was started.
-        Err(e) if e.kind() == io::ErrorKind::NotFound && !starts_the_program => {
-            return Ok(Role::Nothing);
-        }
-        lock => lock?,
-    };
+        .open(&places.lock)?;
     let begin = Instant::now();
     while begin.elapsed() < WITHIN {
         match lock.try_lock() {
@@ -67,7 +58,7 @@ pub async fn role(places: &Places, starts_the_program: bool) -> io::Result<Role<
                 let listener = Listener::open(places)?;
                 return Ok(Role::Program(Door { listener, lock }));
             }
-            Ok(()) => return Ok(Role::Nothing),
+            Ok(()) => return Ok(Role::Nothing(lock)),
             Err(TryLockError::WouldBlock) => {
                 if let Ok(stream) = system::connect(places).await {
                     return Ok(Role::Client(stream));

@@ -1,8 +1,10 @@
 //! In the person's own part of Windows, which needs no administrator.
 
+use std::collections::BTreeSet;
 use std::env;
 use std::fs::{self, File, Metadata, OpenOptions};
 use std::io::{self, Write};
+use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 use windows_registry::CURRENT_USER;
@@ -29,6 +31,8 @@ pub struct Places {
     menu: PathBuf,
     /// Our entry in Windows' list of installed apps.
     entry: String,
+    /// Where the original, Stremio and its server have their folders.
+    others: [PathBuf; 3],
 }
 
 impl Places {
@@ -58,11 +62,22 @@ impl Places {
                 .join(r"Microsoft\Windows\Start Menu\Programs")
                 .join(format!("{TITLE}.lnk")),
             entry: format!(r"{installed}\{NAME}"),
+            others: [local.into(), roaming.into(), roaming.join("stremio")],
         }
     }
 
     pub(crate) fn data(&self) -> &Path {
         &self.data
+    }
+
+    /// Stremio 5 keeps them in its own folder, for whoever started it.
+    pub(crate) fn films(&self) -> Option<&Path> {
+        None
+    }
+
+    /// Folders where a link into one of ours is somebody else's.
+    pub(crate) fn others(&self) -> &[PathBuf] {
+        &self.others
     }
 
     /// Only ours: the others have been there before.
@@ -72,21 +87,25 @@ impl Places {
 
     /// What we have outside the data folder. The menu entry first: if something fails later, no entry leads to nothing.
     pub(crate) fn things(&self) -> Vec<Thing> {
-        let menu = [self.menu.clone(), unfinished(&self.menu)];
-        let menu = menu.into_iter().filter_map(|file| Thing::at(file, ""));
-        let programs = [old(&self.program), unfinished(&self.program)];
-        let programs = programs.into_iter().filter_map(|file| Thing::at(file, ""));
-        menu.chain(programs)
-            .chain(Thing::new(self.program.clone(), "", remove_program))
-            .chain(self.entry())
-            .collect()
+        let files = [
+            unfinished(&self.menu),
+            self.menu.clone(),
+            old(&self.program),
+            unfinished(&self.program),
+            self.program.clone(),
+        ];
+        let mut things: Vec<Thing> = files.into_iter().filter_map(Thing::file).collect();
+        things.extend(self.entry());
+        things
     }
 
     fn entry(&self) -> Option<Thing> {
         let (entry, program) = (self.entry.clone(), self.program.clone());
         CURRENT_USER.open(&entry).ok()?;
         Some(Thing {
-            text: "its entry in Windows' list of installed apps".to_owned(),
+            name: "its entry in Windows' list of installed apps".to_owned(),
+            about: String::new(),
+            which: BTreeSet::new(),
             remove: Box::new(move || {
                 if program.is_file() {
                     // That one could not be removed, and the person can try again from here.
@@ -231,19 +250,26 @@ pub fn take_the_place(new: &Path, of: &Path) -> io::Result<()> {
     })
 }
 
-/// It may be the one that is running: this one.
-fn remove_program(program: &Path) -> io::Result<()> {
-    let is_us = env::current_exe().is_ok_and(|us| is_the_same(&us, program));
-    match is_us {
+/// Links to a folder are folders here. And the file may be the program that is running: this one.
+pub fn remove_file_or_link(file: &Path) -> io::Result<()> {
+    if env::current_exe().is_ok_and(|us| is_the_same(&us, file)) {
         // It is gone from its folder at once, and from the disk when we have ended.
-        true => self_replace::self_delete_at(program),
-        false => fs::remove_file(program),
+        return self_replace::self_delete_at(file);
     }
+    fs::remove_file(file).or_else(|e| fs::remove_dir(file).map_err(|_| e))
 }
 
-pub fn remove_file_or_link(file: &Path) -> io::Result<()> {
-    // Links to a folder are folders here.
-    fs::remove_file(file).or_else(|e| fs::remove_dir(file).map_err(|_| e))
+/// A path, and what Windows says about the file there: another one can take its name. Its number is not to be had without
+/// opening it.
+pub type Which = (PathBuf, u64, u64, u64);
+
+pub fn which(file: &Path, about: &Metadata) -> Which {
+    (
+        file.to_owned(),
+        about.creation_time(),
+        about.last_write_time(),
+        about.file_size(),
+    )
 }
 
 pub fn on_the_disk(about: &Metadata) -> u64 {

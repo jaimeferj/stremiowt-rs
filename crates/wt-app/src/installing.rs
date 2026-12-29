@@ -31,8 +31,8 @@ pub async fn uninstall(
     let places = Places::of_the_user()?;
     let refused = |why: &str| format!("Nothing was removed: {why}");
     // Nobody can start the program from here on, not even while the question waits for its answer.
-    let door = match only_one::role(&places, true).await {
-        Ok(Role::Program(door)) => door,
+    let lock = match only_one::role(&places, false).await {
+        Ok(Role::Nothing(lock)) => lock,
         Ok(_) => {
             return Err(refused(
                 "stremiowt-rs is running. This ends it: stremiowt-rs quit",
@@ -40,7 +40,7 @@ pub async fn uninstall(
         }
         Err(e) => return Err(refused(&e.to_string())),
     };
-    // Its server would go on writing in the folder that goes.
+    // With --everything, the folder goes in which its server writes.
     match ours_is_open() {
         Ok(false) => {}
         Ok(true) => {
@@ -68,6 +68,6 @@ pub async fn uninstall(
         Consent::NobodyThere
     };
     let result = wt_install::uninstall(&installed, everything, consent, &mut stdout());
-    system::leave(&places, door);
+    system::leave(&places, lock);
     result
 }

@@ -153,12 +153,12 @@ impl Start {
         match role.map_err(|e| e.to_string())? {
             Role::Program(door) => self.be_the_program(places, door, connect, adjust).await,
             Role::Client(stream) => self.be_a_client(stream, &texts(&places)).await,
-            Role::Nothing if self.command == Command::Status { json: true } => {
+            Role::Nothing(_) if self.command == Command::Status { json: true } => {
                 let answer = Msg::new().with("running", false);
                 say(&json::write_msg(&answer).map_err(|e| e.to_string())?);
                 Err(String::new())
             }
-            Role::Nothing => Err(texts(&places).t("stremiowt-rs n'est pas lancé.")),
+            Role::Nothing(_) => Err(texts(&places).t("stremiowt-rs n'est pas lancé.")),
         }
     }
 

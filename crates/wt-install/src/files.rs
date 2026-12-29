@@ -1,7 +1,7 @@
 //! Writing and removing a file, and saying which one it was.
 
 use std::fmt::Display;
-use std::fs;
+use std::fs::{self, Metadata};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
@@ -41,10 +41,17 @@ pub fn put(file: &Path, mut content: impl Read, mode: u32) -> Result<(), String>
 
 /// A link goes, and what it leads to stays.
 pub fn remove(path: &Path) -> io::Result<()> {
-    if path.symlink_metadata()?.file_type().is_dir() {
-        fs::remove_dir_all(path)
-    } else {
-        system::remove_file_or_link(path)
+    let removed = path.symlink_metadata().and_then(|about| {
+        if about.is_dir() {
+            fs::remove_dir_all(path)
+        } else {
+            system::remove_file_or_link(path)
+        }
+    });
+    match removed {
+        // It went with another one.
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        removed => removed,
     }
 }
 
@@ -55,22 +62,17 @@ pub fn remove_if_there(file: &Path) -> io::Result<()> {
     }
 }
 
-/// What it takes on the disk. What cannot be read counts nothing.
-pub fn space(path: &Path) -> u64 {
+/// This one, and all that is in it. What cannot be read is left out.
+pub fn walk(path: &Path, see: &mut dyn FnMut(&Path, &Metadata)) {
     let Ok(about) = path.symlink_metadata() else {
-        return 0;
+        return;
     };
-    let inside = if about.is_dir() {
-        fs::read_dir(path)
-            .into_iter()
-            .flatten()
-            .flatten()
-            .map(|file| space(&file.path()))
-            .sum()
-    } else {
-        0
-    };
-    system::on_the_disk(&about) + inside
+    see(path, &about);
+    if about.is_dir() {
+        for file in fs::read_dir(path).into_iter().flatten().flatten() {
+            walk(&file.path(), see);
+        }
+    }
 }
 
 pub fn size(bytes: u64) -> String {

@@ -1,9 +1,10 @@
+use std::collections::BTreeSet;
 use std::fs;
 use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
 
-use crate::files::{at, failed, remove, say, size, space};
-use crate::system::{self, Places};
+use crate::files::{at, failed, remove, say, size, walk};
+use crate::system::{self, Places, Which};
 
 /// In our data folder, what the program makes or downloads again by itself, on either system. The person made the rest, or
 /// we don't know it.
@@ -37,51 +38,74 @@ pub fn yes_in(answers: &mut dyn BufRead, out: &mut dyn Write) -> io::Result<bool
 
 /// One thing of ours, and how it goes.
 pub(crate) struct Thing {
-    pub text: String,
+    /// Its path, if it is a file or a folder.
+    pub name: String,
+    /// More for the person who reads it.
+    pub about: String,
+    /// All that is in it: other files can take their names, or come in.
+    pub which: BTreeSet<Which>,
     pub remove: Box<dyn FnOnce() -> Result<(), String>>,
 }
 
-impl Thing {
-    /// A file or a folder. `what` says more about it, if its name is not enough.
-    pub fn at(path: PathBuf, what: &str) -> Option<Thing> {
-        Thing::new(path, what, remove)
-    }
-
-    /// `None` if it is not there.
-    pub fn new(
-        path: PathBuf,
-        what: &str,
-        remove: impl FnOnce(&Path) -> io::Result<()> + 'static,
-    ) -> Option<Thing> {
-        path.symlink_metadata().ok()?;
-        let more = if what.is_empty() { "" } else { ": " };
-        Some(Thing {
-            text: format!("{} ({}{more}{what})", path.display(), size(space(&path))),
-            remove: Box::new(move || remove(&path).map_err(at(&path))),
-        })
+impl PartialEq for Thing {
+    fn eq(&self, other: &Thing) -> bool {
+        self.name == other.name && self.which == other.which
     }
 }
 
-/// `everything`: also the settings and what else the person made. The error is what to tell the person: something is still
-/// there that they wanted to remove.
+impl Thing {
+    /// `None` if there is none. We only put files at these places: a folder there is somebody else's.
+    pub fn file(path: PathBuf) -> Option<Thing> {
+        is_file(&path).then(|| Thing::at(path, "", remove))
+    }
+
+    /// `what` says more about it, if its name is not enough.
+    fn at(
+        path: PathBuf,
+        what: &str,
+        remove: impl FnOnce(&Path) -> io::Result<()> + 'static,
+    ) -> Thing {
+        let (mut bytes, mut which) = (0, BTreeSet::new());
+        walk(&path, &mut |file, about| {
+            bytes += system::on_the_disk(about);
+            which.insert(system::which(file, about));
+        });
+        Thing {
+            name: path.display().to_string(),
+            about: format!(" ({}{what})", size(bytes)),
+            which,
+            remove: Box::new(move || remove(&path).map_err(at(&path))),
+        }
+    }
+}
+
+fn is_file(path: &Path) -> bool {
+    path.symlink_metadata().is_ok_and(|about| !about.is_dir())
+}
+
+/// `everything`: also the settings and what else the person made, and what our Stremio's server keeps, its settings with it.
+/// The error is what to tell the person: something is still there that they wanted to remove.
 pub fn uninstall(
     places: &Places,
     everything: bool,
     consent: Consent,
     out: &mut dyn Write,
 ) -> Result<(), String> {
-    let Plan { goes, stays } = Plan::of(places, everything)?;
+    let plan = Plan::of(places, everything)?;
     let mut text = String::new();
     for (title, things) in [
-        ("This goes:\n", &goes),
-        ("This stays, and --everything removes it too:\n", &stays),
+        ("This goes:\n", &plan.goes),
+        (
+            "This stays, and --everything removes it too:\n",
+            &plan.stays,
+        ),
     ] {
         if !things.is_empty() {
             text += title;
-            text.extend(things.iter().map(|thing| format!("  {}\n", thing.text)));
+            text.extend((things.iter()).map(|thing| format!("  {}{}\n", thing.name, thing.about)));
         }
     }
-    if goes.is_empty() {
+    if plan.goes.is_empty() {
         remove_empty_folders(places);
         return say(out, &(text + "There is nothing to remove.\n"));
     }
@@ -99,8 +123,12 @@ pub fn uninstall(
             );
         }
     }
+    // The question can wait for hours.
+    if Plan::of(places, everything)? != plan {
+        return Err("Nothing was removed: the files changed meanwhile. Try again.".into());
+    }
 
-    let left: Vec<String> = (goes.into_iter())
+    let left: Vec<String> = (plan.goes.into_iter())
         .filter_map(|thing| (thing.remove)().err())
         .collect();
     remove_empty_folders(places);
@@ -114,6 +142,7 @@ pub fn uninstall(
     }
 }
 
+#[derive(PartialEq)]
 struct Plan {
     goes: Vec<Thing>,
     stays: Vec<Thing>,
@@ -122,35 +151,78 @@ struct Plan {
 impl Plan {
     /// Only what is there.
     fn of(places: &Places, everything: bool) -> Result<Plan, String> {
+        let data = places.data();
+        let films = places.films();
+        // The folders from which something goes.
+        let mut folders = vec![data];
+        folders.extend(films.filter(|_| everything));
+        if let Some((link, folder)) = link_into(places, &folders)? {
+            return Err(format!(
+                "Nothing was removed: {} is a link into {}, so what is there may not be ours. Remove that link first.",
+                link.display(),
+                folder.display()
+            ));
+        }
         let mut goes = places.things();
         let mut stays = Vec::new();
-        let data = places.data();
-        let files = inside(data)?;
-        if everything {
-            // The folder of somebody who has it on another disk is a link.
-            if data.is_symlink() || !files.is_empty() {
-                goes.extend(Thing::new(data.to_owned(), "", |data| {
-                    if data.is_symlink() {
-                        return remove(data);
-                    }
+        if data.is_symlink() {
+            // What it leads to may be somebody else's.
+            let link = Thing::at(data.to_owned(), "", remove);
+            if everything { &mut goes } else { &mut stays }.push(link);
+        } else {
+            let files = inside(data)?;
+            if !everything {
+                for file in files {
+                    let name = file.file_name().unwrap_or_default();
+                    let is_known = MADE_AGAIN.iter().any(|made| name == *made) && is_file(&file);
+                    if is_known { &mut goes } else { &mut stays }.push(Thing::at(file, "", remove));
+                }
+            } else if !files.is_empty() {
+                goes.push(Thing::at(data.to_owned(), "", |data| {
                     for file in inside(data).map_err(io::Error::other)? {
                         remove(&file)?;
                     }
                     Ok(())
                 }));
             }
-            return Ok(Plan { goes, stays });
         }
-        for file in files {
-            let name = file.file_name().unwrap_or_default();
-            let to = match MADE_AGAIN.iter().any(|made| name == *made) {
-                true => &mut goes,
-                false => &mut stays,
-            };
-            to.extend(Thing::at(file, ""));
+        if let Some(films) = films.filter(|dir| dir.symlink_metadata().is_ok()) {
+            let what = ": films that our Stremio kept to play them, and its server's settings";
+            let films = Thing::at(films.to_owned(), what, remove);
+            if everything { &mut goes } else { &mut stays }.push(films);
         }
         Ok(Plan { goes, stays })
     }
+}
+
+/// A link into one of these folders of ours, where others have theirs, and that folder. Whoever made it, the original for
+/// instance, has files there.
+fn link_into(places: &Places, folders: &[&Path]) -> Result<Option<(PathBuf, PathBuf)>, String> {
+    // Where one of ours is itself a link, nothing behind it goes.
+    let real = folders.iter().filter(|folder| !folder.is_symlink());
+    let real: Vec<PathBuf> = real
+        .filter_map(|folder| folder.canonicalize().ok())
+        .collect();
+    for dir in places.others() {
+        let files = match fs::read_dir(dir) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+            files => files.map_err(at(dir))?,
+        };
+        for file in files {
+            let path = file.map_err(at(dir))?.path();
+            let is_ours = path == places.data() || Some(path.as_path()) == places.films();
+            if !path.is_symlink() || is_ours {
+                continue;
+            }
+            let Ok(to) = path.canonicalize() else {
+                continue;
+            };
+            if let Some(folder) = real.iter().find(|folder| to.starts_with(folder)) {
+                return Ok(Some((path, folder.clone())));
+            }
+        }
+    }
+    Ok(None)
 }
 
 /// What is in our data folder.

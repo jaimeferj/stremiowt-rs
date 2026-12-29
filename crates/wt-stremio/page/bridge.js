@@ -9,11 +9,11 @@
   const address = tag.src.replace(/^http/, 'ws').replace(/page\.js$/, 'link');
   tag.remove(); // the address is a secret between the program and this function
 
-  let socket = null, before = [], tries = 0;
+  let socket = null, before = [], tries = 0; // `before`: what is said while there is no connection
   const linked = () => !!socket && socket.readyState === WebSocket.OPEN;
   const say = text => {
     if (linked()) socket.send(text);
-    else if (before) before.push(text); // the script speaks before the page is there to answer
+    else if (before) before.push(text);
   };
   window.__wtSend = text => say('send ' + text);
 
@@ -78,8 +78,8 @@
     socket.onopen = () => {
       tries = 0;
       told = null;
-      (before || []).forEach(text => socket.send(text));
-      before = null;
+      before.forEach(text => socket.send(text));
+      before = [];
     };
     socket.onmessage = ({ data }) => {
       const [, order, number, js] = /^(\w+)(?: (\d+) ([^]*))?$/.exec(data) || [];

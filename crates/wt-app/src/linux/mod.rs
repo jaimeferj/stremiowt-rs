@@ -6,15 +6,13 @@ mod paths;
 mod socket;
 mod tray;
 
-use std::fs::{File, OpenOptions};
+use std::fs::{File, Permissions};
 use std::io::{self, IsTerminal, stderr, stdin, stdout};
 use std::os::fd::{AsFd, BorrowedFd};
-use std::os::unix::fs::{FileTypeExt, OpenOptionsExt};
+use std::os::unix::fs::{FileTypeExt, PermissionsExt};
 
 use tokio::signal::unix::{Signal, SignalKind, signal};
 use wt_install::Program;
-
-use crate::only_one::Door;
 
 pub use desktop::{SystemDesktop, open_url};
 pub use paths::{Places, account};
@@ -46,13 +44,13 @@ pub fn this_program() -> io::Result<Program<'static>> {
 pub const ASK: Option<fn(&str) -> io::Result<bool>> = None;
 
 /// After `uninstall`. The lock and the socket are in a folder that the system empties.
-pub fn leave(_places: &Places, door: Door) {
-    drop(door);
+pub fn leave(_places: &Places, lock: File) {
+    drop(lock);
 }
 
-/// For a new file that nobody else may read.
-pub fn only_for_the_user(options: &mut OpenOptions) -> &mut OpenOptions {
-    options.mode(0o600)
+/// Before anything is written in it.
+pub fn only_for_the_user(file: &File) -> io::Result<()> {
+    file.set_permissions(Permissions::from_mode(0o600))
 }
 
 /// Ctrl+C, the end of the session, and a terminal that is closed.

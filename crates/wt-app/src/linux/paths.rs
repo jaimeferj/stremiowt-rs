@@ -11,6 +11,8 @@ use std::time::Duration;
 use tokio::process::Command;
 use tokio::time::timeout;
 
+use crate::settings::not_the_originals;
+
 pub struct Places {
     /// Settings, log, `cloudflared` and the roulette's files.
     pub data: PathBuf,
@@ -49,7 +51,8 @@ impl Places {
         DirBuilder::new()
             .recursive(true)
             .mode(0o700)
-            .create(&self.data)
+            .create(&self.data)?;
+        not_the_originals(&self.data)
     }
 }
 
@@ -85,7 +88,37 @@ fn full_name(line: &str) -> Option<&str> {
 
 #[cfg(test)]
 mod tests {
+    use std::os::unix::fs::symlink;
+
     use super::*;
+
+    #[test]
+    fn the_data_folder_is_never_one_of_the_original() {
+        let dir = tempfile::tempdir().unwrap();
+        let at = |name: &str| dir.path().join(name);
+        let places = Places {
+            data: at("share/stremiowt-rs"),
+            lock: at("lock"),
+            socket: at("socket"),
+        };
+        places.make_data_dir().unwrap();
+        assert_eq!(places.data.metadata().unwrap().mode() & 0o777, 0o700);
+        places.make_data_dir().unwrap();
+
+        fs::create_dir_all(at("share/StremioWT/inside")).unwrap();
+        fs::create_dir(at("disk")).unwrap();
+        for (target, is_fine) in [
+            ("disk", true),
+            ("share/StremioWT", false),
+            ("share/StremioWT/inside", false),
+        ] {
+            fs::remove_dir(&places.data)
+                .or_else(|_| fs::remove_file(&places.data))
+                .unwrap();
+            symlink(at(target), &places.data).unwrap();
+            assert_eq!(places.make_data_dir().is_ok(), is_fine, "{target}");
+        }
+    }
 
     #[test]
     fn the_full_name_is_a_part_of_the_line() {

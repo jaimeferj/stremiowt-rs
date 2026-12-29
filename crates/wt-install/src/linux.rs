@@ -13,6 +13,9 @@ use crate::uninstall::Thing;
 /// Of the files in the data folder. Ours are in `$XDG_RUNTIME_DIR`.
 pub const IN_USE: [&str; 0] = [];
 
+const USUAL: &str = ".local/share";
+const STREMIO: &str = ".var/app/com.stremio.Stremio";
+
 /// Where our things are in a person's home.
 #[derive(Clone, Debug)]
 pub struct Places {
@@ -23,6 +26,8 @@ pub struct Places {
     icon: PathBuf,
     /// What our Stremio's server keeps, inside the Stremio app's own data.
     server: PathBuf,
+    /// Where the original, Stremio and its server have their folders.
+    others: [PathBuf; 5],
 }
 
 impl Places {
@@ -37,12 +42,13 @@ impl Places {
                 .filter(|p| p.is_absolute())
         };
         let home = dir("HOME").ok_or("HOME is not set")?;
-        let data = dir("XDG_DATA_HOME").unwrap_or_else(|| home.join(".local/share"));
+        let data = dir("XDG_DATA_HOME").unwrap_or_else(|| home.join(USUAL));
         Ok(Places::at(&home, &data))
     }
 
     /// `data` is `$XDG_DATA_HOME`, by default `~/.local/share`.
     pub fn at(home: &Path, data: &Path) -> Places {
+        let stremio = home.join(STREMIO);
         Places {
             bin: home.join(".local/bin"),
             data: data.join(NAME),
@@ -50,7 +56,14 @@ impl Places {
             icon: data
                 .join("icons/hicolor/scalable/apps")
                 .join(format!("{NAME}.svg")),
-            server: home.join(".var/app/com.stremio.Stremio/data").join(NAME),
+            server: stremio.join("data").join(NAME),
+            others: [
+                data.into(),
+                home.join(USUAL),
+                home.into(),
+                stremio.join("data"),
+                stremio,
+            ],
         }
     }
 
@@ -62,19 +75,29 @@ impl Places {
         &self.data
     }
 
+    /// Of our Stremio's server.
+    pub(crate) fn films(&self) -> Option<&Path> {
+        Some(&self.server)
+    }
+
+    /// Folders where a link into one of ours is somebody else's.
+    pub(crate) fn others(&self) -> &[PathBuf] {
+        &self.others
+    }
+
     /// Only ours: the others have been there before.
     pub(crate) fn folders(&self) -> [&Path; 1] {
         [&self.data]
     }
 
-    /// What we have outside the data folder. The menu entry first: if something fails later, no entry leads to nothing.
+    /// What we have outside of folders of our own. The menu entry first: if something fails later, no entry leads to
+    /// nothing.
     pub(crate) fn things(&self) -> Vec<Thing> {
-        let files = [self.menu.clone(), self.icon.clone(), self.program()]
+        [self.menu.clone(), self.icon.clone(), self.program()]
             .into_iter()
             .flat_map(|file| [unfinished(&file), file])
-            .filter_map(|file| Thing::at(file, ""));
-        let films = "films that our Stremio kept to play them";
-        files.chain(Thing::at(self.server.clone(), films)).collect()
+            .filter_map(Thing::file)
+            .collect()
     }
 }
 
@@ -152,6 +175,13 @@ pub fn take_the_place(new: &Path, of: &Path) -> io::Result<()> {
 
 pub fn remove_file_or_link(file: &Path) -> io::Result<()> {
     fs::remove_file(file)
+}
+
+/// Device, number and last change: another file can take the name of this one.
+pub type Which = (u64, u64, i64, i64);
+
+pub fn which(_file: &Path, about: &Metadata) -> Which {
+    (about.dev(), about.ino(), about.ctime(), about.ctime_nsec())
 }
 
 /// A film that is only half there has the size of a whole one.

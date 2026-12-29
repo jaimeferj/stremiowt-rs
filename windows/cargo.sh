@@ -8,13 +8,8 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 image=stremiowt-windows
 [ $# -gt 0 ] || set -- test --workspace
 
-docker image inspect "$image" >/dev/null 2>&1 || echo "First time: making the image takes a few minutes." >&2
-# Quick when nothing changed. Says nothing unless it fails.
-if ! log=$(docker build --tag "$image" \
-  --build-arg USER_ID="$(id -u)" --build-arg GROUP_ID="$(id -g)" "$root/windows" 2>&1); then
-  echo "$log" >&2
-  exit 1
-fi
+"$root/windows/image.sh" "$image" "$root/windows" \
+  --build-arg USER_ID="$(id -u)" --build-arg GROUP_ID="$(id -g)"
 
 # Someone may be watching a film on this machine.
 light=()

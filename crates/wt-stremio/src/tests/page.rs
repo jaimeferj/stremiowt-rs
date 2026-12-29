@@ -168,6 +168,50 @@ async fn every_action_goes_one_way_once() {
     room.silence().await;
 }
 
+/// Else anybody in the room could open any page of Stremio, such as the one that installs an addon.
+#[tokio::test]
+async fn the_room_opens_nothing_but_films() {
+    let mut room = Room::new().await;
+    for (episode, wrong) in [
+        "'#/addons?addon=https%3A%2F%2Fevil.example%2Fmanifest.json'",
+        "'https://evil.example/'",
+        // Another one than it says.
+        "'#/player/source/addon/addon/series/tt0000009/tt0000009%3A9%3A9'",
+        "{}",
+        "7",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        room.page.run("location.hash = '#/'").await;
+        let hash = format!("#/player/series/tt0000009/tt0000009:2:{episode}");
+        room.guest_does(&format!("{{type: 'open', hash: '{hash}', v5: {wrong}}}"))
+            .await;
+        // As with somebody who has a source that is not to be shared.
+        let choose = format!("\"#/detail/series/tt0000009/tt0000009%3A2%3A{episode}\"");
+        assert_eq!(room.page.run("location.hash").await, choose, "{wrong}");
+    }
+    let hash = "#/player/series/tt0000009/tt0000009:1:1";
+    room.guest_does(&format!("{{type: 'open', hash: '{hash}', v5: '{FILM}'}}"))
+        .await;
+    assert_eq!(room.page.run("location.hash").await, format!("\"{FILM}\""));
+}
+
+#[tokio::test]
+async fn what_happens_without_a_connection_is_told_later() {
+    let mut room = Room::new().await;
+    room.play_film().await;
+    for (pause, message) in [("true", "pause 0"), ("false", "play 0")] {
+        room.page
+            .run(&format!("drop(); person('mpv-set-prop', 'pause', {pause})"))
+            .await;
+        assert_eq!(room.event().await, "detached false");
+        assert_eq!(room.event().await, "attached");
+        assert_eq!(room.event().await, message);
+        room.silence().await;
+    }
+}
+
 #[tokio::test]
 async fn leaving_a_room_and_leaving_for_good() {
     let mut room = Room::new().await;

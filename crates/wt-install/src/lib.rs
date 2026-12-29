@@ -2,8 +2,9 @@
 //! next to the original StremioWT. Why it is like this is in `docs/adr/install-from-one-file.md`, and for Windows in
 //! `docs/adr/windows-install.md`.
 //!
-//! It contacts nobody and starts no other program. Whoever calls [`uninstall`] makes sure before that our program is not
-//! running, that nothing else writes in the folders that go, and that none of it can start meanwhile.
+//! It contacts nobody and starts no other program, except for what removes the file of the running one on Windows. Whoever
+//! calls [`uninstall`] makes sure before that neither our program nor anything else of ours that writes in these folders
+//! is running, and that they cannot start meanwhile.
 //! The texts are for a terminal, in English like the program's help.
 #![cfg(any(target_os = "linux", windows))]
 
