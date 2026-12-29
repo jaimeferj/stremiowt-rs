@@ -13,7 +13,7 @@ fn is_asked(panel: &Msg) -> bool {
 }
 
 /// The panel says that this one is the host, and who else knows it.
-async fn is_the_host(host: &Person, other: &Person, name: &str) {
+pub async fn is_the_host(host: &Person, other: &Person, name: &str) {
     host.stremio
         .panel("the host", |p| {
             p.flag("host") && p.str("hostName") == Some(name)
