@@ -35,6 +35,8 @@ impl Someone {
         me.server.say_as("1; visit=a; last=1; ago=0", &[JOINED]);
         assert_eq!(me.posted().await, INFO);
         assert_eq!(flow(me.server.posted()).await.0, NEED_SYNC);
+        assert_eq!(me.note().await, "1; turn=1");
+        assert_eq!(me.note().await, "1;turn=2;visit=a;seen=1");
         settle().await;
         me.forget();
         me
@@ -504,13 +506,7 @@ async fn a_message_that_cannot_be_read_does_not_hold_up_the_others() {
     );
     assert_eq!(me.shown().await, deep(63));
     assert_eq!(me.shown().await, play(1));
-    assert!(
-        flow(me.server.notes.recv())
-            .await
-            .0
-            .unwrap()
-            .ends_with("; seen=4")
-    );
+    assert_eq!(me.note().await, "1;turn=3;visit=a;seen=4");
 }
 
 /// Somebody else's app may know a version after ours. Ours is used then.
