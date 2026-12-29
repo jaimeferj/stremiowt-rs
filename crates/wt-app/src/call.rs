@@ -19,13 +19,12 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::mpsc;
 use tokio::time::{Instant, sleep_until, timeout};
 use wt_i18n::Texts;
+use wt_install::CALL;
 use wt_protocol::{Msg, Value, json};
 use wt_relay::Relay;
 
 use crate::command::Talk;
 use crate::view::{Call, Caller, Joined, Way};
-
-const NAME: &str = "stremiowt-rs-call";
 
 const MISSING: &str = "L'appel ne peut pas démarrer : « {0} » ne se lance pas ({1}).";
 const NO_RELAY: &str = "L'appel ne marche pas dans ce salon : l'ordinateur qui l'a ouvert n'a pas stremiowt-rs, ou pas sa partie pour les appels.";
@@ -75,7 +74,7 @@ pub type CallProgram = Arc<dyn Fn(Part) -> io::Result<Program> + Send + Sync>;
 
 /// The one in our own folder, or why there is none.
 pub fn beside_us() -> Result<CallProgram, String> {
-    let name = format!("{NAME}{}", std::env::consts::EXE_SUFFIX);
+    let name = format!("{CALL}{}", std::env::consts::EXE_SUFFIX);
     let path = std::env::current_exe().map(|us| us.with_file_name(name));
     let path = path.and_then(|path| path.metadata().map(|_| path));
     let path = path.map_err(|e| e.to_string())?;
@@ -96,7 +95,7 @@ pub fn beside_us() -> Result<CallProgram, String> {
 }
 
 pub fn missing(texts: &Texts, why: &str) -> String {
-    texts.f(MISSING, &[NAME, why])
+    texts.f(MISSING, &[CALL, why])
 }
 
 fn run(mut command: tokio::process::Command) -> io::Result<Program> {
@@ -130,7 +129,7 @@ fn run(mut command: tokio::process::Command) -> io::Result<Program> {
         }
         drop(input);
         if timeout(GOODBYE, child.wait()).await.is_err() {
-            tracing::warn!("{NAME} does not end by itself");
+            tracing::warn!("{CALL} does not end by itself");
             let _ = child.kill().await;
         }
     });
@@ -230,7 +229,7 @@ async fn says(program: Option<&mut Program>) -> Option<Msg> {
         let line = program.says.recv().await?;
         match json::parse_msg(&line) {
             Ok(Some(msg)) => return Some(msg),
-            _ => tracing::warn!("{NAME} says something strange"),
+            _ => tracing::warn!("{CALL} says something strange"),
         }
     }
 }
@@ -239,7 +238,7 @@ fn tell(program: &Program, what: &Msg) {
     match json::write_msg(what) {
         // If it has ended, we hear about it.
         Ok(line) => drop(program.tell.send(line)),
-        Err(e) => tracing::error!("not told to {NAME}: {e}"),
+        Err(e) => tracing::error!("not told to {CALL}: {e}"),
     }
 }
 
@@ -343,7 +342,7 @@ impl State {
         let program = match (self.setup.program)(Part::Call) {
             Ok(program) => program,
             Err(e) => {
-                tracing::warn!("{NAME}: {e}");
+                tracing::warn!("{CALL}: {e}");
                 return self.say(missing(&self.setup.texts, &e.to_string()));
             }
         };
@@ -460,7 +459,7 @@ impl State {
     fn on_mine(&mut self, msg: Option<Msg>) {
         let Some(mine) = &mut self.mine else { return };
         let Some(msg) = msg else {
-            let why = mine.error.take().unwrap_or_else(|| NAME.to_owned());
+            let why = mine.error.take().unwrap_or_else(|| CALL.to_owned());
             tracing::warn!("the call ended by itself: {why}");
             self.leave();
             return self.say(self.setup.texts.f(STOPPED, &[&why]));

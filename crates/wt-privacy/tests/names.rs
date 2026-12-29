@@ -49,10 +49,12 @@ fn is_the_chat(file: &Path, text: &str) -> bool {
 /// The program looks where these are, only to refuse: a data folder of ours that leads there, or removing ours while a link
 /// there leads to it.
 fn is_the_refusal(file: &Path, text: &str) -> bool {
-    let names: &[&str] = if file == Path::new("crates/wt-app/src/linux/paths.rs") {
+    let names: &[&str] = if file == Path::new("crates/wt-app/src/settings.rs")
+        || file == Path::new("crates/wt-install/src/lib.rs")
+    {
         &["StremioWT", "stremiowt"]
-    } else if file == Path::new("crates/wt-install/src/lib.rs") {
-        &["StremioWT", "stremiowt", ".stremio-server"]
+    } else if file == Path::new("crates/wt-install/src/linux.rs") {
+        &[".stremio-server"]
     } else {
         &[]
     };

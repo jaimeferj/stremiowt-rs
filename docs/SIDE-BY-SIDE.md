@@ -28,15 +28,15 @@ The original's names were read in its source, version 4.2.1 at `c29683a`. The na
 
 ## Windows
 
-Ours does not exist there yet. These are the names it should have.
-
 | | The original | Ours |
 |---|---|---|
-| Program | `StremioWT.exe`, wherever the person keeps it; `.new` and `.old` next to it while it updates | `stremiowt-rs.exe` |
+| Program | `StremioWT.exe`, wherever the person keeps it; `.new` and `.old` next to it while it updates | `%LOCALAPPDATA%\Programs\stremiowt-rs\stremiowt-rs.exe`; `.old` next to it if it was running when a newer one was installed |
+| Start menu | none | "Watch Together (stremiowt-rs)" |
+| Windows' list of installed apps | none | `stremiowt-rs`, in `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall` |
 | Data | `%LOCALAPPDATA%\StremioWT\` | `%LOCALAPPDATA%\stremiowt-rs\` |
 | Exports | `StremioWT\` in the documents folder | none |
 | Links | `HKCU\Software\Classes\stremiowt`, written again at each start | none |
-| Only one copy | the mutex `Local\StremioWatchTogether` | one with `stremiowt-rs` in its name |
+| Only one copy | the mutex `Local\StremioWatchTogether` | `stremiowt-rs.lock` and `stremiowt-rs.pipe` in its data folder, and a pipe with `stremiowt-rs-` and a random number in its name |
 | Stremio | the installed Stremio 5 or 4, closed and started again with port 9333 | the installed Stremio 5, with [any free port](adr/windows-debugging-port.md). It is never closed for the person |
 | For the whole computer | as administrator only, and only while Stremio starts: the value `stremio-shell-ng.exe` in `HKLM\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments` | the same value, in the same case only, and never over one that is there |
 
@@ -87,7 +87,9 @@ There the original's page is a stand-in in which nothing plays, and the film thr
 
 - A film in the original's own browser window while ours plays another one.
 - A real login, the Internet with its tunnels, and friends on other computers. [Only you can try that](#to-try-it-yourself).
-- Everything about Windows, and Stremio 4 on Linux.
+- On Windows, the two programs at the same time. Installing and removing ours there leaves the original's folder and links as they were, but
+  the original itself was not running ([how it is tried](WINDOWS.md#the-program)).
+- Stremio 4 on Linux.
 
 ## To try it yourself
 

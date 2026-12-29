@@ -1,45 +1,47 @@
 //! `install` and `uninstall`. `wt-install` does the work; here is what it gets, and when it may.
 //! In English, like the help.
 
-use std::env;
+use std::fs::File;
 use std::io::{self, IsTerminal, stdin, stdout};
 
 use wt_i18n::Texts;
-use wt_install::{CALL, Consent, Program};
+use wt_install::{Consent, yes_in};
 
-use super::paths::Places;
-use super::socket::{self, Role};
-use super::terminal::say;
+use crate::only_one::{self, Role};
+use crate::system::{self, Places};
+use crate::terminal::say;
 
 pub async fn install() -> Result<(), String> {
-    let call = env::current_exe()
-        .map(|us| us.with_file_name(CALL))
-        .ok()
-        .filter(|call| call.is_file());
-    let program = Program {
-        file: "/proc/self/exe".as_ref(),
-        call: call.as_deref(),
-        icon: include_str!("../../linux/stremiowt-rs.svg"),
-        menu: include_str!("../../linux/stremiowt-rs.desktop"),
-    };
-    let places = wt_install::Places::of_the_user()?;
-    wt_install::install(&places, &program, &mut stdout())?;
+    let program = system::this_program().map_err(|e| e.to_string())?;
+    let installed = wt_install::Places::of_the_user()?;
+    let _alone = alone(&installed)?;
+    wt_install::install(&installed, &program, &mut stdout())?;
     if let Err(e) = wt_stremio::Stremio::find().await {
         say(&format!("\n{}", Texts::new("en").t(e.text())));
     }
     Ok(())
 }
 
+/// Nobody else installs or removes it until this is dropped. It is not the program's lock: a newer version can come while
+/// the old one runs.
+fn alone(places: &wt_install::Places) -> Result<File, String> {
+    (places.alone().map_err(|e| e.to_string())?)
+        .ok_or_else(|| "it is being installed or removed already, try again after that".to_owned())
+}
+
 pub async fn uninstall(
     ours_is_open: fn() -> io::Result<bool>,
     yes: bool,
     everything: bool,
+    is_read: bool,
 ) -> Result<(), String> {
     // Before the lock, which would be the administrator's.
-    let places = wt_install::Places::of_the_user()?;
+    let installed = wt_install::Places::of_the_user()?;
+    let places = Places::of_the_user()?;
     let refused = |why: &str| format!("Nothing was removed: {why}");
+    let _alone = alone(&installed).map_err(|why| refused(&why))?;
     // Nobody can start the program from here on, not even while the question waits for its answer.
-    let _lock = match socket::role(&Places::of_the_user()?, false).await {
+    let lock = match only_one::role(&places, false).await {
         Ok(Role::Nothing(lock)) => lock,
         Ok(_) => {
             return Err(refused(
@@ -63,13 +65,19 @@ pub async fn uninstall(
         }
     }
 
-    let mut answers = stdin().lock();
+    let mut in_the_terminal = |_: &str| yes_in(&mut stdin().lock(), &mut stdout());
+    let mut in_a_window;
     let consent = if yes {
         Consent::Given
-    } else if answers.is_terminal() {
-        Consent::Ask(&mut answers)
+    } else if stdin().is_terminal() {
+        Consent::Ask(&mut in_the_terminal)
+    } else if let (Some(ask), false) = (system::ASK, is_read) {
+        in_a_window = move |text: &str| ask(&format!("{text}\nRemove it?"));
+        Consent::Ask(&mut in_a_window)
     } else {
         Consent::NobodyThere
     };
-    wt_install::uninstall(&places, everything, consent, &mut stdout())
+    wt_install::uninstall(&installed, everything, consent, &mut stdout())?;
+    system::leave(&places, lock);
+    Ok(())
 }

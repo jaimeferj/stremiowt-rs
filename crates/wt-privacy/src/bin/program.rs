@@ -5,7 +5,7 @@
 fn main() -> std::process::ExitCode {
     use tokio::io::{AsyncBufReadExt, BufReader, stdin};
     use tokio::sync::mpsc::unbounded_channel;
-    use wt_app::linux::{connect, run};
+    use wt_app::{connect, run};
     use wt_ports::PageEvent;
     use wt_protocol::json;
 

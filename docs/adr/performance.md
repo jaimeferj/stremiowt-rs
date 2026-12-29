@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-28
 - **Decided by:** user and agent
-- **Built:** no
+- **Built:** partly: the measuring and the limit for the size; some targets have no final number yet
 
 ## What the user asked
 
@@ -34,8 +34,10 @@ The original also opens a Chromium that took 571 MB. That one goes away, but the
 
 ## Not built or not tested
 
-- All of it. Rooms can be measured now, the whole program only once it is linked to Stremio.
+- `interop/performance.sh` measures the program and has the limit for the size. [PERFORMANCE.md](../PERFORMANCE.md) says how, and what the numbers are.
+- Memory, processor, start and pauses have only been measured while the computer was busy with other things. The final numbers are missing.
+- Lost frames, and what the Stremio app itself needs.
 
 ## See also
 
-- [Issue 3](https://github.com/jaimeferj/stremiowt-rs/issues/3)
+- [Issue 3](https://github.com/jaimeferj/stremiowt-rs/issues/3), and [how the released program is built](optimized-as-a-whole.md)

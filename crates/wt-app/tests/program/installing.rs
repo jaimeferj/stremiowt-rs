@@ -1,6 +1,10 @@
 //! `install` and `uninstall`. What they do to each file is tested in `wt-install`.
 
-use super::*;
+use std::fs::{self, File};
+use std::os::unix::fs::{PermissionsExt, symlink};
+use std::process::{Command, Stdio};
+
+use crate::{Person, Running, text};
 
 const FILES: [&str; 3] = [
     ".local/bin/stremiowt-rs",
@@ -119,6 +123,27 @@ fn it_is_installed_used_and_removed() {
     ana.gets("uninstall --yes --everything");
     assert_eq!(ana.files(), [""; 0]);
     assert!(!ana.data().exists() && !ana.socket().exists());
+}
+
+#[test]
+fn only_one_installs_or_removes() {
+    let ana = Person::new("ana");
+    ana.has_stremio(true);
+    let other = File::open(ana.home()).unwrap();
+    other.lock().unwrap();
+    for command in ["install", "uninstall --yes"] {
+        let why = ana.is_refused(command);
+        assert!(why.contains("already"), "{why}");
+    }
+    // Not by closing it: a program that another test starts right now has it open too, for a moment.
+    other.unlock().unwrap();
+    // Over ssh, for example, there may be no login session.
+    let output = (ana.command("install").env_remove("XDG_RUNTIME_DIR"))
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    ana.gets("uninstall --yes");
+    assert_eq!(ana.files(), [""; 0]);
 }
 
 #[test]

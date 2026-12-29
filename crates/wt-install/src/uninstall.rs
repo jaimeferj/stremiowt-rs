@@ -1,16 +1,15 @@
 use std::collections::BTreeSet;
-use std::fs::{self, Metadata};
+use std::fs;
 use std::io::{self, BufRead, Write};
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
-use crate::install::say;
-use crate::{Places, at, failed, unfinished};
+use crate::files::{about, at, failed, is_file, is_nothing, remove, say, size, walk};
+use crate::system::{self, Places, Which};
 
 /// In our data folder, what the program makes or downloads again by itself. The person made the rest, or we don't know it.
 const MADE_AGAIN: [&str; 4] = [
     "stremiowt-rs.log",
-    "cloudflared",
+    system::CLOUDFLARED,
     "cloudflared.part",
     "genres.json",
 ];
@@ -19,10 +18,72 @@ const MADE_AGAIN: [&str; 4] = [
 pub enum Consent<'a> {
     /// They said so when they typed the command.
     Given,
-    /// Their terminal.
-    Ask(&'a mut dyn BufRead),
+    /// Gets what goes and what stays, and tells whether that is fine. In a terminal the person has just read it:
+    /// [`yes_in`].
+    Ask(&'a mut dyn FnMut(&str) -> io::Result<bool>),
     /// A script, for instance.
     NobodyThere,
+}
+
+/// Asks in a terminal.
+pub fn yes_in(answers: &mut dyn BufRead, out: &mut dyn Write) -> io::Result<bool> {
+    write!(out, "Remove it? [y/N] ")?;
+    out.flush()?;
+    let mut answer = String::new();
+    answers.read_line(&mut answer)?;
+    Ok(["y", "yes"].contains(&answer.trim().to_lowercase().as_str()))
+}
+
+/// One thing of ours, and how it goes.
+pub(crate) struct Thing {
+    /// Its path, if it is a file or a folder.
+    pub name: String,
+    /// More for the person who reads it.
+    pub about: String,
+    /// All that is in it: other files can take their names, or come in.
+    pub which: BTreeSet<Which>,
+    /// Whether that is all, or where we could not look.
+    pub seen: Result<(), String>,
+    pub remove: Box<dyn FnOnce() -> Result<(), String>>,
+}
+
+impl PartialEq for Thing {
+    fn eq(&self, other: &Thing) -> bool {
+        self.name == other.name && self.which == other.which
+    }
+}
+
+impl Thing {
+    /// Those of them that are there.
+    pub fn files<const N: usize>(paths: [PathBuf; N]) -> Result<Vec<Thing>, String> {
+        let mut files = Vec::new();
+        for path in paths {
+            if is_file(&path)? {
+                files.push(Thing::at(path, "", remove));
+            }
+        }
+        Ok(files)
+    }
+
+    /// `what` says more about it, if its name is not enough.
+    fn at(
+        path: PathBuf,
+        what: &str,
+        remove: impl FnOnce(&Path) -> io::Result<()> + 'static,
+    ) -> Thing {
+        let (mut bytes, mut which) = (0, BTreeSet::new());
+        let seen = walk(&path, &mut |file, about| {
+            bytes += system::on_the_disk(about);
+            which.insert(system::which(file, about));
+        });
+        Thing {
+            name: path.display().to_string(),
+            about: format!(" ({}{what})", size(bytes)),
+            which,
+            seen,
+            remove: Box::new(move || remove(&path).map_err(at(&path))),
+        }
+    }
 }
 
 /// `everything`: also the settings and what else the person made, and what our Stremio's server keeps, its settings with it.
@@ -33,30 +94,29 @@ pub fn uninstall(
     consent: Consent,
     out: &mut dyn Write,
 ) -> Result<(), String> {
+    if let (true, Some(why)) = (everything, system::NOT_EVERYTHING) {
+        return Err(format!("Nothing was removed: {why}"));
+    }
     let plan = Plan::of(places, everything)?;
-    let Plan { goes, stays, .. } = &plan;
-    if !goes.is_empty() {
-        say(out, "This goes:\n")?;
-        for path in goes {
-            say(out, &line(path, path == &places.server))?;
+    let mut text = String::new();
+    for (title, things) in [
+        ("This goes:\n", &plan.goes),
+        (system::THIS_STAYS, &plan.stays),
+    ] {
+        if !things.is_empty() {
+            text += title;
+            text.extend((things.iter()).map(|thing| format!("  {}{}\n", thing.name, thing.about)));
         }
     }
-    if !stays.is_empty() {
-        say(out, "This stays, and --everything removes it too:\n")?;
-        for path in stays {
-            say(out, &line(path, path == &places.server))?;
-        }
+    if plan.goes.is_empty() {
+        remove_empty_folders(places);
+        return say(out, &(text + "There is nothing to remove.\n"));
     }
-    if goes.is_empty() {
-        return say(out, "There is nothing to remove.\n");
-    }
+    say(out, &text)?;
     match consent {
         Consent::Given => {}
-        Consent::Ask(answers) => {
-            say(out, "Remove it? [y/N] ")?;
-            let mut answer = String::new();
-            answers.read_line(&mut answer).map_err(|e| e.to_string())?;
-            if !["y", "yes"].contains(&answer.trim().to_lowercase().as_str()) {
+        Consent::Ask(is_fine) => {
+            if !is_fine(&text).map_err(|e| e.to_string())? {
                 return Err("Nothing was removed.".into());
             }
         }
@@ -71,11 +131,10 @@ pub fn uninstall(
         return Err("Nothing was removed: the files changed meanwhile. Try again.".into());
     }
 
-    let left: Vec<String> = goes.iter().filter_map(|path| remove(path).err()).collect();
-    // Ours, but it only goes when nothing is in it any more. An unusual `XDG_DATA_HOME` can make it the server's, which stays.
-    if places.data.canonicalize().ok() != places.server.canonicalize().ok() {
-        let _ = fs::remove_dir(&places.data);
-    }
+    let left: Vec<String> = (plan.goes.into_iter())
+        .filter_map(|thing| (thing.remove)().err())
+        .collect();
+    remove_empty_folders(places);
     if left.is_empty() {
         say(out, "Removed.\n")
     } else {
@@ -88,83 +147,59 @@ pub fn uninstall(
 
 #[derive(PartialEq)]
 struct Plan {
-    goes: Vec<PathBuf>,
-    /// Device, number and last change of each file that goes, also in the folders: another one can take its name, or come in.
-    which: BTreeSet<(u64, u64, i64, i64)>,
-    stays: Vec<PathBuf>,
+    goes: Vec<Thing>,
+    stays: Vec<Thing>,
 }
 
 impl Plan {
     /// Only what is there.
     fn of(places: &Places, everything: bool) -> Result<Plan, String> {
+        let data = places.data();
+        let films = places.films();
         // The folders from which something goes.
-        let folders = [&places.data, &places.server];
-        let folders = &folders[..if everything { 2 } else { 1 }];
-        if let Some((link, folder)) = link_into(places, folders)? {
+        let mut folders = places.folders().to_vec();
+        folders.extend(films.filter(|_| everything));
+        if let Some((link, folder)) = link_into(places, &folders)? {
             return Err(format!(
                 "Nothing was removed: {} is a link into {}, so what is there may not be ours. Remove that link first.",
                 link.display(),
                 folder.display()
             ));
         }
-        // The menu entry first: if something fails later, no entry leads to nothing.
-        let mut goes = Vec::new();
-        for file in [
-            &places.menu,
-            &places.icon,
-            &places.program(),
-            &places.call(),
-        ] {
-            for file in [file.clone(), unfinished(file)] {
-                if is_file(&file)? {
-                    goes.push(file);
-                }
-            }
-        }
+        let mut goes = places.things()?;
         let mut stays = Vec::new();
         if everything {
-            for folder in folders {
-                if about(folder)?.is_some() {
-                    goes.push(folder.to_path_buf());
-                }
+            if about(data)?.is_some() {
+                goes.push(Thing::at(data.to_owned(), "", remove));
             }
-        } else if places.data.is_symlink() {
+        } else if data.is_symlink() {
             // What it leads to may be somebody else's.
-            stays.push(places.data.clone());
+            stays.push(Thing::at(data.to_owned(), "", remove));
         } else {
-            match fs::read_dir(&places.data) {
-                Ok(files) => {
-                    for file in files {
-                        let file = file.map_err(at(&places.data))?;
-                        let is_known = MADE_AGAIN.iter().any(|name| file.file_name() == *name);
-                        if is_known && is_file(&file.path())? {
-                            goes.push(file.path());
-                        } else {
-                            stays.push(file.path());
-                        }
-                    }
-                }
-                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-                Err(e) => return Err(failed(&places.data, e)),
+            for file in inside(data)? {
+                let name = file.file_name().unwrap_or_default();
+                let is_known = MADE_AGAIN.iter().any(|made| name == *made) && is_file(&file)?;
+                if is_known { &mut goes } else { &mut stays }.push(Thing::at(file, "", remove));
             }
-            stays.sort();
         }
-        if !everything && about(&places.server)?.is_some() {
-            stays.push(places.server.clone());
+        if let Some(films) = films
+            && about(films)?.is_some()
+        {
+            let what = ": films that our Stremio kept to play them, and its server's settings";
+            let films = Thing::at(films.to_owned(), what, remove);
+            if everything { &mut goes } else { &mut stays }.push(films);
         }
-        let mut which = BTreeSet::new();
-        for path in &goes {
-            walk(path, &mut |about| {
-                which.insert((about.dev(), about.ino(), about.ctime(), about.ctime_nsec()));
-            })?;
+        // Of something that stays, it does not matter.
+        for thing in &goes {
+            thing.seen.clone()?;
         }
-        Ok(Plan { goes, which, stays })
+        Ok(Plan { goes, stays })
     }
 }
 
 /// A link into one of these folders of ours, where others have theirs, and that folder. Whoever made it, the original for
 /// instance, has files there. It can be in place of their whole folder, or of one file in it.
-fn link_into(places: &Places, folders: &[&PathBuf]) -> Result<Option<(PathBuf, PathBuf)>, String> {
+fn link_into(places: &Places, folders: &[&Path]) -> Result<Option<(PathBuf, PathBuf)>, String> {
     let mut real = Vec::new();
     for folder in folders {
         // Where one of ours is itself a link, nothing behind it goes.
@@ -172,22 +207,22 @@ fn link_into(places: &Places, folders: &[&PathBuf]) -> Result<Option<(PathBuf, P
             real.push(folder.canonicalize().map_err(at(folder))?);
         }
     }
-    for dir in places.shared.iter().chain(&places.theirs) {
+    let shared = places.shared();
+    for dir in shared.iter().chain(places.theirs()) {
         let files = match fs::read_dir(dir) {
             Err(e) if is_nothing(&e) => continue,
             files => files.map_err(at(dir))?,
         };
         for file in files {
             let path = file.map_err(at(dir))?.path();
-            if !about(&path)?.is_some_and(|about| about.is_symlink())
-                || [&places.data, &places.server].contains(&&path)
-            {
+            let is_ours = path == places.data() || Some(path.as_path()) == places.films();
+            if !about(&path)?.is_some_and(|about| about.is_symlink()) || is_ours {
                 continue;
             }
             let to = match path.canonicalize() {
                 Ok(to) => to,
                 // It leads to nothing, or it is anything of the person's, to a disk of somebody else for instance.
-                Err(e) if is_nothing(&e) || places.shared.contains(dir) => continue,
+                Err(e) if is_nothing(&e) || shared.contains(dir) => continue,
                 Err(e) => return Err(failed(&path, e)),
             };
             if let Some(folder) = real.iter().find(|folder| to.starts_with(folder)) {
@@ -198,97 +233,34 @@ fn link_into(places: &Places, folders: &[&PathBuf]) -> Result<Option<(PathBuf, P
     Ok(None)
 }
 
-/// We only put files at these places: a folder there is somebody else's.
-fn is_file(path: &Path) -> Result<bool, String> {
-    Ok(about(path)?.is_some_and(|about| !about.is_dir()))
-}
-
-/// Nothing if it is not there. Where we cannot look, it may be there.
-fn about(path: &Path) -> Result<Option<Metadata>, String> {
-    match path.symlink_metadata() {
-        Ok(about) => Ok(Some(about)),
-        Err(e) if is_nothing(&e) => Ok(None),
-        Err(e) => Err(failed(path, e)),
-    }
-}
-
-fn is_nothing(e: &io::Error) -> bool {
-    [io::ErrorKind::NotFound, io::ErrorKind::NotADirectory].contains(&e.kind())
-}
-
-/// A link goes, and what it leads to stays.
-fn remove(path: &Path) -> Result<(), String> {
-    let removed = path.symlink_metadata().and_then(|about| {
-        if about.is_dir() {
-            fs::remove_dir_all(path)
-        } else {
-            fs::remove_file(path)
-        }
-    });
-    match removed {
-        // It went with another one.
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
-        removed => removed.map_err(at(path)),
-    }
-}
-
-fn line(path: &Path, is_server: bool) -> String {
-    let what = if is_server {
-        ": films that our Stremio kept to play them, and its server's settings"
-    } else {
-        ""
+/// What is in our data folder.
+fn inside(data: &Path) -> Result<Vec<PathBuf>, String> {
+    let files = match fs::read_dir(data) {
+        Ok(files) => files,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(failed(data, e)),
     };
-    format!("  {} ({}{what})\n", path.display(), size(space(path)))
-}
-
-/// What it takes on the disk. A film that is only half there has the size of a whole one.
-fn space(path: &Path) -> u64 {
-    let mut blocks = 0;
-    // Of something that stays, what cannot be read is left out.
-    let _ = walk(path, &mut |about| blocks += about.blocks());
-    blocks * 512
-}
-
-/// This one, and all that is in it. It goes on after an error, and the first one is the answer.
-fn walk(path: &Path, see: &mut dyn FnMut(&Metadata)) -> Result<(), String> {
-    let Some(about) = about(path)? else {
-        return Ok(());
-    };
-    see(&about);
-    let mut result = Ok(());
-    if about.is_dir() {
-        for file in fs::read_dir(path).map_err(at(path))? {
-            let file = file
-                .map_err(at(path))
-                .and_then(|file| walk(&file.path(), see));
-            result = result.and(file);
+    let mut inside = Vec::new();
+    for file in files {
+        let file = file.map_err(at(data))?;
+        // Whoever called us has them open, and takes them away.
+        if !system::IN_USE.iter().any(|name| file.file_name() == *name) {
+            inside.push(file.path());
         }
     }
-    result
+    inside.sort();
+    Ok(inside)
 }
 
-fn size(bytes: u64) -> String {
-    match bytes {
-        0..1_000_000 => format!("{} kB", bytes.div_ceil(1000)),
-        1_000_000..1_000_000_000 => format!("{} MB", bytes.div_ceil(1_000_000)),
-        _ => format!("{:.1} GB", bytes as f64 / 1e9),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn sizes_are_short() {
-        for (bytes, text) in [
-            (0, "0 kB"),
-            (4096, "5 kB"),
-            (999_999, "1000 kB"),
-            (38_200_000, "39 MB"),
-            (2_147_483_648, "2.1 GB"),
-        ] {
-            assert_eq!(size(bytes), text);
+/// Ours, but only those with nothing in them any more.
+fn remove_empty_folders(places: &Places) {
+    let films = places.films().and_then(|dir| dir.canonicalize().ok());
+    for folder in places.folders() {
+        // An unusual `XDG_DATA_HOME` can make it the server's, which stays.
+        let is_films = films.is_some() && folder.canonicalize().ok() == films;
+        // Windows would remove a link to a folder whatever is in there.
+        if !is_films && !folder.is_symlink() {
+            let _ = fs::remove_dir(folder);
         }
     }
 }

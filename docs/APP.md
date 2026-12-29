@@ -37,6 +37,9 @@ The last two are decided in [one file that installs and removes itself](adr/unin
 One copy runs at a time and stays in the foreground. Any later command is handed to it over a Unix socket in `$XDG_RUNTIME_DIR` (only
 the user can open it), prints the answer and ends, with a non-zero code when it failed. `host` and `join` start the program if none is running.
 
+On Windows a named pipe does what the socket does, `uninstall` has no `--everything`, and the entry in the Start menu adds `--no-terminal`: it lets go of
+the black window, and says in a small window what it would print. More in [the program on Windows](adr/windows-program.md).
+
 ## Tray menu
 
 Host a room / Always use the tunnel (a tick, while in no room: it counts for the next one) / Copy the invite / Host controls (a tick, for the host) /

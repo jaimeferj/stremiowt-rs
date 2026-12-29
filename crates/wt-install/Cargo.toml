@@ -1,6 +1,6 @@
 [package]
 name = "wt-install"
-description = "Puts the program in its place on Linux, and takes it away again"
+description = "Puts the program in its place, and takes it away again"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -14,5 +14,10 @@ workspace = true
 [target.'cfg(target_os = "linux")'.dependencies]
 nix = { workspace = true, features = ["user"] }
 
-[target.'cfg(target_os = "linux")'.dev-dependencies]
+[target.'cfg(windows)'.dependencies]
+self-replace.workspace = true
+windows-registry.workspace = true
+winsafe.workspace = true
+
+[dev-dependencies]
 tempfile.workspace = true
