@@ -42,7 +42,7 @@ None at the moment.
 | --- | --- | --- |
 | [Every host opens their own Cloudflare tunnel](tunnel-per-host.md) | user and agent | yes |
 | [Between our own programs, a direct connection when it is possible and the tunnel when it is not](direct-connections.md) | user and agent | yes, on Windows tried only under Wine |
-| [A room has a short code and a link, and iroh's public lookup keeps what they lead to](short-codes-in-irohs-lookup.md) | user and agent | no |
+| [A room has a short code and a link, and iroh's public lookup keeps what they lead to](short-codes-in-irohs-lookup.md) | user and agent | yes, but not tried between two networks |
 
 ### The program
 

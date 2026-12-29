@@ -95,6 +95,11 @@ impl Places {
         self.bin.join(NAME)
     }
 
+    /// The person's menu entries, those of other programs too.
+    pub fn applications(&self) -> &Path {
+        self.menu.parent().expect("a folder of the person")
+    }
+
     pub(crate) fn data(&self) -> &Path {
         &self.data
     }

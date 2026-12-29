@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-29
 - **Decided by:** user and agent
-- **Built:** no
+- **Built:** yes, but not tried between two networks
 
 The long invite (`WT-…`) has some 250 letters: fine to paste, impossible to read out or type. The original's short codes work through its author's server, which we don't use.
 
@@ -44,8 +44,10 @@ So the wish is the user's: an easy way to connect people. They named links, a sm
 
 ## Not built or not tested
 
+- Nothing changes the invite of an open room yet, so no code has had to follow one.
 - Not tried between two networks, nor between two real computers. All measurements are from one laptop in one network.
 - How long a record really stays. Seven days is what the published code says.
+- A click on a link on a real Windows PC. Under Wine only the registration was looked at.
 - Some chat programs may not make these links clickable. The link can then be pasted where the code goes.
 
 ## See also

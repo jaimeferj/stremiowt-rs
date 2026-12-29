@@ -30,6 +30,8 @@ pub const THIS_STAYS: &str = "This stays. If you don't want it either, remove it
 const TITLE: &str = "Watch Together (stremiowt-rs)";
 /// What Windows can uninstall, for this person only.
 const INSTALLED: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall";
+/// What opens `stremiowt-rs://`, for this person only. `stremiowt://` is the original's.
+const LINKS: &str = r"Software\Classes\stremiowt-rs";
 
 /// Where our things are.
 #[derive(Clone, Debug)]
@@ -40,6 +42,7 @@ pub struct Places {
     menu: PathBuf,
     /// Our entry in Windows' list of installed apps.
     entry: String,
+    links: String,
     /// The folders of the original and of the streaming server.
     theirs: BTreeSet<PathBuf>,
     /// Where those are, and what else a person has.
@@ -58,11 +61,12 @@ impl Places {
             &dir("LOCALAPPDATA")?,
             &dir("APPDATA")?,
             INSTALLED,
+            LINKS,
         ))
     }
 
-    /// `installed` is the list of installed apps, below `HKEY_CURRENT_USER`.
-    pub fn at(local: &Path, roaming: &Path, installed: &str) -> Places {
+    /// Below `HKEY_CURRENT_USER`, `installed` is the list of installed apps, and `links` what opens ours.
+    pub fn at(local: &Path, roaming: &Path, installed: &str, links: &str) -> Places {
         let stremio = roaming.join("stremio");
         // The original's two names are one for Windows.
         let theirs = [local.join(THEIRS[0]), stremio.join("stremio-server")];
@@ -76,6 +80,7 @@ impl Places {
                 .join(r"Microsoft\Windows\Start Menu\Programs")
                 .join(format!("{TITLE}.lnk")),
             entry: format!(r"{installed}\{NAME}"),
+            links: links.to_owned(),
             theirs: BTreeSet::from(theirs),
             shared: BTreeSet::from([
                 local.into(),
@@ -161,8 +166,21 @@ impl Places {
             unfinished(&self.program),
             self.program.clone(),
         ])?;
+        things.extend(self.links());
         things.extend(self.entry());
         Ok(things)
+    }
+
+    fn links(&self) -> Option<Thing> {
+        let links = self.links.clone();
+        CURRENT_USER.open(&links).ok()?;
+        Some(Thing {
+            name: "what opens stremiowt-rs:// links".to_owned(),
+            about: String::new(),
+            which: BTreeSet::new(),
+            seen: Ok(()),
+            remove: Box::new(move || remove_key(&links)),
+        })
     }
 
     fn entry(&self) -> Option<Thing> {
@@ -178,10 +196,14 @@ impl Places {
                     // That one could not be removed, and the person can try again from here.
                     return Ok(());
                 }
-                (CURRENT_USER.remove_tree(&entry)).map_err(|e| format!("{entry}: {}", e.message()))
+                remove_key(&entry)
             }),
         })
     }
+}
+
+fn remove_key(key: &str) -> Result<(), String> {
+    (CURRENT_USER.remove_tree(key)).map_err(|e| format!("{key}: {}", e.message()))
 }
 
 /// The lock of one that a power cut ended: it is empty, and serves as it is. We did not make it, so it stays, whatever
@@ -223,6 +245,7 @@ pub fn install(places: &Places, program: &Program, out: &mut dyn Write) -> Resul
         let _ = remove_if_there(&old(target));
     }
     add_to_the_list(places).map_err(|e| format!("{}: {}", places.entry, e.message()))?;
+    open_links(places).map_err(|e| format!("{}: {}", places.links, e.message()))?;
     // Last: a menu entry never leads to something that is not there yet.
     put_shortcut(&places.menu, target)?;
     say(out, &report(places, update))
@@ -271,6 +294,16 @@ fn add_to_the_list(places: &Places) -> windows_registry::Result<()> {
         "EstimatedSize",
         size.div_ceil(1024).try_into().unwrap_or(u32::MAX),
     )
+}
+
+/// <https://learn.microsoft.com/en-us/previous-versions/windows/internet-explorer/ie-developer/platform-apis/aa767914(v=vs.85)>
+fn open_links(places: &Places) -> windows_registry::Result<()> {
+    let links = CURRENT_USER.create(&places.links)?;
+    links.set_string("", format!("URL:{TITLE}"))?;
+    links.set_string("URL Protocol", "")?;
+    // Any page can write the link, quotes too. So it is first: whatever it adds makes a command that we refuse.
+    let open = format!("\"{}\" \"%1\" --no-terminal", places.program.display());
+    (links.create(r"shell\open\command")?).set_string("", open)
 }
 
 /// Windows writes the file itself.

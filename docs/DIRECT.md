@@ -136,7 +136,7 @@ server it was given and the computer's name server, nobody else. With real serve
 | Who | When | Sees |
 |---|---|---|
 | Meeting server | while the endpoint is open | our IP address, a public key, who we talk to through it, how much and when. Not what is said: that is encrypted between the two apps |
-| `dns.iroh.link` | only with iroh's usual settings | would see our key, and could tell anyone who has the key where we are. **Not needed**: the test program puts everything in the invite and never contacts it |
+| `dns.iroh.link` | only with iroh's usual settings | would see our key, and could tell anyone who has the key where we are. **Not needed** for a direct connection: the test program puts everything in the invite and never contacts it. The program uses it for something else, [short codes](adr/short-codes-in-irohs-lookup.md), with a key made from the code |
 | The computer's name server | with a meeting server | the meeting server's name |
 | Cloudflare's, Google's and Quad9's public name servers | when the computer's own one fails, with iroh's own lookup | the meeting server's name. **We use the system's lookup instead**, as in the rest of the program |
 | The home router (UPnP, NAT-PMP, PCP) | on unless switched off | a request to open a port |
@@ -209,8 +209,8 @@ less and less often up to every 5 min, and starts over once a stream has lasted 
 | `m` | the meeting server's address, if there is one |
 | `a` | the addresses of the computer with the door, `["203.0.113.7:50000"]`, only without a meeting server |
 
-With a meeting server the addresses are left out: they would show an IP address to anyone who sees the invite, and they go out of date. The server for short codes
-keeps only `s` and `r`, so those guests use the tunnel.
+With a meeting server the addresses are left out: they would show an IP address to anyone who sees the invite, and they go out of date. A server for
+short codes like the original's keeps only `s` and `r`, so those guests use the tunnel. Our own short codes lead to the whole invite.
 
 **An invite must not point the app at any other machine.** Today it can only name a Cloudflare tunnel or a home network. So:
 
@@ -251,11 +251,11 @@ In a room, the panel and `status` say that host and guest can see each other's I
 
 **A door that nobody could find** is not kept: when no meeting server answers, the invite has no `d`.
 
-**Whom the program contacts.** iroh's free servers are in `SERVICES` (`wt-privacy`) and in the README. `wt-privacy/tests/network.rs` checks that by default nobody
+**Whom a direct connection contacts.** iroh's free servers are in `SERVICES` (`wt-privacy`) and in the README. `wt-privacy/tests/network.rs` checks that by default nobody
 else is contacted, that `meetingServers` replaces them, and that without any there is nobody.
 
 ### Later
 
 - The relay could tell guests who came directly the address of the tunnel once there is one. Then losing the direct connection would never end their session.
-- A guest who came with a short code could get the `d` field from the relay and change to a direct connection.
+- A guest who came with a short code of eight characters could get the `d` field from the relay and change to a direct connection.
 - Voice and camera (#1) can open streams of their own on the same connection.

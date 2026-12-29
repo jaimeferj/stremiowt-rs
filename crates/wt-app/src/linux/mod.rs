@@ -6,11 +6,13 @@ mod paths;
 mod socket;
 mod tray;
 
-use std::fs::{File, Permissions};
+use std::fs::{self, File, Permissions};
 use std::io::{self, IsTerminal, stderr, stdin, stdout};
 use std::os::fd::{AsFd, BorrowedFd};
 use std::os::unix::fs::{FileTypeExt, PermissionsExt};
+use std::process::Stdio;
 
+use tokio::process::Command;
 use tokio::signal::unix::{Signal, SignalKind, signal};
 use wt_install::Program;
 
@@ -38,6 +40,23 @@ pub fn this_program() -> io::Result<Program<'static>> {
         icon: include_str!("../../linux/stremiowt-rs.svg"),
         menu: include_str!("../../linux/stremiowt-rs.desktop"),
     })
+}
+
+/// After `install` and `uninstall`. GNOME finds the program for a link in a list that this tool makes of all the menu
+/// entries. Without the tool, links may do nothing, and the code is still there to type.
+pub async fn menu_changed(places: &wt_install::Places) {
+    let _ = Command::new("update-desktop-database")
+        .arg(places.applications())
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .await;
+    let list = places.applications().join("mimeinfo.cache");
+    // After `uninstall`, if no other program is in it: then it was made for ours.
+    if fs::read_to_string(&list).is_ok_and(|text| text.trim() == "[MIME Cache]") {
+        let _ = fs::remove_file(list);
+    }
 }
 
 /// Nothing here starts `uninstall` for somebody who has no terminal.
