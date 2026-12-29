@@ -1,6 +1,7 @@
 //! The program with a Stremio, a desktop and terminals that are not real. Rooms, relays, sessions and invites are, and
 //! two copies of the program talk to each other through them.
 
+mod call;
 mod controls;
 mod direct;
 mod ending;
@@ -78,6 +79,7 @@ impl Person {
                 // They would ask the free meeting servers.
                 direct: Arc::new(|_| None),
                 reach: |address| address.replace(&ADDRESS.to_string(), "127.0.0.1"),
+                call_program: Ok(Arc::new(|_| panic!("nobody calls in this test"))),
                 // Longer than any test waits.
                 patience: Duration::from_secs(60),
             },

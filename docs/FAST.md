@@ -236,6 +236,9 @@ rules are ours:
 `-add` and `-remove` whoever the host is, and `-clear` from the host. So the relay takes `roulette-list` from home, too. To
 draw from the list, a host elsewhere asks for it like anyone else, and gives up after 5 s. Their own file is not touched.
 
+**The relay for [calls](CALLS.md) stays at home**, too, and only home says that it is there. A call does not notice that the host
+changes.
+
 **Someone with the original** in the room sees none of this. Their program takes `wait`, `go` and `sync` from whoever sends
 them. The role cannot go to them, and the app says why.
 

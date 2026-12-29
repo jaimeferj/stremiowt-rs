@@ -1,0 +1,1113 @@
+//! The call of a room: who is in it, and `stremiowt-rs-call`, which carries it.
+//!
+//! The call runs in a program of its own. What happens to it does not touch the film, and nothing of it runs while
+//! nobody calls. Here it is started, told who else is there, and ended. The people find each other through the room, with
+//! messages that the original's programs have no use for:
+//!
+//! - `rs-call-here {id, asks}`: I am in the call, and this is my name there. Said on joining, now and then, and when
+//!   somebody is new. `asks` if I have not heard of the relay yet.
+//! - `rs-call-gone {id}`: not any more.
+//! - `rs-call-relay`: the host's relay for calls is there. It is behind the room's own address, so no more is needed.
+//!
+//! The host here is the computer that opened the room. It stays that when its person passes the role to somebody else.
+
+use std::collections::BTreeMap;
+use std::io;
+use std::process::Stdio;
+use std::sync::Arc;
+use std::time::Duration;
+
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::sync::mpsc;
+use tokio::time::{Instant, sleep_until, timeout};
+use wt_i18n::Texts;
+use wt_install::CALL;
+use wt_protocol::{Msg, Value, json};
+use wt_relay::Relay;
+
+use crate::command::Talk;
+use crate::view::{Call, Caller, Joined, Way};
+
+const MISSING: &str = "L'appel ne peut pas démarrer : « {0} » ne se lance pas ({1}).";
+const NO_RELAY: &str = "L'appel ne marche pas dans ce salon : l'ordinateur qui l'a ouvert n'a pas stremiowt-rs, ou pas sa partie pour les appels.";
+const STOPPED: &str = "L'appel s'est arrêté ({0}). Le film continue.";
+const NO_MICROPHONE: &str = "Micro indisponible ({0}).";
+const NO_SPEAKER: &str = "Tu n'entends pas l'appel : le son ne s'ouvre pas ({0}).";
+pub const NOT_IN_CALL: &str = "Tu n'es pas dans l'appel.";
+
+/// How often each says that they are in the call.
+const HERE_EVERY: Duration = Duration::from_secs(20);
+/// And as long as they have not heard of the host's relay.
+const ASK_EVERY: Duration = Duration::from_secs(5);
+/// But not more often than this, however many are new or ask.
+const HERE_AT_MOST: Duration = Duration::from_secs(1);
+/// Somebody who does not say it any more is not in the call.
+const FORGOTTEN_AFTER: Duration = Duration::from_secs(70);
+/// Somebody who is not in the room any more. Their connection to it may only have been lost for a moment.
+const LEFT_AFTER: Duration = Duration::from_secs(10);
+/// How long to wait for the host's relay. Without it nobody can be found, and an original program has none.
+const PATIENCE: Duration = Duration::from_secs(15);
+/// How long the program may take to end.
+const GOODBYE: Duration = Duration::from_secs(5);
+/// How long to wait before a relay that ended is started again. The last one may take as long to end, and somebody who
+/// joins and leaves all the time must not fill the host's computer with them.
+const AGAIN_AFTER: Duration = GOODBYE;
+/// How long opening the microphone may take.
+const MIC_AFTER: Duration = Duration::from_secs(10);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Part {
+    /// Our end of the call.
+    Call,
+    /// The host's relay, for those who cannot connect directly.
+    Relay,
+}
+
+/// A part of `stremiowt-rs-call` that runs. The words are in its `wire.rs`: a line of JSON for each thing.
+pub struct Program {
+    /// Dropping it ends the program.
+    pub tell: mpsc::UnboundedSender<String>,
+    /// Ends with the program.
+    pub says: mpsc::UnboundedReceiver<String>,
+}
+
+/// Starts it. [`beside_us`], except in tests.
+pub type CallProgram = Arc<dyn Fn(Part) -> io::Result<Program> + Send + Sync>;
+
+/// The one in our own folder, or why there is none.
+pub fn beside_us() -> Result<CallProgram, String> {
+    let name = format!("{CALL}{}", std::env::consts::EXE_SUFFIX);
+    let path = std::env::current_exe().map(|us| us.with_file_name(name));
+    let path = path.and_then(|path| path.metadata().map(|_| path));
+    let path = path.map_err(|e| e.to_string())?;
+    Ok(Arc::new(move |part| {
+        let mut command = tokio::process::Command::new(&path);
+        command.arg(match part {
+            Part::Call => "call",
+            Part::Relay => "relay",
+        });
+        // A Ctrl+C in the terminal is for us, and we end it.
+        #[cfg(unix)]
+        command.process_group(0);
+        // CREATE_NO_WINDOW
+        #[cfg(windows)]
+        command.creation_flags(0x0800_0000);
+        run(command)
+    }))
+}
+
+pub fn missing(texts: &Texts, why: &str) -> String {
+    texts.f(MISSING, &[CALL, why])
+}
+
+fn run(mut command: tokio::process::Command) -> io::Result<Program> {
+    command.stdin(Stdio::piped()).stdout(Stdio::piped());
+    let mut child = command.kill_on_drop(true).spawn()?;
+    let (Some(mut input), Some(output)) = (child.stdin.take(), child.stdout.take()) else {
+        return Err(io::ErrorKind::BrokenPipe.into());
+    };
+    let (tell, mut told) = mpsc::unbounded_channel::<String>();
+    let (say, says) = mpsc::unbounded_channel();
+    tokio::spawn(async move {
+        let mut lines = BufReader::new(output).lines();
+        loop {
+            tokio::select! {
+                line = told.recv() => {
+                    let Some(line) = line else { break };
+                    let line = format!("{line}\n");
+                    // One that hangs does not read, and must not keep us from ending it.
+                    let told = timeout(GOODBYE, input.write_all(line.as_bytes())).await;
+                    if !matches!(told, Ok(Ok(()))) {
+                        break;
+                    }
+                }
+                line = lines.next_line() => match line {
+                    Ok(Some(line)) => {
+                        let _ = say.send(line);
+                    }
+                    _ => break,
+                },
+            }
+        }
+        drop(input);
+        if timeout(GOODBYE, child.wait()).await.is_err() {
+            tracing::warn!("{CALL} does not end by itself");
+            let _ = child.kill().await;
+        }
+    });
+    Ok(Program { tell, says })
+}
+
+/// What a call in this room needs to know.
+pub struct Setup {
+    pub program: CallProgram,
+    pub texts: Texts,
+    /// Where we reach the room's server.
+    pub server: String,
+    /// The room is for a local network only.
+    pub is_lan: bool,
+    /// The room's code. The host's relay wants to hear it, and to have been told who is in the call.
+    pub room: String,
+    /// The room's relay, if it runs here. Then the one for calls does too.
+    pub relay: Option<Arc<Relay>>,
+    /// How to connect directly, if that is wanted.
+    pub direct: Option<wt_direct::Settings>,
+}
+
+pub enum Order {
+    Join,
+    Leave,
+    /// And who waits to hear whether it worked.
+    Mic(bool, Talk),
+    /// An `rs-call…` message from the room.
+    Heard(Msg),
+    /// Who is in the room now, us included. Only when that has changed, or when we are back in it.
+    Members(Vec<String>),
+}
+
+pub enum CallNews {
+    /// For everybody in the room.
+    Post(Msg),
+    /// For the person to read.
+    Say(String),
+    Now(Call),
+}
+
+/// Until the other end of `orders` is gone. Then the programs end too.
+pub async fn follow(
+    setup: Setup,
+    mut orders: mpsc::UnboundedReceiver<Order>,
+    report: impl Fn(CallNews) + Send + Sync + 'static,
+) {
+    let host = setup.relay.clone().map(|relay| Host {
+        relay,
+        program: None,
+        is_ready: false,
+        told: Vec::new(),
+        not_before: Instant::now(),
+        say_so_at: None,
+        said_at: None,
+    });
+    let mut state = State {
+        setup,
+        report: Box::new(report),
+        members: Vec::new(),
+        people: BTreeMap::new(),
+        mine: None,
+        host,
+    };
+    let mut shown = Call::default();
+    loop {
+        let next = state.next_time();
+        tokio::select! {
+            order = orders.recv() => match order {
+                Some(order) => state.on_order(order),
+                None => return,
+            },
+            line = says(state.mine.as_mut().map(|mine| &mut mine.program)) => state.on_mine(line),
+            line = says(state.host.as_mut().and_then(|host| host.program.as_mut())) => state.on_relay(line),
+            () = async {
+                match next {
+                    Some(next) => sleep_until(next).await,
+                    None => std::future::pending().await,
+                }
+            } => {}
+        }
+        state.do_what_is_due();
+        let now = state.view();
+        if now != shown {
+            shown = now.clone();
+            (state.report)(CallNews::Now(now));
+        }
+    }
+}
+
+/// `None` when it has ended.
+async fn says(program: Option<&mut Program>) -> Option<Msg> {
+    let Some(program) = program else {
+        return std::future::pending().await;
+    };
+    loop {
+        let line = program.says.recv().await?;
+        match json::parse_msg(&line) {
+            Ok(Some(msg)) => return Some(msg),
+            _ => tracing::warn!("{CALL} says something strange"),
+        }
+    }
+}
+
+fn tell(program: &Program, what: &Msg) {
+    match json::write_msg(what) {
+        // If it has ended, we hear about it.
+        Ok(line) => drop(program.tell.send(line)),
+        Err(e) => tracing::error!("not told to {CALL}: {e}"),
+    }
+}
+
+struct State {
+    setup: Setup,
+    report: Box<dyn Fn(CallNews) + Send + Sync>,
+    members: Vec<String>,
+    /// Everybody else in the call, by their name there: two people in a room may have the same one. They and nobody
+    /// else can hear us.
+    people: BTreeMap<String, Person>,
+    /// Our own end, if we are in the call.
+    mine: Option<Mine>,
+    host: Option<Host>,
+}
+
+struct Person {
+    /// In the room.
+    name: String,
+    /// Not in the call any more from then on, unless they say something.
+    until: Instant,
+    way: Way,
+    talks: bool,
+}
+
+struct Mine {
+    program: Program,
+    id: Option<String>,
+    /// The people it knows about.
+    told: Vec<String>,
+    /// As it says.
+    mic: bool,
+    /// As it was told last.
+    wants_mic: bool,
+    /// What it was told and has not done yet, until when it should have, and who waits for that.
+    asked: Vec<(bool, Instant, Talk)>,
+    /// Whether it knows the host's relay, and how long we wait for that.
+    has_relay: bool,
+    patience: Instant,
+    said_at: Option<Instant>,
+    say_at: Instant,
+    /// What it said was wrong.
+    error: Option<String>,
+}
+
+/// The relay for calls, on the host's computer.
+struct Host {
+    relay: Arc<Relay>,
+    program: Option<Program>,
+    is_ready: bool,
+    /// The people it knows about. It lets in nobody else.
+    told: Vec<String>,
+    not_before: Instant,
+    /// Everybody has to be told, or somebody new.
+    say_so_at: Option<Instant>,
+    said_at: Option<Instant>,
+}
+
+impl State {
+    fn post(&self, msg: Msg) {
+        (self.report)(CallNews::Post(msg));
+    }
+
+    fn say(&self, text: String) {
+        (self.report)(CallNews::Say(text));
+    }
+
+    fn on_order(&mut self, order: Order) {
+        match order {
+            Order::Join => self.join(),
+            Order::Leave => self.leave(),
+            Order::Mic(on, talk) => {
+                let Some(mine) = &mut self.mine else {
+                    return talk.done(Err(self.setup.texts.t(NOT_IN_CALL)));
+                };
+                if mine.mic == on && mine.wants_mic == on {
+                    return confirm(&talk, self.setup.texts.t(mic_is(on)));
+                }
+                mine.turn_mic(on);
+                mine.asked.push((on, Instant::now() + MIC_AFTER, talk));
+            }
+            Order::Heard(msg) => self.on_room(&msg),
+            Order::Members(members) => {
+                // The room says when somebody in the call is gone. But we may have been away then.
+                let soon = Instant::now() + LEFT_AFTER;
+                for person in self.people.values_mut() {
+                    if !members.contains(&person.name) {
+                        person.until = person.until.min(soon);
+                    }
+                }
+                self.members = members;
+                // Somebody may be new. Or we were away, and the others have forgotten us.
+                self.say_soon();
+            }
+        }
+    }
+
+    fn join(&mut self) {
+        if self.mine.is_some() {
+            return;
+        }
+        let program = match (self.setup.program)(Part::Call) {
+            Ok(program) => program,
+            Err(e) => {
+                tracing::warn!("{CALL}: {e}");
+                return self.say(missing(&self.setup.texts, &e.to_string()));
+            }
+        };
+        let direct = self.setup.direct.as_ref();
+        // On a local network, what we look like from the Internet is no use to anybody.
+        let finders = direct.filter(|_| !self.setup.is_lan);
+        let finders = finders.map_or(&[][..], |direct| &direct.meeting_servers);
+        let finders = finders.iter().map(|server| {
+            let finder = Msg::new().with("url", server.url());
+            Value::Obj(finder.with("udp_port", i64::from(server.udp_port)))
+        });
+        let mut join = Msg::new()
+            .with("do", "join")
+            .with("finders", Value::Arr(finders.collect()))
+            .with("direct", direct.is_some());
+        if let Some(ip) = direct.and_then(|direct| direct.listen_on) {
+            join.set("listen_on", ip.to_string());
+        }
+        tell(&program, &join);
+        let now = Instant::now();
+        self.mine = Some(Mine {
+            program,
+            id: None,
+            told: Vec::new(),
+            mic: false,
+            wants_mic: false,
+            asked: Vec::new(),
+            has_relay: false,
+            patience: now + PATIENCE,
+            said_at: None,
+            say_at: now,
+            error: None,
+        });
+        if self.host.as_ref().is_some_and(|host| host.is_ready) {
+            self.use_relay();
+        }
+    }
+
+    fn leave(&mut self) {
+        let Some(mine) = self.mine.take() else { return };
+        for (_, _, talk) in &mine.asked {
+            talk.done(Err(self.setup.texts.t(NOT_IN_CALL)));
+        }
+        if let Some(id) = &mine.id {
+            self.post(goodbye(id));
+        }
+        for person in self.people.values_mut() {
+            (person.way, person.talks) = (Way::None, false);
+        }
+    }
+
+    /// The host's relay is there, or is there again.
+    fn use_relay(&mut self) {
+        let Some(mine) = &mut self.mine else { return };
+        mine.has_relay = true;
+        let relay = Msg::new()
+            .with("do", "relay")
+            .with(
+                "url",
+                format!("{}/call/", self.setup.server.trim_end_matches('/')),
+            )
+            .with("token", &self.setup.room);
+        tell(&mine.program, &relay);
+    }
+
+    /// Says again that we are in the call, for somebody who may not know.
+    fn say_soon(&mut self) {
+        if let Some(mine) = &mut self.mine {
+            let earliest = mine.said_at.map(|at| at + HERE_AT_MOST);
+            mine.say_at = mine.say_at.min(earliest.unwrap_or(mine.say_at));
+        }
+    }
+
+    fn on_room(&mut self, msg: &Msg) {
+        let from = msg.from_name();
+        match (msg.kind(), msg.str("id")) {
+            (Some("rs-call-here"), Some(id)) => self.on_here(from, id, msg.flag("asks")),
+            (Some("rs-call-gone"), Some(id)) => {
+                self.people
+                    .retain(|theirs, person| theirs != id || person.name != from);
+            }
+            (Some("rs-call-relay"), _) if self.host.is_none() => self.use_relay(),
+            _ => {}
+        }
+    }
+
+    fn on_here(&mut self, from: &str, id: &str, asks: bool) {
+        let is_me = (self.mine.as_ref()).is_some_and(|mine| mine.id.as_deref() == Some(id));
+        let is_known = self.people.get(id).map(|person| person.name == from);
+        // Whoever is let into the call has to be somebody whom everybody can see in the room.
+        let is_member = self.members.iter().any(|member| member == from);
+        if is_me || !is_id(id) || !is_member || is_known == Some(false) {
+            return;
+        }
+        let person = self.people.entry(id.to_owned()).or_insert_with(|| Person {
+            name: from.to_owned(),
+            until: Instant::now(),
+            way: Way::None,
+            talks: false,
+        });
+        person.until = Instant::now() + FORGOTTEN_AFTER;
+        let is_new = is_known.is_none();
+        if is_new {
+            self.say_soon();
+        }
+        if let Some(host) = self.host.as_mut().filter(|_| is_new || asks) {
+            let earliest = host.said_at.map(|at| at + HERE_AT_MOST);
+            host.say_so_at
+                .get_or_insert(earliest.unwrap_or_else(Instant::now));
+        }
+    }
+
+    /// Something from our own end.
+    fn on_mine(&mut self, msg: Option<Msg>) {
+        let Some(mine) = &mut self.mine else { return };
+        let Some(msg) = msg else {
+            let why = mine.error.take().unwrap_or_else(|| CALL.to_owned());
+            tracing::warn!("the call ended by itself: {why}");
+            self.leave();
+            return self.say(self.setup.texts.f(STOPPED, &[&why]));
+        };
+        let error = msg.str("error").map(str::to_owned);
+        match msg.str("is") {
+            Some("ready") => mine.id = msg.str("id").map(str::to_owned),
+            Some("person") => {
+                let id = msg.str("id").unwrap_or_default();
+                if let Some(person) = self.people.get_mut(id) {
+                    person.talks = msg.flag("talks");
+                    person.way = match msg.str("way") {
+                        Some("direct") => Way::Direct,
+                        Some("relay") => Way::Relay,
+                        _ => Way::None,
+                    };
+                }
+            }
+            Some("mic") => {
+                mine.mic = msg.flag("on");
+                let failed = error.map(|why| self.setup.texts.f(NO_MICROPHONE, &[&why]));
+                // Something else may have been asked for meanwhile. The answer to that is still to come.
+                for (on, _, talk) in mine.asked.extract_if(.., |(on, _, _)| {
+                    *on == mine.mic || (*on && failed.is_some())
+                }) {
+                    match &failed {
+                        Some(why) if on => talk.done(Err(why.clone())),
+                        _ => confirm(&talk, self.setup.texts.t(mic_is(on))),
+                    }
+                }
+                if let Some(why) = failed {
+                    self.say(why);
+                }
+            }
+            Some("speaker") => {
+                if let Some(why) = error {
+                    self.say(self.setup.texts.f(NO_SPEAKER, &[&why]));
+                }
+            }
+            Some("error") => mine.error = msg.str("what").map(str::to_owned),
+            _ => {}
+        }
+    }
+
+    /// Something from the relay for calls.
+    fn on_relay(&mut self, msg: Option<Msg>) {
+        let Some(host) = &mut self.host else { return };
+        let Some(msg) = msg else {
+            tracing::warn!("the relay for calls ended by itself");
+            host.stop();
+            return;
+        };
+        match (msg.str("is"), msg.get("port")) {
+            (Some("relay"), Some(Value::Int(port))) => {
+                host.relay.set_call_relay(u16::try_from(*port).ok());
+                host.is_ready = true;
+                host.say_so_at = Some(Instant::now());
+                self.use_relay();
+            }
+            (Some("error"), _) => {
+                tracing::warn!("the relay for calls: {}", msg.str("what").unwrap_or("?"));
+            }
+            _ => {}
+        }
+    }
+
+    /// The next time at which something is due. Never, while nobody calls.
+    fn next_time(&self) -> Option<Instant> {
+        let mut times: Vec<Instant> = self.people.values().map(|person| person.until).collect();
+        if let Some(mine) = &self.mine {
+            times.extend(mine.id.is_some().then_some(mine.say_at));
+            times.extend((!mine.has_relay).then_some(mine.patience));
+            times.extend(mine.asked.iter().map(|(_, until, _)| *until));
+        }
+        if let Some(host) = &self.host {
+            times.extend((host.program.is_none() && self.is_on()).then_some(host.not_before));
+            times.extend(host.say_so_at.filter(|_| host.is_ready));
+        }
+        times.into_iter().min()
+    }
+
+    /// Whether anybody is in the call.
+    fn is_on(&self) -> bool {
+        self.mine.is_some() || !self.people.is_empty()
+    }
+
+    fn do_what_is_due(&mut self) {
+        let now = Instant::now();
+        self.people.retain(|_, person| person.until > now);
+        if self
+            .mine
+            .as_ref()
+            .is_some_and(|m| !m.has_relay && m.patience <= now)
+        {
+            self.leave();
+            self.say(self.setup.texts.t(NO_RELAY));
+        }
+        if let Some(mine) = &mut self.mine {
+            for (on, _, talk) in mine.asked.extract_if(.., |(_, until, _)| *until <= now) {
+                let so = self.setup.texts.t(mic_is(mine.mic));
+                match on == mine.mic {
+                    true => confirm(&talk, so),
+                    false => talk.done(Err(so)),
+                }
+            }
+            // They were told that it is off, so it must not open after all.
+            if mine.wants_mic && !mine.mic && mine.asked.is_empty() {
+                mine.turn_mic(false);
+            }
+        }
+        let is_on = self.is_on();
+        let mut posts = Vec::new();
+        if let Some(host) = &mut self.host {
+            if !is_on {
+                host.stop();
+            } else if host.program.is_none() && host.not_before <= now {
+                match (self.setup.program)(Part::Relay) {
+                    Ok(program) => {
+                        tell(&program, &Msg::new().with("token", &self.setup.room));
+                        host.program = Some(program);
+                        host.told = Vec::new();
+                    }
+                    Err(e) => {
+                        tracing::warn!("no relay for calls: {e}");
+                        host.not_before = now + AGAIN_AFTER;
+                    }
+                }
+            }
+            let me = self.mine.as_ref().and_then(|mine| mine.id.as_ref());
+            let callers: Vec<String> = self.people.keys().chain(me).cloned().collect();
+            if let Some(program) = host.program.as_ref().filter(|_| callers != host.told) {
+                tell(program, &people(&callers));
+                host.told = callers;
+            }
+            if host.is_ready && host.say_so_at.is_some_and(|at| at <= now) {
+                (host.said_at, host.say_so_at) = (Some(now), None);
+                posts.push(Msg::typed("rs-call-relay"));
+            }
+        }
+        if let Some(mine) = &mut self.mine
+            && let Some(id) = &mine.id
+        {
+            if mine.say_at <= now {
+                let mut here = Msg::typed("rs-call-here").with("id", id);
+                let next = match mine.has_relay {
+                    true => HERE_EVERY,
+                    false => {
+                        here.set("asks", true);
+                        ASK_EVERY
+                    }
+                };
+                (mine.said_at, mine.say_at) = (Some(now), now + next);
+                posts.push(here);
+            }
+            if !self.people.keys().eq(&mine.told) {
+                mine.told = self.people.keys().cloned().collect();
+                tell(&mine.program, &people(&mine.told));
+            }
+        }
+        for msg in posts {
+            self.post(msg);
+        }
+    }
+
+    fn view(&self) -> Call {
+        let people = self.people.values().map(|person| Caller {
+            name: person.name.clone(),
+            way: person.way,
+            talks: person.talks,
+        });
+        let mut people: Vec<Caller> = people.collect();
+        people.sort_by(|a, b| a.name.cmp(&b.name));
+        Call {
+            id: self.mine.as_ref().and_then(|mine| mine.id.clone()),
+            joined: match &self.mine {
+                None => Joined::No,
+                Some(mine) if mine.has_relay && mine.id.is_some() => Joined::Yes,
+                Some(_) => Joined::Joining,
+            },
+            mic: self.mine.as_ref().is_some_and(|mine| mine.mic),
+            shows_address: self.setup.direct.is_some() && !self.setup.is_lan,
+            people,
+        }
+    }
+}
+
+impl Mine {
+    fn turn_mic(&mut self, on: bool) {
+        self.wants_mic = on;
+        tell(&self.program, &Msg::new().with("do", "mic").with("on", on));
+    }
+}
+
+impl Host {
+    fn stop(&mut self) {
+        if self.program.take().is_some() {
+            self.not_before = Instant::now() + AGAIN_AFTER;
+        }
+        self.say_so_at = None;
+        if std::mem::take(&mut self.is_ready) {
+            self.relay.set_call_relay(None);
+        }
+    }
+}
+
+impl Drop for Host {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+/// What the others are told when we leave the call.
+pub fn goodbye(id: &str) -> Msg {
+    Msg::typed("rs-call-gone").with("id", id)
+}
+
+/// Who is in the call, for a part of the program.
+fn people(ids: &[String]) -> Msg {
+    Msg::new().with("do", "people").with("list", ids)
+}
+
+fn confirm(talk: &Talk, what: String) {
+    talk.say(what);
+    talk.done(Ok(()));
+}
+
+fn mic_is(on: bool) -> &'static str {
+    match on {
+        true => "Micro activé.",
+        false => "Micro coupé.",
+    }
+}
+
+/// Somebody's name in the call: a public key.
+fn is_id(text: &str) -> bool {
+    text.len() == 64 && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::command::Line;
+
+    /// A part of the program, played by the test.
+    struct Fake {
+        told: mpsc::UnboundedReceiver<String>,
+        says: mpsc::UnboundedSender<String>,
+    }
+
+    impl Fake {
+        fn says(&self, line: &str) {
+            self.says.send(line.to_owned()).unwrap();
+        }
+
+        async fn is_told(&mut self, what: &str) {
+            assert_eq!(self.told.recv().await.as_deref(), Some(what));
+        }
+
+        async fn ends(&mut self) {
+            assert_eq!(self.told.recv().await, None);
+        }
+    }
+
+    /// Bea, a guest. No time passes unless there is nothing else to do.
+    struct Bea {
+        orders: mpsc::UnboundedSender<Order>,
+        news: mpsc::UnboundedReceiver<CallNews>,
+        started: mpsc::UnboundedReceiver<(Part, Fake)>,
+    }
+
+    fn id(letter: char) -> String {
+        letter.to_string().repeat(64)
+    }
+
+    fn bea(change: impl FnOnce(&mut Setup)) -> Bea {
+        let (start, started) = mpsc::unbounded_channel();
+        let mut setup = Setup {
+            program: Arc::new(move |part| {
+                let (tell, told) = mpsc::unbounded_channel();
+                let (say, says) = mpsc::unbounded_channel();
+                let _ = start.send((part, Fake { told, says: say }));
+                Ok(Program { tell, says })
+            }),
+            texts: Texts::new("en"),
+            server: "https://a.example/".to_owned(),
+            is_lan: false,
+            room: "A1B2C3".to_owned(),
+            relay: None,
+            direct: None,
+        };
+        change(&mut setup);
+        let (orders, to_do) = mpsc::unbounded_channel();
+        let (report, news) = mpsc::unbounded_channel();
+        tokio::spawn(follow(setup, to_do, move |news| {
+            let _ = report.send(news);
+        }));
+        let bea = Bea {
+            orders,
+            news,
+            started,
+        };
+        bea.members(&["Ana", "Bea", "Carla"]);
+        bea
+    }
+
+    impl Bea {
+        fn order(&self, order: Order) {
+            self.orders.send(order).ok().unwrap();
+        }
+
+        fn members(&self, names: &[&str]) {
+            self.order(Order::Members(
+                names.iter().map(|&n| n.to_owned()).collect(),
+            ));
+        }
+
+        fn hears(&self, from: &str, msg: Msg) {
+            self.order(Order::Heard(msg.with("from", from)));
+        }
+
+        fn hears_id(&self, from: &str, id: String) {
+            self.hears(from, Msg::typed("rs-call-here").with("id", id));
+        }
+
+        async fn starts(&mut self, wanted: Part) -> Fake {
+            let (part, fake) = self.started.recv().await.unwrap();
+            assert_eq!(part, wanted);
+            fake
+        }
+
+        /// The answer to come.
+        fn mic(&self, on: bool) -> impl Future<Output = Result<String, String>> + use<> {
+            let (talk, mut lines) = Talk::client();
+            self.order(Order::Mic(on, talk));
+            async move {
+                let mut said = String::new();
+                loop {
+                    match lines.recv().await.unwrap() {
+                        Line::Say(text) => said += &text,
+                        Line::Done(result) => return result.map(|()| said),
+                    }
+                }
+            }
+        }
+
+        /// In the call, with the host's relay, and Ana is too.
+        async fn joins(&mut self) -> Fake {
+            self.order(Order::Join);
+            let mut call = self.starts(Part::Call).await;
+            call.told.recv().await.unwrap();
+            call.says(&format!(r#"{{"is":"ready","id":"{}"}}"#, id('b')));
+            self.posts("rs-call-here").await;
+            self.hears("Ana", Msg::typed("rs-call-relay"));
+            call.told.recv().await.unwrap();
+            self.hears_id("Ana", id('a'));
+            call.is_told(&people(&['a'])).await;
+            self.posts("rs-call-here").await;
+            call
+        }
+
+        async fn posts(&mut self, kind: &str) {
+            loop {
+                match self.news.recv().await.unwrap() {
+                    CallNews::Post(msg) => {
+                        assert_eq!(msg.kind(), Some(kind));
+                        assert!(kind != "rs-call-here" || msg.str("id") == Some(&id('b')));
+                        return;
+                    }
+                    CallNews::Now(_) => {}
+                    CallNews::Say(text) => panic!("{text}"),
+                }
+            }
+        }
+
+        async fn reads(&mut self, what: &str) {
+            loop {
+                if let CallNews::Say(text) = self.news.recv().await.unwrap() {
+                    assert!(text.contains(what), "{text}");
+                    return;
+                }
+            }
+        }
+
+        async fn sees(&mut self, is_so: impl Fn(&Call) -> bool) -> Call {
+            loop {
+                if let CallNews::Now(call) = self.news.recv().await.unwrap()
+                    && is_so(&call)
+                {
+                    return call;
+                }
+            }
+        }
+    }
+
+    fn people(ids: &[char]) -> String {
+        let ids: Vec<String> = ids.iter().map(|c| format!(r#""{}""#, id(*c))).collect();
+        format!(r#"{{"do":"people","list":[{}]}}"#, ids.join(","))
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn into_the_call_and_out_again() {
+        let mut bea = bea(|_| {});
+        let answer = bea.mic(true).await;
+        assert_eq!(answer.unwrap_err(), "You are not in the call.");
+        bea.order(Order::Join);
+        let mut call = bea.starts(Part::Call).await;
+        call.is_told(r#"{"do":"join","finders":[],"direct":false}"#)
+            .await;
+        assert_eq!(bea.sees(|_| true).await.joined, Joined::Joining);
+        call.says(&format!(r#"{{"is":"ready","id":"{}"}}"#, id('b')));
+        bea.posts("rs-call-here").await;
+
+        bea.hears("Ana", Msg::typed("rs-call-relay"));
+        call.is_told(r#"{"do":"relay","url":"https://a.example/call/","token":"A1B2C3"}"#)
+            .await;
+        let now = bea.sees(|call| call.joined == Joined::Yes).await;
+        assert!(!now.mic && !now.shows_address && now.people.is_empty());
+
+        // Ana may not have heard us, so we say it again, but not all the time.
+        let start = Instant::now();
+        bea.hears_id("Ana", id('a'));
+        call.is_told(&people(&['a'])).await;
+        bea.posts("rs-call-here").await;
+        assert_eq!(start.elapsed(), HERE_AT_MOST);
+        bea.hears_id("Ana", id('a'));
+        bea.posts("rs-call-here").await;
+        assert_eq!(start.elapsed(), HERE_AT_MOST + HERE_EVERY);
+
+        let answer = bea.mic(true);
+        call.is_told(r#"{"do":"mic","on":true}"#).await;
+        call.says(r#"{"is":"mic","on":true,"error":null}"#);
+        bea.sees(|call| call.mic).await;
+        assert_eq!(answer.await.unwrap(), "Microphone on.");
+        call.says(&format!(
+            r#"{{"is":"person","id":"{}","way":"direct","talks":true}}"#,
+            id('a')
+        ));
+        let now = bea.sees(|call| call.people.iter().any(|p| p.talks)).await;
+        assert_eq!(
+            (&*now.people[0].name, now.people[0].way),
+            ("Ana", Way::Direct)
+        );
+
+        bea.order(Order::Leave);
+        call.ends().await;
+        bea.posts("rs-call-gone").await;
+        let now = bea.sees(|call| call.joined == Joined::No).await;
+        assert!(!now.mic && !now.people[0].talks && now.people[0].way == Way::None);
+        bea.hears("Ana", goodbye(&id('a')));
+        assert!(bea.sees(|_| true).await.people.is_empty());
+    }
+
+    /// Whoever is in that list can hear us.
+    #[tokio::test(start_paused = true)]
+    async fn only_people_in_the_room_get_in() {
+        let mut bea = bea(|_| {});
+        let mut call = bea.joins().await;
+        bea.hears_id("Dora", id('d'));
+        bea.hears_id("Carla", "c".to_owned());
+        bea.hears_id("Carla", id('C'));
+        // Of somebody else, and our own.
+        bea.hears_id("Carla", id('a'));
+        bea.hears_id("Carla", id('b'));
+        bea.hears("Carla", goodbye(&id('a')));
+        bea.hears_id("Carla", id('c'));
+        call.is_told(&people(&['a', 'c'])).await;
+        bea.hears("Carla", goodbye(&id('c')));
+        call.is_told(&people(&['a'])).await;
+    }
+
+    /// The room does not mind that, and neither may keep the other out of the call.
+    #[tokio::test(start_paused = true)]
+    async fn two_with_the_same_name() {
+        let mut bea = bea(|_| {});
+        let mut call = bea.joins().await;
+        bea.members(&["Ana", "Ana", "Bea"]);
+        bea.hears_id("Ana", id('c'));
+        call.is_told(&people(&['a', 'c'])).await;
+        bea.members(&["Ana", "Bea"]);
+        bea.hears("Ana", goodbye(&id('a')));
+        call.is_told(&people(&['c'])).await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn who_is_not_there_any_more() {
+        let mut bea = bea(|_| {});
+        let mut call = bea.joins().await;
+        let start = Instant::now();
+        bea.hears_id("Ana", id('a'));
+        bea.hears_id("Carla", id('c'));
+        call.is_told(&people(&['a', 'c'])).await;
+        // Carla's connection was gone for a moment.
+        bea.members(&["Ana", "Bea"]);
+        bea.members(&["Ana", "Bea", "Carla"]);
+        bea.hears_id("Carla", id('c'));
+        tokio::time::sleep(LEFT_AFTER * 2).await;
+        assert!(call.told.is_empty());
+        bea.members(&["Ana", "Bea"]);
+        call.is_told(&people(&['a'])).await;
+        assert_eq!(start.elapsed(), LEFT_AFTER * 3);
+        // Ana's program ended without a word, whatever the others do.
+        call.is_told(&people(&[])).await;
+        assert_eq!(start.elapsed(), FORGOTTEN_AFTER);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_microphone_is_on_when_it_says_so() {
+        let (on_line, off_line) = (r#"{"do":"mic","on":true}"#, r#"{"do":"mic","on":false}"#);
+        let bea = &mut bea(|_| {});
+        let mut call = bea.joins().await;
+        assert_eq!(bea.mic(false).await.unwrap(), "Microphone off.");
+        let answer = bea.mic(true);
+        call.is_told(on_line).await;
+        call.says(r#"{"is":"mic","on":false,"error":"in use"}"#);
+        assert_eq!(answer.await.unwrap_err(), "No microphone (in use).");
+        bea.reads("No microphone (in use)").await;
+        call.is_told(off_line).await;
+
+        // Off again before it was open.
+        let start = Instant::now();
+        let (on, off) = (bea.mic(true), bea.mic(false));
+        call.is_told(on_line).await;
+        call.is_told(off_line).await;
+        call.says(r#"{"is":"mic","on":false,"error":null}"#);
+        assert_eq!(off.await.unwrap(), "Microphone off.");
+        assert_eq!(on.await.unwrap_err(), "Microphone off.");
+        assert_eq!(start.elapsed(), MIC_AFTER);
+
+        // It takes too long, and then it must not open any more.
+        let answer = bea.mic(true);
+        call.is_told(on_line).await;
+        assert_eq!(answer.await.unwrap_err(), "Microphone off.");
+        call.is_told(off_line).await;
+        // It was open for a moment.
+        call.says(r#"{"is":"mic","on":true,"error":null}"#);
+        bea.sees(|call| call.mic).await;
+        let answer = bea.mic(false);
+        call.is_told(off_line).await;
+        call.says(r#"{"is":"mic","on":false,"error":null}"#);
+        assert_eq!(answer.await.unwrap(), "Microphone off.");
+
+        let answer = bea.mic(true);
+        bea.order(Order::Leave);
+        assert_eq!(answer.await.unwrap_err(), "You are not in the call.");
+    }
+
+    /// Ana's computer opened the room. She is not in the call herself.
+    #[tokio::test(start_paused = true)]
+    async fn the_relay_of_the_host() {
+        let config = wt_relay::RelayConfig {
+            port: 0,
+            ..Default::default()
+        };
+        let ours = Arc::new(Relay::start(config).await.unwrap());
+        let mut ana = bea(|setup| setup.relay = Some(ours));
+        ana.hears_id("Carla", id('c'));
+        let mut relay = ana.starts(Part::Relay).await;
+        relay.is_told(r#"{"token":"A1B2C3"}"#).await;
+        relay.is_told(&people(&['c'])).await;
+        relay.says(r#"{"is":"relay","port":1}"#);
+        ana.posts("rs-call-relay").await;
+
+        // Carla did not hear that, and asks. However often, it is not said all the time.
+        let start = Instant::now();
+        let here = Msg::typed("rs-call-here").with("id", id('c'));
+        for _ in 0..5 {
+            ana.hears("Carla", here.clone().with("asks", true));
+        }
+        ana.posts("rs-call-relay").await;
+        assert_eq!(start.elapsed(), HERE_AT_MOST);
+
+        // Carla comes and goes. One relay may still be ending, but there are never more.
+        for _ in 0..3 {
+            ana.hears("Carla", goodbye(&id('c')));
+            relay.ends().await;
+            let start = Instant::now();
+            ana.hears_id("Carla", id('c'));
+            relay = ana.starts(Part::Relay).await;
+            assert_eq!(start.elapsed(), AGAIN_AFTER);
+            relay.told.recv().await.unwrap();
+            relay.is_told(&people(&['c'])).await;
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn nobody_has_a_relay() {
+        let mut bea = bea(|_| {});
+        bea.order(Order::Join);
+        let mut call = bea.starts(Part::Call).await;
+        let start = Instant::now();
+        call.told.recv().await.unwrap();
+        call.says(&format!(r#"{{"is":"ready","id":"{}"}}"#, id('b')));
+        // Bea asks for it, now and then.
+        for _ in 0..3 {
+            bea.posts("rs-call-here").await;
+        }
+        bea.posts("rs-call-gone").await;
+        bea.reads("does not work in this room").await;
+        assert_eq!(start.elapsed(), PATIENCE);
+        call.ends().await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_program_that_does_not_run() {
+        let mut bea = bea(|_| {});
+        let call = bea.joins().await;
+        call.says(r#"{"is":"speaker","on":false,"error":"no device"}"#);
+        bea.reads("(no device)").await;
+        call.says(r#"{"is":"mic","on":false,"error":"in use"}"#);
+        bea.reads("No microphone (in use)").await;
+        call.says(r#"{"is":"error","what":"too much"}"#);
+        drop(call);
+        bea.posts("rs-call-gone").await;
+        bea.reads("The call stopped (too much). The film goes on.")
+            .await;
+        assert_eq!(bea.sees(|_| true).await.joined, Joined::No);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_program_that_is_not_there() {
+        let mut bea = bea(|setup| {
+            setup.program = Arc::new(|_| Err(io::ErrorKind::NotFound.into()));
+        });
+        bea.order(Order::Join);
+        bea.reads("“stremiowt-rs-call” does not run").await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn direct_connections() {
+        for is_lan in [false, true] {
+            let mut bea = bea(|setup| {
+                setup.is_lan = is_lan;
+                setup.direct = Some(wt_direct::Settings {
+                    listen_on: Some(std::net::Ipv4Addr::LOCALHOST.into()),
+                    ..Default::default()
+                });
+            });
+            bea.order(Order::Join);
+            let mut call = bea.starts(Part::Call).await;
+            let told = json::parse_msg(&call.told.recv().await.unwrap());
+            let told = told.unwrap().unwrap();
+            assert!(told.flag("direct"));
+            assert_eq!(told.str("listen_on"), Some("127.0.0.1"));
+            // On a local network nobody asks the Internet anything, and everybody knows the addresses there.
+            assert_eq!(told.arr("finders").unwrap().is_empty(), is_lan);
+            assert_eq!(bea.sees(|_| true).await.shows_address, !is_lan);
+        }
+    }
+}

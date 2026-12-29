@@ -113,10 +113,10 @@ pub fn shipped(files: &[PathBuf], krate: &str) -> Vec<PathBuf> {
         .iter()
         .filter(|file| {
             file.strip_prefix(&base).is_ok_and(|inside| {
-                inside != Path::new("Cargo.toml")
-                    && !["tests", "examples", "benches"]
-                        .iter()
-                        .any(|skip| inside.starts_with(skip))
+                // The files for cargo say what goes into the build. `sources.rs` looks through them by itself.
+                !["Cargo.toml", "Cargo.lock", "tests", "examples", "benches"]
+                    .iter()
+                    .any(|skip| inside.starts_with(skip))
             })
         })
         .cloned()

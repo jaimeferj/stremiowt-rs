@@ -37,10 +37,11 @@ const NOT_OURS: &[&str] = &[
     ".local/bin/stremiowt-rs-2",
     ".local/share/stremiowt-rs.old/settings.json",
 ];
-const OURS: [&str; 3] = [
+const OURS: [&str; 4] = [
     ".local/bin/stremiowt-rs",
     ".local/share/applications/stremiowt-rs.desktop",
     ".local/share/icons/hicolor/scalable/apps/stremiowt-rs.svg",
+    ".local/bin/stremiowt-rs-call",
 ];
 /// The real one.
 const MENU: &str = include_str!("../../wt-app/linux/stremiowt-rs.desktop");
@@ -93,10 +94,19 @@ impl Home {
     }
 
     fn install(&self, program: &str) -> Result<String, String> {
-        let download = tempfile::NamedTempFile::new().unwrap();
-        fs::write(&download, program).unwrap();
+        self.install_with(program, Some("for calls"))
+    }
+
+    fn install_with(&self, program: &str, call: Option<&str>) -> Result<String, String> {
+        let download = |content: &str| {
+            let file = tempfile::NamedTempFile::new().unwrap();
+            fs::write(&file, content).unwrap();
+            file
+        };
+        let (program, call) = (download(program), call.map(download));
         let program = Program {
-            file: download.path(),
+            file: program.path(),
+            call: call.as_ref().map(|call| call.path().to_owned()),
             icon: "<svg/>",
             menu: MENU,
         };
@@ -169,7 +179,7 @@ fn sorted<'a>(files: impl IntoIterator<Item = &'a str>) -> Vec<PathBuf> {
 }
 
 #[test]
-fn it_writes_three_files_and_nothing_of_anybody_else() {
+fn it_writes_its_own_files_and_nothing_of_anybody_else() {
     let home = Home::with_the_original();
     let before = home.not_ours();
     let said = home.install("the program").unwrap();
@@ -178,10 +188,26 @@ fn it_writes_three_files_and_nothing_of_anybody_else() {
 
     let mode = |file| home.path(file).metadata().unwrap().mode() & 0o777;
     assert_eq!(home.read(OURS[0]), "the program");
-    assert_eq!(OURS.map(mode), [0o755, 0o644, 0o644]);
+    assert_eq!(home.read(OURS[3]), "for calls");
+    assert_eq!(OURS.map(mode), [0o755, 0o644, 0o644, 0o755]);
     for file in OURS {
         assert!(said.contains(home.path(file).to_str().unwrap()), "{said}");
     }
+}
+
+#[test]
+fn it_can_be_installed_without_calls() {
+    let home = Home::new();
+    let said = home.install_with("old", None).unwrap();
+    assert!(said.contains("Not stremiowt-rs-call"), "{said}");
+    assert_eq!(home.files(), sorted(OURS[..3].iter().copied()));
+    // One that is there goes with the rest.
+    home.install("new").unwrap();
+    let said = home.install_with("newer", None).unwrap();
+    assert!(said.contains("Still the old stremiowt-rs-call"), "{said}");
+    assert_eq!(home.read(OURS[3]), "for calls");
+    home.uninstall(false, Consent::Given).0.unwrap();
+    assert!(home.files().is_empty());
 }
 
 #[test]
@@ -224,14 +250,16 @@ fn a_newer_version_leaves_the_running_one_alone() {
 fn a_program_can_be_installed_over_itself() {
     let home = Home::new();
     home.install("the program").unwrap();
-    let file = home.path(OURS[0]);
+    let (file, call) = (home.path(OURS[0]), home.path(OURS[3]));
     let program = Program {
         file: &file,
+        call: Some(call.clone()),
         icon: "<svg/>",
         menu: MENU,
     };
     install(&home.places(), &program, &mut Vec::new()).unwrap();
     assert_eq!(home.read(OURS[0]), "the program");
+    assert_eq!(home.read(OURS[3]), "for calls");
 }
 
 #[test]
@@ -375,7 +403,11 @@ fn a_folder_with_the_name_of_our_file_stays() {
         home.write(file, "mine");
     }
     for everything in [false, true] {
-        let left = if everything { &theirs[..3] } else { &theirs };
+        let left = if everything {
+            &theirs[..OURS.len()]
+        } else {
+            &theirs
+        };
         home.uninstall(everything, Consent::Given).0.unwrap();
         assert_eq!(home.files(), sorted(left.iter().map(String::as_str)));
     }
@@ -663,5 +695,5 @@ fn what_could_not_be_removed_is_said() {
     assert!(why.contains(bin.join("stremiowt-rs").to_str().unwrap()));
     assert!(!said.contains("Removed"), "{said}");
     // The rest is gone, and the menu entry with it.
-    assert_eq!(home.files(), sorted([OURS[0]]));
+    assert_eq!(home.files(), sorted([OURS[0], OURS[3]]));
 }
