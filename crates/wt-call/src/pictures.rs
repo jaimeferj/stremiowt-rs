@@ -36,6 +36,8 @@ pub struct Seen {
     pub preview: bool,
     wanted: bool,
     closed: BTreeSet<EndpointId>,
+    /// Goes up each time the person asks to see the others: then what was given up is tried again.
+    pub retry: u64,
     /// The pictures are in windows of our own, not on Stremio's page.
     pub windows: Option<Windows>,
     pub is_over: bool,
@@ -44,7 +46,12 @@ pub struct Seen {
 impl Seen {
     /// Someone else's.
     pub fn shown(&self, id: EndpointId) -> bool {
-        self.wanted && self.films.contains_key(&id) && !self.closed.contains(&id)
+        self.films.contains_key(&id) && self.asked_for(id)
+    }
+
+    /// The person wants to see it, also when there is no picture now.
+    pub fn asked_for(&self, id: EndpointId) -> bool {
+        self.wanted && !self.closed.contains(&id)
     }
 
     /// Our own.
@@ -179,19 +186,18 @@ impl Pictures {
             self.camera.send_replace(None);
         }
         self.seen.send_modify(|seen| {
-            // With no camera on, the next one must not open by itself.
-            seen.wanted = wanted && !seen.films.is_empty();
+            // With no camera on, the next one must not open by itself. One that waits for room in the connection has no film.
+            seen.wanted = wanted && (seen.wanted || !seen.films.is_empty());
             seen.closed.clear();
+            if wanted {
+                seen.retry += 1;
+            }
         });
     }
 
     /// The call has ended.
     pub fn end(&self) {
         self.seen.send_modify(|seen| seen.is_over = true);
-    }
-
-    pub fn has(&self, id: EndpointId) -> bool {
-        self.seen.borrow().films.contains_key(&id)
     }
 
     pub fn all_shown(&self) -> bool {
@@ -331,8 +337,8 @@ mod tests {
         pictures.set(ana, None);
         let seen = pictures.seen.borrow().clone();
         assert!(seen.visible().keys().eq([&bea]) && !seen.all_shown());
-        // Or it would still be sent to us, for nobody.
-        assert!(!seen.shown(ana));
+        // It comes back by itself, for example when the connection has room for it again.
+        assert!(!seen.shown(ana) && seen.asked_for(ana));
 
         // With our own camera on we go on wanting pictures. Or a "no thanks" to the codec would bring its offer back.
         pictures.cannot_show(ana);
@@ -356,6 +362,8 @@ mod tests {
         assert_eq!(count(), 1);
         pictures.set(ana, None);
         assert_eq!(count(), 0);
+        // It may only wait for room in the connection.
+        pictures.want(true);
         pictures.set(ana, Some(frames.clone()));
         assert_eq!(count(), 1);
         // Closing the last one is not wanting to see any.

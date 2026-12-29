@@ -34,7 +34,7 @@ An agent proposed Cisco's file: the panel offers it the first time somebody turn
 
 ## Not built or not tested
 
-- **The codec inside the graphics card**, which needs no download: [issue 51](https://github.com/jaimeferj/stremiowt-rs/issues/51).
+- **The codec inside the graphics card**, which needs no download, was not built with this. [It is now, and goes first](linux-cameras-in-the-graphics-card.md).
 - **A real camera with the downloaded program.** The tests use a made-up picture.
 
 ## See also

@@ -35,7 +35,7 @@
 
 ## Not built or not tested
 
-- **Cameras on real computers.** On Linux they need [Cisco's codec](linux-cameras-with-ciscos-codec.md), and nobody has tried a real camera with the downloaded program yet. On Windows nobody has seen a picture on a real computer yet.
+- **Cameras on real computers.** They use [the graphics card's own codec](linux-cameras-in-the-graphics-card.md), and on Linux [Cisco's](linux-cameras-with-ciscos-codec.md) without it. Nobody has tried a real camera with the downloaded Linux program yet, or seen a picture on a real Windows computer.
 - **The checks use test tones and a local relay, not real microphones or a film.** Before and after installing, the main program must find the call program and show its commands in `--help`. Two copies of the helper must each detect the other's tone.
 
 ## See also

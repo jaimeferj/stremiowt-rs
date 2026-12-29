@@ -71,6 +71,7 @@ pub struct Call {
     pub camera: bool,
     /// Why they cannot, if it is because of Stremio.
     pub camera_hint: Option<&'static str>,
+    pub quality: Option<Msg>,
     /// Whether we see ourselves when the camera is on.
     pub preview: bool,
     /// Whether all the other cameras are shown.
@@ -260,7 +261,15 @@ impl Call {
 
     /// Whether there is something to see that is not shown.
     pub fn has_hidden_cameras(&self) -> bool {
-        !self.has_window && self.people.iter().any(|who| who.camera)
+        self.quality
+            .as_ref()
+            .is_none_or(|quality| quality.flag("receive"))
+            && (!self.has_window
+                || self
+                    .quality
+                    .as_ref()
+                    .is_some_and(|quality| quality.flag("paused")))
+            && self.people.iter().any(|who| who.camera)
     }
 
     fn panel(&self, texts: &Texts) -> Msg {
@@ -271,7 +280,7 @@ impl Call {
             let person = person.with("lost", is_lost).with("talks", who.talks);
             Value::Obj(person.with("camera", who.camera))
         });
-        let call = Msg::new()
+        let mut call = Msg::new()
             .with("joined", self.joined.word())
             .with("mic", self.mic)
             .with("preview", self.preview)
@@ -279,7 +288,9 @@ impl Call {
             .with("cameraHint", self.camera_hint.map(|hint| texts.t(hint)))
             .with("hiddenCameras", self.has_hidden_cameras())
             .with("people", Value::Arr(people.collect()));
-        let mut call = call;
+        if let Some(quality) = &self.quality {
+            call.set("quality", quality.clone());
+        }
         if let Some(codec) = self.codec.word() {
             call.set("codec", codec);
         }
@@ -1001,6 +1012,10 @@ mod tests {
         assert!(panel(&call).contains(r#""cameraHint":null,"hiddenCameras":true"#));
         (call.camera, call.has_window) = (true, true);
         assert!(panel(&call).contains(r#""camera":true,"cameraHint":null,"hiddenCameras":false"#));
+        call.quality = Some(Msg::new().with("receive", true).with("paused", true));
+        assert!(call.has_hidden_cameras());
+        call.quality = Some(Msg::new().with("receive", false).with("paused", true));
+        assert!(!call.has_hidden_cameras());
         assert!(says(
             &call,
             "Voice call: Bea, Carla, you, microphone off, camera on"
