@@ -27,7 +27,7 @@ impl Room {
     }
 
     /// The script does the same in Stremio for Windows.
-    async fn both() -> [Room; 2] {
+    pub async fn both() -> [Room; 2] {
         [Self::new().await, Self::on_windows().await]
     }
 

@@ -15,6 +15,13 @@
   const SEEK_EPS_FORCED = 1000;
   const SEEK_EPS_SYNC = 2500;
   const SEEK_EPS_EXACT = 300;
+  // stremiowt-rs: two of our own programs stay closer than that (docs/adr/stay-close.md). A film that stands is lined up from the first
+  // on. One that plays gets there with its speed: from the second on, in so many ms, by so much at the most.
+  const STANDING_EPS = 50;
+  const PLAYING_EPS = 80;
+  const CLOSE_MS = 10000;
+  const CLOSE_MOST = 0.05;
+  const HEARD_MS = 1500; // what the host says up to so long after an action of ours may be from before it heard of it
 
   let applying = false;
   let loading = false;
@@ -32,6 +39,8 @@
   let waiting = false;
   let held = false; // stremiowt-rs: the film stands still because we paused it for someone, see `W.quiet`
   let gone = false; // stremiowt-rs: the program is gone, see `W.quiet`
+  let acted = 0; // stremiowt-rs: when the person last did something that the others were told
+  let stood = null; // stremiowt-rs: where the film was last lined up in a pause
   // Coupure en pleine lecture alors que les autres nous attendent : on reste en pause le temps de faire une réserve
   // de vidéo d'avance, qui grandit si les coupures se répètent (connexion plus lente que la vidéo). Sans réserve,
   // on repartait avec une seconde d'avance et on recoupait aussitôt : tout le salon s'arrêtait toutes les 2 secondes.
@@ -167,9 +176,12 @@
       if (!applying && !wasFollowing) { if (adminLock) blocked(); else toNode(Object.assign({ type: 'open', private: privateSource }, ids())); }
       return;
     }
+    if (ev === 'mpv-set-prop') mpv.person(args[0], args[1]); // stremiowt-rs
     if (ev !== 'mpv-set-prop' || applying || loading || !inPlayer()) return;
     if (args[0] !== 'pause' && args[0] !== 'time-pos') return;
+    stood = null; // stremiowt-rs
     if (adminLock) return blocked();
+    acted = now(); // stremiowt-rs
     if (args[0] === 'pause') held = false;
     const d = device();
     if (args[0] === 'pause') toNode(Object.assign({ type: args[1] ? 'pause' : 'play', time: (d && d.time) || 0 }, ids()));
@@ -192,12 +204,31 @@
     const onIn = data => {
       let m = data; try { if (typeof m === 'string') m = JSON.parse(m); } catch (e) { return; }
       const a = m && m.args; if (!Array.isArray(a)) return;
-      if (a[0] === 'mpv-prop-change' && a[1]) props[a[1].name] = a[1].data;
-      else if (a[0] === 'mpv-event-video-ready' && a[1]) ready = !!a[1].ready;
+      if (a[0] === 'mpv-prop-change' && a[1]) {
+        props[a[1].name] = a[1].data;
+        // stremiowt-rs
+        if (a[1].name === 'speed' && a[1].data > 0 && !isOurs(a[1].data)) speed = a[1].data;
+        if (until && (now() >= until || dev.state !== 3 || !inPlayer())) ownSpeed();
+      } else if (a[0] === 'mpv-event-video-ready' && a[1]) ready = !!a[1].ready;
     };
     // stremiowt-rs: this app never sends « mpv-event-video-ready », so a film that played counted as loading for ever and the
     // room waited for it. It is ready once mpv knows its length and its position.
     const isLoaded = () => ready || (FLATHUB && props.duration > 0 && typeof props['time-pos'] === 'number');
+    // stremiowt-rs: `speed` is the person's. While a small gap is closed the film plays at one of `ours`, until `until`, and comes closer by
+    // `closing` ms in each. `host` is where the host's film was when it last said so.
+    let speed = 1, until = 0, closing = 0, host = null;
+    const ours = new Set(), isOurs = v => v !== speed && ours.has(v);
+    const ownSpeed = () => { if (until) { until = 0; send('mpv-set-prop', ['speed', speed]); } };
+    const close = gap => {
+      if (until && Math.abs(gap - closing * (until - now())) <= PLAYING_EPS) return; // on its way
+      if (Math.abs(gap) <= PLAYING_EPS || dev.state !== 3) return ownSpeed();
+      const most = CLOSE_MOST * speed;
+      const v = Math.round((speed + Math.max(-most, Math.min(most, gap / CLOSE_MS))) * 1000) / 1000;
+      closing = v - speed;
+      until = now() + gap / closing;
+      ours.add(v);
+      send('mpv-set-prop', ['speed', v]);
+    };
     // stremiowt-rs: Stremio's own note of where the film is follows the clock only forwards. After a friend's step back it kept the
     // furthest point, and the film went on from there once the person left the room or came back to it another day. So Stremio is
     // told of a step back the way its own player tells it.
@@ -208,15 +239,32 @@
     };
     const dev = {
       get time() { return (props['time-pos'] || 0) * 1000; },
-      set time(ms) { if (ms < dev.time) noteBack(ms); props['time-pos'] = ms / 1000; send('mpv-set-prop', ['time-pos', ms / 1000]); },
+      set time(ms) { ownSpeed(); if (ms < dev.time) noteBack(ms); props['time-pos'] = ms / 1000; send('mpv-set-prop', ['time-pos', ms / 1000]); },
       get paused() { return !!props.pause; },
-      set paused(v) { props.pause = !!v; send('mpv-set-prop', ['pause', !!v]); },
+      set paused(v) { ownSpeed(); props.pause = !!v; send('mpv-set-prop', ['pause', !!v]); },
       get length() { return (props.duration || 0) * 1000; },
       get state() { return !isLoaded() ? 1 : props['paused-for-cache'] || props.seeking ? 2 : props.pause ? 4 : 3; },
     };
     return {
       device: () => dev,
-      reset: () => { props = {}; ready = false; },
+      reset: () => { ownSpeed(); host = null; props = {}; ready = false; },
+      // stremiowt-rs: what follows is ours, up to `install`.
+      ownSpeed,
+      person(name, value) {
+        if (name === 'speed' && value > 0) { speed = value; until = 0; }
+        else if (name === 'pause' || name === 'time-pos') { ownSpeed(); host = null; }
+      },
+      // `timed` comes from our program: the message says when it was said, not only when it came. An original host's does not, and its
+      // way here would look like a gap. The host itself hears no « sync » with it, so it follows nobody.
+      follow(msg) {
+        if (msg.type !== 'sync' || !msg.timed || msg.paused || !Number.isFinite(msg.time)) { host = null; return; }
+        const before = host || { time: msg.time, at: msg.receivedAt };
+        host = { time: msg.time, at: msg.receivedAt };
+        // At another speed than ours the gap would never be closed.
+        const passed = host.at - before.at;
+        if (Math.abs(host.time - before.time - speed * passed) > 0.1 * passed + PLAYING_EPS) return ownSpeed();
+        close(msg.time + speed * (now() - msg.receivedAt) - dev.time);
+      },
       install() {
         const wv = window.chrome && window.chrome.webview;
         if (!wv || wv.__wtHooked) return;
@@ -234,6 +282,20 @@
           if (/"mpv-event-ended"/.test(e.data)) { asked.filter(justNow).forEach(a => post(a.m)); asked = []; }
           onIn(e.data);
         });
+        // stremiowt-rs: Stremio does not hear of a speed of ours. It would show it as the person's own, and come back to it. mpv keeps
+        // its speed when the page goes.
+        const isAboutOurs = data => {
+          if (!/"speed"/.test(data)) return false;
+          try { const [ev, prop] = JSON.parse(data).args; return ev === 'mpv-prop-change' && prop.name === 'speed' && isOurs(prop.data); } catch (e) { return false; }
+        };
+        const listen = wv.addEventListener.bind(wv), unlisten = wv.removeEventListener.bind(wv), told = new WeakMap();
+        wv.addEventListener = (type, listener, ...more) => {
+          if (type !== 'message' || typeof listener !== 'function') return listen(type, listener, ...more);
+          if (!told.has(listener)) told.set(listener, e => { if (!isAboutOurs(e.data)) listener.call(wv, e); });
+          return listen(type, told.get(listener), ...more);
+        };
+        wv.removeEventListener = (type, listener, ...more) => unlisten(type, type === 'message' && told.get(listener) || listener, ...more);
+        window.addEventListener('pagehide', ownSpeed);
         wv.__wtHooked = true;
       },
     };
@@ -309,7 +371,11 @@
     let target = msg.time;
     if (!paused && msg.receivedAt) target += now() - msg.receivedAt;
     // Départ après une attente : tout le monde est en pause sur ce qu'il a chargé, on se cale au plus près.
-    const eps = msg.exact ? SEEK_EPS_EXACT : msg.type === 'sync' && !msg.force ? SEEK_EPS_SYNC : SEEK_EPS_FORCED;
+    // stremiowt-rs: nobody sees a jump in a pause. Only once to one place: not every film has a picture there.
+    const early = msg.type === 'sync' && !msg.force && msg.receivedAt < acted + HEARD_MS;
+    const near = V5 && !WEB && !early;
+    const eps = near && paused && target !== stood ? STANDING_EPS
+      : msg.exact ? SEEK_EPS_EXACT : msg.type === 'sync' && !msg.force ? SEEK_EPS_SYNC : SEEK_EPS_FORCED;
     // En retard sur l'hôte sans avoir chargé la suite : sauter en avant viderait notre réserve et couperait aussitôt.
     // On fait plutôt attendre les autres, qui repartent de notre position.
     const behind = typeof target === 'number' ? target - (d.time || 0) : 0;
@@ -322,6 +388,7 @@
     try {
       if (typeof target === 'number' && Math.abs((d.time || 0) - target) > eps) d.time = Math.max(0, Math.min(target, d.length - 1000));
       if (!!d.paused !== paused) d.paused = paused;
+      if (near) { stood = paused ? target : null; mpv.follow(msg); } // stremiowt-rs
     } finally { applying = false; }
   }
 
@@ -517,6 +584,7 @@
     adminLock = waiting = waitedFor = W.inRoom = panelOpen = false;
     fill = pending = remoteOpenKey = panelState = null;
     clearTimeout(resyncTimer);
+    mpv.ownSpeed();
     rouletteClose();
     closeChatInput();
     const style = make('style', null, '[id^="wt-"] { display: none !important; }');

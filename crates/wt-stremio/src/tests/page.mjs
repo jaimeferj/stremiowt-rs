@@ -13,6 +13,7 @@ const ORIGIN = windows ? 'https://web.stremio.com' : 'http://127.0.0.1:11470', P
 class Target {
   listeners = {};
   addEventListener(type, listener) { (this.listeners[type] ??= []).push(listener); }
+  removeEventListener(type, listener) { this.listeners[type] = (this.listeners[type] ?? []).filter(l => l !== listener); }
   tell(type, event = {}) { (this.listeners[type] || []).forEach(l => l({ type, ...event })); }
 }
 class Element extends Target {
@@ -30,13 +31,14 @@ class Element extends Target {
 // The app's own half: the page tells it what to do, it tells the page how the film goes.
 function makePlayer() {
   const webview = new Target(), player = { log: page.log, webview, props: {} };
-  const tell = (name, data) => { player.props[name] = data; webview.tell('message', { data: JSON.stringify({ id: 1, type: 1, args: ['mpv-prop-change', { name, data }] }) }); };
+  const say = (...args) => webview.tell('message', { data: JSON.stringify({ id: 1, type: 1, args }) });
+  const tell = (name, data) => { player.props[name] = data; say('mpv-prop-change', { name, data }); };
   webview.postMessage = text => {
     const [what, args] = JSON.parse(text).args;
     player.log.push([what, ...args]);
     if (what === 'mpv-set-prop') tell(...args);
-    else if (args[0] === 'stop') webview.tell('message', { data: JSON.stringify({ id: 1, type: 1, args: ['mpv-event-ended', { error: null, reason: 'stop' }] }) });
-    else if (args[0] === 'loadfile') setTimeout(() => { for (const p of [['pause', false], ['duration', 120], ['time-pos', 0]]) tell(...p); }, 20);
+    else if (args[0] === 'stop') say('mpv-event-ended', { error: null, reason: 'stop' });
+    else if (args[0] === 'loadfile') setTimeout(() => { for (const p of [['pause', false], ['duration', 120], ['time-pos', 0]]) tell(...p); if (windows) say('mpv-event-video-ready', { ready: true }); }, 20);
   };
   player.tell = tell;
   return player;
@@ -48,7 +50,7 @@ async function load(hash) {
   const timers = new Set(), sockets = [], player = makePlayer(), window = new Target(), stremio = new Stremio();
   const document = Object.assign(new Target(), { readyState: 'loading', head: new Element('HEAD'), body: new Element('BODY'), activeElement: null,
     createElement: tag => new Element(tag.toUpperCase()), createTextNode: text => text, getElementById: id => id === 'app' ? stremio.root : document.head.find(id) || document.body.find(id) || null, currentScript: { src: SCRIPT, remove() {} } });
-  const leave = () => { timers.forEach(clearTimeout); sockets.forEach(s => { s.onclose = null; s.close(); }); };
+  const leave = () => { window.tell('pagehide'); timers.forEach(clearTimeout); sockets.forEach(s => { s.onclose = null; s.close(); }); };
   const timer = set => (...args) => { const t = set(...args); timers.add(t); return t; };
   const location = {
     host: new URL(ORIGIN).host, hostname: new URL(ORIGIN).hostname, pathname: PATH,
