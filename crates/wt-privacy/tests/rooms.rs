@@ -17,10 +17,11 @@ use wt_privacy::record;
 
 /// As in the `rooms` program: the longest one takes over a minute.
 const LIMIT: Duration = Duration::from_secs(240);
-const ROOMS: usize = 12;
+/// They mostly wait: with all of them at once, the computer still does next to nothing.
+const ROOMS: usize = 48;
 
 #[test]
-#[ignore = "takes three minutes"]
+#[ignore = "takes over a minute"]
 fn no_room_of_ours_reaches_outside() {
     let play = || {
         let runtime = tokio::runtime::Runtime::new().unwrap();
@@ -35,7 +36,7 @@ async fn every_room() {
     let dir = tempfile::tempdir().unwrap();
     let mut rooms = JoinSet::new();
     let seats = Arc::new(Semaphore::new(ROOMS));
-    for &scenario in scenarios::all() {
+    for &scenario in scenarios::longest_first() {
         let dir = dir.path().to_owned();
         let seats = seats.clone();
         rooms.spawn(async move {

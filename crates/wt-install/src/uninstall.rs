@@ -7,11 +7,13 @@ use crate::files::{about, at, failed, is_file, is_nothing, remove, say, size, wa
 use crate::system::{self, Places, Which};
 
 /// In our data folder, what the program makes or downloads again by itself. The person made the rest, or we don't know it.
-const MADE_AGAIN: [&str; 4] = [
+const MADE_AGAIN: [&str; 6] = [
     "stremiowt-rs.log",
     system::CLOUDFLARED,
     "cloudflared.part",
     "genres.json",
+    "libopenh264-2.7.0-linux64.8.so",
+    "libopenh264-2.7.0-linux64.8.part",
 ];
 
 /// Whether the person agrees to what goes.

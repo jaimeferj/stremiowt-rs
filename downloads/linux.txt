@@ -14,8 +14,9 @@ not there, log out and in again.
   Friends with the original StremioWT need the long code, WT-..., which is in the panel too.
 - To talk, choose "Voice call" in the panel. Your microphone stays off until you turn it on. Use headphones.
   Choosing which microphone to use needs PipeWire, with pipewire-pulse and pipewire-alsa.
-- Cameras are not in this download: you cannot show yours or see the others'. They are if you build it from the source:
-  https://github.com/jaimeferj/stremiowt-rs#from-the-source
+- Cameras need a video codec. The panel offers to download it from Cisco (630 KB) the first time you turn yours on or ask to
+  see the others', and you can remove it there. Its terms are in LIBRARIES.txt. Without it you can still talk.
+  Nobody has tried a real camera with this program yet.
 - Keep the two programs next to each other: stremiowt-rs-call is the one for calls.
 - A newer version: do the same with the new download.
 - To remove it: ~/.local/bin/stremiowt-rs uninstall

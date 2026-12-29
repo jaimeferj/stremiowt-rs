@@ -64,6 +64,25 @@ pub fn all() -> impl Iterator<Item = &'static Scenario> {
     .flatten()
 }
 
+/// Those that take most of a minute or more, the longest first.
+const LONG: &[&str] = &[
+    "relay_gone_from_a_poll",
+    "the_host_goes_there_and_back",
+    "a_host_elsewhere_vanishes",
+    "someone_vanishes_while_loading",
+    "relay_gone",
+    "fast_drops",
+    "slow_downloads",
+    "host_controls_on_and_off",
+];
+
+/// The order to play several at once in: a long one that starts last keeps everyone waiting.
+pub fn longest_first() -> Vec<&'static Scenario> {
+    let mut all: Vec<_> = all().collect();
+    all.sort_by_key(|s| LONG.iter().position(|n| *n == s.name).unwrap_or(LONG.len()));
+    all
+}
+
 /// Two films as Stremio 4 links to them, each a torrent that everyone can open.
 const FILM: &str = "#/player/movie/tt0111161/tt0111161/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const OTHER_FILM: &str =
@@ -115,4 +134,13 @@ fn together(everyone: &[&Arc<Person>]) -> Outcome {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_long_ones_are_first() {
+        let names: Vec<_> = super::longest_first().iter().map(|s| s.name).collect();
+        assert_eq!(names[..super::LONG.len()], *super::LONG);
+    }
 }

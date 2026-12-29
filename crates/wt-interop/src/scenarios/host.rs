@@ -63,7 +63,7 @@ async fn pass(room: &Room, from: &Person, to: &Person, other: &Person) -> Outcom
     ))
     .await?;
     from.tap.posts().never(r#"{"type":"host-pass",…"#)?;
-    to.answer_host(true);
+    to.answer_host(true).await?;
     from.posts(&format!(r#"{{"type":"host-pass","to":"{new}","kept":*}}"#))
         .await?;
     for person in [from, to, other] {
@@ -307,7 +307,7 @@ scenarios! {
         ana.tap.posts().never(r#"{"type":"host-pass",…"#)?;
         holds("Ana")?;
         room.step("Bea answers");
-        bea.answer_host(true);
+        bea.answer_host(true).await?;
         bea.hears(r#"{"type":"host-is","who":"Bea","you":true,…"#).await?;
 
         room.step("they say what is now Bea's to say");

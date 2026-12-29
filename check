@@ -4,23 +4,31 @@
 #   ./check           a commit is ready: every test that needs neither Windows nor the original
 #   ./check pr        before a pull request, and on the result of a merge: also what the change can break elsewhere
 #   ./check plan      only says what `./check pr` would add, and why
+#   ./check parts     the parts of `./check pr`: GitHub gives each one a computer of its own
+#   ./check part NAME only that part
 # To add something whatever has changed, name it: recorded, original, windows (then all of it), beside or call.
 # What has passed is not run again for the same commit. All that was said is in target/check/.
 set -euo pipefail
 cd "$(dirname "$0")"
 [ -z "${CARGO_TARGET_DIR-}" ] || { echo "CARGO_TARGET_DIR is set: checkouts that share it get each other's program" >&2; exit 2; }
 
-mode=all
+mode=all part=''
 declare -A why=()
 for word in "$@"; do
+  if [ "$mode" = part ] && [ -z "$part" ]; then part=$word; continue; fi
   case $word in
-    edit | pr | plan | core) mode=$word ;;
+    edit | pr | plan | core | waiting | parts | part) mode=$word ;;
     recorded | original | windows | beside | call) why[$word]="you asked" ;;
-    *) sed -n '2,8s/^# \?//p' check >&2; exit 2 ;;
+    *) sed -n '2,10s/^# \?//p' check >&2; exit 2 ;;
   esac
 done
+# Before it waits for its turn.
+if [ "$mode" = part ] && ! ./check parts "${!why[@]}" 2>/dev/null | grep -qxF -- "$part"; then
+  echo "nothing to do in the part '$part': see ./check parts" >&2
+  exit 2
+fi
 
-# All of it is about one state of the checkout, also what `./check core` does when its turn comes.
+# All of it is about one state of the checkout, also what `./check core` and `./check waiting` do when their turn comes.
 others() { git ls-files -z --others --exclude-standard; }
 state() { { git rev-parse HEAD && git diff HEAD && others | xargs -0r sha256sum --; } | sha256sum; }
 state=${CHECK_STATE-$(state)}
@@ -53,25 +61,62 @@ start_notes() {
   fi
 }
 
+# Which part a stage is in. The longest part decides how long all of it takes, and GitHub lends us 20 computers at a time: about
+# three minutes in each. A stage that is not here is a part of its own. Each part is in .github/workflows/check.yml too.
+part_of() {
+  case $1 in
+    fmt | call-fmt | clippy | call-clippy*) echo lint ;;
+    build | tests | doc-tests) echo tests ;;
+    # The original's reads in the log of ours where there are three people.
+    rooms | evening | original-rooms) echo rooms ;;
+    windows-clippy | windows-changed) echo windows ;;
+    original-relay | beside) echo original ;;
+    call-*) echo call ;;
+    *) echo "$1" ;;
+  esac
+}
+
 # stage NAME COMMAND…
 stage() {
   local name=$1 start=$SECONDS
   shift
+  if [ "$mode" = parts ]; then parts+=("$(part_of "$name")"); return; fi
+  [ -z "$part" ] || [ "$(part_of "$name")" = "$part" ] || return 0
   same
   if [ -e "$notes/$name.passed" ]; then echo "ok    $name, already"; return; fi
   if ! "$@" > "$notes/$name.log" 2>&1; then
-    # The tests that failed, or the end of what it said.
-    sed -n '/^test .* FAILED$/p; /^FAIL /,/^ *again: /p' "$notes/$name.log" | grep . || tail -n 40 "$notes/$name.log"
+    # The tests that failed (cargo's, and the rooms), or the end of what it said.
+    sed -n '/^test .* FAILED$/p; /^failed  /p; /^FAIL /,/^ *again: /p' "$notes/$name.log" | sort -u | grep . || tail -n 40 "$notes/$name.log"
     echo "FAIL  $name, $((SECONDS - start)) s. All of it: $notes/$name.failed"
     echo "      $*"
     # A second try that passes must not hide the first.
     mv "$notes/$name.log" "$notes/$name.failed"
+    # What runs at the same time has something to say too.
+    wait
     exit 1
   fi
   same
   echo "ok    $name, $((SECONDS - start)) s"
   # What `edit` looks at depends on more than the commit.
   [ -n "$uncommitted" ] || [ "$mode" = edit ] || touch "$notes/$name.passed"
+}
+
+# Stages that mostly wait go side by side: `aside` starts one, `together` ends with all of them.
+jobs=()
+# Each has a process group of its own. Whoever stops this stops those too.
+trap 'for job in "${jobs[@]}"; do kill -- -"$job" 2>/dev/null || true; done' EXIT
+aside() {
+  if [ "$mode" = parts ]; then "$@"; return; fi
+  set -m
+  "$@" < /dev/null &
+  jobs+=($!)
+  set +m
+}
+together() {
+  local job failed=''
+  for job in "${jobs[@]}"; do wait "$job" || failed=1; done
+  jobs=()
+  [ -z "$failed" ] || exit 1
 }
 
 if [ "$mode" = edit ]; then
@@ -86,17 +131,45 @@ if [ "$mode" = edit ]; then
   exit
 fi
 
-# What every commit goes through, in one turn: `./check` starts this.
-if [ "$mode" = core ]; then
-  [ -n "${CHECK_STATE-}" ] || { echo "it needs the state that is checked: use ./check" >&2; exit 2; }
-  [ -n "${STREMIOWT_SLOT-}" ] || exec interop/slot.sh ./check core
+# What every commit goes through.
+core() {
   stage clippy cargo clippy --workspace --all-targets -- -D warnings
   stage build cargo test --workspace --no-run
-  stage tests interop/sandbox.sh cargo test --offline --workspace --no-fail-fast
+  aside tests
   stage evening interop/evening.sh
   stage rooms interop/rooms.sh rs rp
+  together
+}
+tests() {
+  stage tests interop/sandbox.sh interop/tests.sh
+  stage doc-tests interop/sandbox.sh cargo test --offline --workspace --doc
+}
+# Each in a turn of its own, so that others get theirs in between.
+heavy() { [ -z "${why[${1%%-*}]-}" ] || stage "$1" interop/slot.sh "${@:2}"; }
+# All of these in one turn.
+waiting() {
+  # Both of `original` need its code, and one of them has to get it.
+  if [ "$mode" != parts ] && [ -z "${part#original}" ] && [ -n "${why[original]-}${why[beside]-}" ]; then interop/fetch-upstream.sh > /dev/null; fi
+  aside heavy recorded cargo test -p wt-privacy --test rooms -- --ignored
+  aside heavy original-relay interop/relay.sh
+  aside heavy beside interop/side-by-side.sh
+  # A third person changes something only where there is one.
+  local three=()
+  [ ! -e $notes/rooms.log ] || mapfile -t three < <(awk '$1 == "ok" && $2 == "rs" && $4 > 2 { print "rs,rs,cs/" $3 }' $notes/rooms.log)
+  [ ${#three[@]} -gt 0 ] || three=(rs,rs,cs)
+  # With many at once all of them together take little longer than the longest one.
+  aside heavy original-rooms interop/rooms.sh --jobs "${CHECK_ROOMS:-16}" cs,rs rs,cs "${three[@]}"
+  together
+}
+passed() { local name; for name; do [ -e "$notes/$name.passed" ] || return 1; done; }
+# In one turn: `./check` starts these.
+if [ "$mode" = core ] || [ "$mode" = waiting ]; then
+  [ -n "${CHECK_STATE-}" ] || { echo "it needs the state that is checked: use ./check" >&2; exit 2; }
+  [ -n "${STREMIOWT_SLOT-}" ] || exec interop/slot.sh ./check "$@"
+  "$mode"
   exit
 fi
+[ "$mode" != part ] || [ -n "${STREMIOWT_SLOT-}" ] || CHECK_STATE=$state exec interop/slot.sh ./check "$@"
 
 if [ "$mode" != all ]; then
   need() { for kind; do why[$kind]=${why[$kind]-$file}; done; }
@@ -125,22 +198,27 @@ fi
 for kind in recorded beside windows original call; do
   if [ -n "${why[$kind]-}" ]; then echo "with  $kind: ${why[$kind]}"
   elif [ "$mode" != all ]; then echo "not   $kind: nothing changed that it checks"; fi
-done
+done >&"$([ "$mode" = parts ] && echo 2 || echo 1)"
 [ "$mode" != plan ] || exit 0
 
-start_notes
+parts=()
+[ "$mode" = parts ] || start_notes
 stage fmt cargo fmt --all --check
 [ -z "${why[call]-}" ] || stage call-fmt cargo fmt --manifest-path crates/wt-call/Cargo.toml --check
-if [ "$(ls $notes/{clippy,build,tests,evening,rooms}.passed 2>/dev/null | wc -l)" = 5 ]; then
-  echo "ok    clippy, build, tests, evening and rooms, already"
+if [ "$mode" = parts ] || [ -n "$part" ]; then
+  core
+  waiting
 else
-  CHECK_STATE=$state ./check core
+  if passed clippy build tests doc-tests evening rooms; then echo "ok    clippy, build, tests, doc-tests, evening and rooms, already"
+  else CHECK_STATE=$state ./check core; fi
+  wanted=()
+  for kind in recorded original beside; do [ -z "${why[$kind]-}" ] || wanted+=("$kind"); done
+  names=("${wanted[@]/#original/original-relay}")
+  [ -z "${why[original]-}" ] || names+=(original-rooms)
+  if passed "${names[@]}"; then [ ${#names[@]} = 0 ] || echo "ok    ${names[*]}, already"
+  else CHECK_STATE=$state ./check waiting "${wanted[@]}"; fi
 fi
 
-# Each in a turn of its own, so that others get theirs in between.
-heavy() { [ -z "${why[${1%%-*}]-}" ] || stage "$1" interop/slot.sh "${@:2}"; }
-heavy recorded cargo test --offline -p wt-privacy --test rooms -- --ignored
-heavy beside interop/side-by-side.sh
 heavy windows-clippy windows/cargo.sh clippy --workspace --all-targets -- -D warnings
 if [ "${why[windows]-}" = "you asked" ]; then
   heavy windows-tests windows/cargo.sh test --workspace --no-fail-fast
@@ -150,17 +228,14 @@ if [ "${why[windows]-}" = "you asked" ]; then
 elif [ ${#crates[@]} -gt 0 ]; then
   heavy windows-changed windows/cargo.sh test --no-fail-fast "${crates[@]}"
 fi
-heavy original-relay interop/relay.sh
-heavy original-rooms interop/rooms.sh cs,rs rs,cs
-# A third person changes something only where there is one.
-mapfile -t three < <(awk '$1 == "ok" && $2 == "rs" && $4 > 2 { print "--only"; print $3 }' $notes/rooms.log)
-heavy original-three interop/rooms.sh "${three[@]}" rs,rs,cs
-
-apart=(--manifest-path crates/wt-call/Cargo.toml --target-dir target)
+# On somebody's own disk it shares what both have. GitHub keeps each workspace's own.
+apart=(--manifest-path crates/wt-call/Cargo.toml --target-dir "${CHECK_CALL_TARGET:-target}")
 heavy call-clippy cargo clippy --locked "${apart[@]}" --all-targets -- -D warnings
+heavy call-clippy-voice cargo clippy --locked "${apart[@]}" --no-default-features --all-targets -- -D warnings
 heavy call-build cargo test --locked "${apart[@]}" --no-run
 heavy call-tests interop/sandbox.sh cargo test --offline "${apart[@]}"
 
+if [ "$mode" = parts ]; then printf '%s\n' "${parts[@]}" | awk '!said[$0]++'; exit; fi
 for log in $notes/*.failed; do
   [ ! -e "$log" ] || echo "note  this failed before, with nothing changed since: $log"
 done

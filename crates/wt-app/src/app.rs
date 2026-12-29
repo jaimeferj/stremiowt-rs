@@ -21,6 +21,7 @@ use wt_roulette::{Roulette, RouletteConfig};
 use wt_session::{Session, SessionConfig};
 
 use crate::call::{self, CallNews, CallProgram, Order, Own};
+use crate::codec::Codec;
 use crate::command::{Command, Talk};
 use crate::desktop::{Answer, Desktop};
 use crate::opened::{self, Opened};
@@ -691,6 +692,7 @@ impl App {
                 return;
             }
             "preview" => Command::Preview(msg.flag("on")),
+            "codec" => Command::Codec(msg.flag("on")),
             "pass-host" => Command::PassHost(Some(text("to")).filter(|to| !to.is_empty())),
             "answer-host" => Command::AnswerHost(msg.flag("yes")),
             // The name as it is, or nobody would be found.
@@ -804,6 +806,7 @@ impl App {
             Command::Camera(on) => self.in_call(talk, |talk| Order::Turn(Own::Camera, on, talk)),
             Command::Cameras => self.in_call(talk, Order::Cameras),
             Command::Preview(on) => self.in_call(talk, |talk| Order::Preview(on, talk)),
+            Command::Codec(on) => self.in_call(talk, |talk| Order::Codec(on, talk)),
             Command::Status { json } => {
                 self.publish();
                 let view = self.remote.view.borrow().clone();
@@ -1183,6 +1186,7 @@ impl App {
                 page: self.stremio.page(),
                 windows: (options.settings.camera_windows())
                     .then(|| options.data_dir.join("camera-pictures.json")),
+                codec: Codec::in_folder(&options.data_dir),
                 program: program.clone(),
                 texts: options.texts.clone(),
                 server,

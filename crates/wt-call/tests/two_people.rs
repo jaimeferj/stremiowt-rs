@@ -33,11 +33,7 @@ fn write(input: &Input, what: &Value) {
 
 impl Program {
     fn start(who: &'static str, part: &str) -> Self {
-        Self::start_from(env!("CARGO_BIN_EXE_stremiowt-rs-call"), who, part)
-    }
-
-    fn start_from(program: &str, who: &'static str, part: &str) -> Self {
-        let mut child = Command::new(program)
+        let mut child = Command::new(env!("CARGO_BIN_EXE_stremiowt-rs-call"))
             .arg(part)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -122,24 +118,23 @@ struct Call {
     bea_is: Value,
 }
 
-fn call() -> Call {
-    call_from(env!("CARGO_BIN_EXE_stremiowt-rs-call"))
+/// Cisco's file, on Linux. Windows has a codec of its own.
+fn codec() -> Option<String> {
+    std::env::var("STREMIOWT_CODEC").ok()
 }
 
-/// Ana has this program. Bea always has the one we test.
-fn call_from(program: &str) -> Call {
+/// With the codec that Ana has, and Bea's.
+fn call(anas: Option<String>, beas: Option<String>) -> Call {
     let relay = Program::start("relay", "relay");
     relay.tell(json!({"token": TOKEN}));
     let port = &relay.says(json!({"is": "relay"}))["port"];
     let url = format!("http://127.0.0.1:{port}");
-    let [ana, bea] = ["Ana", "Bea"].map(|who| {
-        let person = match who {
-            "Ana" => Program::start_from(program, who, "call"),
-            _ => Program::start(who, "call"),
-        };
+    let [ana, bea] = [("Ana", anas), ("Bea", beas)].map(|(who, codec)| {
+        let person = Program::start(who, "call");
         person.tell(json!({
             "do": "join", "direct": false, "relay": {"url": url, "token": TOKEN},
             "name": who, "preview": true, "sound": "test:tone", "picture": "test:bounce",
+            "codec": codec,
         }));
         let id = person.says(json!({"is": "ready"}))["id"].clone();
         (person, id)
@@ -170,7 +165,7 @@ impl Call {
 #[test]
 #[ignore = "plays a tone if a speaker is available"]
 fn they_hear_each_other() {
-    let call = call();
+    let call = call(None, None);
     call.ana.tell(json!({"do": "mic", "on": true}));
     call.ana.says(json!({"is": "mic", "on": true}));
     call.bea
@@ -184,11 +179,11 @@ fn they_hear_each_other() {
     call.ends();
 }
 
-/// GitHub's Windows machines have no hardware H.264 encoder, and our download for Linux has none at all.
+/// GitHub's Windows machines have no hardware H.264 encoder. On Linux, Ana's file is not Cisco's.
 #[test]
 #[ignore = "needs a machine without an encoder"]
 fn without_an_encoder_voice_still_works() {
-    let call = call();
+    let call = call(Some(file!().into()), None);
     call.ana.tell(json!({"do": "camera", "on": true}));
     let mut shown = false;
     let mut started = false;
@@ -210,11 +205,13 @@ fn without_an_encoder_voice_still_works() {
     assert_eq!(off["error"], "no-encoder", "{off}");
 }
 
-/// Ana's program is another build, which has an encoder.
+/// Bea has not downloaded the codec. Then they do.
 #[test]
-#[ignore = "needs STREMIOWT_CALL_WITH_PICTURES, a build with an encoder, and a program without a decoder"]
+#[ignore = "needs Linux, and Cisco's codec in STREMIOWT_CODEC"]
 fn without_a_decoder_voice_still_works() {
-    let call = call_from(&std::env::var("STREMIOWT_CALL_WITH_PICTURES").unwrap());
+    let beas = concat!(env!("CARGO_TARGET_TMPDIR"), "/beas-codec.so");
+    let _ = std::fs::remove_file(beas);
+    let call = call(codec(), Some(beas.into()));
     call.ana.tell(json!({"do": "camera", "on": true}));
     call.ana.says(json!({"is": "camera", "on": true}));
     call.bea
@@ -227,13 +224,35 @@ fn without_a_decoder_voice_still_works() {
     assert_eq!(sorry["shown"], false, "{sorry}");
     call.bea
         .says(json!({"is": "person", "id": call.ana_is, "camera": false}));
+    // They say no to the download, and ask to see Ana again.
+    call.bea.tell(json!({"do": "codec"}));
+    call.bea
+        .says(json!({"is": "person", "id": call.ana_is, "camera": true}));
+    call.bea.tell(json!({"do": "pictures"}));
+    call.bea
+        .says(json!({"is": "pictures", "error": "no-decoder"}));
+    call.bea
+        .says(json!({"is": "person", "id": call.ana_is, "camera": false}));
     call.ana.tell(json!({"do": "mic", "on": true}));
     call.bea
         .says(json!({"is": "person", "id": call.ana_is, "talks": true}));
     call.bea.tell(json!({"do": "mic", "on": true}));
     call.ana
         .says(json!({"is": "person", "id": call.bea_is, "talks": true}));
+    std::fs::copy(codec().unwrap(), beas).unwrap();
+    call.bea.tell(json!({"do": "codec"}));
+    call.bea
+        .says(json!({"is": "person", "id": call.ana_is, "camera": true}));
+    call.bea.tell(json!({"do": "pictures"}));
+    call.bea.says(json!({"is": "pictures", "shown": true}));
+    call.ana.tell(json!({"do": "mic", "on": false}));
+    let quiet = json!({"is": "person", "id": call.ana_is, "talks": false});
+    call.bea.until(&quiet, |said| {
+        assert_ne!(said["error"], "no-decoder");
+    });
     call.ends();
+    // GitHub keeps what is in this folder for the next run, and Cisco's file must not be in it.
+    std::fs::remove_file(beas).unwrap();
 }
 
 /// The servers that say what we look like from outside may not answer. Our own picture has nothing to do with them.
@@ -257,9 +276,9 @@ fn our_own_picture_waits_for_no_server() {
 }
 
 #[test]
-#[ignore = "needs a video encoder and a decoder"]
+#[ignore = "needs a video encoder and a decoder: on Linux, Cisco's codec in STREMIOWT_CODEC"]
 fn both_cameras_start() {
-    let call = call();
+    let call = call(codec(), codec());
     // Stremio shows nothing, so her camera does not even open.
     call.ana.looks.store(false, Ordering::Relaxed);
     call.ana.tell(json!({"do": "camera", "on": true}));
