@@ -231,6 +231,7 @@ async fn the_tray() {
             "you are hosting",
             "Copy code",
             controls,
+            "Join the call",
             "Participants",
             "Ana",
             "Leave the room",

@@ -16,7 +16,7 @@ mod waiting;
 
 use std::sync::Arc;
 
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 use wt_i18n::Texts;
 use wt_ports::{
     BoxStream, Page, PageEvent, RelayControl, RoomState, RouletteFactory, SessionEvent,
@@ -95,9 +95,10 @@ impl Session {
     }
 
     /// A message about the call, whose type starts with `rs-call`. The others get it as [`SessionEvent::Call`].
-    pub fn post_call(&self, msg: &Msg) {
+    /// What comes back ends when it was sent or given up. Nobody has to wait for that.
+    pub fn post_call(&self, msg: &Msg) -> oneshot::Receiver<()> {
         let _context = self.core.runtime.enter();
-        self.core.post(msg);
+        self.core.post(msg)
     }
 
     pub fn share_rating(&self, imdb: &str, title: &str, rating: f64) {

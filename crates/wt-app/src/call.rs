@@ -6,7 +6,7 @@
 //!
 //! - `rs-call-here {id}`: I am in the call, and this is my name there. Said on joining, now and then, and when somebody
 //!   is new.
-//! - `rs-call-gone {id}`: not any more.
+//! - `rs-call-gone`: not any more.
 //! - `rs-call-relay`: the host's relay for calls is there. It is behind the room's own address, so no more is needed.
 
 use std::collections::BTreeMap;
@@ -348,8 +348,8 @@ impl State {
     }
 
     fn leave(&mut self) {
-        if let Some(id) = self.mine.take().and_then(|mine| mine.id) {
-            self.post(Msg::typed("rs-call-gone").with("id", id));
+        if self.mine.take().is_some_and(|mine| mine.id.is_some()) {
+            self.post(goodbye());
         }
         for person in self.people.values_mut() {
             (person.way, person.talks) = (Way::None, false);
@@ -413,11 +413,7 @@ impl State {
                     }
                 }
             }
-            (Some("rs-call-gone"), Some(id)) => {
-                if self.people.get(from).is_some_and(|person| person.id == id) {
-                    self.people.remove(from);
-                }
-            }
+            (Some("rs-call-gone"), _) => drop(self.people.remove(from)),
             (Some("rs-call-relay"), _) if self.host.is_none() => self.use_relay(),
             _ => {}
         }
@@ -593,6 +589,11 @@ impl Drop for Host {
     }
 }
 
+/// What the others are told when we leave the call.
+pub fn goodbye() -> Msg {
+    Msg::typed("rs-call-gone")
+}
+
 /// Somebody's name in the call: a public key.
 fn is_id(text: &str) -> bool {
     text.len() == 64 && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
@@ -709,7 +710,7 @@ mod tests {
                 match self.news.recv().await.unwrap() {
                     CallNews::Post(msg) => {
                         assert_eq!(msg.kind(), Some(kind));
-                        assert!(kind == "rs-call-relay" || msg.str("id") == Some(&id('b')));
+                        assert!(kind != "rs-call-here" || msg.str("id") == Some(&id('b')));
                         return;
                     }
                     CallNews::Now(_) => {}
@@ -790,7 +791,7 @@ mod tests {
         bea.posts("rs-call-gone").await;
         let now = bea.sees(|call| call.joined == Joined::No).await;
         assert!(!now.mic && !now.people[0].talks && now.people[0].way == Way::None);
-        bea.hears("Ana", Msg::typed("rs-call-gone").with("id", id('a')));
+        bea.hears("Ana", goodbye());
         assert!(bea.sees(|_| true).await.people.is_empty());
     }
 
@@ -805,14 +806,13 @@ mod tests {
         // Of somebody else, and our own.
         bea.hears_id("Carla", id('a'));
         bea.hears_id("Carla", id('b'));
-        bea.hears("Carla", Msg::typed("rs-call-gone").with("id", id('a')));
+        bea.hears("Carla", goodbye());
         bea.hears_id("Carla", id('c'));
         call.is_told(&people(&['a', 'c'])).await;
         // Carla started the program again.
         bea.hears_id("Carla", id('e'));
         call.is_told(&people(&['a', 'e'])).await;
-        bea.hears("Carla", Msg::typed("rs-call-gone").with("id", id('c')));
-        bea.hears("Carla", Msg::typed("rs-call-gone").with("id", id('e')));
+        bea.hears("Carla", goodbye());
         call.is_told(&people(&['a'])).await;
     }
 

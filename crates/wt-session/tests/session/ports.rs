@@ -41,9 +41,9 @@ async fn messages_about_the_call_only_pass_through() {
         let msg = json::parse_msg(msg).unwrap().unwrap();
         assert_eq!(me.event().await, SessionEvent::Call(msg));
     }
-    let gone = Msg::typed("rs-call-gone").with("id", "abc");
-    me.session.post_call(&gone);
-    assert_eq!(me.posted().await, r#"{"type":"rs-call-gone","id":"abc"}"#);
+    let sent = me.session.post_call(&Msg::typed("rs-call-gone"));
+    assert_eq!(me.posted().await, r#"{"type":"rs-call-gone"}"#);
+    let _ = sent.await;
     me.nothing_more().await;
 }
 

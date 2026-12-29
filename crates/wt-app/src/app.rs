@@ -11,7 +11,7 @@ use std::time::Duration;
 use futures_util::future::BoxFuture;
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
-use tokio::time::sleep;
+use tokio::time::{sleep, timeout};
 use wt_i18n::Texts;
 use wt_invite::{HostOptions, HostedRoom, Invite, InviteError, ShortCodes, Step};
 use wt_ports::{BoxStream, Fatal, PageEvent, RelayControl, SessionEvent};
@@ -207,6 +207,9 @@ impl Drop for Room {
     }
 }
 
+/// How long leaving may take because of the call.
+const GOODBYE: Duration = Duration::from_secs(1);
+
 const NO_ROOM: &str = "Aucun salon en cours.";
 const NOT_IN_CALL: &str = "Tu n'es pas dans l'appel.";
 const NO_CALL: &str =
@@ -399,7 +402,7 @@ impl App {
         match std::mem::replace(&mut self.at, At::Start(Start::default())) {
             At::Start(_) => {}
             At::Opening { job, .. } => job.stop().await,
-            At::Room(room) => drop(room),
+            At::Room(room) => room.leave().await,
         }
         if let Some(launch) = self.launch.take() {
             launch.stop().await;
@@ -1092,7 +1095,7 @@ impl App {
         match std::mem::replace(&mut self.at, At::Start(start)) {
             At::Start(_) => return,
             At::Opening { job, .. } => return job.stop().await,
-            At::Room(room) => drop(room),
+            At::Room(room) => room.leave().await,
         }
         self.offer = None;
         self.page_ready = false;
@@ -1225,7 +1228,7 @@ impl App {
             RoomNews::Call(news) => {
                 let At::Room(room) = &mut self.at else { return };
                 match news {
-                    CallNews::Post(msg) => room.session.post_call(&msg),
+                    CallNews::Post(msg) => drop(room.session.post_call(&msg)),
                     CallNews::Now(now) => {
                         if let Some(call) = &mut room.call {
                             call.now = now;
@@ -1372,6 +1375,14 @@ impl App {
 }
 
 impl Room {
+    async fn leave(self) {
+        let call = self.call.as_ref();
+        if call.is_some_and(|call| call.now.joined != Joined::No) {
+            // The room itself only notices after a while who is gone.
+            let _ = timeout(GOODBYE, self.session.post_call(&call::goodbye())).await;
+        }
+    }
+
     fn view(&self) -> view::Room {
         view::Room {
             state: self.session.state(),
