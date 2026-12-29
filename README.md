@@ -48,7 +48,8 @@ to see whom they try to reach. That part needs Linux, `bwrap` and `strace`.
 ## Install
 
 You need Linux, the [Stremio app from Flathub](https://flathub.org/apps/com.stremio.Stremio) and [Rust](https://rustup.rs). It goes
-into your home, without `sudo`, and can be there together with the original StremioWT.
+into your home, without `sudo`, and can be there together with the original StremioWT: here is
+[how to try both at once](docs/SIDE-BY-SIDE.md#to-try-it-yourself).
 
 ```
 git clone https://github.com/jaimeferj/stremiowt-rs

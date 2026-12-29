@@ -94,11 +94,12 @@ After [installing ours](../README.md#install), and with a friend who has the ori
 
 1. Open the original as always, host a room, and play a film.
 2. In a terminal, `stremiowt-rs host`. A second Stremio opens, and the terminal shows an invite when friends can get in.
-3. Look at the second Stremio: you should be logged in, with your library. Play a film there too.
+3. Look at the second Stremio: if you are logged in in the Stremio app, you should be here too, with your library. Play a film there too.
 4. Your friend pastes our invite into their StremioWT. Pause, skip, and write something in the chat, from both sides.
 5. Look at the original: its film should have gone on, and its room should still be there.
 6. Close the second Stremio, and `stremiowt-rs quit`. The original should still be going.
 
-If something goes wrong, `stremiowt-rs quit` ends ours and `stremiowt-rs uninstall` takes it off. While both are open, what you change in the
-library of one can be [lost in the other](adr/own-stremio-next-to-others.md#two-stremio-open-at-once-share-one-profile). This is about a normal
-Stremio, or Stremio 4: the original's browser window has a library of its own.
+If something goes wrong, `stremiowt-rs quit` ends ours and `stremiowt-rs uninstall` removes the program; [settings and films
+stay](adr/install-from-one-file.md#removing) unless you add `--everything`. While both are open, what you change in the library of one can be
+[lost in the other](adr/own-stremio-next-to-others.md#two-stremio-open-at-once-share-one-profile). This is about a normal Stremio, or Stremio
+4: the original's browser window has a library of its own.
