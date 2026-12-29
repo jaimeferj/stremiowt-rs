@@ -49,7 +49,8 @@ impl Fake {
                 Some("relay") => has_relay = true,
                 Some("people") => {
                     let list = msg.arr("list").unwrap().iter();
-                    let ids = list.map(|id| id.as_str().unwrap().to_owned());
+                    let ids =
+                        list.map(|person| person.as_obj().unwrap().str("id").unwrap().to_owned());
                     // The relay is told of its own computer last.
                     let ids: BTreeSet<String> = ids.collect();
                     knows = ids.into_iter().eq(people.chars().map(id));

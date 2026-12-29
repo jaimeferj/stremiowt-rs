@@ -109,5 +109,5 @@ cargo build --release --manifest-path crates/wt-call/Cargo.toml --target-dir tar
 ```
 
 That puts it next to our other programs, where `stremiowt-rs` looks for it and `install` takes it from. Without `--release` it is too slow for live
-sound. The result is 67 MB. In a sandbox without a graphics card, each person's took 50 to 55 MB of memory and 10% of a processor core with voice only,
-and 190 to 214 MB and up to 79% of a core with two cameras on.
+sound. The result is 50 MB. In a sandbox without a graphics card, each person's took 50 to 55 MB of memory and 10% of a processor core with voice only,
+and 183 to 206 MB and up to 54% of a core with two cameras on.
