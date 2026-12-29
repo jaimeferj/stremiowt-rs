@@ -1,16 +1,24 @@
 # Calls
 
-The people in a room can talk to each other. Why it is made like this is in
+The people in a room can talk to each other, and see each other. Why it is made like this is in
 [Voice and camera run in our own program, without a browser](adr/voice-without-a-browser.md).
 
-**Built:** voice on Linux and Windows. **Not yet:** cameras. Both [downloads](https://github.com/jaimeferj/stremiowt-rs/releases) include the call program.
+**Built:** voice on Linux and Windows, cameras on Linux. **Not yet:** cameras on Windows.
+Both [downloads](https://github.com/jaimeferj/stremiowt-rs/releases) include the call program, but with voice only:
+[we do not publish our own build of the cameras' codec](adr/downloads-from-github.md#set-aside). For cameras, [build it](#building-it).
 
 ## For the people in the room
 
-- The panel inside Stremio has a part "Voice call", with a button to join and a switch for the microphone. The icon's menu has the same, and so has a
-  terminal: `stremiowt-rs call on|off` and `stremiowt-rs mic on|off`.
-- **The microphone is off** when you join, each time, until you turn it on. Off means closed: your system's own sign for it goes out too.
-- **Only people who can be seen in the room** and who joined the call can hear you.
+- The panel inside Stremio has a part "Voice call", with a button to join and switches for the microphone and the camera. The icon's
+  menu has the same, and so has a terminal: `stremiowt-rs call on|off`, `mic on|off` and `camera on|off|show`.
+- **The microphone and the camera are off** when you join, each time, until you turn them on. Off means closed: your system's own sign for them goes
+  out too.
+- **Only people who can be seen in the room** and who joined the call can hear and see you.
+- **The cameras are in a small window of their own**, which stays above the film. It opens when you turn your camera on. When somebody
+  else turns theirs on, the panel shows that and has a button "Show the cameras". When the last camera turns off, the window closes.
+  It stays closed until you ask again or turn on your camera. Pictures that you don't look at are not even sent to you.
+- **Closing that window turns your camera off**, so that nobody is filmed without seeing it.
+- Each picture has its person's name on it. The window has letters for European languages only: a name in Chinese, Hindi, Arabic or Bengali shows as squares.
 - **The people in the call can see each other's IP address**, except with "Always use the tunnel" in the icon's menu. The panel says so before you
   join. The computer that opened the room sees every address either way: see [direct connections](DIRECT.md#with-real-servers).
 - **Use headphones.** Without them your microphone also hears the film. The echo filter knows the voices, but not the film, which comes from another
@@ -83,14 +91,24 @@ It is opened through ALSA's `default`, which PipeWire and PulseAudio answer on e
 two seconds unless told otherwise, and the library does not tell them. On a system with PipeWire but without its ALSA part (`pipewire-alsa`, which Arch
 leaves to you), `default` is the bare hardware: install it if the microphone does not open.
 
+### The camera
+
+With more than one camera, it takes the one with the largest picture: many laptops have a second one that only sees infrared, to recognise a face. Only one
+program at a time can use a camera. If another one has it, the panel says so, and the voice goes on.
+
+Everybody sends 640 by 360 with 15 pictures a second, as H.264, which every version of our program can read. More would cost each computer in the call
+more work while it plays the film.
+
 ## Building it
 
 `crates/wt-call` is apart from the other crates, with a lock file of its own: it brings about a thousand packages, and needs a C compiler,
-`pkg-config` and ALSA's headers (`libasound2-dev` on Debian and Ubuntu, `alsa-lib-devel` on Fedora). To run, it needs only what every desktop has.
+`pkg-config` and ALSA's headers (`libasound2-dev` on Debian and Ubuntu, `alsa-lib-devel` on Fedora). Install `nasm` too: without it the build works, but
+the pictures cost much more of the processor. To run, it needs only what every desktop has.
 
 ```sh
 cargo build --release --manifest-path crates/wt-call/Cargo.toml --target-dir target
 ```
 
-That puts it next to our other programs, where `stremiowt-rs` looks for it and `install` takes it from. Without `--release` it is too slow for live sound. The result is 37 MB, and each
-person's takes about 50 MB of memory and 10% of a processor core.
+That puts it next to our other programs, where `stremiowt-rs` looks for it and `install` takes it from. Without `--release` it is too slow for live
+sound. The result is 50 MB. In a sandbox without a graphics card, each person's took 50 to 55 MB of memory and 10% of a processor core with voice only,
+and 183 to 206 MB and up to 54% of a core with two cameras on.

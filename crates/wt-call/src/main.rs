@@ -4,20 +4,27 @@
 //! It is also the relay that the host's program runs for calls where two people can't connect directly.
 
 mod call;
+mod camera;
+mod own;
 mod person;
+mod pictures;
 mod relay;
 mod sound;
 mod way;
+mod window;
 mod wire;
 
+use std::error::Error;
 use std::process::ExitCode;
 use std::time::Duration;
 
 use tracing_subscriber::EnvFilter;
 
+use crate::pictures::Pictures;
+
 const USAGE: &str = "This is a part of stremiowt-rs, which starts it when you join a call.";
 
-/// How long the end may take. Sound systems and networks can hang, and nobody waits for us any more.
+/// How long the end may take. Sound systems, windows and networks can hang, and nobody waits for us any more.
 const GOODBYE: Duration = Duration::from_secs(3);
 
 fn main() -> ExitCode {
@@ -40,16 +47,37 @@ fn main() -> ExitCode {
         .worker_threads(2)
         .enable_all()
         .build();
-    let result = match &runtime {
-        Ok(runtime) => runtime.block_on(async {
-            match relay {
-                true => relay::run().await,
-                false => call::run().await,
-            }
-        }),
-        Err(error) => Err(error.to_string().into()),
+    let runtime = match runtime {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            ends(&Err(error.into()));
+            return ExitCode::FAILURE;
+        }
     };
-    if let Err(error) = &result {
+    let pictures = Pictures::default();
+    let work = runtime.spawn({
+        let pictures = pictures.clone();
+        async move {
+            // On its own, so that even a bug in it comes back here.
+            let result = match relay {
+                true => tokio::spawn(relay::run()).await,
+                false => tokio::spawn(call::run(pictures.clone())).await,
+            };
+            let result = result.unwrap_or_else(|error| Err(error.into()));
+            ends(&result);
+            pictures.end();
+            result.is_ok()
+        }
+    });
+    window::follow(&runtime, &pictures);
+    let is_well = runtime.block_on(work).unwrap_or(false);
+    runtime.shutdown_timeout(GOODBYE / 2);
+    ExitCode::from(u8::from(!is_well))
+}
+
+/// Says why, and makes sure that it really ends.
+fn ends(result: &Result<(), Box<dyn Error + Send + Sync>>) {
+    if let Err(error) = result {
         wire::say(&wire::Is::Error {
             what: error.to_string(),
         });
@@ -58,8 +86,4 @@ fn main() -> ExitCode {
         std::thread::sleep(GOODBYE);
         std::process::exit(1);
     });
-    if let Ok(runtime) = runtime {
-        runtime.shutdown_timeout(GOODBYE / 2);
-    }
-    ExitCode::from(u8::from(result.is_err()))
 }

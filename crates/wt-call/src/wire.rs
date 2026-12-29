@@ -17,10 +17,17 @@ pub enum Do {
     /// Everybody else in the call. Nobody else is let in.
     People {
         list: Vec<String>,
+        #[serde(default)]
+        names: Vec<String>,
     },
     Mic {
         on: bool,
     },
+    Camera {
+        on: bool,
+    },
+    /// Show the window again.
+    Pictures,
     /// The same as closing our input.
     Leave,
 }
@@ -35,8 +42,15 @@ pub struct Join {
     pub direct: bool,
     /// For tests: listen here instead of on the address that leads to the Internet.
     pub listen_on: Option<IpAddr>,
+    /// What the window with the pictures is called, and what is written on our own.
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub name: String,
     /// For tests: a made-up sound instead of the microphone.
     pub sound: Option<String>,
+    /// For tests: a made-up picture instead of the camera.
+    pub picture: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
@@ -69,9 +83,19 @@ pub enum Is {
         id: String,
         way: Way,
         talks: bool,
+        camera: bool,
     },
     Mic {
         on: bool,
+        error: Option<String>,
+    },
+    Camera {
+        on: bool,
+        error: Option<String>,
+    },
+    /// The window.
+    Pictures {
+        shown: bool,
         error: Option<String>,
     },
     Speaker {
@@ -142,13 +166,23 @@ mod tests {
         assert_eq!(join.finders[0].udp_port, 7842);
         let relay = r#"{"do":"relay","url":"http://127.0.0.1:8787/call/","token":"t"}"#;
         assert!(matches!(serde_json::from_str(relay), Ok(Do::Relay(relay)) if relay.token == "t"));
-        let people = r#"{"do":"people","list":["ab","cd"]}"#;
+        let people = r#"{"do":"people","list":["ab"],"names":["Ana"]}"#;
         assert!(
-            matches!(serde_json::from_str(people), Ok(Do::People { list }) if list == ["ab", "cd"])
+            matches!(serde_json::from_str(people), Ok(Do::People { list, names }) if list == ["ab"] && names == ["Ana"])
         );
+        let old = r#"{"do":"people","list":["ab"]}"#;
+        assert!(matches!(serde_json::from_str(old), Ok(Do::People { list, .. }) if list == ["ab"]));
         assert!(matches!(
             serde_json::from_str(r#"{"do":"mic","on":true}"#),
             Ok(Do::Mic { on: true })
+        ));
+        assert!(matches!(
+            serde_json::from_str(r#"{"do":"camera","on":false}"#),
+            Ok(Do::Camera { on: false })
+        ));
+        assert!(matches!(
+            serde_json::from_str(r#"{"do":"pictures"}"#),
+            Ok(Do::Pictures)
         ));
     }
 
@@ -160,10 +194,11 @@ mod tests {
             id: "ab".into(),
             way: Way::Direct,
             talks: false,
+            camera: true,
         };
         assert_eq!(
             text(person),
-            r#"{"is":"person","id":"ab","way":"direct","talks":false}"#
+            r#"{"is":"person","id":"ab","way":"direct","talks":false,"camera":true}"#
         );
         let mic = Is::Mic {
             on: false,
