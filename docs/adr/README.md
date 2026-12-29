@@ -96,6 +96,7 @@ None at the moment.
 | [Every feature has a decision record, and one index says what holds today](decision-records.md) | user and agent | yes |
 | [Each part is a crate built on its own branch, on the computer that has CPU to spare](one-crate-per-part.md) | user and agent | yes |
 | [Tests run sealed off from the Stremio and the room somebody may be using](tests-in-a-sandbox.md) | user and agent | yes |
+| [Observe both ends of a release call together and keep different measurements apart](measure-calls-once.md) | agent | yes, local Linux checks with synthetic speech and pictures |
 | [Most tests are small, whole rooms run on a made-up clock, and the real Stremio is tested only for a release](real-stremio-only-for-a-release.md) | user and agent | partly: everything but the small films of the Windows scripts |
 | [Every change is measured on the network, and one that costs more than its limit does not pass](network-limits.md) | user and agent | yes, and it has run on GitHub |
 | [The checks for a pull request run side by side on several of GitHub's computers, and end in about four minutes](checks-side-by-side.md) | user and agent | yes, in `check` and the Check and Windows calls workflows |

@@ -34,6 +34,7 @@ for the same commit, so `./check pr` after `./check` only runs what is new. Ever
 | 9 | `call`: clippy and the tests of the voice program, which is apart from the workspace. It needs [ALSA's headers](CALLS.md#building-it) | `wt-call` or `wt-direct` changed |
 | 10 | `./check windows`: the whole workspace under Wine, who our program contacts, and the original's Windows program both in a room with ours and installed beside it | for a release, or when somebody asks |
 | 11 | Everything with the real Stremio, and [what we cost the computer](PERFORMANCE.md) | for a release, or when somebody asks |
+| 12 | `python3 interop/calls/run.py`: [local two-person calls](../interop/calls/README.md) with synthetic sound and pictures, [timed separately](adr/measure-calls-once.md) | for a release, or when somebody asks |
 
 For 5 to 9, `check` has the exact list of folders. What it does not know, such as `Cargo.lock`, runs 5, 7 and 8. To run one of them
 anyway, name it: `./check original`. Number 9 does not wait for the pull request: `./check` runs it too, because nothing else looks at
