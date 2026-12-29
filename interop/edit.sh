@@ -140,4 +140,6 @@ if [ "$mode" = edit ]; then
   if [ ${#later[@]} -gt 0 ]; then echo "Test programs not run: ${later[*]}"; fi
   echo 'Before a commit or review: ./check commit for formatting, clippy and all tests of the changed crates.'
   echo 'GitHub runs ./check pr on the ready pull request, including rooms and privacy tests.'
+else
+  ./check plan | sed -n '/only when somebody asks/p'
 fi
