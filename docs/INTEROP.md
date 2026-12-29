@@ -21,11 +21,13 @@ cargo test -p wt-privacy --test rooms -- --ignored   # our rooms again, and whom
    processes by name, never open a real Stremio profile. Everything that runs the original code runs without a network:
 
    ```
-   bwrap --dev-bind / / --unshare-net --unshare-pid --proc /proc --die-with-parent <command>
+   interop/sandbox.sh <command>
    ```
 
-   Inside, only `127.0.0.1` exists and it is empty, so any port is free, 9333 included. Prove it first: in the sandbox,
-   `ip -brief addr` lists `lo` alone. A test must refuse to start when it sees another interface.
+   Inside, only `127.0.0.1` exists and it is empty, so any port is free, 9333 included. It is `bwrap --unshare-net` and one
+   thing more: `/run` is hidden, because `systemd-resolved` listens there on a file socket, which needs no network, and would
+   look up names outside. The script proves both before it starts the command; any other sandbox has to do the same.
+   A test must refuse to start when it sees another interface.
    `interop/dotnet/Sealed.cs` does that for every C# program, and `wt-privacy` checks the scripts.
 2. **No traffic to the original author's servers.** Set `Program.Config["telemetry"] = false` before anything else in any
    C# program, and give it its own `XDG_DATA_HOME`. The sandbox stops what is left.
@@ -80,6 +82,7 @@ interop/rooms.sh                      # the original on every side: the referenc
 interop/rooms.sh cs,rs rs,cs rs       # host first; the last one stands for everyone after
 interop/rooms.sh --list               # the scenarios
 interop/rooms.sh --only host_controls cs,rs
+interop/rooms.sh rs,cs,rs             # an original between two of ours, for what only ours have
 ```
 
 It ends with a count, and with 1 if something failed. `interop/out/rooms/<mix>/<scenario>/transcript.txt` has every message
@@ -166,3 +169,5 @@ What it does not show:
 - **Its window.** These are the original's test modes. The normal window stopped at start, because the container has no fonts; nobody has
   tried again with them.
 - **The tunnel**, a real Stremio, and anything else that Wine cannot show ([WINDOWS.md](WINDOWS.md)).
+
+`interop/windows/stremio.sh` has nothing of the original in it: it runs the real Stremio 5, see [WINDOWS.md](WINDOWS.md#stremio-5-itself).

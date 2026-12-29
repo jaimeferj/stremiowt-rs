@@ -11,6 +11,7 @@ mod http;
 mod inbox;
 mod ratings;
 mod shells;
+mod subtitles;
 mod waiting;
 
 use std::sync::Arc;

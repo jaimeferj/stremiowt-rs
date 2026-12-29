@@ -6,7 +6,7 @@ cd "$(dirname "$0")"
 [ -d upstream ] || ./fetch-upstream.sh
 dotnet=${DOTNET:-$(command -v dotnet || echo "$HOME/.dotnet/dotnet")}
 ./fetch-netfx.sh
-sealed() { bwrap --dev-bind / / --unshare-net --unshare-pid --proc /proc --die-with-parent "$dotnet" "$@"; }
+sealed() { ./sandbox.sh "$dotnet" "$@"; }
 to=../crates/wt-protocol/tests/golden
 "$dotnet" build dotnet/golden -c Release --nologo -v q -o out/golden
 "$dotnet" build dotnet/netfx -c Release --nologo -v q -o out/netfx

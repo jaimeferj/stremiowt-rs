@@ -26,6 +26,7 @@ use wt_protocol::{Msg, PROTOCOL_VERSION, Value, json, page, room};
 use crate::SessionConfig;
 use crate::health::Torrent;
 use crate::http::Http;
+use crate::subtitles::Shared;
 use crate::waiting::{WaitTurn, Waiting};
 
 /// The relay answers after 25 s at the latest.
@@ -63,6 +64,18 @@ pub(crate) struct State {
     pub slow_shown: HashMap<String, Instant>,
     pub torrent: Torrent,
     pub waiting: Waiting,
+    pub subtitle: Option<Shared>,
+    /// The last `open` of the room, and its last `wait` or `go`, until our page has heard them.
+    unheard: Vec<Said>,
+    said: i64,
+}
+
+/// What our page must hear, also when it is away.
+#[derive(Clone)]
+struct Said {
+    number: i64,
+    is_open: bool,
+    js: String,
 }
 
 struct Post {
@@ -71,9 +84,14 @@ struct Post {
     done: oneshot::Sender<()>,
 }
 
-struct PageCall {
-    js: String,
-    reply: oneshot::Sender<Result<Value, PageError>>,
+enum PageCall {
+    Eval {
+        js: String,
+        reply: oneshot::Sender<Result<Value, PageError>>,
+    },
+    Say(Said),
+    /// By the time it is its turn, the page may have heard it, or the room have said something newer.
+    SayAgain(Said),
 }
 
 enum Polled {
@@ -97,6 +115,7 @@ pub(crate) struct Core {
     state: Mutex<State>,
     events: mpsc::UnboundedSender<SessionEvent>,
     posts: mpsc::UnboundedSender<Post>,
+    long_posts: mpsc::UnboundedSender<Post>,
     calls: mpsc::UnboundedSender<PageCall>,
     roulette: OnceLock<Arc<dyn RoulettePort>>,
     pub runtime: Handle,
@@ -119,6 +138,7 @@ impl Core {
         let base = format!("{}/r/{}", config.server, config.room);
         let (events, session_events) = mpsc::unbounded_channel();
         let (posts, post_queue) = mpsc::unbounded_channel();
+        let (long_posts, long_queue) = mpsc::unbounded_channel();
         let (calls, call_queue) = mpsc::unbounded_channel();
         let core = Arc::new(Core {
             poll_url: format!(
@@ -134,9 +154,14 @@ impl Core {
             http: http.clone(),
             relay: config.relay,
             wait_turn: Default::default(),
-            state: Default::default(),
+            state: Mutex::new(State {
+                // A page can outlive a room, and must not take the next one's for something it has heard.
+                said: rand::random::<u32>().into(),
+                ..Default::default()
+            }),
             events,
             posts,
+            long_posts,
             calls,
             roulette: OnceLock::new(),
             runtime: Handle::current(),
@@ -147,12 +172,10 @@ impl Core {
             name: core.name.clone(),
         };
         let _ = core.roulette.set(roulette(Arc::new(port)));
-        core.begin(send_posts(
-            http,
-            format!("{base}/send?id={client_id}"),
-            post_queue,
-        ));
-        core.begin(call_page(stremio, call_queue));
+        let send_url = format!("{base}/send?id={client_id}");
+        core.begin(send_posts(http.clone(), send_url.clone(), post_queue));
+        core.begin(send_posts(http, send_url, long_queue));
+        core.begin(core.clone().call_page(stremio, call_queue));
         core.begin(core.clone().run(page_events));
         (core, session_events)
     }
@@ -191,11 +214,20 @@ impl Core {
 
     /// Queues a message for the room. The receiver ends when it was sent, refused or given up.
     pub fn post(&self, msg: &Msg) -> oneshot::Receiver<()> {
+        self.queue(&self.posts, msg)
+    }
+
+    /// The same beside the others, which do not wait for it: for what is long and in no hurry.
+    pub fn post_long(&self, msg: &Msg) -> oneshot::Receiver<()> {
+        self.queue(&self.long_posts, msg)
+    }
+
+    fn queue(&self, posts: &mpsc::UnboundedSender<Post>, msg: &Msg) -> oneshot::Receiver<()> {
         let (done, sent) = oneshot::channel();
         let kind = msg.kind().unwrap_or("?").to_owned();
         match json::write_msg(msg) {
             Ok(body) => {
-                let _ = self.posts.send(Post { kind, body, done });
+                let _ = posts.send(Post { kind, body, done });
             }
             Err(e) => warn!("post {kind}: {e}"),
         }
@@ -206,7 +238,7 @@ impl Core {
     /// what was sent before the question.
     pub fn eval(&self, js: String) -> oneshot::Receiver<Result<Value, PageError>> {
         let (reply, answer) = oneshot::channel();
-        let _ = self.calls.send(PageCall { js, reply });
+        let _ = self.calls.send(PageCall::Eval { js, reply });
         answer
     }
 
@@ -214,6 +246,67 @@ impl Core {
         match page::deliver(msg) {
             Ok(js) => drop(self.eval(js)),
             Err(e) => warn!("message for the page: {e}"),
+        }
+    }
+
+    /// The page can be away for a moment, or Stremio be closed. What the room says meanwhile about the film is made good by
+    /// the next `sync`, but nothing says again which film it is, or that the wait for someone is over. So those are said
+    /// until they are heard.
+    pub fn surely_to_page(&self, msg: &Msg) {
+        let is_open = msg.kind() == Some("open");
+        let mut st = self.state();
+        st.said += 1;
+        let number = st.said;
+        // For the page: it may hear this twice, see `call_page`.
+        let js = match page::deliver(&msg.clone().with("said", number)) {
+            Ok(js) => js,
+            Err(e) => return warn!("message for the page: {e}"),
+        };
+        #[rustfmt::skip]
+        let said = Said { number, is_open, js };
+        st.unheard.retain(|last| last.is_open != is_open);
+        st.unheard.push(said.clone());
+        // Before anybody else can say something newer, so that the page hears that one last.
+        let _ = self.calls.send(PageCall::Say(said));
+    }
+
+    async fn call_page(
+        self: Arc<Self>,
+        stremio: Arc<dyn Page>,
+        mut queue: mpsc::UnboundedReceiver<PageCall>,
+    ) {
+        let eval = async |js: &str| {
+            let answer = stremio.eval(js).await;
+            if let Err(e) = &answer {
+                debug!("page: {e}");
+            }
+            answer
+        };
+        while let Some(call) = queue.recv().await {
+            let said = match call {
+                PageCall::Eval { js, reply } => {
+                    let _ = reply.send(eval(&js).await);
+                    continue;
+                }
+                PageCall::Say(said) => said,
+                PageCall::SayAgain(said) => {
+                    let unheard = |last: &Said| last.number == said.number;
+                    if !self.state().unheard.iter().any(unheard) {
+                        continue;
+                    }
+                    said
+                }
+            };
+            match eval(&said.js).await {
+                // Again once it is attached.
+                Err(PageError::Detached) => {}
+                // It hangs. Whether it goes on and hears this, or never does, only an answer tells.
+                Err(PageError::Timeout) => drop(self.calls.send(PageCall::SayAgain(said))),
+                Ok(_) | Err(PageError::Script(_)) => {
+                    let unheard = &mut self.state().unheard;
+                    unheard.retain(|last| last.number != said.number);
+                }
+            }
         }
     }
 
@@ -294,6 +387,11 @@ impl Core {
                     }
                     PageEvent::Attached => {
                         self.push_status();
+                        let unheard = self.state().unheard.clone();
+                        for said in unheard {
+                            let _ = self.calls.send(PageCall::SayAgain(said));
+                        }
+                        self.remind_page_of_subtitle();
                         self.stremio_back();
                     }
                     PageEvent::Detached { closed } => {
@@ -457,16 +555,6 @@ async fn send_posts(http: Http, url: String, mut queue: mpsc::UnboundedReceiver<
             Err(_) => warn!("post {kind}: no answer in time"),
         }
         let _ = post.done.send(());
-    }
-}
-
-async fn call_page(stremio: Arc<dyn Page>, mut queue: mpsc::UnboundedReceiver<PageCall>) {
-    while let Some(call) = queue.recv().await {
-        let answer = stremio.eval(&call.js).await;
-        if let Err(e) = &answer {
-            debug!("page: {e}");
-        }
-        let _ = call.reply.send(answer);
     }
 }
 

@@ -41,7 +41,8 @@ rmSync(SLOW);
 
 console.log('\n--- a room from the panel');
 await press('#wt-panel button', 'Host a room');
-await until('the room', async () => (await status()).place === 'room', 60000);
+// It is there a moment later than the room: once the room can hear a friend.
+await until('the room and its invite', async () => (await status()).invite, 60000);
 let now = await status();
 check(now.host && now.controls === false && now.friendsCanJoin === false, 'we are the host, "Host controls" are off, friends cannot get in yet', { ...now, invite: hidden(now.invite) });
 await says('Host controls');
@@ -115,7 +116,7 @@ check(log.includes('panel: host') && !log.includes('WT-') && !log.includes(now.i
 console.log('\n--- what the program said in its terminal\n' + hidden(ours.text) + '\n--- its log\n' + log);
 
 console.log('\n--- started again, with the Stremio from last time still open');
-const windows = async () => +(await shell(`global.get_window_actors().map(a => a.meta_window).filter(w => /stremio/i.test(w.get_wm_class() + w.get_title())).length`)).trim();
+const windows = async () => +/\d+/.exec(await shell(`global.get_window_actors().map(a => a.meta_window).filter(w => /stremio/i.test(w.get_wm_class() + w.get_title())).length`))[0];
 ours = run('host', '--name', 'Bea');
 await until('it says so', () => ours.text.includes('from last time'));
 await sleep(6000);

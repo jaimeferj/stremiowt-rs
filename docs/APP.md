@@ -56,6 +56,8 @@ Open Stremio again (when it is closed) / Leave the room / Quit. Only what makes 
 - `wt-app` owns the only stream of `PageEvent`. It handles the `panel` messages itself and passes everything else to the session
   of the moment, on a channel made for that session. A session that starts while the page is attached gets an `Attached` first.
 - Hosting: `wt_invite::host`, then a session on `local_server` with the relay as its `RelayControl`. The relay closes when its last `Arc` is dropped.
+  The invite is told, shown and copied from the moment the host has joined the room, which needs Stremio's page to be there. Before that the
+  relay keeps nothing for the host, who would not hear what a quick friend does.
 - **"Host controls" start off**, in every room, and the host can switch them in the panel, in the tray and with the command. All three always
   show the same thing. Nothing sends `adminLocked` or calls `set_admin(true)` by itself.
 - Whether we are the host comes from `RoomState::is_host`, whether the room's relay runs here from holding the `HostedRoom`. They are the same people
