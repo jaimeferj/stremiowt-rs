@@ -209,7 +209,7 @@ async fn seen(port: u16, request: &[u8], patience: Duration) -> Seen {
 
 enum Verdict {
     Same,
-    /// The same answers, one of them late: to this request.
+    /// Not alike, but one relay was late, so it may only be a busy machine: with both answers.
     Late(String),
     Different(String),
 }
@@ -222,22 +222,32 @@ async fn ask_both(
     patience: Duration,
 ) -> (String, Verdict) {
     let mut sort = String::new();
-    let mut verdict = Verdict::Same;
     for (at, request) in requests.iter().enumerate() {
         let (one, other) =
             tokio::join!(seen(one, request, patience), seen(other, request, patience));
         if at == SPOILED {
             sort = sort_of(&one.what);
         }
-        if one.what != other.what {
-            let difference = format!("> {}\n1 {}\n2 {}\n", show(request), one.what, other.what);
-            return (sort, Verdict::Different(difference));
+        if one == other {
+            continue;
         }
-        if one.late != other.late {
-            verdict = Verdict::Late(show(request));
-        }
+        let late = |seen: &Seen| if seen.late { ", late" } else { "" };
+        let difference = format!(
+            "> {}\n1{} {}\n2{} {}\n",
+            show(request),
+            late(&one),
+            one.what,
+            late(&other),
+            other.what
+        );
+        // After a late answer the rest says little: the relay may have done things in another order.
+        let verdict = match one.late || other.late {
+            true => Verdict::Late(difference),
+            false => Verdict::Different(difference),
+        };
+        return (sort, verdict);
     }
-    (sort, verdict)
+    (sort, Verdict::Same)
 }
 
 /// The first word that says something: a status, or that there was none.
@@ -253,7 +263,7 @@ fn sort_of(answer: &str) -> String {
 pub struct Outcome {
     /// Each request that was not answered alike, with both answers.
     pub different: Vec<String>,
-    /// How many rounds were asked again because one relay was late, and then went alike.
+    /// How many rounds were asked again because a relay was late, and then went alike.
     pub late: usize,
     /// How often the spoiled requests got each status.
     pub sorts: BTreeMap<String, usize>,
@@ -290,10 +300,9 @@ pub async fn compare(one: u16, other: u16, rounds: usize, seed: u64) -> Outcome 
         *outcome.sorts.entry(sort).or_default() += 1;
         match verdict {
             Verdict::Same => outcome.late += usize::from(again),
-            Verdict::Late(request) => outcome.different.push(format!(
-                "> {request}\none relay is late, even with 3 s to answer\n"
-            )),
-            Verdict::Different(difference) => outcome.different.push(difference),
+            Verdict::Late(difference) | Verdict::Different(difference) => {
+                outcome.different.push(difference);
+            }
         }
     }
     outcome

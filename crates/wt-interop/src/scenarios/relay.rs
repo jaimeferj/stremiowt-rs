@@ -491,7 +491,7 @@ scenarios! {
         host_only(&room, &ana, &bea, false).await
     }
 
-    /// Whoever says nothing for 45 s is out; asking or sending is enough to stay, and coming back is coming in again.
+    /// Whoever says nothing for 45 s is out; sending is enough to stay, and coming back is coming in again.
     async fn relay_gone(room) {
         let ana = room.enter("Ana").await?;
         let started = Instant::now();
@@ -507,10 +507,14 @@ scenarios! {
             return Err(format!("Rita was out after {after} s"));
         }
         sends(&room, "r", "{}", &answer("403 Forbidden", TEXT, "not in room")).await?;
-        polls(&room, "r", "Rita", &messages(&[&joined("Rita", &["Ana", "Sam", "Rita"])])).await?;
+        polls(&room, "r", "Rita", &messages(&[&joined("Rita", &["Ana", "Sam", "Rita"])])).await
+    }
 
-        room.step("Sam hangs up on a poll, which the relay holds until its end all the same");
-        // Ana's app greets Rita, then a poll brings all that Sam missed.
+    /// Whoever hangs up on a poll is out 45 s after its end: the relay holds it all the same.
+    async fn relay_gone_from_a_poll(room) {
+        let ana = room.enter("Ana").await?;
+        polls(&room, "s", "Sam", &messages(&[&joined("Sam", &["Ana", "Sam"])])).await?;
+        // Ana's app greets Sam, and a poll brings that.
         room.wait(500).await;
         room.raw_poll("s", "Sam").await?;
         if tokio::time::timeout(Duration::from_millis(300), room.raw_poll("s", "Sam")).await.is_ok() {

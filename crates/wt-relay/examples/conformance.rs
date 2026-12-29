@@ -50,7 +50,7 @@ async fn main() -> ExitCode {
                 outcome.sorts
             );
             println!(
-                "answered differently: {} ({} more were asked again, because one relay was late)",
+                "answered differently: {} ({} more were asked again, because a relay was late)",
                 outcome.different.len(),
                 outcome.late
             );

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Puts the original StremioWT and ours in the same rooms, without a network, and checks what everyone sees.
 #   interop/rooms.sh                     the original with itself: the reference
-#   interop/rooms.sh cs,rs rs,cs         whose program each person runs, host first
+#   interop/rooms.sh cs,rs rs,cs/chat    whose program each person runs, host first; of the second mix only that scenario
 #   interop/rooms.sh rs rp               only ours: the time is made up, so each mix takes seconds; --real-time if not
 #   interop/rooms.sh --list              the scenarios; --only TEXT runs some of them
 # Each scenario leaves interop/out/rooms/<mix>/<scenario>/transcript.txt.
@@ -16,8 +16,8 @@ while [ $# -gt 0 ]; do
     -*) list=1 options+=("$1") ;;
     *)
       # All of them first: what comes before a mistake may take minutes.
-      [[ $1 =~ ^(cs|rs|rp)(,(cs|rs|rp))*$ ]] || { echo "$1: not a mix" >&2; exit 2; }
-      if [[ $1 = *cs* ]]; then with+=("$1"); else without+=("$1"); fi
+      [[ $1 =~ ^(cs|rs|rp)(,(cs|rs|rp))*(/[a-z_]+)?$ ]] || { echo "$1: not a mix" >&2; exit 2; }
+      if [[ ${1%/*} = *cs* ]]; then with+=("$1"); else without+=("$1"); fi
       ;;
   esac
   shift
