@@ -15,6 +15,7 @@ app for Linux in our tests. Nobody has watched a whole film with a friend over t
 - [docs/SUBTITLES.md](docs/SUBTITLES.md): one person's subtitle for everyone in the room
 - [docs/SIDE-BY-SIDE.md](docs/SIDE-BY-SIDE.md): what it uses on a computer that also has StremioWT
 - [docs/WINDOWS.md](docs/WINDOWS.md): building and testing for Windows, from Linux
+- [docs/PERFORMANCE.md](docs/PERFORMANCE.md): what the program costs the computer, and how that is measured
 - [docs/adr](docs/adr/README.md): what has been decided, why and by whom
 
 ## What it contacts

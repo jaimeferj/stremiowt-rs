@@ -2709,6 +2709,7 @@ dependencies = [
  "async-trait",
  "base64 0.22.1",
  "futures-util",
+ "nix",
  "tokio",
  "tokio-tungstenite",
  "wt-i18n",
