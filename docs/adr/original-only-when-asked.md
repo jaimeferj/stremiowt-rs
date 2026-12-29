@@ -56,7 +56,7 @@ Measured on GitHub on 2026-12-30 with the same small change in `wt-session`, bef
 | Until the checks were done | 118 s | 122 s |
 
 The wait stays the same, because the longest parts are now the tests and the Windows build. What is left over is one computer of the 20, and nothing has to fetch
-or build the original's code any more. On somebody's own computer that build and its rooms are what `./check commit` no longer waits for.
+or build the original's code any more. On somebody's own computer that build and its rooms are what `./check pr` no longer waits for.
 
 ## See also
 

@@ -178,7 +178,7 @@ fi
 if [ "$mode" != all ]; then
   need() { for kind; do why[$kind]=${why[$kind]-$file}; done; }
   # The original's code never runs by itself: this only says that there may be a reason to ask for it.
-  may_matter_to() { reason[$1]=${reason[$1]-$file}; }
+  may_matter_to() { for kind; do reason[$kind]=${reason[$kind]-$file}; done; }
   while read -r file; do
     case $file in
       '' | crates/wt-call/*) ;;
@@ -195,6 +195,7 @@ if [ "$mode" != all ]; then
       interop/side-by-side*) may_matter_to beside ;;
       # Nothing of the original: the first two are in every `./check`, the third one is for a release, and the last one is for while you work.
       interop/evening.sh | interop/home-network.sh | interop/performance.sh | interop/edit.sh) ;;
+      interop/windows/*) need recorded; may_matter_to windows-original windows-beside ;;
       interop/*) need recorded; may_matter_to original ;;
       check | .github/workflows/check.yml | .github/prepare-check.sh) need recorded windows call ;;
       docs/* | experiments/* | .github/* | *.md) ;;
@@ -202,10 +203,10 @@ if [ "$mode" != all ]; then
     esac
   done <<< "$changed"
 fi
-for kind in recorded windows call original beside; do
+for kind in recorded windows call original beside windows-original windows-beside; do
   if [ -n "${why[$kind]-}" ]; then echo "with  $kind: ${why[$kind]}"
-  elif [[ $kind =~ ^(original|beside)$ ]]; then
-    [ -z "${reason[$kind]-}" ] || echo "not   $kind: only when somebody asks. ${reason[$kind]} may be a reason: ./check $kind"
+  elif [[ $kind =~ (original|beside)$ ]]; then
+    [ -z "${reason[$kind]-}" ] || [ -n "${why[${kind#windows-}]-}" ] || echo "not   $kind: only when somebody asks. ${reason[$kind]} may be a reason: ./check ${kind//-/ }"
   elif [ "$mode" != all ]; then echo "not   $kind: nothing changed that it checks"; fi
 done >&"$([ "$mode" = parts ] && echo 2 || echo 1)"
 [ "$mode" != plan ] || exit 0
