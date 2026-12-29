@@ -50,13 +50,16 @@ These are decisions of agents: how to make the ten rules above easy to follow. T
 - **The first build waits.** The loop should be quick, but the libraries of a new checkout, or of a new lock file, take minutes of the whole processor,
   and this is somebody's computer. So that one build waits for its turn like anything heavy, and the ones after it don't.
 - **A checkout for each branch** means a `target` folder for each. We keep them, as the rules say, and that takes many gigabytes. Nobody cleans the
-  folder of others; a folder goes when its branch is merged and its checkout goes with it.
+  folder of others. That a branch is merged doesn't prove that its folder is finished: another branch may build there. Look at the newest file in it,
+  and ask.
 - **What is measured or published is still a release build.** The rule is about development: `docs/PERFORMANCE.md` and the downloads need the real thing.
 - **Clippy no longer runs after each edit.** It is not a test and it still runs before each commit, so nothing gets weaker.
 
 ## Set aside
 
-- **One `target` folder for every checkout.** Two checkouts then get each other's programs, and wait for each other.
+- **One `target` folder for every checkout.** Two checkouts then get each other's programs, because cargo only compares the age of files, and they wait
+  for each other. `./check` refuses to run with `CARGO_TARGET_DIR`. It can't see that another checkout builds into this one's folder with
+  `--target-dir`: what it says is then worth nothing.
 - **A faster linker.** Rust already links with LLD on Linux.
 - **The same library features for every selection of crates** (`cargo hakari`, or cargo's own setting, which is not stable). Every crate would then
   need every library, and the small ones are quick because they don't.

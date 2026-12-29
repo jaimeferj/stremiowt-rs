@@ -25,7 +25,7 @@ It goes from cheap to dear and stops at the first failure. What passed is not ru
 
 | Rule | Here |
 |---|---|
-| Incremental builds, and `target` stays | Cargo does this by itself. Each checkout has its own `target`; `CARGO_TARGET_DIR` stays unset |
+| Incremental builds, and `target` stays | Cargo does this by itself. Each checkout builds only into its own `target`: with a shared one you can test somebody else's program without noticing |
 | `cargo check` for what is affected | `./check edit`: your crates and the ones that use them, also the voice program |
 | Only the tests that matter | `./check edit`: the crates you changed. What passed is not run again while nothing that it uses has changed. `./check edit NAME`: one test |
 | No crates or test programs that have nothing to do with it | One crate at a time, and without [the few slow programs](../interop/edit.sh), unless you changed those |
