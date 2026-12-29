@@ -25,6 +25,8 @@ fn read(all: &[String], kind: &str) -> Vec<Msg> {
 struct Room {
     me: Someone,
     relay: Stream,
+    /// Whether the relay says what it got.
+    answers: bool,
     posted: Vec<String>,
     shown: Vec<String>,
 }
@@ -53,6 +55,7 @@ impl Room {
         let mut room = Room {
             me,
             relay,
+            answers: true,
             posted: vec![],
             shown: vec![],
         };
@@ -95,8 +98,9 @@ impl Room {
         pass(secs(seconds)).await;
         for _ in 0..4 {
             settle().await;
+            let answers = self.answers;
             let next = async |relay: &mut Stream| {
-                let next = relay.next(true);
+                let next = relay.next(answers);
                 tokio::time::timeout(secs(0.0), next).await
             };
             while let Ok(next) = next(&mut self.relay).await {
@@ -146,7 +150,12 @@ async fn the_room_starts_once_everybody_stands_there() {
     room.ready("Ana", id + 1.0, r#""time":50000"#).await;
     room.ready("Ana", id, r#""time":50040"#).await;
     room.ready("Invite", id, r#""time":50000"#).await;
+    // Usually it is over before anybody could read who is not there yet. Nobody waits for the relay's answer to that.
+    assert!(read(&room.posted, "wait").is_empty());
+    room.answers = false;
+    room.goes_on(1.1).await;
     let waits = read(&room.posted, "wait");
+    assert_eq!(waits.len(), 1);
     assert_eq!(waits[0].arr("names").unwrap().len(), 1);
 
     // Zoe has no picture closer than that. Asking once more is enough.
@@ -168,7 +177,10 @@ async fn the_room_starts_once_everybody_stands_there() {
         number(start, "id")
     );
     room.says("Ana", &ack).await;
+    // Zoe's answer needs 90 ms.
     room.goes_on(0.1).await;
+    assert!(read(&room.posted, "start").is_empty());
+    room.goes_on(0.05).await;
     let again = read(&room.posted, "start");
     let left = number(again[0].obj("rsClock").unwrap(), "lead");
     assert!((100.0..200.0).contains(&left), "{left}");
@@ -204,6 +216,15 @@ async fn a_seek_while_they_line_up_moves_the_place() {
         room.ready(who, id, r#""time":20000"#).await;
     }
     assert_eq!(number(&read(&room.posted, "go")[0], "time"), 20_000.0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_pause_while_they_line_up_counts() {
+    let mut room = Room::hosted_by("Invite").await;
+    room.after_a_stall().await;
+    room.says("Ana", r#""type":"pause","time":50000,"rsClock":7"#)
+        .await;
+    assert!(read(&room.posted, "go")[0].flag("paused"));
 }
 
 #[tokio::test(start_paused = true)]

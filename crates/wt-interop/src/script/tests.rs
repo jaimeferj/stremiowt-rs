@@ -361,17 +361,16 @@ fn our_own_script_stands_and_starts_with_the_room() {
         r#""what":"meet","time":50400,"rsClock":{"lead":300,"trip":80}"#,
     );
     assert!(page.script.paused());
-    page.later(890);
+    // Somebody else is further behind.
+    clock(
+        &mut page,
+        r#""what":"meet","time":50300,"rsClock":{"lead":300,"trip":80}"#,
+    );
+    page.later(990);
     assert!(page.script.paused());
     page.later(20);
     assert!(!page.script.paused());
     assert_eq!(page.script.time(), 51_010.0);
-    // At most once a minute.
-    clock(
-        &mut page,
-        r#""what":"meet","time":50400,"rsClock":{"lead":300,"trip":80}"#,
-    );
-    assert!(!page.script.paused());
     // Somebody at another film is not waited for.
     page.later(2000);
     page.hears(r##"{"type":"rs-clock","what":"prepare","id":8,"time":0,"hash":"#/player/movie/tt0068646/tt0068646"}"##);

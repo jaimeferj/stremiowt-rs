@@ -475,6 +475,7 @@ impl Core {
             if let Some(host) = &st.clock.host {
                 status.set("rsClock", host);
                 status.set("me", &self.name);
+                status.set("waits", st.waiting.now);
             }
             status
         };
@@ -668,7 +669,7 @@ impl Core {
                 if st.clock.host.is_some() {
                     sync.set("rsClock", Msg::new().with("heard", st.clock.heard.clone()));
                 }
-                drop(st);
+                // Before anybody else can announce a start: whatever comes after one was asked for after it.
                 self.post(&sync)
             };
             let _ = sent.await;

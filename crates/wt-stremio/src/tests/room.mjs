@@ -70,10 +70,12 @@ class Player {
     postMessage: text => {
       const [what, [name, value]] = JSON.parse(text).args;
       if (name === 'loadfile') this.clock.in(this.opens, () => {
+        const again = this.loaded;
         this.loaded = true;
+        this.at = this.#from = 0;
         for (const p of [['pause', false], ['duration', LENGTH / 1000], ['time-pos', 0]]) this.tells(...p);
         this.#to = GOES_ON_AT;
-        this.clock.in(STEP_MS - (this.clock.ms % STEP_MS), () => this.#step(), STEP_MS);
+        if (!again) this.clock.in(STEP_MS - (this.clock.ms % STEP_MS), () => this.#step(), STEP_MS);
       });
       else if (what === 'mpv-set-prop') this.clock.in(1, () => this.#set[name]?.(value));
     },
@@ -246,7 +248,8 @@ function afterJump({ fresh, again }) {
   return { sent };
 }
 
-function together({ delay, lead }) {
+// Pages that line up and start. Who loads the same film `again` after they heard where to stand still says when they are ready.
+function together({ delay, lead, again }) {
   const clock = new Clock(), ready = [], started = [], starts = [], reserves = [];
   const members = ['A', 'B', 'C'];
   const pages = members.map((me, i) => new Page(clock, { line: i ? 1.15 : 5, opens: i * 500 + 100 }, msg => {
@@ -265,6 +268,7 @@ function together({ delay, lead }) {
     page.hears({ type: 'wait', mine: true, names: ['toi'] });
     page.hears({ type: 'rs-clock', what: 'prepare', time: 2000, id: 8 });
   }
+  if (again) clock.in(200, () => pages[again].does('mpv-command', 'loadfile', 'http://127.0.0.1:11470/film/0'));
   while (ready.length < pages.length && clock.ms < 12000) clock.runs(10);
   const sent = clock.ms;
   pages.forEach((page, i) => clock.in(delay[i], () => page.hears({ type: 'go', time: 2000, receivedAt: DAY + sent, rsClock: { id: 9, lead, trip: 80 } })));

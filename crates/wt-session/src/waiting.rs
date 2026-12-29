@@ -5,6 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+use tokio::time::sleep;
 use wt_protocol::text::sort_names;
 use wt_protocol::{Msg, Value, page, room};
 
@@ -24,7 +25,7 @@ pub(crate) struct Waiting {
     /// Between `wait` and `go`.
     pub now: bool,
     /// Our player was paused already when that began. Only known where the host is, and at home.
-    paused_before: bool,
+    pub paused_before: bool,
     /// An [`Core::update_wait`] has not begun yet, because another is at work.
     due: bool,
     /// Where the last person waited for ended up, paused on what they loaded: everyone starts again from there.
@@ -237,16 +238,25 @@ impl Core {
                 st.waiting.resume_at = None;
                 st.clock.call_off();
             }
+            let (together, is_new) = {
+                let st = self.state();
+                let line = st.waiting.line_up.as_ref();
+                (st.clock.host.is_some(), line.is_some_and(LineUp::is_new))
+            };
             let shown = (names, progress);
-            if turn.shown.as_ref() != Some(&shown) {
+            if !is_new && turn.shown.as_ref() != Some(&shown) {
                 let (names, progress) = &shown;
                 let of_all: Msg = progress
                     .iter()
                     .map(|(n, p)| (n.clone(), Value::from(*p)))
                     .collect();
-                let _ = self.post(&room::wait(names, of_all)).await;
-                if !self.is_host() {
-                    return;
+                let sent = self.post(&room::wait(names, of_all));
+                // With a clock nobody waits for the answer: `go` comes after it anyway.
+                if !together {
+                    let _ = sent.await;
+                    if !self.is_host() {
+                        return;
+                    }
                 }
                 self.show_wait(names, progress);
                 turn.shown = Some(shown);
@@ -279,8 +289,12 @@ impl Core {
                         drop(st);
                         self.post(&request);
                         self.to_page(&request);
-                        self.look_who_loads();
                         self.changed();
+                        let core = self.clone();
+                        self.begin(async move {
+                            sleep(LineUp::NEW).await;
+                            core.look_who_loads();
+                        });
                         return;
                     }
                 }

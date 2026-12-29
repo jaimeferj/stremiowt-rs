@@ -135,8 +135,9 @@ impl Core {
                 st.clock.revision += 1;
             }
             st.clock.call_off();
-            if msg.kind() == Some("seek") {
-                st.waiting.resume_at = None;
+            match msg.kind() {
+                Some("seek") => st.waiting.resume_at = None,
+                kind => st.waiting.paused_before = kind == Some("pause"),
             }
             st.waiting.line_up.take().is_some()
         };
@@ -373,11 +374,16 @@ impl Core {
     /// The frame already carries the relay time at enqueue. A relative lead survives the relay clock wrapping.
     pub fn announce(self: &Arc<Self>, mut msg: Msg) -> bool {
         let id = i64::from(rand::random::<u32>());
-        let (longest, lead) = {
+        let (longest, lead, receipt) = {
             let mut st = self.state();
-            let Some(longest) = st.clock.longest_trip(&st.members) else {
+            let (Some(longest), Some(own)) = (
+                st.clock.longest_trip(&st.members),
+                st.clock.trip.map(|t| t.latest),
+            ) else {
                 return false;
             };
+            // Our way to the relay and back, and theirs. But nobody waits for a bad network.
+            let receipt = own.saturating_add(longest).saturating_add(50).min(400);
             if st.clock.host.is_none() || !st.is_host {
                 return false;
             }
@@ -388,7 +394,7 @@ impl Core {
                 .cloned()
                 .collect();
             st.clock.announcement = Some(id);
-            (longest, longest.saturating_mul(2).clamp(250, 2000))
+            (longest, longest.saturating_mul(2).clamp(250, 2000), receipt)
         };
         let start = msg.kind() == Some("go");
         if !start {
@@ -410,17 +416,21 @@ impl Core {
             "planned playback"
         );
         let sent = Instant::now();
-        let at = unix_ms();
-        self.post(&msg);
-        let local = page::received_at(msg.clone(), at);
+        let local = page::received_at(msg.clone(), unix_ms());
         if start {
             self.surely_to_page(&local);
         } else {
             self.to_page(&local);
         }
+        {
+            // A `sync` with what our page said before this must not come after it.
+            let mut st = self.state();
+            st.clock.revision += 1;
+            self.post(&msg);
+        }
         let core = self.clone();
         self.begin(async move {
-            sleep(one_trip(longest)).await;
+            sleep(Duration::from_millis(receipt.into())).await;
             let st = core.state();
             if st.clock.announcement != Some(id) || st.clock.receipts.is_empty() || !st.is_host {
                 return;
@@ -452,6 +462,7 @@ fn one_trip(longest: u32) -> Duration {
 /// Everybody stands at the same place with something loaded before a common start.
 pub(crate) struct LineUp {
     id: i64,
+    since: Instant,
     pub time: f64,
     hash: Value,
     pub pending: BTreeSet<String>,
@@ -459,14 +470,22 @@ pub(crate) struct LineUp {
 }
 
 impl LineUp {
+    pub const NEW: Duration = Duration::from_secs(1);
+
     pub fn new(time: f64, hash: Value, pending: BTreeSet<String>) -> Self {
         Self {
             id: i64::from(rand::random::<u32>()),
+            since: Instant::now(),
             time,
             hash,
             pending,
             asked_again: BTreeSet::new(),
         }
+    }
+
+    /// It is usually over before anybody could read who is not there yet, so the room hears it only after a while.
+    pub fn is_new(&self) -> bool {
+        self.since.elapsed() < Self::NEW
     }
 
     pub fn request(&self) -> Msg {

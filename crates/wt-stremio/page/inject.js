@@ -178,7 +178,9 @@
       // Stremio Web relance parfois le chargement du même épisode (autre format, nouvel essai) : rien de nouveau
       // à partager, et un lien vide ne veut pas dire « source privée ».
       if (WEB && loadedKey === videoKey(h) && inPlayer()) { debug('nouvel essai de lecture de ' + videoKey(h) + ' (non partagé)'); loading = true; readyAt = 0; return; }
+      const place = preparing; // stremiowt-rs: the host still waits to hear from us, also if this is the same film once more
       cancelStart(false);
+      if (place) preparing = linedUp(place);
       action = null;
       loading = true; readyAt = 0; held = false;
       stood = null; // stremiowt-rs
@@ -330,6 +332,7 @@
           if (sign && Math.abs(trend) < 3 && Math.abs(gap) <= 2000) return;
           if (Math.abs(gap) > SEEK_EPS_EXACT && Math.abs(gap) <= SEEK_EPS_SYNC && steady() - lastHold >= 60000) {
             if (gap > 0) toNode({ type: 'rs-clock', what: 'gap', time: dev.now });
+            // Both clocks take half a round trip for the way there. So a message looks at least as old as they can be wrong together.
             else if (now() - msg.receivedAt < -gap) return hold(-gap);
           }
         }
@@ -525,13 +528,16 @@
   function standUntil(at, time, then) {
     start = { at, time, timer: setTimeout(() => { start = null; goOn(); if (then) then(); }, Math.max(0, at - steady())) };
   }
+  // Also longer than before, because somebody is further behind.
   function hold(ms) {
     const d = device(), time = d.now;
-    if (start || d.paused) return;
+    if (start) clearTimeout(start.timer);
+    else if (d.paused) return;
     lastHold = steady();
     silentPause();
     standUntil(lastHold + ms, time);
   }
+  const linedUp = ({ id, time, hash }) => ({ id, time, hash, jumps: 0, margin: FILL_MARGINS[0], since: now(), best: -1, grewAt: now() });
   // Stands where the host says, and tells it once enough is loaded there. Who is not at this film is not waited for, as ever.
   function lineUp() {
     const p = preparing, d = device();
@@ -558,7 +564,7 @@
     } else {
       mpv.quiet(); // it closed a gap that ends here
       const ahead = d.now - msg.time + at - steady();
-      if (ahead > PLAYING_EPS && ahead <= SEEK_EPS_SYNC && steady() - lastHold >= 60000) hold(ahead);
+      if (ahead > PLAYING_EPS && ahead <= SEEK_EPS_SYNC) hold(ahead);
     }
     measuring = setTimeout(() => {
       if (inPlayer() && isReady(device())) toNode({ type: 'rs-clock', what: 'started', lead, trip, gap: Math.round((d.now || d.time) - msg.time - (steady() - at)) });
@@ -759,7 +765,7 @@
     if (msg.type === 'rs-clock') {
       if (clockHost === null) return;
       if (msg.what === 'prepare') {
-        preparing = { id: msg.id, time: msg.time, hash: msg.hash, jumps: 0, margin: FILL_MARGINS[0], since: now(), best: -1, grewAt: now() };
+        preparing = linedUp(msg);
         lineUp();
       } else if (msg.what === 'meet' && msg.rsClock && V5 && !WEB && !waiting && !waitedFor && !fill && action === null && !loading && inPlayer() && isReady(device())
         && sameVideo(msg.hash, location.hash)) startAt(msg);
@@ -823,8 +829,15 @@
     if (msg.type !== 'sync') cancelStart(true);
     else if (clockHost !== null) {
       if (action !== null && msg.rsClock && msg.rsClock.heard && msg.rsClock.heard[me] === action) action = null;
-      // Any of these would be undone by where the host was before it.
-      if ((start || preparing || waiting || action !== null) && (!msg.hash || sameVideo(msg.hash, location.hash))) return;
+      if (!msg.hash || sameVideo(msg.hash, location.hash)) {
+        // Any of these would be undone by where the host was before it.
+        if (preparing || waiting || action !== null) return;
+        // But after a start the host only says where it was since. If that is not what was planned, somebody did something.
+        if (start) {
+          if (!msg.paused && Math.abs(start.time + saidAt(msg) - start.at - msg.time) <= SEEK_EPS_FORCED) return;
+          cancelStart(false);
+        }
+      }
     } else if (!msg.force && early(msg, CROSSING_MS)) return; // docs/adr/own-action-counts.md
     // Pendant qu'on nous attend, la synchro régulière de l'hôte (en pause, plus loin) nous mettait en pause en pleine
     // coupure, puis nous faisait sauter hors de ce qui était chargé. On la reprend au signal de départ.
@@ -1122,6 +1135,8 @@
       clockHost = host;
       me = s.me;
       lastHold = -Infinity;
+      // The room may have gone on while we were away from it.
+      if (host !== null && !s.waits && (waiting || waitedFor)) { waiting = waitedFor = false; hideBanner(); }
     }
     lock(!!s.admin && !s.host);
     if (s.host) mpv.quiet(); // stremiowt-rs: the others follow this film now

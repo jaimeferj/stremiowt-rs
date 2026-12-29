@@ -300,6 +300,12 @@ impl Rooms {
             seen: 0,
             got: 0,
         });
+        if client.knows_clock() {
+            // Their last stream has not ended yet, but what waits in it is gone. So the agreement ends first, for everybody.
+            client.polling = false;
+            self.settle(room, now);
+        }
+        let client = self.client(room, id).expect("just entered");
         let previous = client.fast.map(|fast| fast.version);
         client.fast = Some(Fast {
             version: place.version,
@@ -492,7 +498,12 @@ impl Rooms {
             tracing::debug!(room, "dropped: not theirs to say");
             return Ok(());
         }
-        broadcast(clients, &Queued { text, said }, Some(id));
+        // Only the host has any use for what guests say of their clocks.
+        let to = match clients.iter().position(|c| self.role.is_host(&c.id)) {
+            Some(host) if !is_host && msg.kind() == Some("rs-clock") => &mut clients[host..=host],
+            _ => &mut clients[..],
+        };
+        broadcast(to, &Queued { text, said }, Some(id));
         Ok(())
     }
 
@@ -754,6 +765,43 @@ mod tests {
             waiting(&mut rooms, "guest", now).unwrap(),
             format!("[{plain}]")
         );
+    }
+
+    #[test]
+    fn a_new_stream_in_the_place_of_a_live_one_ends_what_was_agreed() {
+        let now = at(0);
+        let mut rooms = Rooms::default();
+        rooms.role.home = Some("host".into());
+        let stream = Place {
+            version: 3,
+            ..Place::default()
+        };
+        claim(&mut rooms, "host", stream, now).unwrap();
+        for id in ["guest", "other"] {
+            claim(&mut rooms, id, stream, now).unwrap();
+        }
+        let told = |rooms: &mut Rooms, id: &str| {
+            let queue = &mut rooms.client("ROOM", id).unwrap().queue;
+            let texts = queue.drain(..).map(|q| q.text.to_string());
+            texts.collect::<Vec<_>>()
+        };
+        for id in ["host", "guest", "other"] {
+            told(&mut rooms, id);
+        }
+        // Only the host counts who stands where.
+        let ready = r#"{"type":"rs-clock","what":"ready"}"#;
+        assert!(say(&mut rooms, "guest", ready, now).is_fine());
+        assert!(told(&mut rooms, "host")[0].contains("ready"));
+        assert_eq!(told(&mut rooms, "other"), [""; 0]);
+
+        // What the host asked of the guest is lost with the old stream.
+        let prepare = r#"{"type":"rs-clock","what":"prepare"}"#;
+        assert!(say(&mut rooms, "host", prepare, now).is_fine());
+        claim(&mut rooms, "guest", stream, now).unwrap();
+        let agreed: Vec<_> = (told(&mut rooms, "host").iter())
+            .map(|t| t.contains(r#""rsClock":true"#))
+            .collect();
+        assert_eq!(agreed, [false, true]);
     }
 
     #[test]

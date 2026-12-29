@@ -533,13 +533,20 @@ async fn whoever_is_ahead_stands_until_the_others_are_there() {
     room.at_one_minute().await;
     room.guest_does("{type:'status', connected:true, members:['A','B'], me:'B', rsClock:'A'}")
         .await;
-    // In 200 ms the film of the others is 400 ms before where ours is now.
-    let meet = "{type:'rs-clock', what:'meet', hash:location.hash, time:player.props['time-pos'] * 1000 - 400, \
-                rsClock:{lead:200, trip:100}}";
+    // In 200 ms the film of the others is so many ms before where ours is now.
+    let meet = |before| {
+        format!(
+            "{{type:'rs-clock', what:'meet', hash:location.hash, time:player.props['time-pos'] * 1000 - {before}, \
+              rsClock:{{lead:200, trip:100}}}}"
+        )
+    };
     let [stands, plays] = [true, false].map(|p| format!(r#"[["mpv-set-prop","pause",{p}]]"#));
 
-    room.guest_does(meet).await;
+    room.guest_does(&meet(100)).await;
     assert_eq!(room.told().await, stands);
+    // Somebody else is further behind.
+    room.guest_does(&meet(400)).await;
+    assert_eq!(room.told().await, NOTHING);
     room.silence().await;
     // Whoever asks hears where the room is, not where this film stands.
     room.page.run("skip(500)").await;
@@ -548,14 +555,59 @@ async fn whoever_is_ahead_stands_until_the_others_are_there() {
     room.page.until("player.log.length").await;
     assert_eq!(room.told().await, plays);
 
-    // Not again and again.
-    room.guest_does(meet).await;
-    assert_eq!(room.told().await, NOTHING);
+    // By itself it does not do that again and again.
+    let mut told = String::new();
+    for _ in 0..3 {
+        told = room.host_is(-400).await;
+    }
+    assert_eq!(told, speed("0.96"));
 
     // What a person does ends it at once.
     room.plays_on(60000, 60000).await;
-    room.guest_does(meet).await;
+    room.guest_does(&meet(400)).await;
     assert_eq!(room.told().await, stands);
     room.starts_over().await;
     assert_eq!(room.page.run("player.props.pause").await, "false");
+}
+
+#[tokio::test]
+async fn a_pause_just_before_a_start_is_not_undone_by_it() {
+    let mut room = Room::new().await;
+    room.at_one_minute().await;
+    room.guest_does("{type:'status', connected:true, members:['A','B'], me:'B', rsClock:'A'}")
+        .await;
+    room.page.run("person('mpv-set-prop', 'pause', true)").await;
+    room.says("pause").await;
+    room.guest_does("{type:'go', time:60000, receivedAt:Date.now(), rsClock:{lead:200, trip:100}}")
+        .await;
+    room.told().await;
+    // The host says what was planned, and then that it has heard of the pause.
+    for (before, more) in [(-200, "force:true"), (0, "force:true, paused:true")] {
+        assert_eq!(room.host_says(before, more).await, NOTHING);
+    }
+    tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+    assert_eq!(room.page.run("player.props.pause").await, "true");
+}
+
+#[tokio::test]
+async fn a_wait_that_ended_while_nobody_could_tell_is_over() {
+    let mut room = Room::new().await;
+    room.at_one_minute().await;
+    let status = async |room: &mut Room, clock: &str| {
+        let status = "type:'status', connected:true, members:['A','B'], me:'B'";
+        room.guest_does(&format!("{{{status}, rsClock:{clock}}}"))
+            .await;
+    };
+    status(&mut room, "'A'").await;
+    room.guest_does("{type:'wait', names:['A'], mine:false}")
+        .await;
+    room.told().await;
+    for (waits, told) in [
+        (true, NOTHING),
+        (false, r#"[["mpv-set-prop","pause",false]]"#),
+    ] {
+        status(&mut room, "null").await;
+        status(&mut room, &format!("'A', waits:{waits}")).await;
+        assert_eq!(room.host_says(0, "force:true").await, told, "{waits}");
+    }
 }

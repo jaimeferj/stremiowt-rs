@@ -112,6 +112,8 @@ async fn three_pages_start_on_one_tick_and_a_late_page_does_not_wait_again() {
         let one: Vec<_> = one.iter().map(|n| n.to_f64().unwrap()).collect();
         assert_eq!(one, [250., 80., 0.]);
     }
+    let again = run(r#"{"delay":[0,40,120],"lead":250,"again":2}"#).await;
+    assert_eq!(numbers(&again, "starts"), [251., 251., 251.]);
     let late = run(r#"{"delay":[0,40,640],"lead":250}"#).await;
     assert_eq!(numbers(&late, "starts"), [251., 251., 641.]);
     assert!((340.0..380.0).contains(&late.get("apart").unwrap().to_f64().unwrap()));

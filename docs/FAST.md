@@ -259,7 +259,9 @@ Fast messages are not enough to be at the same place: somebody has to say where,
 **Only when everyone can.** The relay puts `rsClock: true` in `host-is` while everyone in the room has a stream of version 3 and
 a name that nobody else there has. When that changes, everyone gets another `host-is`, and what was agreed before is over. The
 relay looks again at each message: without an agreement it drops `rs-clock` and takes `rsClock` out of the others, also out of
-what is still queued for somebody whose connection changed. So a poll, version 2 and 3.6 never get any of this.
+what is still queued for somebody whose connection changed. So a poll, version 2 and 3.6 never get any of this. A new stream in the
+place of one that has not ended yet also ends what was agreed, for everyone, and then it begins again: what was queued for the old
+one is lost.
 
 **A moment** is `lead`, in ms, after the message itself was said. Everyone knows that on the relay's clock (section 7), so it is the
 same moment for all, however long the message was on its way.
@@ -274,12 +276,17 @@ same moment for all, however long the message was on its way.
 | `rs-clock`, `"gap"` with `time` | a guest | The film here is behind, and was there when this was said |
 | `rs-clock`, `"meet"` with `time`, `hash`, `rsClock` as in `go` | the host | A film that plays is at `time` at that moment. Whoever is ahead stands until then; whoever is not does nothing |
 | `rs-clock`, `"ack"` with `id` | a guest | The `go` or `meet` arrived |
-| `rs-clock`, `"start"`, otherwise like the `go` | the host | The `go` again, once, if an `ack` is missing after one round trip. `lead` is what is left of it, and may be below 0. A `meet` is said again as it is |
+| `rs-clock`, `"start"`, otherwise like the `go` | the host | The `go` again, once, if an `ack` is missing after the host's round trip, the longest one and 50 ms, 0.4 s at most. `lead` is what is left of it, and may be below 0. A `meet` is said again as it is |
 
+- What a guest says with `rs-clock` goes to the host only.
 - `ready` and `gap` also bring `trip` and `best`, the last and the shortest round trip of that guest. `lead` is twice the longest last
   one, from 0.25 to 2 s, and `trip` in a `go` says which one that was, for the log.
 - A `ready` that is more than 0.1 s from `time` is asked for again, once.
-- A play, pause or jump during all this calls it off. If the room was about to go on, it lines up again where it is now.
+- A play, pause or jump during all this calls it off. If the room was about to go on, it lines up again where it is now, or stays
+  paused if that is what somebody wanted last.
+- After a `go` or `meet` the host sends no `sync` with something its page said before it. So a guest who gets one that does not fit
+  the plan, more than a second off or paused, drops the plan.
+- Usually everyone is ready in less than a second. Only after that does the host say in a `wait` who is not.
 - One person can make the room meet once a minute, and only for a gap from 0.3 to 2.5 s that is wider than the clocks may be wrong.
 
 ## 10. Why like this

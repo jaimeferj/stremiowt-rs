@@ -713,7 +713,13 @@ impl Script {
             self.ready_at = 0;
             return;
         }
+        let place = self.preparing.take();
         self.cancel_start(false);
+        self.preparing = place.map(|p| Preparing {
+            jumps: 0,
+            fill: Fill::new(FILL_MARGINS[0], self.now),
+            ..p
+        });
         self.held = false;
         self.action = None;
         self.until = None;
@@ -1051,7 +1057,7 @@ impl Script {
     }
 
     fn hold(&mut self, ms: f64) {
-        if self.start.is_some() || self.device.paused {
+        if self.start.is_none() && self.device.paused {
             return;
         }
         self.last_hold = self.now;
@@ -1109,8 +1115,7 @@ impl Script {
         } else {
             self.own_speed();
             let ahead = self.time() - time + at - now;
-            if ahead > PLAYING_EPS && ahead <= SEEK_EPS_SYNC && self.now - self.last_hold >= 60_000
-            {
+            if ahead > PLAYING_EPS && ahead <= SEEK_EPS_SYNC {
                 self.hold(ahead);
             }
         }
@@ -1136,6 +1141,10 @@ impl Script {
                     self.clock_host = host;
                     self.me = msg.str("me").unwrap_or_default().to_owned();
                     self.last_hold = NEVER;
+                    if self.clock_host.is_some() && !truthy(msg.get("waits")) {
+                        self.waiting = false;
+                        self.waited_for = false;
+                    }
                 }
                 self.lock(truthy(msg.get("admin")) && !truthy(msg.get("host")));
                 if truthy(msg.get("host")) {
@@ -1167,6 +1176,7 @@ impl Script {
                     && !self.waiting
                     && !self.waited_for
                     && self.fill.is_none()
+                    && self.action.is_none()
                     && self.is_playing_something()
                     && same(self)
                 {
@@ -1260,9 +1270,18 @@ impl Script {
                 .and_then(|c| c.obj("heard"))
                 .and_then(|h| number(h.get(&self.me)));
             self.action.take_if(|n| heard == Some(*n as f64));
-            let busy = self.start.is_some() || self.preparing.is_some() || self.waiting;
-            if (busy || self.action.is_some()) && same(self) {
-                return;
+            if same(self) {
+                if self.preparing.is_some() || self.waiting || self.action.is_some() {
+                    return;
+                }
+                if let Some(start) = &self.start {
+                    let planned = start.time + order.received_at - start.at;
+                    let agrees = |t: f64| (planned - t).abs() <= SEEK_EPS_FORCED;
+                    if !order.paused && order.time.is_some_and(agrees) {
+                        return;
+                    }
+                    self.cancel_start(false);
+                }
             }
         } else if self.ours && !order.force && self.early(&order, CROSSING_MS) {
             return;
