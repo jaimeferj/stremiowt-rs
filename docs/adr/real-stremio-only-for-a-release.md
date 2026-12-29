@@ -31,7 +31,7 @@ Later the same day, about Windows:
 - **One smoke test of the built program**: two real programs and a relay, with stand-in players, for a short evening.
 - **Before a pull request also:** the same rooms on real threads, recorded so that nobody reaches outside; and, only when the change can matter to them, the rooms with the original, and for Windows clippy and the tests of the crates that changed.
 - **For a release:** every test for Windows, the original's Windows program in a room with ours, and everything with the real Stremio, with small films (320x180, under 200 kbit/s with their sound) unless the picture is what is measured, and what we cost.
-- **One command, `./check`**, goes from cheap to dear and stops at the first failure. For the whole computer there is one heavy job at a time, which gets little of the processor while others want it too.
+- **One command, `./check`**, goes from cheap to dear and stops at the first failure. [Two local builds may run together](two-local-builds.md) replaces the limit of one heavy job for ordinary builds, not measurements.
 - **Before a merge**, what `./check` runs for a pull request, on the merged result. `proof.sh` no longer has to pass there.
 - **A fault found with the real Stremio leaves a test without it behind.** Otherwise it would only be looked for again at the next release.
 
