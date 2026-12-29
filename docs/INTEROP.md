@@ -56,11 +56,14 @@ interop/native/proof.sh               # all three rooms, about four minutes each
 interop/native/proof.sh host          # ours hosts, the original is the guest
 interop/native/proof.sh guest         # the original hosts, ours is the guest
 interop/native/proof.sh both          # two of ours, each with a real Stremio
+interop/native/proof.sh requests      # the same two, where no WebSocket gets through; only when asked for
 interop/native/proof.sh numbers       # what we cost, and how far apart a film is: half an hour
 ```
 
 - **Everybody has a computer of their own**, without a network: ours in the sandbox of `run.sh`, the original in
   `interop/sandbox.sh`. File sockets stand in for the tunnel (`proof/net.mjs`), so neither the tunnel nor TLS is shown here.
+- **The way they talk is judged too**: two of ours over one stream of the [fast protocol](FAST.md) all the time, or in its requests
+  where no stream gets through; and in the room of an original, our guest does not try a stream.
 - **Our person has a mouse and a keyboard**, and nothing else: "Host a room", the invite typed letter by letter, space, the
   arrow, a click on the seek bar, `T` and a line of chat, the switch for "Host controls". Only a film that is not the next
   episode is opened by its address.

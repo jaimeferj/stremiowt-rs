@@ -21,7 +21,8 @@ process.on('uncaughtException', e => { console.log('WRONG ' + e.stack); stopAll(
 
 class Person {
   events = []; // { at, what: 'film' | 'clip' | 'pause' | 'time', value }, and `jump` where the time is not what it should be
-  posted = []; heard = []; // { at, msg }: to the relay and from it, as far as we can see that
+  posted = []; heard = []; // { at, msg, stream }: to the relay and from it, as far as we can see that, and if it went over a stream
+  streams = []; // when one opened, or did not
   log = [];
   faults = [];
   #last = {};
@@ -48,9 +49,10 @@ class Person {
     this.note(at, `${log} ${text}`);
     const [, way] = /relay (..)/.exec(log) ?? [];
     if (!way) return;
+    if (way === '==') return this.streams.push(text);
     let msgs = [];
     try { msgs = [JSON.parse(text)].flat(); } catch {}
-    (way === '->' ? this.posted : this.heard).push(...msgs.map(msg => ({ at, msg })));
+    (way[1] === '>' ? this.posted : this.heard).push(...msgs.map(msg => ({ at, msg, stream: way.includes('=') })));
   }
   // What the player does, noted when it changes.
   event(at, what, value) {
@@ -137,9 +139,9 @@ export class Ours extends Person {
     await this.do('close_panel');
     return room;
   }
-  async joins(room, file) {
+  async joins(room, file, streams = true) {
     this.posts = true;
-    await this.do('start', { address: ADDRESS, file });
+    await this.do('start', { address: ADDRESS, file, streams });
     const invite = 'WT-' + Buffer.from(JSON.stringify({ s: 'http://' + ADDRESS, r: room })).toString('base64url');
     await this.do('press', { selector: '#wt-panel input[data-key="code"]' });
     await this.do('keys', { names: [...invite] });
