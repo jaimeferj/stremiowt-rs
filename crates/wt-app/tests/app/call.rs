@@ -1,6 +1,7 @@
 //! The call of a room. The program that carries it is played by the test, and what the people's programs say to each other
 //! about it goes through a real room.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -49,7 +50,9 @@ impl Fake {
                 Some("people") => {
                     let list = msg.arr("list").unwrap().iter();
                     let ids = list.map(|id| id.as_str().unwrap().to_owned());
-                    knows = ids.eq(people.chars().map(id));
+                    // The relay is told of its own computer last.
+                    let ids: BTreeSet<String> = ids.collect();
+                    knows = ids.into_iter().eq(people.chars().map(id));
                 }
                 other => panic!("{other:?}"),
             }
@@ -252,6 +255,7 @@ async fn the_call_goes_on_with_another_host() {
     bea.types("accept").await.unwrap();
     is_the_host(&bea, &ana, "Bea").await;
     let (carla, mut carlas) = person("Carla", &join).await;
+    carla.is_with(3).await;
     let mut c = joins(&carla, &mut carlas, 'c').await;
     c.knows("ab", false).await;
     a.knows("bc", true).await;
