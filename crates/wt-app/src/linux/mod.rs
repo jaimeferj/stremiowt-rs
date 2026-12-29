@@ -201,6 +201,7 @@ impl Start {
             open_room: Arc::new(|options, on_step| {
                 Box::pin(wt_invite::host_early(options, on_step))
             }),
+            direct: Arc::new(Settings::direct),
             reach: str::to_owned,
             patience: Duration::from_secs(20),
         };

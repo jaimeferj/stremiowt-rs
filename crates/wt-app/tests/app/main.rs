@@ -2,6 +2,7 @@
 //! two copies of the program talk to each other through them.
 
 mod controls;
+mod direct;
 mod ending;
 mod fake;
 mod rooms;
@@ -73,6 +74,8 @@ impl Person {
                 catalog: "http://127.0.0.1:1".to_owned(),
                 open_url: Arc::new(|url| panic!("no browser here: {url}")),
                 open_room: Arc::new(|_, _| Box::pin(wt_invite::host_at(ADDRESS, 0))),
+                // They would ask the free meeting servers.
+                direct: Arc::new(|_| None),
                 reach: |address| address.replace(&ADDRESS.to_string(), "127.0.0.1"),
                 // Longer than any test waits.
                 patience: Duration::from_secs(60),

@@ -324,6 +324,13 @@ async fn the_program(data: &Path) {
         catalog: CATALOG.to_owned(),
         open_url: Arc::new(|url| panic!("nobody asked for {url}")),
         open_room: Arc::new(|options, on_step| Box::pin(wt_invite::host_early(options, on_step))),
+        // What is asked by default, but without a network there is no other address to listen on.
+        direct: Arc::new(|settings| {
+            settings.direct().map(|direct| wt_direct::Settings {
+                listen_on: Some(Ipv4Addr::LOCALHOST.into()),
+                ..direct
+            })
+        }),
         reach: str::to_owned,
         patience: Duration::from_secs(1),
     };

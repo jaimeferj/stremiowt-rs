@@ -170,13 +170,21 @@ impl ksni::Tray for Tray {
             items.push(self.item("Relancer Stremio", Command::Open));
         }
         match &self.view.place {
-            Place::Start(_) => items.push(self.item(
-                "Héberger un salon",
-                Command::Host {
-                    name: None,
-                    lan: false,
-                },
-            )),
+            Place::Start(_) => {
+                items.push(self.item(
+                    "Héberger un salon",
+                    Command::Host {
+                        name: None,
+                        lan: false,
+                    },
+                ));
+                // Not in a room, where it would change nothing until the next one.
+                items.push(self.tick(
+                    &self.t(view::ALWAYS_TUNNEL),
+                    self.view.always_tunnel,
+                    Command::AlwaysTunnel(!self.view.always_tunnel),
+                ));
+            }
             Place::Opening(_) => items.push(self.item("Annuler", Command::Leave)),
             Place::Room(room) => {
                 items.extend(self.room(room));
@@ -237,6 +245,7 @@ mod tests {
         View {
             name: "Ana".into(),
             stremio,
+            always_tunnel: false,
             place,
         }
     }
@@ -259,6 +268,7 @@ mod tests {
                 lan: false,
                 friends: Friends::Welcome,
             }),
+            direct: false,
         }
     }
 
@@ -267,8 +277,16 @@ mod tests {
         let start = || Place::Start(Start::default());
         assert_eq!(
             menu(view(StremioIs::Open, start())),
-            ["(No room at the moment.)", "Host a room", "Quit"]
+            [
+                "(No room at the moment.)",
+                "Host a room",
+                "[ ] Always use the tunnel",
+                "Quit"
+            ]
         );
+        let mut hidden = view(StremioIs::Open, start());
+        hidden.always_tunnel = true;
+        assert_eq!(menu(hidden)[2], "[x] Always use the tunnel");
         assert_eq!(
             menu(view(StremioIs::Starting, start()))[0],
             "(Starting Stremio in Watch Together mode…)"
@@ -278,6 +296,7 @@ mod tests {
             [
                 "(The Stremio from last time is still open. This goes on by itself once it is closed.)",
                 "Host a room",
+                "[ ] Always use the tunnel",
                 "Quit"
             ]
         );

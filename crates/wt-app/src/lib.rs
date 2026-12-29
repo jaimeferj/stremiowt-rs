@@ -9,6 +9,7 @@ pub mod command;
 pub mod desktop;
 #[cfg(target_os = "linux")]
 pub mod linux;
+mod opened;
 mod page;
 pub mod settings;
 pub mod stremio;

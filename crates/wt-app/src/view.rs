@@ -11,6 +11,8 @@ use wt_protocol::{Msg, Value};
 #[derive(Clone, Debug, PartialEq)]
 pub struct View {
     pub name: String,
+    /// No direct connections, from the next room on.
+    pub always_tunnel: bool,
     pub stremio: StremioIs,
     pub place: Place,
 }
@@ -45,6 +47,8 @@ pub struct Start {
 pub struct Room {
     pub state: RoomState,
     pub hosted: Option<Hosted>,
+    /// Whether the relay and its guests can connect directly, and then see each other's IP address.
+    pub direct: bool,
 }
 
 /// The room's relay runs here, so the invite is ours to give.
@@ -67,26 +71,83 @@ pub enum Friends {
     Welcome,
     /// The tunnel is gone.
     Lost,
+    /// There never was a tunnel, so the invite has no address, and only our own program can use it.
+    OnlyDirect,
+}
+
+impl Friends {
+    pub fn text(self, direct: bool) -> &'static str {
+        match (self, direct) {
+            (Friends::NotYet, false) => NOT_YET,
+            (Friends::NotYet, true) => NOT_YET_FOR_ALL,
+            (Friends::Welcome, _) => WELCOME,
+            (Friends::Lost, false) => LOST,
+            (Friends::Lost, true) => LOST_FOR_SOME,
+            (Friends::OnlyDirect, _) => ONLY_DIRECT,
+        }
+    }
 }
 
 impl Hosted {
     pub fn code(&self) -> &str {
         self.short_code.as_deref().unwrap_or(&self.invite)
     }
+}
 
-    fn notice(&self) -> Option<&'static str> {
-        match self.friends {
-            Friends::NotYet => Some(NOT_YET),
-            Friends::Lost => Some(LOST),
-            Friends::Welcome if self.lan => Some("Mode réseau local uniquement."),
-            Friends::Welcome => None,
+impl Room {
+    /// Whether friends can get in. `None` if the invite is not ours to give.
+    fn friends(&self, texts: &Texts) -> Option<String> {
+        let hosted = self.hosted.as_ref()?;
+        Some(texts.t(match hosted.friends {
+            Friends::Welcome if hosted.lan => "Mode réseau local uniquement.",
+            friends => friends.text(self.direct),
+        }))
+    }
+
+    /// Who sees whose IP address.
+    fn addresses(&self, texts: &Texts) -> Option<String> {
+        (self.direct).then(|| texts.f(ADDRESSES, &[&texts.t(ALWAYS_TUNNEL)]))
+    }
+
+    /// The one thing about the room that the panel has a place for.
+    fn notice(&self, texts: &Texts) -> Option<String> {
+        let all_is_well = |hosted: &Hosted| hosted.friends == Friends::Welcome && !hosted.lan;
+        match &self.hosted {
+            Some(hosted) if !all_is_well(hosted) => self.friends(texts),
+            _ => self.addresses(texts),
         }
+    }
+
+    /// The invite, if it is ours to give, and what is to be known about the room.
+    pub fn lines(&self, texts: &Texts) -> Vec<String> {
+        let mut lines = Vec::new();
+        if let Some(hosted) = &self.hosted {
+            let name = texts.t("Code d'invitation");
+            if let Some(short) = &hosted.short_code {
+                lines.push(format!("{name}: {short}"));
+            }
+            lines.push(format!("{name}: {}", hosted.invite));
+            lines.extend(hosted.link.clone());
+        }
+        lines.extend(self.friends(texts));
+        lines.extend(self.addresses(texts));
+        lines
     }
 }
 
 pub const NOT_YET: &str = "Tes amis ne peuvent pas encore entrer : l'adresse du salon se met en place. Ça peut prendre quelques minutes.";
 pub const WELCOME: &str = "Tes amis peuvent entrer.";
 pub const LOST: &str = "L'accès Internet du salon s'est arrêté : plus personne ne peut entrer. Quitte le salon et ouvres-en un autre.";
+
+// With direct connections it matters which program a friend has: ours is stremiowt-rs, and the original StremioWT. They
+// are not promised to work: some networks allow none.
+pub const NOT_YET_FOR_ALL: &str = "Tes amis qui ont stremiowt-rs peuvent déjà essayer d'entrer. Pour ceux qui ont StremioWT, l'adresse du salon se met en place : ça peut prendre quelques minutes.";
+pub const LOST_FOR_SOME: &str = "L'accès Internet du salon s'est arrêté : seuls tes amis qui ont stremiowt-rs peuvent encore essayer d'entrer. Pour les autres, quitte le salon et ouvres-en un autre.";
+pub const ONLY_DIRECT: &str = "L'accès Internet du salon n'a pas pu s'ouvrir : cette invitation ne marche que pour tes amis qui ont stremiowt-rs, pas StremioWT. Pour les autres, quitte le salon et ouvres-en un autre.";
+
+/// `{0}` is [`ALWAYS_TUNNEL`].
+pub const ADDRESSES: &str = "Les connexions directes sont activées : celui qui a ouvert le salon et chacun de ses amis peuvent voir l'adresse IP l'un de l'autre. Pour l'éviter, coche « {0} » dans le menu de l'icône avant d'ouvrir ou de rejoindre un salon.";
+pub const ALWAYS_TUNNEL: &str = "Toujours passer par le tunnel";
 
 impl View {
     pub fn room(&self) -> Option<&Room> {
@@ -128,9 +189,9 @@ impl View {
                     if let Some(link) = &hosted.link {
                         state.set("link", link);
                     }
-                    if let Some(notice) = hosted.notice() {
-                        state.set("notice", texts.t(notice));
-                    }
+                }
+                if let Some(notice) = room.notice(texts) {
+                    state.set("notice", notice);
                 }
                 state
             }
@@ -171,9 +232,7 @@ impl View {
                 ));
                 let on = texts.t(if state.admin { "Oui" } else { "Non" });
                 lines.push(format!("{}: {on}", texts.t("Hébergeur admin")));
-                if let Some(hosted) = &room.hosted {
-                    lines.extend(hosted.lines(texts));
-                }
+                lines.extend(room.lines(texts));
             }
         }
         match self.stremio {
@@ -232,25 +291,12 @@ impl View {
                 "friendsCanJoin",
                 hosted.map(|h| h.friends == Friends::Welcome),
             )
+            .with("direct", self.room().map(|room| room.direct))
     }
 }
 
 pub const STARTING: &str = "Lancement de Stremio en mode Watch Together…";
 pub const WAITING: &str = "Le Stremio de la dernière fois est encore ouvert. La suite se fait toute seule dès qu'il est fermé.";
-
-impl Hosted {
-    /// The invite and what is to be known about it.
-    pub fn lines(&self, texts: &Texts) -> Vec<String> {
-        let mut lines = Vec::new();
-        if let Some(short) = &self.short_code {
-            lines.push(format!("{}: {short}", texts.t("Code d'invitation")));
-        }
-        lines.push(format!("{}: {}", texts.t("Code d'invitation"), self.invite));
-        lines.extend(self.link.clone());
-        lines.push(texts.t(self.notice().unwrap_or(WELCOME)));
-        lines
-    }
-}
 
 /// "Room 4F21AB · you are hosting", and so on.
 pub fn room_line(room: &Room, texts: &Texts) -> String {
@@ -308,6 +354,7 @@ mod tests {
                 lan: false,
                 friends: Friends::Welcome,
             }),
+            direct: false,
         }
     }
 
@@ -315,6 +362,7 @@ mod tests {
         View {
             name: "Ana".into(),
             stremio: StremioIs::Open,
+            always_tunnel: false,
             place: Place::Room(Box::new(room)),
         }
     }
@@ -328,6 +376,7 @@ mod tests {
         let mut view = View {
             name: "Ana".into(),
             stremio: StremioIs::Open,
+            always_tunnel: false,
             place: Place::Start(Start::default()),
         };
         assert_eq!(
@@ -413,7 +462,7 @@ mod tests {
         );
         assert_eq!(
             json::write_msg(&view.status_json()).unwrap(),
-            r#"{"running":true,"stremio":"open","place":"room","message":null,"room":"4F21AB","host":true,"connected":true,"controls":false,"people":["Ana","Bea","Carla"],"loading":["Bea"],"notWaited":["Carla"],"invite":"WT-longlonglong","shortCode":null,"friendsCanJoin":true}"#
+            r#"{"running":true,"stremio":"open","place":"room","message":null,"room":"4F21AB","host":true,"connected":true,"controls":false,"people":["Ana","Bea","Carla"],"loading":["Bea"],"notWaited":["Carla"],"invite":"WT-longlonglong","shortCode":null,"friendsCanJoin":true,"direct":false}"#
         );
         let start = View {
             place: Place::Start(Start::default()),
@@ -421,7 +470,7 @@ mod tests {
         };
         assert_eq!(
             json::write_msg(&start.status_json()).unwrap(),
-            r#"{"running":true,"stremio":"open","place":"start","message":null,"room":null,"host":null,"connected":null,"controls":null,"people":[],"loading":[],"notWaited":[],"invite":null,"shortCode":null,"friendsCanJoin":null}"#
+            r#"{"running":true,"stremio":"open","place":"start","message":null,"room":null,"host":null,"connected":null,"controls":null,"people":[],"loading":[],"notWaited":[],"invite":null,"shortCode":null,"friendsCanJoin":null,"direct":null}"#
         );
     }
 }

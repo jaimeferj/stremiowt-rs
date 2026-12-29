@@ -5050,6 +5050,7 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "wt-direct",
  "wt-i18n",
  "wt-invite",
  "wt-ports",
