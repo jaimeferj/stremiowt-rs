@@ -147,11 +147,23 @@ const log = readFileSync(`${FOLDER}/stremiowt-rs.log`, 'utf8');
 check(log.includes('panel: host') && !log.includes('WT-') && !log.includes(now.invite.slice(3)), 'no invite in the log');
 console.log('\n--- what the program said in its terminal\n' + hidden(ours.text) + '\n--- its log\n' + log);
 
-console.log('\n--- Stremio is closed without a room');
-await close(); await sleep(4000);
-ours = run();
-await until('the program answers', async () => (await status()).running);
+console.log('\n--- started again, with the Stremio from last time still open');
+const windows = async () => +(await shell(`global.get_window_actors().map(a => a.meta_window).filter(w => /stremio/i.test(w.get_wm_class() + w.get_title())).length`)).trim();
+ours = run('host', '--name', 'Bea');
+await until('it says so', () => ours.text.includes('from last time'));
+await sleep(6000);
+now = await status();
+check(now.stremio === 'waiting' && now.place === 'start' && await windows() === 1, 'it waits, and opens no second one', now);
+console.log('      ' + ours.text.trim().replace(/\n+/g, ' | '));
+await close();
+await until('the room', async () => (await status()).place === 'room', 60000);
 await attached();
+check((await status()).people.includes('Bea') && await windows() === 1, 'once that is closed, ours opens by itself, with the room that was asked for');
+await command('leave');
+await until('no room', async () => (await status()).place === 'start');
+await attached();
+
+console.log('\n--- Stremio is closed without a room');
 await close();
 await ours.ended;
 check(ours.code === 0, 'the program ends with it', ours.code);
