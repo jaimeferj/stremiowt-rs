@@ -4,8 +4,9 @@
 clock, one smoke test runs the whole program, and the real Stremio is only tested for a release.
 
 ```
-./check edit      while you work: does it compile, and the quick tests of the crates you changed
+./check edit      while you work: unit tests and the test programs you edited
 ./check edit NAME only the tests with NAME in their name, in any crate
+./check edit --check  compile only, no linking or tests
 ./check commit    before a commit: clippy, and every test of the crates you changed
 ./check           it is ready: everything that needs neither Windows nor the original
 ./check pr        also what the change can break there: GitHub runs this one
@@ -14,32 +15,47 @@ clock, one smoke test runs the whole program, and the real Stremio is only teste
 ```
 
 [GitHub runs `./check pr`](adr/checks-side-by-side.md) on the proposed merge for each pull request and again on `main` after each push,
-each part on a computer of its own. Run `./check edit` and `./check commit` locally while you work. You can run the other checks locally too if you want the
-results before you push. If a part fails on GitHub, its step "All that the failed stage said" has the full log. When it was a room, the run also
+each part on a computer of its own. Use `./check edit` while working and `./check commit` before a commit. **Run `./check pr`
+before asking for review or opening a pull request.** A passing `edit` does not mean the rooms or the privacy checks pass.
+If a part fails on GitHub, its step "All that the failed stage said" has the full log. When it was a room, the run also
 keeps what each person in it saw and did, as `failed-rooms-…`.
 
 On your computer it goes from cheap to dear, and what mostly waits runs side by side. It stops after the first failure. What passed is not run again
-for the same commit, so `./check pr` after `./check` only runs what is new. Everything the tests said is in `target/check/`.
+for the same commit, so `./check pr` after `./check` only runs what is new. Full checks log to `target/check/`. The two shorter commands use
+`target/check-edit/` and `target/check-commit/` so they cannot erase those results.
 
 ## While you work
 
-[The user's ten rules](adr/quick-checks-while-you-work.md), and what each one means here:
+[The aim is a tenfold shorter wait](adr/ten-times-faster-edits.md) for a warm edit, not for the first build. Compare the time to passing
+tests, not to a compiler answer. [The user's ten rules](adr/quick-checks-while-you-work.md#what-the-user-asked), and what each means here:
 
 | Rule | Here |
 |---|---|
 | Incremental builds, and `target` stays | Cargo does this by itself. Each checkout builds only into its own `target`: with a shared one you can test somebody else's program without noticing |
-| `cargo check` for what is affected | `./check edit`: your crates and the ones that use them, also the voice program |
-| Only the tests that matter | `./check edit`: the crates you changed. What passed is not run again while nothing that it uses has changed. `./check edit NAME`: one test |
-| No crates or test programs that have nothing to do with it | One crate at a time, and without [the few slow programs](../interop/edit.sh), unless you changed those |
+| `cargo check` for what is affected | `./check edit --check` instead of a test build, not before it. This includes `wt-call` when you edit it. A workspace manifest or lock change affects the workspace |
+| Only the tests that matter | `./check edit`: the affected unit tests. `./check edit NAME` finds matching Rust test functions, even in integration tests, and fails if none ran |
+| No unrelated crates or test programs | For a library edit, Cargo builds and runs its unit tests in one invocation. Editing `tests/session/chat.rs` runs the `session` test program, not every program in the workspace |
 | No `cargo clean` | An error that looks like an old build is almost always a real one. `cargo clean -p CRATE` is enough if it isn't |
 | No release builds | The tests need none. To try the real program: [optimized, but not as a whole](PERFORMANCE.md#to-build-faster-while-you-try-things) |
 | Several edits, then one expensive command | Finish what belongs together in all files, and then `./check edit` |
 | Stand-ins for services and hardware | [Which test goes where](#where-a-new-test-goes): a local server, a page in Node, a made-up clock, generated sound and pictures |
-| Everything once it is ready | `./check commit` before each commit, and the pull request or `./check` at the end |
+| Everything once it is ready | `./check commit` before each commit, then `./check pr` before review or a pull request |
 | No test skipped or made weaker to be faster | `./check edit` says what it left out. A test that is slow gets quicker by what it waits for, not by what it looks at |
 
-The first `./check edit` in a new checkout compiles the libraries, and waits for its turn like anything heavy. The next ones run beside whatever is
-heavy, one at a time.
+`edit` looks at staged, unstaged and new files. On a clean checkout it looks at the branch since it split from `origin/main`, as `commit` always does.
+The test command runs offline inside [the sandbox](adr/tests-in-a-sandbox.md); the dependencies must already be on disk. A new checkout or a
+change of dependencies takes a heavy turn. Warm edits run beside heavy jobs, one at a time.
+
+If your `sccache` wrapper refuses `CARGO_INCREMENTAL=1`, set `SCCACHE_ALLOW_INCREMENTAL=1` for the command.
+That lets Cargo keep the incremental builds in this checkout and the wrapper cache non-incremental dependencies.
+
+For example, after changing `wt-session/src/chat.rs`, run `./check edit` for the library tests. To exercise the whole session too, use
+`./check edit what_we_say_reaches_the_room` while working. `./check commit` runs all the session tests, including the ones you did not name.
+`wt-ports` has no unit tests, so an edit there gets a compiler check. `wt-protocol` keeps its tests in `tests/`, so it runs those instead.
+
+Both `edit` and `commit` also check four inputs from outside a test's own crate. Changing `docs/adr/` runs
+the index test even alongside code changes. The desktop entry in `wt-app` also runs `wt-install`'s `home` tests, the
+invite stand-in runs `wt-app`'s `app` tests, and `modes-nobody.tsv` runs `wt-bench`'s tests.
 
 ## What runs when
 
@@ -93,6 +109,6 @@ The computer that runs the tests is somebody's own. `interop/slot.sh <command>` 
 and gives the command little of the processor while others want it too. `./check` does this by itself: one turn for what every commit goes
 through, one for `recorded`, `beside` and `original` together, and one for each of the others, so that somebody else gets theirs in between. Start anything heavier than the tests of one crate through it: `interop/slot.sh interop/rooms.sh cs,rs`.
 
-`interop/slot.sh --beside <command>` is for commands of seconds. They don't wait for the heavy ones, only for each other. `./check edit` uses it, and
-`./check commit` with one crate. A heavy command can't wait for its turn inside a quick one. One that measures how fast we are takes the lock of the
+`interop/slot.sh --beside <command>` is for commands of seconds. They don't wait for the heavy ones, only for each other. A warm `./check edit` uses it.
+`./check commit` takes a heavy turn. A heavy command can't wait for its turn inside a quick one. One that measures how fast we are takes the lock of the
 quick ones too, `/tmp/stremiowt-rs-beside`, after its own turn has come and never before: `interop/performance.sh` shows how.

@@ -1,9 +1,9 @@
 # While you work, only what you changed is compiled and tested, and everything runs once it is ready
 
-- **Status:** accepted
+- **Status:** replaced by [Aim for a tenfold shorter wait from an edit to a test result](ten-times-faster-edits.md)
 - **Date:** 2026-12-29
 - **Decided by:** user and agent
-- **Built:** no
+- **Built:** partly, on the development branch
 
 ## What the user asked
 
