@@ -179,7 +179,7 @@ Times are milliseconds. `hash` is Stremio's address (`#/player/…`); `v5` is th
 
 - `sync`, `go`, `open`, `play`, `pause`, `seek` and **unknown types** go to the page with `receivedAt` (Unix ms) added
   last. A `time` that is not a number loses the message, except on an unforced `sync`. Not the original's: `timed: true` before
-  it if our own relay said when the message was said ([FAST.md](FAST.md#7-time)).
+  it if it came over a stream of our own relay, which says when it was said ([FAST.md](FAST.md#7-time)).
 - `presence`: the page gets `status`, and a toast unless it is about our own arrival. If someone else joined, `info` is
   posted. Someone who left is no longer waited for.
 - `need-sync`, host: that person is no longer "opening" (5.4), though a `buffer on` of theirs still counts, and `sync`
