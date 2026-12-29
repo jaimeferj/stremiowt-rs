@@ -8,7 +8,7 @@ interop/golden.sh              # vectors from its JSON code, on .NET 9 and on .N
 interop/invite.sh              # what its PC app makes and reads as an invite → crates/wt-invite/tests/golden/
 interop/android.sh             # the same invites, read by its Android app's code; needs a JDK, downloads Android's classes
 interop/relay.sh               # both relays side by side, 2 min; --record → crates/wt-relay/tests/golden/
-interop/rooms.sh               # both programs in the same rooms, 3 min for each mix; see "Rooms"
+interop/rooms.sh               # both programs in the same rooms, 3 min for each mix, and only ours in seconds; see "Rooms"
 interop/windows/room.sh        # its real Windows program in a room, under Wine; see "On Windows"
 interop/side-by-side.sh        # its real Linux program and ours installed on one computer, under a minute; see "Next to each other"
 cargo test -p wt-privacy --test rooms -- --ignored   # our rooms again, and whom they try to reach: nobody, 3 min
@@ -53,7 +53,8 @@ The Windows program runs in containers instead, under the same rules: see "On Wi
 ## The whole program
 
 `interop/native/proof.sh` starts our release program as a person would, with the real Stremio for Linux and a film that plays,
-and puts it in a room with the original, or with another of ours. Before a merge to `main` it has to pass.
+and puts it in a room with the original, or with another of ours. It has to pass
+[before a release, and not before a merge](adr/real-stremio-only-for-a-release.md).
 
 ```
 interop/native/proof.sh               # all three rooms, about four minutes each
@@ -90,15 +91,22 @@ window, and checks what every other page and window is told.
 
 ```
 interop/rooms.sh                      # the original on every side: the reference
-interop/rooms.sh cs,rs rs,cs rs       # host first; the last one stands for everyone after
-interop/rooms.sh rp                   # ours, where no WebSocket gets through
+interop/rooms.sh cs,rs rs,cs          # host first; the last one stands for everyone after
+interop/rooms.sh rs rp                # only ours, half a minute for both; in rp no WebSocket gets through
 interop/rooms.sh --list               # the scenarios
 interop/rooms.sh --only host_controls cs,rs
 interop/rooms.sh rs,cs,rs             # an original between two of ours, for what only ours have
 ```
 
 It ends with a count, and with 1 if something failed. `interop/out/rooms/<mix>/<scenario>/transcript.txt` has every message
-between everyone, with times. `--jobs N` runs N scenarios at once (6); most of the time goes in waiting.
+between everyone, with times. With an original in the room, most of the time goes in waiting, and `--jobs N` runs N
+scenarios at once (4). More than one such room is refused unless `STREMIOWT_SLOT` is set, because they keep the whole
+computer busy: whoever sets it has seen to it that nothing else heavy runs.
+
+**Where everyone runs ours, the time is made up** (`made_up.rs`): it jumps ahead as soon as nobody has anything left to
+do. Such a mix takes one core and no .NET, and a busy computer changes nothing in it. It cannot show what depends on real
+time: two threads that get in each other's way, work that takes long, a line that loses packets. `--real-time` plays the
+same rooms on real threads.
 
 Which way messages go is decided as in real rooms, so the mix says what is tested:
 

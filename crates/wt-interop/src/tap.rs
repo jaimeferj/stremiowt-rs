@@ -90,6 +90,7 @@ impl Tap {
             let line = line.clone();
             async move {
                 while let Ok((stream, _)) = listener.accept().await {
+                    let _ = stream.set_nodelay(true);
                     if line.whole.load(Ordering::SeqCst) {
                         let line = line.clone();
                         tokio::spawn(async move {
@@ -189,6 +190,7 @@ impl Line {
             return Some(());
         }
         let mut relay = TcpStream::connect(("127.0.0.1", self.relay)).await.ok()?;
+        let _ = relay.set_nodelay(true);
         self.travel().await;
         relay.write_all(&request.bytes).await.ok()?;
         let mut answer = Vec::new();
@@ -221,6 +223,7 @@ impl Line {
     /// Both ways at once, until one side hangs up or it is time to break. What is said is read from a copy.
     async fn pass_stream(&self, request: &Request, mut person: TcpStream) -> Option<()> {
         let mut relay = TcpStream::connect(("127.0.0.1", self.relay)).await.ok()?;
+        let _ = relay.set_nodelay(true);
         let (to_relay, to_person) = match self.breaks.lock().unwrap().pop_front() {
             None => (usize::MAX, usize::MAX),
             Some(Break::ToRelay(most)) => (most, usize::MAX),
