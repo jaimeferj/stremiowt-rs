@@ -36,7 +36,9 @@ A program from before this change sends a single picture, 640 × 360 at 500 kbit
 target. Show it anyway: a call that worked before has to go on working, and the receiver has nothing smaller to choose.
 It does not count against the other cameras. **Receive cameras** still turns it off.
 
-The agent chose to use the publisher's supported track handover for infrequent changes. Prefer the receiver's
+The agent chose to use the publisher's supported track handover for infrequent changes. A size that stays on offer keeps
+its name, and one that comes back gets a new one: no name is used twice in a call. The library does not allow it, and on
+2026-12-29 it closed the whole connection, with the voice, when 240p was offered again. Prefer the receiver's
 existing per-viewer selection in groups. On a two-person call, reduce the sending target on persistent queuing or
 loss and recover more slowly. Do not equate a still picture's low send rate with congestion, change torrent settings,
 or restart the camera for each network sample. This is not a continuous in-place encoder rate control API.

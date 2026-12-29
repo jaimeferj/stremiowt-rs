@@ -32,31 +32,49 @@ const LOOK_EVERY: Duration = Duration::from_millis(200);
 /// What we offer the others at one moment.
 #[derive(Clone, Debug, PartialEq)]
 struct Plan {
-    rungs: Vec<Rung>,
+    /// Each with the change since which it is on offer without a break.
+    rungs: Vec<(Rung, u32)>,
     codec: Codec,
     fps: u32,
 }
 
 impl Plan {
+    /// What is offered from the change number `change` on. A picture that is on offer already, in `live`, stays the same one.
+    fn new(rungs: Vec<Rung>, codec: Codec, fps: u32, live: Option<&Self>, change: u32) -> Self {
+        let live = live.filter(|live| live.codec == codec);
+        let since = |rung: &Rung| {
+            let mut before = live.into_iter().flat_map(|live| &live.rungs);
+            before
+                .find(|(offered, _)| offered == rung)
+                .map_or(change, |(_, since)| *since)
+        };
+        let rungs = rungs.into_iter().map(|rung| (rung, since(&rung))).collect();
+        Self { rungs, codec, fps }
+    }
+
     /// H.265 has names of its own, so that a receiver knows which decoder failed. Another bitrate is another name: under
-    /// the same one, the library goes on telling the receivers the old bitrate.
-    fn name(&self, rung: &Rung) -> String {
+    /// the same one, the library goes on telling the receivers the old bitrate. And one that was taken away gets another
+    /// name when it comes back: a receiver may still have its end, takes everything after that for a fault, and closes the
+    /// connection, with the voice.
+    fn name(&self, (rung, since): &(Rung, u32)) -> String {
         let codec = if self.codec == Codec::H265 {
             codec::HEVC
         } else {
             ""
         };
-        format!("{}p-{}{codec}", rung.height, rung.kbps)
+        format!("{}p-{}-{since}{codec}", rung.height, rung.kbps)
     }
 
     /// The largest one that somebody watches. The others are not even encoded.
     fn watched(&self, status: &PublishStatus) -> Option<&Rung> {
-        self.rungs.iter().rev().find(|rung| {
+        let mut largest_first = self.rungs.iter().rev();
+        let watched = largest_first.find(|offered| {
             matches!(
-                status.renditions.get(&self.name(rung)),
+                status.renditions.get(&self.name(offered)),
                 Some(RenditionState::Encoding { .. })
             )
-        })
+        });
+        watched.map(|(rung, _)| rung)
     }
 
     fn describe(&self, rung: &Rung, source: VideoFormat) -> String {
@@ -92,8 +110,9 @@ fn size(rung: &Rung) -> Size {
 
 fn encoding(plan: &Plan, source: VideoFormat) -> VideoEncoding {
     let rate = frame_rate(plan.fps);
-    VideoEncoding::ladder(plan.rungs.iter().map(|rung| {
-        let mut encoded = VideoRendition::new(plan.name(rung)).with_size(size(rung));
+    VideoEncoding::ladder(plan.rungs.iter().map(|offered| {
+        let (rung, _) = offered;
+        let mut encoded = VideoRendition::new(plan.name(offered)).with_size(size(rung));
         encoded.config.codec = plan.codec;
         encoded.config.bitrate = Some(Rate::from_kbps(rung.kbps));
         if source.rate > rate {
@@ -118,6 +137,8 @@ pub struct Camera {
     on_page: bool,
     wanted: watch::Receiver<Wanted>,
     offers: watch::Receiver<Offers>,
+    /// How many times what we offer has changed in this call.
+    changes: u32,
 }
 
 impl Camera {
@@ -137,6 +158,7 @@ impl Camera {
             on_page: join.windows.is_none(),
             wanted,
             offers,
+            changes: 0,
         })
     }
 
@@ -194,7 +216,7 @@ impl Camera {
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let mut uplink = Uplink::default();
         let mut hevc_failed = false;
-        let mut live = None;
+        let mut live = None::<Plan>;
         let mut said = String::new();
         loop {
             let (settings, people) = self.wanted();
@@ -212,12 +234,11 @@ impl Camera {
             }
             hevc_failed &= settings.hevc;
             let prefer = settings.hevc && !hevc_failed;
-            let plan = Plan {
-                rungs,
-                codec: codec::choose(prefer, &people, &self.offers.borrow_and_update()),
-                fps: settings.fps,
-            };
+            let codec = codec::choose(prefer, &people, &self.offers.borrow_and_update());
+            let next = self.changes + 1;
+            let plan = Plan::new(rungs, codec, settings.fps, live.as_ref(), next);
             if live.as_ref() != Some(&plan) {
+                self.changes = next;
                 let set = self
                     .broadcast
                     .set_video(source.clone(), encoding(&plan, format));
@@ -361,11 +382,7 @@ mod tests {
             fps,
             ..Quality::default()
         };
-        Plan {
-            rungs: quality::send(settings, 1),
-            codec,
-            fps,
-        }
+        Plan::new(quality::send(settings, 1), codec, fps, None, 1)
     }
 
     fn camera(width: u32, height: u32, fps: u32) -> VideoFormat {
@@ -386,10 +403,10 @@ mod tests {
         assert_eq!(low.config.bitrate, Some(Rate::from_kbps(48)));
         let high = &encoded.renditions[2];
         assert_eq!(high.rate, None);
-        assert_eq!(high.size, Some(size(&plan.rungs[2])));
+        assert_eq!(high.size, Some(size(&plan.rungs[2].0)));
         assert_eq!(high.config.bitrate, Some(Rate::from_kbps(75)));
         assert_eq!(
-            plan.describe(&plan.rungs[2], source),
+            plan.describe(&plan.rungs[2].0, source),
             "H.264 \u{b7} 240p \u{b7} 8 fps \u{b7} 75 kbit/s"
         );
     }
@@ -397,7 +414,7 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn intel_gets_only_heights_that_it_gives_the_right_colours() {
-        for rung in plan(5000, 480, 15, Codec::H264).rungs {
+        for (rung, _) in plan(5000, 480, 15, Codec::H264).rungs {
             let sent = size(&rung);
             assert_eq!(sent.height.next_multiple_of(16) % 32, 0, "{sent:?}");
             assert!(sent.height.abs_diff(rung.height) <= 8 && sent.width.is_multiple_of(2));
@@ -415,7 +432,7 @@ mod tests {
             (Codec::H264, "avc3.42E01E"),
             (Codec::H265, "hev1.1.6.L93.B0"),
         ] {
-            for rung in plan(5000, 480, 15, codec).rungs {
+            for (rung, _) in plan(5000, 480, 15, codec).rungs {
                 let size = size(&rung);
                 let mut settings = encode::Config::new(size.width, size.height, frame_rate(15));
                 settings.codec = codec;
@@ -479,8 +496,8 @@ mod tests {
     #[test]
     fn the_chosen_rate_and_codec_are_those_of_every_rendition() {
         for (fps, codec, name) in [
-            (10, Codec::H264, "480p-300"),
-            (15, Codec::H265, "480p-300-hevc"),
+            (10, Codec::H264, "480p-300-1"),
+            (15, Codec::H265, "480p-300-1-hevc"),
         ] {
             let encoded = encoding(&plan(512, 480, fps, codec), camera(1280, 720, 30));
             assert_eq!(encoded.renditions.len(), 5);
@@ -493,6 +510,27 @@ mod tests {
     }
 
     #[test]
+    fn a_picture_that_was_taken_away_comes_back_under_another_name() {
+        let names = |plan: &Plan| -> Vec<_> { plan.rungs.iter().map(|r| plan.name(r)).collect() };
+        let ladder = plan(256, 240, 15, Codec::H264).rungs;
+        let all: Vec<_> = ladder.into_iter().map(|(rung, _)| rung).collect();
+        let next = |rungs: &[Rung], codec, live: &Plan, change| {
+            Plan::new(rungs.to_vec(), codec, 15, Some(live), change)
+        };
+        let first = Plan::new(all.clone(), Codec::H264, 15, None, 1);
+        assert_eq!(names(&first), ["144p-48-1", "180p-60-1", "240p-75-1"]);
+        assert_eq!(next(&all, Codec::H264, &first, 2), first);
+        let less = next(&all[..1], Codec::H264, &first, 2);
+        assert_eq!(names(&less), ["144p-48-1"]);
+        let again = next(&all, Codec::H264, &less, 3);
+        assert_eq!(names(&again), ["144p-48-1", "180p-60-3", "240p-75-3"]);
+        let hevc = next(&all[..1], Codec::H265, &again, 4);
+        assert_eq!(names(&hevc), ["144p-48-4-hevc"]);
+        let back = next(&all[..1], Codec::H264, &hevc, 5);
+        assert_eq!(names(&back), ["144p-48-5"]);
+    }
+
+    #[test]
     fn only_what_somebody_watches_counts_as_sent() {
         let plan = plan(256, 240, 15, Codec::H264);
         let mut status = PublishStatus::default();
@@ -502,8 +540,8 @@ mod tests {
         };
         status
             .renditions
-            .insert("240p-75".into(), RenditionState::Idle);
-        status.renditions.insert("144p-48".into(), encoding);
+            .insert("240p-75-1".into(), RenditionState::Idle);
+        status.renditions.insert("144p-48-1".into(), encoding);
         assert_eq!(plan.watched(&status).map(|rung| rung.height), Some(144));
     }
 }
