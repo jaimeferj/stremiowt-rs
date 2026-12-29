@@ -1609,21 +1609,28 @@ mod tests {
         answer.await.unwrap();
         assert_eq!(mic.await.unwrap_err(), "No microphone (no answer).");
         bea.reads("No microphone (no answer)").await;
+        call.is_told(r#"{"do":"mic","on":false}"#).await;
         // Nor may the camera fail in silence.
         let answer = bea.turns(Own::Camera, false);
+        call.is_told(r#"{"do":"camera","on":false}"#).await;
         call.says(r#"{"is":"camera","on":false,"error":null}"#);
         assert_eq!(answer.await.unwrap(), "Camera off.");
         let answer = bea.turns(Own::Camera, true);
+        call.is_told(r#"{"do":"camera","on":true}"#).await;
         assert_eq!(answer.await.unwrap_err(), "No camera (no answer).");
         bea.reads("No camera (no answer)").await;
+        call.is_told(r#"{"do":"camera","on":false}"#).await;
         let answer = bea.turns(Own::Camera, true);
+        call.is_told(r#"{"do":"camera","on":true}"#).await;
         call.says(r#"{"is":"camera","on":false,"error":"unseen"}"#);
         let why = "Your camera is off. Its picture is shown in Stremio, so open Stremio's window first, and then turn the camera on.";
         assert_eq!(answer.await.unwrap_err(), why);
         bea.reads(why).await;
         // The panel says it for as long as it is so.
         bea.sees(|call| call.camera_hint == Some(UNSEEN)).await;
+        call.is_told(r#"{"do":"camera","on":false}"#).await;
         let answer = bea.turns(Own::Camera, true);
+        call.is_told(r#"{"do":"camera","on":true}"#).await;
         call.says(r#"{"is":"camera","on":true,"error":null}"#);
         assert!(bea.sees(|call| call.camera).await.camera_hint.is_none());
         assert_eq!(answer.await.unwrap(), "Camera on.");
@@ -1654,7 +1661,7 @@ mod tests {
         let mut bea = bea(|setup| (setup.page, setup.preview) = (Arc::new(OnPage(send)), false));
         let mut call = bea.joins().await;
         call.says(r#"{"is":"picture","id":7,"of":1,"name":"A\"na","jpeg":"/9j="}"#);
-        assert_eq!(page.recv().await.unwrap(), r#"draw(1,"A\"na","/9j=")"#);
+        assert_eq!(page.recv().await.unwrap(), r#"draw(1,"A\u0022na","/9j=")"#);
         call.is_told(r#"{"do":"drawn","id":7,"width":426}"#).await;
         call.says(r#"{"is":"picture","id":8,"of":0,"name":"Bea"}"#);
         assert_eq!(page.recv().await.unwrap(), "hidden()");
