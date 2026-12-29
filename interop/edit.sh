@@ -82,7 +82,12 @@ if [ "$mode" = commit ]; then
   touch "$memory/commit.built"
   for crate in "${mine[@]}"; do
     cargo_for "$crate"
-    stage "commit-$crate" cargo test "${one[@]}"
+    if [ "$(inside "$crate")" = --lib ]; then
+      stage "commit-$crate" interop/tests.sh "${one[@]}"
+      stage "commit-$crate-doc" cargo test "${one[@]}" --doc
+    else
+      stage "commit-$crate" cargo test "${one[@]}"
+    fi
     touch "$memory/$crate.built"
     passed_tests "commit-$crate"
   done
