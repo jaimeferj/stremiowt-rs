@@ -26,7 +26,7 @@ const WATCH = `(() => {
       if (event === 'mpv-event-ended') note('ended', about);
     } catch {} });
   }, 10);
-  window.__watch = /^(time-pos|pause|path|duration|paused-for-cache|seeking)$/;
+  window.__watch = /^(time-pos|pause|path|duration|paused-for-cache|seeking|speed)$/;
   setInterval(() => rows.length && (${app.tell})(JSON.stringify(rows.splice(0))), 200);
 })();`;
 app.told = text => tell({ rows: JSON.parse(text) });
@@ -62,7 +62,11 @@ function programs() {
 const does = {
   // The network first: only a guest needs the proxy.
   async start({ args = [], address, file }) {
-    if (address) env.http_proxy = 'http://127.0.0.1:' + await proxy(address, file, (way, text) => tell({ at: Date.now(), log: `${name} relay ${way}`, text }));
+    if (address) {
+      env.http_proxy = 'http://127.0.0.1:' + await proxy(address, file, (way, text) => tell({ at: Date.now(), log: `${name} relay ${way}`, text }));
+      // On Windows Stremio's player inherits it, and the film is on this computer.
+      env.no_proxy = 'localhost,127.0.0.1';
+    }
     ours = run(...args);
     ours.ended.then(() => tell({ ended: ours.code, text: ours.text }));
     await until('the program answers', async () => ours.code !== undefined || (await status()).running);

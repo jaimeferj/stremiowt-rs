@@ -184,6 +184,13 @@ export class Windows extends Ours {
     for (const file of ['stremiowt-rs.exe', 'fake-cloudflared.exe']) copyFileSync(`${OURS_WINDOWS}/${file}`, `${this.dir}/${file}`);
     this.begin(HERE + '/../windows/stremio.sh', [node, '--experimental-websocket', '--no-warnings', ...args], env);
   }
+  // Without a graphics card the page is sometimes late with a key, takes it for one that is held, and plays faster for as long.
+  async pause() {
+    const since = Date.now();
+    await super.pause();
+    await sleep(1500);
+    if (!this.changes('pause', since).length) { this.note(Date.now(), 'the space bar did nothing: again'); await super.pause(); }
+  }
 }
 
 // The original's own session, from its C# sources.

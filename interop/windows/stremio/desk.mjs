@@ -29,6 +29,8 @@ async function connect() {
   };
   link.onclose = () => { page = null; waiting.forEach(answer => answer({ error: 'Stremio is gone' })); };
   const call = (method, params) => new Promise(answer => { waiting.set(++last, answer); link.send(JSON.stringify({ id: last, method, params })); });
+  // Without it a page that is loaded again does not get the binding.
+  await call('Runtime.enable');
   await call('Runtime.addBinding', { name: 'wtTell' });
   await call('Page.enable');
   await call('Page.addScriptToEvaluateOnNewDocument', { source: script });
