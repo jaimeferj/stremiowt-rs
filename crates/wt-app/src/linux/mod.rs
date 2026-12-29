@@ -192,7 +192,7 @@ impl Start {
         let mut options = Options {
             settings,
             texts: texts.clone(),
-            user_name: paths::user_name(),
+            user_name: paths::user_name().await,
             data_dir: places.data,
             port: PORT,
             streaming_server,
