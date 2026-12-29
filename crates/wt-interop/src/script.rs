@@ -22,6 +22,9 @@ const CLOSE_MS: f64 = 10_000.0;
 const CLOSE_MOST: f64 = 0.05;
 const HEARD_MS: i64 = 1500;
 const DRIFT: f64 = 0.02;
+const SLOW_DRIFT: f64 = 0.003;
+const IN_A_ROW: f64 = 3.0;
+const REGULAR_MS: f64 = 4000.0;
 const REOPEN_GUARD_MS: i64 = 10_000;
 const BUFFER_REPORT_MS: i64 = 800;
 const FILL_MARGINS: [f64; 4] = [3000.0, 8000.0, 15_000.0, 30_000.0];
@@ -217,8 +220,15 @@ pub struct Script {
     acted: i64,
     stood: Option<f64>,
     until: Option<f64>,
-    /// Where the host's film was, and when.
-    host: Option<(f64, f64)>,
+    host: Option<Host>,
+}
+
+/// Where the host's film was, and when.
+#[derive(Clone, Copy, Debug)]
+struct Host {
+    time: f64,
+    at: f64,
+    row: f64,
 }
 
 impl Script {
@@ -610,6 +620,8 @@ impl Script {
             self.ready_at = 0;
             return;
         }
+        self.until = None;
+        self.host = None;
         self.loading = true;
         self.ready_at = 0;
         self.loaded_key = Some(key.clone());
@@ -777,11 +789,25 @@ impl Script {
             self.host = None;
             return self.own_speed();
         };
-        let (before, at) = (self.host)
-            .replace((time, order.received_at))
-            .unwrap_or((time, order.received_at));
-        let passed = order.received_at - at;
-        if (time - before - passed).abs() > DRIFT * passed + PLAYING_EPS {
+        let at = order.received_at;
+        let mut said = Host { time, at, row: 0.0 };
+        let before = self.host.unwrap_or(said);
+        let passed = at - before.at;
+        let gained = time - before.time - passed;
+        let is_regular = self.host.is_none() || passed >= REGULAR_MS;
+        if is_regular {
+            if gained.abs() > SLOW_DRIFT * passed {
+                let way = gained.signum();
+                said.row = if way * before.row > 0.0 {
+                    before.row + way
+                } else {
+                    way
+                };
+            }
+            self.host = Some(said);
+        }
+        let row = if is_regular { said.row } else { before.row };
+        if gained.abs() > DRIFT * passed + PLAYING_EPS || row.abs() >= IN_A_ROW {
             return self.own_speed();
         }
         self.close(time + self.now as f64 - order.received_at - self.time());

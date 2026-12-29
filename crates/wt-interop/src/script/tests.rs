@@ -242,6 +242,22 @@ fn our_own_script_closes_a_small_gap() {
     assert_eq!(advances(&mut page, 1600).round(), 1600.0);
     hears(&mut page, 500.0, false, r#""timed":true,"force":true,"#);
     assert_eq!(advances(&mut page, 1000).round(), 1050.0);
+
+    // The next film has nothing to do with where the last one was.
+    page.script.go(page.now, &V5.replace("aaaa", "bbbb"));
+    page.later(3000);
+    hears(&mut page, 500.0, false, r#""timed":true,"#);
+    assert_eq!(advances(&mut page, 1000).round(), 1050.0);
+    // This host is so little faster that one message does not show it.
+    let mut host = page.script.time();
+    page.hears(r#"{"type":"play"}"#);
+    for message in 0..8 {
+        let ahead = host - page.script.time();
+        hears(&mut page, ahead, false, r#""timed":true,"#);
+        let advanced = advances(&mut page, 5000).round();
+        assert!(message < 3 || advanced == 5000.0, "{message}: {advanced}");
+        host += 5075.0;
+    }
 }
 
 #[test]

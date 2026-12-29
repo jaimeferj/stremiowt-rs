@@ -287,6 +287,29 @@ async fn a_host_that_is_a_little_faster_is_left_alone() {
     assert_eq!(room.host_is(2000 - 300).await, NOTHING);
     room.plays_on(5000, 5000).await;
     assert_eq!(room.host_is(2000 - 300).await, speed("1.05"));
+
+    // So little that one message does not show it.
+    for (faster, gained) in [(1.015, 75), (1.025, 125), (0.985, -75)] {
+        room.starts_over().await;
+        let (mut gap, mut told) = (0.0, String::new());
+        for message in 0..15 {
+            told = room.host_is(gap as i32).await;
+            if message >= 3 {
+                let ends = if message == 3 {
+                    speed("1")
+                } else {
+                    NOTHING.into()
+                };
+                assert_eq!(told, ends, "{faster}, message {message}");
+            }
+            let ours: f64 = room.page.run("page.speed").await.parse().unwrap();
+            room.plays_on(5000, (5000.0 * ours) as u32).await;
+            gap += 5000.0 * (faster - ours);
+        }
+        assert_eq!(told, NOTHING);
+        // It goes at our speed again.
+        assert_ne!(room.host_is(gap as i32 - gained).await, NOTHING, "{faster}");
+    }
 }
 
 /// The time of day is not for measuring how long something takes: somebody sets it, or the computer does.
@@ -338,6 +361,57 @@ async fn a_player_that_answers_late_changes_nothing() {
     assert_eq!(room.page.run("heard").await, "[1.25,1.25]");
 }
 
+/// The same speed can be ours, and a moment later the one that the person wants.
+#[tokio::test]
+async fn a_late_answer_is_not_taken_for_a_choice() {
+    for mut room in Room::both().await {
+        room.at_one_minute().await;
+        room.page
+            .run(
+                "window.heard = []; player.late = 30; chrome.webview.addEventListener('message', \
+                 e => { const [, prop] = JSON.parse(e.data).args; if (prop.name === 'speed') heard.push(prop.data); })",
+            )
+            .await;
+        assert_eq!(room.host_is(500).await, speed("1.05"));
+        room.page
+            .run("person('mpv-set-prop', 'time-pos', 60); person('mpv-set-prop', 'speed', 1.05)")
+            .await;
+        room.page
+            .until("heard.length > 1 && page.speed === 1.05")
+            .await;
+        assert_eq!(room.page.run("heard").await, "[1.05,1.05]");
+        room.told().await;
+        // It is theirs, so a correction ends there.
+        room.plays_on(5000, 5250).await;
+        assert_eq!(room.host_is(500).await, speed("1.1"));
+        room.guest_does("{type: 'seek', time: 60000}").await;
+        assert!(room.told().await.contains(&speed("1.05")[1..30]));
+
+        // Our program goes in the middle of one, and Stremio hears nothing of that either.
+        room.page.until("player.props['time-pos'] === 60").await;
+        room.starts_over().await;
+        room.page.run("heard = []").await;
+        assert_eq!(room.host_is(500).await, speed("1.1"));
+        room.page.run("window.__wt.quiet()").await;
+        room.page.until("heard.length").await;
+        assert_eq!(room.page.run("heard").await, "[1.05]");
+        room.page.run("person('mpv-set-prop', 'speed', 1.1)").await;
+        room.page.until("page.speed === 1.1").await;
+        assert_eq!(room.page.run("heard").await, "[1.05,1.1]");
+    }
+}
+
+/// mpv says something with every picture, unless something is wrong with it.
+#[tokio::test]
+async fn a_player_that_says_nothing_more_goes_back_to_its_speed() {
+    let mut room = Room::new().await;
+    room.at_one_minute().await;
+    assert_eq!(room.host_is(500).await, speed("1.05"));
+    room.page.run("skip(10001)").await;
+    room.page.until("page.speed === 1").await;
+    assert_eq!(room.told().await, speed("1"));
+}
+
 #[tokio::test]
 async fn nothing_goes_on_at_a_speed_of_ours() {
     for mut room in Room::both().await {
@@ -358,6 +432,7 @@ async fn nothing_goes_on_at_a_speed_of_ours() {
                 "person('mpv-command', 'loadfile', 'http://127.0.0.1:11470/x')",
                 1,
             ),
+            ("person('mpv-command', 'stop')", 1),
             ("location.reload()", 0),
             ("window.__wt.quiet()", 0),
         ] {
