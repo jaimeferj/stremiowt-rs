@@ -32,16 +32,17 @@ pub fn uninstall(
     consent: Consent,
     out: &mut dyn Write,
 ) -> Result<(), String> {
-    let Plan { goes, stays } = Plan::of(places, everything)?;
+    let plan = Plan::of(places, everything)?;
+    let Plan { goes, stays } = &plan;
     if !goes.is_empty() {
         say(out, "This goes:\n")?;
-        for path in &goes {
+        for path in goes {
             say(out, &line(path, path == &places.server))?;
         }
     }
     if !stays.is_empty() {
         say(out, "This stays, and --everything removes it too:\n")?;
-        for path in &stays {
+        for path in stays {
             say(out, &line(path, false))?;
         }
     }
@@ -64,6 +65,10 @@ pub fn uninstall(
             );
         }
     }
+    // The question can wait for hours.
+    if Plan::of(places, everything)? != plan {
+        return Err("Nothing was removed: the files changed meanwhile. Try again.".into());
+    }
 
     let left: Vec<String> = goes.iter().filter_map(|path| remove(path).err()).collect();
     // Ours, but only when nothing of the person is in it any more.
@@ -80,6 +85,7 @@ pub fn uninstall(
     }
 }
 
+#[derive(PartialEq)]
 struct Plan {
     goes: Vec<PathBuf>,
     stays: Vec<PathBuf>,
@@ -88,6 +94,17 @@ struct Plan {
 impl Plan {
     /// Only what is there.
     fn of(places: &Places, everything: bool) -> Result<Plan, String> {
+        // With an unusual `XDG_DATA_HOME`: the settings would go with the films.
+        if !everything
+            && let (Ok(data), Ok(server)) =
+                (places.data.canonicalize(), places.server.canonicalize())
+            && data.starts_with(&server)
+        {
+            return Err(format!(
+                "Nothing was removed: your settings are in the folder with the films, {}. --everything removes both.",
+                places.server.display()
+            ));
+        }
         // The menu entry first: if something fails later, no entry leads to nothing.
         let mut goes = Vec::new();
         for file in [&places.menu, &places.icon, &places.program()] {
@@ -132,13 +149,18 @@ fn is_file(path: &Path) -> bool {
 
 /// A link goes, and what it leads to stays.
 fn remove(path: &Path) -> Result<(), String> {
-    let kind = path.symlink_metadata().map_err(at(path))?.file_type();
-    if kind.is_dir() {
-        fs::remove_dir_all(path)
-    } else {
-        fs::remove_file(path)
+    let removed = path.symlink_metadata().and_then(|about| {
+        if about.is_dir() {
+            fs::remove_dir_all(path)
+        } else {
+            fs::remove_file(path)
+        }
+    });
+    match removed {
+        // It went with another one.
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        removed => removed.map_err(at(path)),
     }
-    .map_err(at(path))
 }
 
 fn line(path: &Path, is_server: bool) -> String {
