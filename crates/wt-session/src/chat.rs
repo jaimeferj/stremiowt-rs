@@ -163,7 +163,7 @@ impl Core {
             self.texts.lang()
         );
         let answer = async {
-            let answer = self.http.get(url).send().await?;
+            let answer = self.http.get(&url).send().await?;
             Ok::<_, reqwest::Error>((answer.status(), answer.text().await?))
         };
         let body = match answer.await {

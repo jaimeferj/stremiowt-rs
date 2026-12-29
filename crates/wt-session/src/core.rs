@@ -25,6 +25,7 @@ use wt_protocol::{Msg, PROTOCOL_VERSION, Value, json, page, room};
 
 use crate::SessionConfig;
 use crate::health::Torrent;
+use crate::http::Http;
 use crate::waiting::{WaitTurn, Waiting};
 
 /// The relay answers after 25 s at the latest.
@@ -89,7 +90,7 @@ pub(crate) struct Core {
     pub texts: Texts,
     pub gif_server: Option<String>,
     pub streaming_server: String,
-    pub http: reqwest::Client,
+    pub http: Http,
     pub relay: Option<Arc<dyn RelayControl>>,
     pub wait_turn: tokio::sync::Mutex<WaitTurn>,
     poll_url: String,
@@ -114,12 +115,7 @@ impl Core {
         if let Some(relay) = &config.relay {
             relay.set_host_id(&client_id);
         }
-        // HTTP/1.1 like the original. It also means a dead connection dies with the post that timed out on it;
-        // over HTTP/2 every later post would share it.
-        let http = reqwest::Client::builder()
-            .http1_only()
-            .build()
-            .expect("the HTTP client has no settings that can fail");
+        let http = Http::new();
         let base = format!("{}/r/{}", config.server, config.room);
         let (events, session_events) = mpsc::unbounded_channel();
         let (posts, post_queue) = mpsc::unbounded_channel();
@@ -439,7 +435,7 @@ impl Core {
 }
 
 /// One at a time, so a message never overtakes another. The original posts them side by side.
-async fn send_posts(http: reqwest::Client, url: String, mut queue: mpsc::UnboundedReceiver<Post>) {
+async fn send_posts(http: Http, url: String, mut queue: mpsc::UnboundedReceiver<Post>) {
     while let Some(post) = queue.recv().await {
         let kind = post.kind;
         let sending = async {
