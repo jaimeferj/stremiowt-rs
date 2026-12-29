@@ -156,7 +156,9 @@ impl Expected {
             );
             stream.write_all(answer.as_bytes()).await?;
             stream.shutdown().await?;
-        } else if is_same(request.path, &self.link_path) {
+        } else if let (path, again) = is_again(request.path)
+            && is_same(path, &self.link_path)
+        {
             let key = request.websocket_key().ok_or("not a WebSocket")?;
             let answer = format!(
                 "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
@@ -169,7 +171,7 @@ impl Expected {
                 .max_message_size(Some(MAX_MESSAGE))
                 .max_frame_size(Some(MAX_MESSAGE));
             let socket = WebSocketStream::from_raw_socket(stream, Role::Server, Some(config)).await;
-            shared.talk(socket).await;
+            shared.talk(socket, again).await;
         } else {
             return Err("it does not know the secret".into());
         }
@@ -262,6 +264,14 @@ impl<'a> Request<'a> {
         is_websocket
             .then(|| self.only("sec-websocket-key"))
             .flatten()
+    }
+}
+
+/// The path without what the page adds when it was connected before.
+fn is_again(path: &str) -> (&str, bool) {
+    match path.strip_suffix("?again") {
+        Some(path) => (path, true),
+        None => (path, false),
     }
 }
 

@@ -151,7 +151,7 @@ impl Plan {
         for path in &goes {
             walk(path, &mut |about| {
                 which.insert((about.dev(), about.ino(), about.ctime(), about.ctime_nsec()));
-            });
+            })?;
         }
         Ok(Plan { goes, which, stays })
     }
@@ -165,24 +165,14 @@ fn link_into(places: &Places, folders: &[&PathBuf]) -> Result<Option<(PathBuf, P
     let real: Vec<PathBuf> = real
         .filter_map(|folder| folder.canonicalize().ok())
         .collect();
-    let mut dirs: Vec<(PathBuf, bool)> = Vec::new();
-    dirs.extend(places.others.iter().map(|dir| (dir.clone(), true)));
-    while let Some((dir, has_folders)) = dirs.pop() {
-        let files = match fs::read_dir(&dir) {
-            Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
-            files => files.map_err(at(&dir))?,
+    for dir in &places.others {
+        let files = match fs::read_dir(dir) {
+            Err(e) if is_nothing(&e) => continue,
+            files => files.map_err(at(dir))?,
         };
         for file in files {
-            let path = file.map_err(at(&dir))?.path();
-            if [&places.data, &places.server].contains(&&path) {
-                continue;
-            }
-            if !path.is_symlink() {
-                // The original's, Stremio's and its server's all have this in their name.
-                let name = path.file_name().unwrap_or_default().to_string_lossy();
-                if has_folders && name.to_lowercase().contains("stremio") && path.is_dir() {
-                    dirs.push((path, false));
-                }
+            let path = file.map_err(at(dir))?.path();
+            if !path.is_symlink() || [&places.data, &places.server].contains(&&path) {
                 continue;
             }
             let Ok(to) = path.canonicalize() else {
@@ -203,12 +193,15 @@ fn is_file(path: &Path) -> Result<bool, String> {
 
 /// Nothing if it is not there. Where we cannot look, it may be there.
 fn about(path: &Path) -> Result<Option<Metadata>, String> {
-    use io::ErrorKind::{NotADirectory, NotFound};
     match path.symlink_metadata() {
         Ok(about) => Ok(Some(about)),
-        Err(e) if [NotFound, NotADirectory].contains(&e.kind()) => Ok(None),
+        Err(e) if is_nothing(&e) => Ok(None),
         Err(e) => Err(failed(path, e)),
     }
+}
+
+fn is_nothing(e: &io::Error) -> bool {
+    [io::ErrorKind::NotFound, io::ErrorKind::NotADirectory].contains(&e.kind())
 }
 
 /// A link goes, and what it leads to stays.
@@ -239,21 +232,27 @@ fn line(path: &Path, is_server: bool) -> String {
 /// What it takes on the disk. A film that is only half there has the size of a whole one.
 fn space(path: &Path) -> u64 {
     let mut blocks = 0;
-    walk(path, &mut |about| blocks += about.blocks());
+    // Of something that stays, what cannot be read is left out.
+    let _ = walk(path, &mut |about| blocks += about.blocks());
     blocks * 512
 }
 
-/// This one, and all that is in it. What cannot be read is left out.
-fn walk(path: &Path, see: &mut dyn FnMut(&Metadata)) {
-    let Ok(about) = path.symlink_metadata() else {
-        return;
+/// This one, and all that is in it. It goes on after an error, and the first one is the answer.
+fn walk(path: &Path, see: &mut dyn FnMut(&Metadata)) -> Result<(), String> {
+    let Some(about) = about(path)? else {
+        return Ok(());
     };
     see(&about);
+    let mut result = Ok(());
     if about.is_dir() {
-        for file in fs::read_dir(path).into_iter().flatten().flatten() {
-            walk(&file.path(), see);
+        for file in fs::read_dir(path).map_err(at(path))? {
+            let file = file
+                .map_err(at(path))
+                .and_then(|file| walk(&file.path(), see));
+            result = result.and(file);
         }
     }
+    result
 }
 
 fn size(bytes: u64) -> String {

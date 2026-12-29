@@ -228,6 +228,19 @@ async fn leaving_a_room_and_leaving_for_good() {
     assert_eq!(room.page.run("[page.loads, page.clean]").await, clean);
 }
 
+/// Its page is on its way back when the room is left: it must load again all the same.
+#[tokio::test]
+async fn leaving_while_the_page_is_away() {
+    let mut room = Room::new().await;
+    room.eval("window.ours = 1").await;
+    room.page.run("drop()").await;
+    assert_eq!(room.event().await, "detached false");
+    room.link.reload();
+    assert_eq!(room.event().await, "attached");
+    assert_eq!(room.eval("typeof window.ours").await, "\"undefined\"");
+    assert_eq!(room.page.run("[page.loads, page.clean]").await, "[2,null]");
+}
+
 /// The player has nothing open when the page goes, else the next page cannot open the film again.
 #[tokio::test]
 async fn leaving_with_a_film_open() {
