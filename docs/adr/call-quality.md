@@ -82,4 +82,5 @@ room protocol 3.6. What changes the picture during a call is in [Camera tuning](
 ## See also
 
 - [Manual camera tuning and hardware codec selection](camera-tuning.md)
+- [The camera waits instead of stopping, and comes back by itself](camera-waits-for-the-connection.md)
 - [Call quality](https://github.com/jaimeferj/stremiowt-rs/issues/50), [stage one](https://github.com/jaimeferj/stremiowt-rs/issues/51), [Calls](../CALLS.md).
