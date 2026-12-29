@@ -30,7 +30,8 @@ How to install and remove it is the agents' choice.
 - **What goes:** the three files, the log, the downloaded `cloudflared`, the list of genres, and the folder of [our Stremio's server](own-stremio-next-to-others.md). That folder holds films, up to about 2 GB unless the person changed the limit in Stremio.
 - **What stays, because the person made it:** the settings, how often the roulette was right, and its list of films. `--everything` removes these too. So does anything in our folder that we don't know.
 - **Not while it is in use.** It refuses while our program is running, and while our Stremio is still open, which can be long after our program ended. If it cannot find out, it refuses too. Our program cannot start while it is being removed.
-- **It keeps to what it showed.** If those files change while the question waits, it removes nothing. Nor does it without `--everything` when the settings are inside the folder that goes, which an unusual `XDG_DATA_HOME` can cause.
+- **It keeps to what it showed.** If those files change while the question waits, it removes nothing.
+- **It refuses where files of somebody else could go with ours.** Without `--everything`, that is when the settings are in the folder with the films, which an unusual `XDG_DATA_HOME` can cause. In any case, when a link next to our folder, or in `~/.local/share`, leads into it: the original may keep its files there.
 - **It deletes by full name, never by pattern**, and nothing above our own two folders. Shared folders such as `~/.local/bin` stay, even when they are empty.
 - An empty file for [the one copy](one-copy-in-the-foreground.md) stays in `$XDG_RUNTIME_DIR`. The system empties that folder at logout.
 - Nothing of the original or of Stremio is touched, and the person's own Stremio keeps its films, login and settings.
@@ -45,6 +46,7 @@ How to install and remove it is the agents' choice.
 
 ## Not built or not tested
 
+- "Not while it is in use" looks at `$XDG_RUNTIME_DIR`, which is the same in all sessions of a person. Somebody who gives it another value by hand for one of them can start the program there while it is being removed. Only what they agreed to goes then, and the program that runs makes its folder again.
 - A home folder with `%` in its name: some desktops do not start any program from there.
 - There is no file to download yet: `cargo run --release -p wt-app -- install` builds it and installs it. One built on a new system does not start on an older one, so where to build it has to be decided first.
 - Windows is decided apart, in [issue 2](https://github.com/jaimeferj/stremiowt-rs/issues/2).

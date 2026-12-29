@@ -391,8 +391,33 @@ fn settings_next_to_the_films_stay() {
     let why = home.uninstall(false, Consent::Given).0.unwrap_err();
     assert!(why.contains("--everything"), "{why}");
     assert_eq!(home.files(), before);
+    // Also from a terminal that knows nothing of that any more.
+    fs::remove_file(home.path(".local/share")).unwrap();
+    let why = home.uninstall(false, Consent::Given).0.unwrap_err();
+    assert!(why.contains("--everything"), "{why}");
+    assert!(home.has(&format!("{SERVER}/settings.json")));
     home.uninstall(true, Consent::Given).0.unwrap();
     assert!(!home.has(SERVER) && !home.has(OURS[0]));
+}
+
+#[test]
+fn a_link_of_the_original_to_our_data_stops_it() {
+    // The second is with `XDG_DATA_HOME`, which the original may not have.
+    for data in [".local/share", "elsewhere"] {
+        let home = Home::new();
+        home.write(&format!("{data}/stremiowt-rs/cloudflared"), "for both");
+        home.write(".local/share/something", "");
+        let ours = home.path(data).join("stremiowt-rs");
+        symlink(ours, home.path(".local/share/StremioWT")).unwrap();
+        let before = home.files();
+        let places = Places::at(home.0.path(), &home.path(data));
+        for everything in [false, true] {
+            let result = uninstall(&places, everything, Consent::Given, &mut Vec::new());
+            let why = result.unwrap_err();
+            assert!(why.contains("share/StremioWT is a link"), "{why}");
+            assert_eq!(home.files(), before);
+        }
+    }
 }
 
 /// Somebody who does something else before they answer yes.
@@ -420,6 +445,15 @@ fn what_changes_while_it_asks_stays() {
     assert!(result.unwrap_err().contains("changed meanwhile"));
     assert_eq!(home.not_ours(), before);
     assert!(home.has(OURS[0]));
+
+    // The same name, and another folder.
+    let mut answer = BufReader::new(Meanwhile(|| {
+        fs::remove_file(home.path(DATA)).unwrap();
+        fs::rename(home.path("moved"), home.path(DATA)).unwrap();
+    }));
+    let (result, _) = home.uninstall(true, Consent::Ask(&mut answer));
+    assert!(result.unwrap_err().contains("changed meanwhile"));
+    assert!(home.has(&format!("{DATA}/settings.json")));
 }
 
 #[test]
