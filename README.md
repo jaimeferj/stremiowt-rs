@@ -37,8 +37,8 @@ These are all the outside services. Each of them sees your IP address, as any se
 | `web.stremio.com` | when Stremio opens. It is the page Stremio always shows, with or without this program | what it gets from any Stremio |
 | `*.stremio.com` | never by itself: a message names its download page | |
 
-- **Pictures from anywhere else are not loaded**, whoever in the room sent them. A film that someone opens for the room does come
-  from wherever its stream is.
+- **A picture with an address anywhere else is not loaded**, whoever in the room sent it. Where those services themselves may send
+  a request on to is not checked. A film that someone opens for the room does come from wherever its stream is.
 - **On a local network** there is no tunnel: guests talk to the host directly.
 - **Short codes and GIF search are off.** Both need a server, none is built in, and without one they send nothing. If you set
   one, short codes send it the room's address and code, and GIF search what you type.

@@ -319,10 +319,13 @@ fn pictures_only_come_from_the_list() {
 #[test]
 fn the_page_has_no_other_way_out() {
     // How a script contacts somebody, and the places we know. A new one needs a step in `interop/native/page.mjs`.
-    let ways = Regex::new(
-        r#"fetch\(|\.src\s*=[^=]|\.src\s*=$|setAttribute\(['"](src|href)|\bsrc=|srcset|url\("'|XMLHttpRequest|sendBeacon|EventSource|new (Image|Audio|WebSocket|Worker)\b|import\("#,
-    )
-    .unwrap();
+    let ways = [
+        r#"fetch\(|XMLHttpRequest|sendBeacon|EventSource|new (Image|Audio|WebSocket|Worker)\b|import\("#,
+        r#"\.(src|href)\s*=([^=]|$)|setAttribute|\b(src|href)=|srcset|srcdoc|url\(|image-set|@import"#,
+        r#"(innerHTML|outerHTML)\s*\+?=|insertAdjacentHTML|document\.write"#,
+        r#"window\.open|location\s*=[^=]|location\.(assign|replace)\(|(make|createElement)\(['"](a|iframe|embed|object|video|audio|link|script|form)['"]"#,
+    ];
+    let ways = Regex::new(&ways.join("|")).unwrap();
     let known = [
         "fetch(CINEMETA + path)",
         "img.src = gif;",
@@ -334,6 +337,17 @@ fn the_page_has_no_other_way_out() {
         "new WebSocket(address + (again ? '?again' : ''))",
         "fetch(SCRIPT, { headers: hello",
         "<script crossorigin src=\"${SCRIPT}\">",
+        // Other sites, which Stremio opens: ours opens none.
+        "const open = window.open;",
+        "window.open = function (address)",
+        // The same page again.
+        "location.replace(location.pathname + location.hash)",
+        // Our own drawings.
+        "url(#${p}",
+        ".innerHTML = icon(",
+        "fab.innerHTML = '<span class=\"wt-fab-ic\">' + icon(",
+        "e.innerHTML = '<svg width=\"' + size + '\" height=\"' + size + '\" viewBox=\"0 0 64 64\">' + ART[name](",
+        "b.innerHTML = old;",
         // Not an address.
         "t.dataset.src = id;",
     ];

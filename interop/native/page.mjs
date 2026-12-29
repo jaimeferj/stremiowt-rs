@@ -1,18 +1,24 @@
 // Which hosts our script contacts in Stremio's page: see page.sh. The person has a proxy here, and the app asks it for every address
 // outside this computer. It writes them down and lets none through, so nothing ever answers.
 import { spawn } from 'node:child_process';
+import { rmSync } from 'node:fs';
 import http from 'node:http';
-import { Program, check, done, sleep, until } from './stremio.mjs';
+import { Program, check, done, opened, until } from './stremio.mjs';
 
-const { HERE } = process.env, PROXY = 8795;
-const asked = []; // { at, host }
-const note = host => asked.push({ at: Date.now(), host });
+const { HERE, T } = process.env, PROXY = 8795;
+rmSync(`${T}/opened.log`, { force: true });
+const asked = []; // the hosts, in order
+let last = 0; // when the latest was asked for
+const note = host => { asked.push(host); last = Date.now(); };
 http.createServer((req, res) => { note(new URL(req.url, 'http://no-proxy.example').hostname); res.writeHead(502).end(); })
   .on('connect', (req, socket) => { note(req.url.replace(/:\d+$/, '')); socket.on('error', () => {}).end('HTTP/1.1 502 Bad Gateway\r\n\r\n'); })
   .listen(PROXY, '127.0.0.1').unref();
-const hosts = (since = 0) => [...new Set(asked.filter(a => a.at >= since).map(a => a.host))].sort();
+const hosts = (from = 0) => [...new Set(asked.slice(from))].sort();
 // Stremio's page tries again what did not work, for a while.
-const quiet = () => until('nobody asks for anything', () => Date.now() - (asked.at(-1)?.at || 0) > 8000, 120000);
+const quiet = () => {
+  const start = Date.now();
+  return until('nobody asks for anything', () => Date.now() - Math.max(last, start) > 8000, 120000);
+};
 
 console.log('--- Stremio without us');
 // The same for both, or the comparison means nothing. Stremio's server also asks itself for a film, to try the graphics card.
@@ -28,27 +34,28 @@ await ended;
 check(stremios.length > 0, 'it contacts these by itself', stremios);
 
 console.log('\n--- with us');
-let since = Date.now();
+let counted = asked.length; // what was asked before this has been looked at
 const p = new Program(settings);
 await until('found', () => p.lines.includes('found'));
 await p.ask('start');
 await p.event('attached');
 await until('Stremio has drawn its page', () => p.eval('document.querySelectorAll("#app a").length > 5'), 60000);
 await quiet();
-const start = hosts(since);
+const start = hosts(counted);
+counted = asked.length;
 check(start.length > 0 && start.every(host => stremios.includes(host)), 'the page opens, and our script adds no host', start);
 
-// What happens in the page, and exactly the hosts that it may contact.
+// What happens in the page, and exactly the hosts that it may contact. Each step begins where the one before ended, so that nothing
+// is asked for unseen. The browser is another way out, which no proxy sees.
 const contacted = new Set();
 async function step(what, expected, act) {
-  await quiet();
-  const since = Date.now();
   await act();
-  const seen = () => hosts(since);
-  await until(what, () => expected.every(host => seen().includes(host)), 30000).catch(() => {});
-  await sleep(4000); // for one more that should not be there
-  seen().forEach(host => contacted.add(host));
-  check(JSON.stringify(seen()) === JSON.stringify([...expected].sort()), what, seen());
+  await until(what, () => expected.every(host => hosts(counted).includes(host)), 30000).catch(() => {});
+  await quiet();
+  const seen = hosts(counted);
+  counted = asked.length;
+  seen.forEach(host => contacted.add(host));
+  check(JSON.stringify(seen) === JSON.stringify([...expected].sort()) && !opened().length, what, [...seen, ...opened()]);
 }
 const ELSEWHERE = 'https://elsewhere.example.net/x.jpg';
 const film = (n, poster) => ({ id: 'tt000000' + n, name: 'Film ' + n, year: 2000 + n, genres: ['Drama'], rating: '7', poster });
@@ -96,6 +103,10 @@ await step('the roulette with posters from elsewhere', [], async () => {
   await spin({ round: 2, battle: true, picks: [0, 1, 2], eliminated: [1, 2], items: bad.map((address, i) => film(i + 1, address)), reels: [[0, 3, 4], [1, 4, 5], [2, 5, 0]] });
   await until('the film', () => p.eval(`!!document.querySelector('#wt-roulette .wt-r-result')`), 90000);
 });
+await step('the roulette with hidden posters, and one from elsewhere behind the winner', [], async () => {
+  await spin({ round: 3, mystery: true, items: [film(1, ELSEWHERE), film(2, poster(2))], reels: [[0, 1]] });
+  await until('the film', () => p.eval(`!!document.querySelector('#wt-roulette .wt-r-result')`));
+});
 await step("the room's list", ['live.metahub.space'], async () => {
   await press('#wt-fab');
   await drawn('#wt-panel .wt-rlist', 1);
@@ -108,8 +119,7 @@ await step('a closer look at one from elsewhere', ['v3-cinemeta.strem.io'], asyn
   await p.eval(`(document.querySelectorAll('#wt-roulette .wt-tile')[1].click(), 1)`);
   await drawn('#wt-roulette .wt-prev-pic', 1);
 });
-await quiet();
 
-check(!hosts().some(host => /example/.test(host)), 'nobody was sent elsewhere, at any time');
+check(counted === asked.length && !hosts().some(host => /example/.test(host)), 'nobody was sent elsewhere, at any time');
 console.log(`contacted: ${[...contacted].sort().join(' ')}`);
 done();

@@ -32,7 +32,7 @@ And later, about the error reports of `cloudflared`:
   had such a rule already. To undo it: `posterUrl` in `inject.js`.
 - **Our script is recorded in the real Stremio**, in the sandbox of `interop/native`. The person's own proxy is a stand-in that
   writes down every address the page asks for and lets none through. Each part of the script that shows a picture or asks for
-  something has a step with the exact hosts it may contact. It needs the app from Flathub, so it has its own command too:
+  something has a step with the exact hosts it may contact, and none may open the browser. It needs the app from Flathub, so it has its own command too:
   `cargo test -p wt-privacy --test page -- --ignored`.
 
 ## What it does not cover
