@@ -84,18 +84,25 @@ invite. Run it again with `interop/invite.sh` and `interop/android.sh`.
 
 ### What it adds to the program
 
-Measured on this laptop with `experiments/cost`: a relay, a guest's session and the tunnel's code, with and without a door. Without debug
-information, on Linux.
+The whole program at `563c77f`, and the same without `wt-direct`. Without debug information, on Linux.
 
-| | As we build today | Optimised as a whole (`lto = "fat"`, `codegen-units = 1`) | The same, and for size (`opt-level = "s"`) |
+| | `cargo build --release` | Optimised as a whole (`lto = "fat"`, `codegen-units = 1`) | The same, and for size (`opt-level = "s"`) |
 |---|---|---|---|
-| without iroh | 11.1 MB | 9.3 MB | 7.6 MB |
-| with iroh | 24.3 MB | 19.2 MB | 13.9 MB |
-| **iroh adds** | **13.2 MB** | **9.8 MB** | **6.3 MB** |
+| without direct connections | 17.2 MB | 13.4 MB | 10.4 MB |
+| with them | 30.3 MB | 23.3 MB | 16.7 MB |
+| **they add** | **13.1 MB** | **9.9 MB** | **6.3 MB** |
 
-What building for size costs in speed is not measured.
+While nothing happens, measured with `experiments/cost` through iroh's own servers: a quiet room with its relay and the host's session, three rounds of three
+minutes on a laptop that was also building programs. Lowest and highest of the three.
 
-Memory and CPU: **not measured yet**, because the user's own app has been open.
+| | Memory | of it, its own | CPU per minute | Wakes up per second |
+|---|---|---|---|---|
+| host, no direct connections | 8–9 MB | 1 MB | 2 ms | 1 |
+| host, nobody came directly | 24–27 MB | 8–11 MB | 27–50 ms | 4–5 |
+| host, one direct guest | 25–31 MB | 9–15 MB | 77–100 ms | 18–22 |
+| the direct guest, with a quiet room of its own | 25–28 MB | 9–13 MB | 69–96 ms | 16–18 |
+
+100 ms a minute is less than 0.2 % of one core. What is not "its own" is mostly the program itself, as read from disk.
 
 ### Outside servers
 
