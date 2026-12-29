@@ -152,8 +152,8 @@ Things that look like a failure and are not:
 - Two chat messages of one person within 700 ms: the second is lost. The program's own ("Mon Stremio s'est fermé…", and on
   Windows its greeting in the test modes) count.
 - `need-sync` has no answer while the host's own player is loading. The `go` that follows puts everyone in place.
-- The host reads its page for the 5 s `sync` while a `go` is on its way there, and tells everyone `paused: true` right
-  after it. The guests stop until the next `sync`. Both programs can do it.
+- The original as the host reads its page for a `sync` while a `go` is on its way there, and tells everyone `paused: true`
+  right after it. The guests stop until the next `sync`. Ours does not do that.
 - On a very busy machine the original's own messages overtake each other, each being a request of its own. If `buffer off`
   arrives before `buffer on`, the host waits for that person for good.
 - The original writes some numbers on screen as the system does, not as its language does. The rooms run in French.

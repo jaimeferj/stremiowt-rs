@@ -59,6 +59,11 @@ impl Home {
         self.dir.path().join(file)
     }
 
+    /// What opens our links, below `HKEY_CURRENT_USER`.
+    fn links(&self) -> String {
+        format!("{}-links", self.list)
+    }
+
     fn lock(&self) -> PathBuf {
         self.path(DATA).with_extension("installing")
     }
@@ -70,7 +75,12 @@ impl Home {
     }
 
     fn places(&self) -> Places {
-        Places::at(&self.path("Local"), &self.path("Roaming"), &self.list)
+        Places::at(
+            &self.path("Local"),
+            &self.path("Roaming"),
+            &self.list,
+            &self.links(),
+        )
     }
 
     fn install(&self, content: impl AsRef<[u8]>) -> Result<String, String> {
@@ -139,6 +149,7 @@ impl Home {
 impl Drop for Home {
     fn drop(&mut self) {
         let _ = CURRENT_USER.remove_tree(&self.list);
+        let _ = CURRENT_USER.remove_tree(self.links());
     }
 }
 
@@ -190,11 +201,20 @@ fn it_comes_and_goes_without_a_trace() {
     assert_eq!(entry.get_string("DisplayIcon").unwrap(), program);
     assert_eq!(entry.get_u32("EstimatedSize").unwrap(), 1);
 
+    let links = CURRENT_USER.open(home.links()).unwrap();
+    assert_eq!(links.get_string("URL Protocol").unwrap(), "");
+    let open = links.open(r"shell\open\command").unwrap();
+    assert_eq!(
+        open.get_string("").unwrap(),
+        format!("\"{program}\" \"%1\" --no-terminal")
+    );
+
     let (result, said) = home.uninstall(false, Consent::Given);
     assert_eq!(result, Ok(()));
     assert!(said.contains("list of installed apps"), "{said}");
     assert_eq!(home.ours(), set(&[]));
     assert_eq!(home.listed(), ["Stremio"]);
+    assert!(CURRENT_USER.open(home.links()).is_err());
     assert!(!home.path(PROGRAM).parent().unwrap().exists());
     assert!(home.path("Local").join("Programs").exists());
 
@@ -435,6 +455,25 @@ fn a_link_with_the_name_of_our_lock_stays() {
 }
 
 /// With the kind of link that needs no administrator.
+#[test]
+fn what_opens_our_links_with_another_program_stays() {
+    let home = Home::new();
+    home.install("ours").unwrap();
+    let other = r#""C:\Other\other.exe" "%1""#;
+    let links = CURRENT_USER.create(home.links()).unwrap();
+    let command = links.create(r"shell\open\command").unwrap();
+    command.set_string("", other).unwrap();
+    let refused = home.install("newer").unwrap_err();
+    assert!(refused.contains("other.exe"), "{refused}");
+    assert_eq!(fs::read(home.path(PROGRAM)).unwrap(), b"ours");
+    assert_eq!(home.uninstall(false, Consent::Given).0, Ok(()));
+    assert_eq!(command.get_string("").unwrap(), other);
+    assert_eq!(home.ours(), set(&[]));
+    // Neither do we take over what we cannot read.
+    command.set_u32("", 1).unwrap();
+    home.install("newer").unwrap_err();
+}
+
 #[test]
 #[ignore = "Wine 10 makes no links to folders"]
 fn links_between_our_folder_and_theirs() {

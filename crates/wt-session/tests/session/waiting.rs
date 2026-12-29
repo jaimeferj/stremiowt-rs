@@ -173,19 +173,16 @@ async fn changes_during_a_slow_post_end_in_one_go() {
     let (go, after) = flow(me.server.posted()).await;
     assert_eq!(go, r#"{"type":"go","paused":false,"time":2,"exact":true}"#);
     assert!((10.0..10.5).contains(&after.as_secs_f64()), "{after:?}");
-    // Our page heard of the first wait and of the end, nothing in between. The questions are for the regular sync.
-    let mut told = Vec::new();
-    while told.last() != Some(&go) {
-        told.push(me.shown().await);
-    }
-    told.retain(|msg| msg != "?state");
+    // Our page heard of the first wait and of the end, nothing in between.
     assert_eq!(
-        told,
-        [
-            r#"{"type":"wait","names":["Invite"],"mine":false,"progress":{}}"#,
-            &go
-        ]
+        me.shown().await,
+        r#"{"type":"wait","names":["Invite"],"mine":false,"progress":{}}"#
     );
+    // The question for the `go`.
+    assert_eq!(me.shown().await, "?state");
+    assert_eq!(me.shown().await, go);
+    // The regular sync was due meanwhile.
+    assert_eq!(me.shown().await, "?state");
     me.nothing_more().await;
 }
 
@@ -319,8 +316,8 @@ async fn whoever_did_not_open_the_video_is_waited_for_until_ready() {
 
     // Ready either way: its page asks where we are, or it says it loaded.
     me.server.say(&[r#"{"type":"need-sync","from":"Ana"}"#]);
-    assert_eq!(me.shown().await, "?state");
     me.waits_for(&["Zoe"], "").await;
+    assert_eq!(me.shown().await, "?state");
     me.server
         .say(&[&buffer("Zoe", r#""on":true,"progress":30"#)]);
     me.waits_for(&["Zoe"], r#""Zoe":30"#).await;
@@ -332,6 +329,58 @@ async fn whoever_did_not_open_the_video_is_waited_for_until_ready() {
     me.goes(r#"{"type":"go","paused":false,"time":0,"exact":true}"#)
         .await;
     me.nothing_more().await;
+}
+
+/// Whoever hears "paused" from the host behind the `go` pauses again, for five seconds or for good. Whoever hears "playing"
+/// behind the `wait` does not wait.
+#[tokio::test(start_paused = true)]
+async fn the_host_never_says_what_its_page_did_before_it_heard_of_the_wait_or_the_go() {
+    // Our page needs 100 ms to hear something. The relay hangs, so the regular messages fall in between as well. Ana asks
+    // before our page is asked for the `wait` or the `go`, during that, and before our page has heard of it.
+    for asked in [0.0, 0.05, 0.15] {
+        let mut me = Someone::host_of(&["Hote", "Ana", "Zoe"]).await;
+        *me.page.trip.lock().unwrap() = secs(0.1);
+        let page_is = |paused: bool| Some(PAUSED_AT_5.replace("true", &paused.to_string()));
+        for (loads, kind, paused) in [
+            (r#""on":true"#, "wait", true),
+            // Someone pressed play meanwhile: this one pauses our page again.
+            (r#""on":true,"progress":30"#, "wait", true),
+            (r#""on":false"#, "go", false),
+        ] {
+            *me.page.state.lock().unwrap() = page_is(!paused);
+            me.server.next_posts(&[PostFate::NeverAnswered]);
+            let need_sync = r#"{"type":"need-sync","from":"Ana"}"#;
+            if asked == 0.0 {
+                me.server.say(&[need_sync]);
+            }
+            me.server.say(&[&buffer("Zoe", loads)]);
+            if asked > 0.0 {
+                pass(secs(asked)).await;
+                me.server.say(&[need_sync]);
+            }
+            let told = format!(r#"{{"type":"{kind}""#);
+            while !flow(me.shown()).await.0.starts_with(&told) {}
+            *me.page.state.lock().unwrap() = page_is(paused);
+
+            pass(secs(11.0)).await;
+            let mut said = Vec::new();
+            while let Ok(msg) = me.server.posts.try_recv() {
+                said.push(msg.body);
+            }
+            let first = said.iter().position(|msg| msg.starts_with(&told));
+            let after = &said[first.unwrap() + 1..];
+            let paused = format!(r#""paused":{paused},"#);
+            assert!(after.len() >= 2, "{kind}, asked at {asked}: {said:?}");
+            assert!(
+                said.iter().any(|msg| msg.contains(r#""force":true"#)),
+                "Ana has no answer: {said:?}"
+            );
+            assert!(
+                after.iter().all(|msg| msg.contains(&paused)),
+                "{kind}, asked at {asked}: {said:?}"
+            );
+        }
+    }
 }
 
 #[tokio::test(start_paused = true)]

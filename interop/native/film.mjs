@@ -35,10 +35,11 @@ await p.eval(`window.addEventListener('mousedown', e => { window.__at = [e.clien
 await p.eval(`window.__wt.panel({ mode: 'idle', name: 'Ana', open: true })`);
 const buttons = () => p.eval(`[...document.querySelectorAll('#wt-panel button')].map(b => b.textContent.trim()).filter(Boolean)`);
 check(await p.eval(`!document.querySelector('#wt-panel [title="stremiowt-rs"]')`), 'no button for a window we do not have');
-await p.eval(`window.__wt.panel(${JSON.stringify({ ...room, code: 'K7MQ2X9F' })})`);
-check(!/invit/i.test(await buttons()), 'without an address for the invitation, no button for it', await buttons());
-const LINK = 'https://example.org/j#WT-secret';
-await p.eval(`window.__wt.panel(${JSON.stringify({ ...room, code: 'K7MQ2X9F', link: LINK, notice: 'Friends cannot get in yet' })})`);
+const LINK = 'stremiowt-rs://join/K7MQ2X9F01', LONG = 'WT-secret';
+const invite = { ...room, code: LONG, longCode: LONG, link: LINK };
+await p.eval(`window.__wt.panel(${JSON.stringify(invite)})`);
+check((await buttons()).filter(b => b.startsWith('Copy')).join() === 'Copy invite link,Copy long code', 'without a short code, no button for it', await buttons());
+await p.eval(`window.__wt.panel(${JSON.stringify({ ...invite, code: 'K7MQ2-X9F01', notice: 'Friends cannot get in yet' })})`);
 check(await p.eval(`document.querySelector('#wt-panel').textContent.includes('Friends cannot get in yet')`), 'the notice is there');
 // The first click only wakes the shell's mouse up. It tells us where the page is on the screen.
 await click(300, 700);
@@ -57,7 +58,9 @@ if (!await p.eval(`!!document.querySelector('#wt-panel button')`)) await p.eval(
 let told = await press('link');
 check(JSON.stringify(told) === '[{"type":"panel","action":"copy-link","done":true}]' && (await clipboard()).includes(LINK), 'the link is in the clipboard', told);
 told = await press('code');
-check(JSON.stringify(told) === '[{"type":"panel","action":"copy-code","done":true}]' && (await clipboard()).includes('K7MQ2X9F'), 'the code is in the clipboard', told);
+check(JSON.stringify(told) === '[{"type":"panel","action":"copy-code","done":true}]' && (await clipboard()).includes('K7MQ2-X9F01'), 'the code is in the clipboard', told);
+told = await press('long');
+check(JSON.stringify(told) === '[{"type":"panel","action":"copy-long","done":true}]' && (await clipboard()).includes(LONG), 'and the long one', told);
 await screenshot('panel');
 await p.eval(`(navigator.clipboard.writeText = () => Promise.reject(new Error('no'))) && 1`);
 told = await press('link');

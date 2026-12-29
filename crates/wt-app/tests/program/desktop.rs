@@ -229,7 +229,7 @@ async fn the_tray() {
     let in_room = |controls: &'static str| {
         [
             "you are hosting",
-            "Copy code",
+            "Copy invite link",
             controls,
             "Participants",
             "Ana",
