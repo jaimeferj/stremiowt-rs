@@ -80,6 +80,7 @@ if [ "$mode" = commit ]; then
   fi
   if [ -n "$global" ] || [ ${#crates[@]} -gt 0 ]; then scheduled commit-clippy --shared cargo clippy --workspace --all-targets -- -D warnings; fi
   if [ -n "$global" ]; then
+    scheduled commit-examples --shared interop/sandbox.sh cargo build --offline --workspace --example without-stremio --example fake-cloudflared
     scheduled commit-workspace interop/sandbox.sh interop/tests.sh
     scheduled commit-workspace-doc interop/sandbox.sh cargo test --offline --workspace --doc
   fi
@@ -88,6 +89,10 @@ elif [ -n "$global" ] && { [ -z "$name" ] || [ "$action" = check ]; }; then
 elif [ ${#mine[@]} = 0 ]; then
   echo 'No crate to check.'
 fi
+
+selects_test() {
+  [[ " ${selected[*]} " = *' --tests '* || " ${selected[*]} " = *" $1 "* ]]
+}
 
 total=0
 later=()
@@ -99,6 +104,13 @@ for crate in "${mine[@]}"; do
   read -ra selected <<< "${targets[$crate]}"
   test_turn=("$turn")
   if [[ $crate = wt-call && ( $mode = commit || ${selected[*]} != --bins ) ]]; then test_turn=(); fi
+  if [ "$action" = test ]; then
+    if [ "$crate" = wt-app ] && [ "$mode" = edit ] && selects_test --test=program; then
+      scheduled "$label-example" "$turn" interop/sandbox.sh cargo build --offline "${one[@]}" --example without-stremio
+    elif [ "$crate" = wt-invite ] && { [ "$mode" = commit ] || selects_test --lib; }; then
+      scheduled "$label-example" "$turn" interop/sandbox.sh cargo build --offline "${one[@]}" --example fake-cloudflared
+    fi
+  fi
   if [ -n "${whole[$crate]-}" ]; then
     if [ -f "crates/$crate/src/lib.rs" ]; then
       if [ "$crate" = wt-session ] || [ "$crate" = wt-app ]; then
@@ -120,10 +132,7 @@ for crate in "${mine[@]}"; do
     for path in "crates/$crate"/tests/*.rs "crates/$crate"/tests/*/main.rs; do
       [ -f "$path" ] || continue
       program=${path#*/tests/}; program=${program%/main.rs}; program=${program%.rs}
-      case " ${selected[*]} " in
-        *' --tests '* | *" --test=$program "*) ;;
-        *) later+=("$crate/$program") ;;
-      esac
+      selects_test "--test=$program" || later+=("$crate/$program")
     done
   fi
   count=$(awk '/^test result: ok/ { n += $4 } END { print n+0 }' "$notes/$label.log")
