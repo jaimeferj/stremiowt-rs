@@ -10,8 +10,8 @@ namespace StremioWT
     // --page   where this person's fake page is; whatever the original asks of 127.0.0.1:9333 goes there
     // --mocks  the film catalogue, GIFs, short codes and Stremio's streaming server
     //
-    // A host starts its relay at once and says on which port. Nobody enters the room before {"do":"join","server":URL}, so
-    // that something can listen in between.
+    // A host starts its relay at once and says on which port. Everyone says when they are ready for orders. Nobody enters the
+    // room before {"do":"join","server":URL}, so that something can listen in between.
     static class Entry
     {
         static Task<int> Main(string[] args) => Program.Bench(args);
@@ -54,6 +54,7 @@ namespace StremioWT
                 if (!await Relay.Answers(port)) return Refuse("the relay does not answer");
                 Say("relay", ("port", port));
             }
+            Say("ready");
             for (string text; (text = await Task.Run(Console.In.ReadLine)) != null;)
             {
                 var order = Json.Deserialize<Dictionary<string, object>>(text);
