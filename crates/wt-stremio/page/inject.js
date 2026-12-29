@@ -1400,7 +1400,7 @@
     const logo = make('div', 'wt-logo'); logo.innerHTML = icon('users', 18);
     const title = make('div', 'wt-title', 'Watch Together');
     title.append(make('span', 'wt-sub', s.mode === 'room' ? T('Participants') + ' · ' + (s.members || []).length : 'stremiowt-rs')); // stremiowt-rs: our name
-    const app = make('button', 'wt-ib'); app.innerHTML = icon('external', 17); app.title = 'StremioWT';
+    const app = make('button', 'wt-ib'); app.innerHTML = icon('external', 17); app.title = 'stremiowt-rs';
     app.onclick = e => { e.stopPropagation(); send('window'); };
     const close = make('button', 'wt-ib'); close.innerHTML = icon('x', 18);
     close.onclick = e => { e.stopPropagation(); panelOpen = false; renderPanel(); };
