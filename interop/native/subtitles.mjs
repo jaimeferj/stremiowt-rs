@@ -44,7 +44,8 @@ http.createServer((req, res) => {
 let relay, code = 'TEST12', room = [];
 const everything = [];
 http.createServer((req, res) => {
-  const note = parts => { try { const said = [JSON.parse(Buffer.concat(parts))].flat(); room.push(...said); everything.push(...said); } catch {} };
+  // In 3.6 an answer is one line. Between two of our programs each message has its own, after a line with numbers.
+  const note = parts => { for (const line of Buffer.concat(parts).toString().split('\n')) try { const said = [JSON.parse(line)].flat(); room.push(...said); everything.push(...said); } catch {} };
   const asked = [], got = [], on = http.request({ port: relay, host: '127.0.0.1', path: req.url.replace(/^.*?\/r\/\w+/, '/r/' + code), method: req.method, headers: req.headers }, answer => {
     res.writeHead(answer.statusCode, answer.headers);
     answer.on('data', part => { got.push(part); res.write(part); }).on('end', () => { note(got); res.end(); });
