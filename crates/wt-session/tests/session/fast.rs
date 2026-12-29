@@ -463,11 +463,15 @@ async fn how_old_a_message_is_when_it_arrives() {
         unix.unwrap().as_millis() as u64 - at
     };
     let mut me = Someone::polling().await;
-    me.server
-        .say_as("1; visit=a; last=3; ago=20000,3000", &[&play(1), &play(2)]);
+    me.server.say_as(
+        "1; visit=a; last=4; ago=20000,3000,2000",
+        &[&play(1), &play(2), &timed(&play(3))],
+    );
     // An answer was on its way for a time that nobody knows.
     assert!((20_000..21_000).contains(&received(&mut me, false).await));
     assert!((3_000..4_000).contains(&received(&mut me, false).await));
+    // Whoever sends it cannot say otherwise.
+    assert!((2_000..3_000).contains(&received(&mut me, false).await));
     drop(me);
     let (mut me, mut stream) = Someone::streaming().await;
     stream.tell(7_000, &play(1)).await;

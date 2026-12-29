@@ -44,10 +44,11 @@ impl Core {
                     check_time(&msg)?;
                     info!("received {kind} from {}", msg.from_name());
                 }
-                // Only then the page can tell a small gap to the host from the way of the message.
-                let msg = match said.known {
-                    true => msg.with("timed", true),
-                    false => msg,
+                // Only then the page can tell a small gap to the host from the way of the message. We say so, not the sender.
+                let msg = if said.known || msg.get("timed").is_some() {
+                    msg.with("timed", said.known)
+                } else {
+                    msg
                 };
                 let msg = page::received_at(msg, said.at);
                 match kind.as_str() {
