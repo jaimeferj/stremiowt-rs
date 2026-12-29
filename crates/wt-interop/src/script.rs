@@ -13,7 +13,8 @@ use crate::text::js;
 
 const LOAD_QUIET_MS: i64 = 1500;
 const SEEK_EPS_FORCED: f64 = 1000.0;
-const SEEK_EPS_SYNC: f64 = 2500.0;
+/// How far from the host a page stays without being moved.
+pub const SEEK_EPS_SYNC: f64 = 2500.0;
 const SEEK_EPS_EXACT: f64 = 300.0;
 const REOPEN_GUARD_MS: i64 = 10_000;
 const BUFFER_REPORT_MS: i64 = 800;

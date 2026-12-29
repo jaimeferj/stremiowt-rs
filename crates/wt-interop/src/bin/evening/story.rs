@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use tokio::time::{Instant, sleep};
 use wt_interop::log::{Book, Outcome};
-use wt_interop::script::Script;
+use wt_interop::script::{SEEK_EPS_SYNC, Script};
 use wt_interop::whole::{Bus, FILM, PATIENCE, Person, Running, only_made_up_network};
 use wt_protocol::Msg;
 
@@ -138,8 +138,8 @@ fn plays_after(script: &Script, time: f64) -> bool {
     script.is_playing_something() && !script.paused() && script.time() > time + 500.0
 }
 
-/// Waits until both pages are like this at the same moment, and in the same place of the film. Not while one of them still loads:
-/// then the room pauses the other one by itself, which looks like the pause of a person.
+/// Waits until both pages are like this at the same moment, and as near in the film as the room keeps them. Not while one of
+/// them still loads: then the room pauses the other one by itself, which looks like the pause of a person.
 async fn both(
     ana: &Running,
     bea: &Running,
@@ -149,7 +149,7 @@ async fn both(
     let until = Instant::now() + PATIENCE;
     loop {
         let look = |a: &mut Script, b: &mut Script| {
-            let near = (a.time() - b.time()).abs() < 1100.0;
+            let near = (a.time() - b.time()).abs() < SEEK_EPS_SYNC + 100.0;
             let calm = a.waits_for_nobody() && b.waits_for_nobody();
             let shows = format!("Ana's {}, Bea's {}", shows(a), shows(b));
             (is_it(a) && is_it(b) && near && calm, shows)
