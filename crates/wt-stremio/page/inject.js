@@ -1492,6 +1492,7 @@
     sec.append(toggle('mic', T('Micro'), call.mic, true, on => send('mic', { on })));
     microphoneChoices(sec, call);
     sec.append(toggle('camera', T('Caméra'), call.camera, true, on => send('camera', { on })));
+    sec.append(toggle('camera', T('Voir ma propre image'), call.preview, true, on => send('preview', { on })));
     if (call.hiddenCameras) sec.append(button('camera', T('Voir les caméras'), '', () => send('cameras')));
     sec.append(button('leave', T("Quitter l'appel"), 'danger', () => send('call', { on: false })));
     return sec;

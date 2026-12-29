@@ -684,6 +684,7 @@ impl App {
             },
             "camera" => Command::Camera(msg.flag("on")),
             "cameras" => Command::Cameras,
+            "preview" => Command::Preview(msg.flag("on")),
             "pass-host" => Command::PassHost(Some(text("to")).filter(|to| !to.is_empty())),
             "answer-host" => Command::AnswerHost(msg.flag("yes")),
             // The name as it is, or nobody would be found.
@@ -796,6 +797,7 @@ impl App {
             Command::Mic(on) => self.in_call(talk, |talk| Order::Turn(Own::Mic, on, talk)),
             Command::Camera(on) => self.in_call(talk, |talk| Order::Turn(Own::Camera, on, talk)),
             Command::Cameras => self.in_call(talk, Order::Cameras),
+            Command::Preview(on) => self.in_call(talk, |talk| Order::Preview(on, talk)),
             Command::Status { json } => {
                 self.publish();
                 let view = self.remote.view.borrow().clone();
@@ -1171,6 +1173,7 @@ impl App {
                 .is_some_and(|s| s.starts_with("http://"));
             let relay = ours.as_ref().map(|(opened, _)| opened.room.relay.clone());
             self.start_call(call::Setup {
+                places: options.data_dir.join("camera-pictures.json"),
                 program: program.clone(),
                 texts: options.texts.clone(),
                 server,
