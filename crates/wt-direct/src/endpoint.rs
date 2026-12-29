@@ -42,6 +42,10 @@ pub(crate) async fn open(
     let certificates = meeting
         .iter()
         .filter_map(|server| server.certificate.clone());
+    let mut net_report = NetReportConfig::minimal();
+    // Asking the servers over HTTPS only helps where no UDP gets out, and nothing is direct there. But the tests also run
+    // in a sandbox with nothing but 127.0.0.1. There iroh sees no network and asks no other way.
+    net_report.https_probes = cfg!(test);
     // `Minimal` publishes nothing and asks nobody where someone is: the invite says it.
     let mut builder = Endpoint::builder(presets::Minimal)
         .secret_key(key)
@@ -51,8 +55,7 @@ pub(crate) async fn open(
         .ca_tls_config(
             CaTlsConfig::default().with_extra_roots(certificates.map(CertificateDer::from)),
         )
-        // They only help where no UDP gets out, and nothing is direct there.
-        .net_report_config(NetReportConfig::minimal())
+        .net_report_config(net_report)
         .portmapper_config(match settings.open_port {
             true => PortmapperConfig::default(),
             false => PortmapperConfig::Disabled,
