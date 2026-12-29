@@ -12,7 +12,7 @@ use wt_protocol::{Msg, json};
 use crate::{Invite, InviteError};
 
 /// Without I, L, O and U.
-const ALPHABET: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+pub(crate) const ALPHABET: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 /// An answer has under 200 bytes.
 const LONGEST_ANSWER: usize = 16 * 1024;
 

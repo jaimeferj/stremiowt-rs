@@ -26,6 +26,8 @@ wt-fast = { path = "crates/wt-fast" }
 wt-install = { path = "crates/wt-install" }
 wt-app = { path = "crates/wt-app" }
 
+# Only the slow function for short codes, on one thread.
+argon2 = { version = "0.6", default-features = false, features = ["alloc"] }
 arboard = { version = "3.7", default-features = false, features = ["wayland-data-control"] }
 async-trait = "0.1"
 base64 = "0.22"
@@ -34,6 +36,8 @@ futures-util = { version = "0.3", default-features = false, features = ["std", "
 icu_collator = { version = "2", features = ["compiled_data"] }
 # Without its metrics. Which outside servers it uses is up to `wt-direct`.
 iroh = { version = "1.7", default-features = false, features = ["portmapper", "tls-ring-ml-kem"] }
+iroh-base = { version = "1.7", default-features = false, features = ["key"] }
+iroh-dns = { version = "1.7", default-features = false }
 iroh-relay = { version = "1.7", default-features = false }
 n0-error = "1.0"
 interprocess = { version = "2.4", features = ["tokio"] }
@@ -47,6 +51,7 @@ rand = "0.9"
 rcgen = { version = "0.14", default-features = false, features = ["ring"] }
 regex = "1"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "http2", "charset"] }
+ring = "0.17"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 rustls-pki-types = "1"
 self-replace = "1.5"
@@ -71,6 +76,11 @@ unsafe_code = "forbid"
 
 [profile.dev]
 debug = "line-tables-only"
+
+# It is slow on purpose. Without this a test that opens a room would wait for seconds.
+[profile.dev.package]
+argon2.opt-level = 3
+blake2.opt-level = 3
 
 # docs/adr/optimized-as-a-whole.md
 [profile.release]
