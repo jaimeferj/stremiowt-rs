@@ -21,6 +21,8 @@ wt-ports.workspace = true
 wt-session.workspace = true
 wt-roulette.workspace = true
 wt-invite.workspace = true
+wt-direct.workspace = true
+wt-relay.workspace = true
 wt-i18n.workspace = true
 wt-install.workspace = true
 wt-stremio.workspace = true
@@ -48,7 +50,6 @@ winsafe = { workspace = true, features = ["advapi", "gui"] }
 winresource.workspace = true
 
 [dev-dependencies]
-wt-relay.workspace = true
 tempfile.workspace = true
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]

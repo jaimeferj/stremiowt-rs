@@ -29,6 +29,10 @@ fn the_program_reaches_only_known_services() {
         "guest-fake-name.trycloudflare.com",
         "quiet-fake-name.trycloudflare.com",
         "v3-cinemeta.strem.io",
+        // Nothing is sent to these two, see `NOT_SENT` in network.rs. Without a network there is no address for a direct
+        // connection, so the program stops there, and only network.rs sees it ask iroh's servers.
+        "192.0.2.1:9",
+        "2001:db8::1:9",
     ];
     assert_eq!(reached, BTreeSet::from(expected.map(str::to_owned)));
 }
@@ -71,8 +75,9 @@ fn an_evening() {
     person.is_refused("host --lan");
     person.is_refused("join WT-K7MQ-2X9F");
     let invite = Invite {
-        server: "https://guest-fake-name.trycloudflare.com".to_owned(),
+        server: Some("https://guest-fake-name.trycloudflare.com".to_owned()),
         room: "A1B2C3".to_owned(),
+        direct: None,
     };
     person.gets(&format!("join {}", invite.code()));
     person.sees(&[r#""place":"room""#, r#""host":false"#]);

@@ -16,6 +16,7 @@ mod log;
 mod menu;
 mod name;
 mod only_one;
+mod opened;
 mod page;
 mod program;
 mod real;

@@ -81,6 +81,22 @@ impl Someone {
         (note, post.body)
     }
 
+    /// Our own words in the chat since the last time. Panics if the session is over.
+    async fn notices(&mut self) -> usize {
+        settle().await;
+        let mut seen = 0;
+        while let Ok(event) = self.events.try_recv() {
+            match event {
+                SessionEvent::Chat(line) => {
+                    assert!(line.system && line.text.contains("nouvelle invitation"));
+                    seen += 1;
+                }
+                event => assert_eq!(event, SessionEvent::State),
+            }
+        }
+        seen
+    }
+
     async fn is_told_nothing(&mut self) {
         settle().await;
         assert_eq!(self.log.try_recv().ok(), None);
@@ -405,22 +421,73 @@ async fn being_refused_on_a_stream() {
         (Refused::Full, Fatal::RoomFull),
         (Refused::Version("3.7".to_owned()), version),
     ] {
-        let mut me = Someone::with_streams(false).await;
-        me.attach();
-        let mut stream = me.hand_over().await;
-        stream.answer(&Answer::Refused(why.clone())).await;
-        assert_eq!(me.news().await, SessionEvent::Fatal(fatal));
-
-        // With an address, it is a poll that says so.
-        let mut me = Someone::with_streams(true).await;
-        me.attach();
-        let mut stream = me.hand_over().await;
-        me.server.forget_polls().await;
-        stream.answer(&Answer::Refused(why)).await;
-        now(me.server.polls.recv()).await.unwrap();
-        me.server.reply(403, "salon plein");
-        assert_eq!(me.news().await, SessionEvent::Fatal(Fatal::RoomFull));
+        // With an address too: nothing may answer there.
+        for has_address in [false, true] {
+            let mut me = Someone::with_streams(has_address).await;
+            me.attach();
+            let mut stream = me.hand_over().await;
+            stream.answer(&Answer::Refused(why.clone())).await;
+            assert_eq!(me.news().await, SessionEvent::Fatal(fatal.clone()));
+        }
     }
+}
+
+/// The invite had no address, and nobody opens at the other end.
+#[tokio::test(start_paused = true)]
+async fn a_room_that_cannot_be_reached() {
+    let mut me = Someone::with_streams(false).await;
+    // Stremio is slow to start.
+    pass(secs(61.0)).await;
+    me.attach();
+    pass(secs(30.0)).await;
+    // Someone answers, but there is no room for us. The minute goes on.
+    let mut busy = me.hand_over().await;
+    busy.answer(&Answer::Refused(Refused::Busy)).await;
+    pass(secs(25.0)).await;
+    while let Ok(event) = me.events.try_recv() {
+        assert_eq!(event, SessionEvent::State);
+    }
+    let (_, after) = flow(async {
+        while me.events.recv().await.unwrap() != SessionEvent::Fatal(Fatal::Unreachable) {}
+    })
+    .await;
+    assert!((4.7..5.3).contains(&after.as_secs_f64()), "{after:?}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_room_that_was_lost_is_waited_for() {
+    let mut me = Someone::with_streams(false).await;
+    me.attach();
+    for _ in 0..2 {
+        let mut stream = me.hand_over().await;
+        stream.welcome(VISIT, 0).await;
+        while !me.session.state().connected {
+            settle().await;
+        }
+        drop(stream);
+        pass(secs(58.0)).await;
+        let mut late = me.hand_over().await;
+        late.answer(&Answer::Refused(Refused::Late)).await;
+        assert_eq!(me.notices().await, 0);
+        pass(secs(3.0)).await;
+        assert_eq!(me.notices().await, 1);
+        assert!(!me.session.state().connected);
+        // Once is enough.
+        pass(secs(65.0)).await;
+        assert_eq!(me.notices().await, 0);
+    }
+}
+
+/// With an address, a poll will get an answer one day. The original asks for ever.
+#[tokio::test(start_paused = true)]
+async fn an_address_is_asked_for_ever() {
+    let mut me = Someone::with_streams(true).await;
+    me.attach();
+    pass(secs(90.0)).await;
+    assert_eq!(me.notices().await, 0);
+    me.server.say(&[JOINED]);
+    settle().await;
+    assert!(me.session.state().connected);
 }
 
 #[tokio::test(start_paused = true)]
