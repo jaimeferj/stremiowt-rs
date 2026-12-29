@@ -68,6 +68,8 @@ None at the moment.
 | Decision | Who decided | Built |
 | --- | --- | --- |
 | [It runs on Windows too](windows.md) | user and agent | partly: rooms and invites, under Wine; the link to Stremio and the program are missing |
+| [On Windows it is the same program, with a named pipe, an icon near the clock and no window of its own](windows-program.md) | agent | no: being built on the branch `app-windows` |
+| [On Windows too, the program is one file that installs and removes itself](windows-install.md) | agent | no: being built on the branch `app-windows` |
 | [Windows is tested from Linux, in a container with Wine and without a virtual machine](windows-tests-in-wine.md) | user and agent | yes, except with the real Stremio |
 
 ### How we work
