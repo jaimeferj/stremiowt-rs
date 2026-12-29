@@ -196,7 +196,8 @@ resolution), `hevc`, `adaptive` and `receive`. [Why they are like this](adr/came
 #### In windows of their own
 
 Until somebody has seen the pictures inside Stremio on a real Windows computer, the older way is still there. Write `"cameraWindows": true` in the
-[settings](APP.md#settings) and start the program again. Then each camera has [its own window](adr/camera-pictures.md) that asks to stay above the film.
+[settings](APP.md#settings), which are `%LOCALAPPDATA%\stremiowt-rs\settings.json` on Windows and usually `~/.local/share/stremiowt-rs/settings.json` on
+Linux, and start the program again. If the file is not there, make it, with only `{"cameraWindows": true}` in it. Then each camera has [its own window](adr/camera-pictures.md) that asks to stay above the film.
 [Closing your own](adr/hide-or-stop.md) with Alt+F4 turns your camera off. These windows have letters for European languages only, and keep their places in `camera-pictures.json`.
 
 ## Building it
