@@ -32,7 +32,6 @@ struct Line {
     /// So many packets wait or are under way. Any more are lost.
     limit: usize,
     free: Instant,
-    carried: u64,
     under_way: VecDeque<(Instant, usize, Vec<u8>)>,
 }
 
@@ -41,7 +40,6 @@ impl Line {
         if self.under_way.len() < self.limit {
             let bits = (packet.len() + HEADERS) as u64 * 8;
             self.free = self.free.max(now) + Duration::from_micros(bits * 1000 / self.kbps);
-            self.carried += bits;
             let packet = (self.free + DELAY, to, packet.to_vec());
             self.under_way.push_back(packet);
         }
@@ -72,8 +70,8 @@ struct Side {
     voice: Voice,
     next_voice: Instant,
     reading: Vec<(StreamId, Vec<u8>)>,
-    /// When a voice frame came, and how long it took.
-    heard: Vec<(Instant, Duration)>,
+    /// How long each voice frame took to come here.
+    heard: Vec<Duration>,
 }
 
 /// The camera of the first one, as the other receives it.
@@ -82,9 +80,12 @@ struct Picture {
     next: Instant,
     frame: usize,
     stream: Option<StreamId>,
-    /// While the other goes from one picture to the next, nothing is sent.
+    /// While the other goes from one picture to the next, nothing is sent for a moment.
     from: Instant,
 }
+
+/// A whole picture is this many times as large as the average.
+const WHOLE: usize = 5;
 
 struct Reading {
     at: Instant,
@@ -187,7 +188,6 @@ impl Call {
             kbps,
             limit: 60,
             free: self.now,
-            carried: 0,
             under_way: VecDeque::new(),
         };
         self.lines = kbps.iter().map(new).collect();
@@ -228,7 +228,11 @@ impl Call {
     fn deliver(&mut self) {
         let mut buffer = Vec::new();
         for line in 0..self.lines.len() {
-            let is_there = |line: &Line| line.under_way.front().is_some_and(|packet| packet.0 <= self.now);
+            let is_there = |line: &Line| {
+                line.under_way
+                    .front()
+                    .is_some_and(|packet| packet.0 <= self.now)
+            };
             while is_there(&self.lines[line])
                 && let Some((_, to, packet)) = self.lines[line].under_way.pop_front()
             {
@@ -243,9 +247,7 @@ impl Call {
                 );
                 match event {
                     Some(DatagramEvent::NewConnection(incoming)) => {
-                        let accepted =
-                            side.endpoint
-                                .accept(incoming, self.now, &mut buffer, None);
+                        let accepted = side.endpoint.accept(incoming, self.now, &mut buffer, None);
                         side.connection = Some(accepted.unwrap());
                     }
                     Some(DatagramEvent::ConnectionEvent(_, event)) => {
@@ -292,7 +294,7 @@ impl Call {
                             let sent = u64::from_be_bytes(frame[..8].try_into().unwrap());
                             if sent > 0 {
                                 let took = (self.now - self.start) - Duration::from_micros(sent);
-                                side.heard.push((self.now, took));
+                                side.heard.push(took);
                             }
                             break false;
                         }
@@ -330,9 +332,9 @@ impl Call {
         }
         let Some(id) = picture.stream else { return };
         let bytes = if is_whole {
-            average * 5
+            average * WHOLE
         } else {
-            average * 25 / 29
+            average * (30 - WHOLE) / 29
         };
         let _ = connection.send_stream(id).write(&vec![0; bytes]);
     }
@@ -406,50 +408,101 @@ impl Call {
         self.uplink
             .record(now, sample, Some(estimate), upload, ceiling, active);
         self.uplink.apply(&mut rungs);
-        let next = rungs.last().map_or(0, |top| top.kbps);
-        if std::env::var_os("LINE").is_some() {
-            let delay = sample.rtt.unwrap() - sample.min_rtt.unwrap();
-            println!(
-                "{:6.1} s: delay {:4} ms, loss {:4.2}, sends {:4} of {:5}, picture {active:3} -> {next}, queue {}, line {:.0} ms, carried {}",
-                self.at().as_secs_f64(),
-                delay.as_millis(),
-                sample.loss.unwrap_or(0.0),
-                sample.send_rate.unwrap_or(0) / 1000,
-                estimate / 1000,
-                self.lines[0].under_way.len(),
-                self.lines[0].free.saturating_duration_since(now).as_millis(),
-                std::mem::take(&mut self.lines[0].carried) * 5 / 1000,
-            );
+        let next = if self.uplink.waits() {
+            0
+        } else {
+            rungs.last().unwrap().kbps
+        };
+        if next == self.picture.active {
+            return;
         }
-        if next != self.picture.active {
+        println!(
+            "{:.1} s: {next} kbit/s after {:.1?} of delay and {:.2} of loss",
+            self.at().as_secs_f64(),
+            sample.rtt.unwrap() - sample.min_rtt.unwrap(),
+            sample.loss.unwrap_or_default(),
+        );
+        if self.picture.active != 0 && next != 0 {
             let (_, connection) = self.sides[0].connection.as_mut().unwrap();
             if let Some(last) = self.picture.stream.take() {
                 let _ = connection.send_stream(last).reset(VarInt::from_u32(0));
             }
-            // The other one needs a moment to go over to it.
-            if self.picture.active != 0 {
-                self.picture.from = self.now + SECOND;
-            }
-            (self.picture.active, self.picture.frame) = (next, 0);
-            self.sent.push((self.at(), next));
+            self.picture.from = self.now + SECOND;
         }
+        (self.picture.active, self.picture.frame) = (next, 0);
+        self.sent.push((self.at(), next));
+    }
+
+    /// Each picture that was sent, in kbit/s, one after the other.
+    fn pictures(&self) -> Vec<u64> {
+        self.sent.iter().map(|(_, kbps)| *kbps).collect()
     }
 }
 
+/// Two real calls with v0.2.0 lost the camera for good like this, on a line of 190 that both directions shared. In one it
+/// was full from the beginning, in the other only shortly before it was free again.
 #[test]
-fn the_two_measured_calls() {
-    for bytes in [88, 108, 128, 148, 168] {
-        for from in [0, 8] {
-            let mut call = Call::new(&[2000], OLD);
-            call.run(SECOND * 16);
-            call.line(&[190]);
-            call.run(SECOND * from);
-            call.sides[1].voice.bytes = bytes;
-            call.run(SECOND * (13 - from));
-            call.line(&[2000]);
-            call.run(SECOND * 80);
-            let sent: Vec<_> = call.sent.iter().map(|(at, kbps)| (at.as_secs_f64() - 16.0, *kbps)).collect();
-            println!("RESULT {bytes} from {from}: {sent:.1?}");
-        }
+fn a_full_line_does_not_end_the_camera() {
+    for (busy_after, pictures) in [(0, vec![75, 48, 0, 48, 60, 75]), (8, vec![75, 48, 60, 75])] {
+        let mut call = Call::new(&[2000], OLD);
+        call.run(SECOND * 16);
+        call.line(&[190]);
+        call.run(SECOND * busy_after);
+        // Now the smallest picture is a little more than the line carries.
+        call.sides[1].voice.bytes = 108;
+        call.run(SECOND * (13 - busy_after));
+        call.line(&[2000]);
+        call.run(SECOND * 35);
+        assert_eq!(call.pictures(), pictures);
     }
+}
+
+/// Most people send over a much slower line than they receive over.
+#[test]
+fn each_direction_has_its_own_limit() {
+    for (up, down, smallest, voice) in [
+        (70, 2000, 0, 1000),
+        (110, 2000, 48, 300),
+        (120, 120, 60, 300),
+        (140, 2000, 75, 300),
+        (2000, 100, 75, 100),
+    ] {
+        let mut call = Call::new(&[2000, 2000], NEW);
+        call.run(SECOND * 16);
+        call.line(&[up, down]);
+        call.run(SECOND * 10);
+        call.sides[1].heard.clear();
+        call.run(SECOND * 60);
+        println!("{up} up and {down} down");
+        assert_eq!(call.pictures().into_iter().min(), Some(smallest));
+        // What the camera does to the voice.
+        let heard = &mut call.sides[1].heard;
+        heard.sort();
+        let slow = heard[heard.len() * 9 / 10];
+        assert!(
+            heard.len() > 1450 && slow < ms(voice),
+            "{} {slow:?}",
+            heard.len()
+        );
+    }
+}
+
+/// Each time it delays the voice for a moment.
+#[test]
+fn a_picture_that_never_fits_is_tried_less_and_less() {
+    let mut call = Call::new(&[2000, 2000], NEW);
+    call.run(SECOND * 16);
+    call.line(&[70, 2000]);
+    call.run(SECOND * 150);
+    let waits: Vec<_> = call
+        .sent
+        .windows(2)
+        .filter(|change| change[0].1 == 0)
+        .map(|change| (change[1].0 - change[0].0).as_secs_f64())
+        .collect();
+    assert!(waits.len() >= 3);
+    assert!(
+        waits.is_sorted_by(|before, after| before * 1.5 < *after),
+        "{waits:?}"
+    );
 }
