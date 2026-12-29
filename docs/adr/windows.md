@@ -23,7 +23,7 @@ Asked whether it has to work with Stremio 4 on Windows too, or Stremio 5 is enou
 
 ## Not built or not tested
 
-- **How our script reaches Stremio's page on Windows is not decided.** The original uses a debugging port. The way used [on Linux](script-in-stremio-page.md) does not carry over: from its source, the Windows app opens Stremio's site directly, with no local server in between. [The routes](../WINDOWS.md#reaching-stremio-5s-page) are compared; none has been run.
+- **How our script reaches Stremio's page on Windows:** [through a debugging port](windows-debugging-port.md), not built yet.
 
 ## See also
 

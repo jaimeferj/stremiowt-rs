@@ -2786,6 +2786,8 @@ name = "wt-session"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "base64 0.22.1",
+ "miniz_oxide",
  "rand 0.9.5",
  "regex",
  "reqwest",
@@ -2813,6 +2815,9 @@ dependencies = [
  "wt-i18n",
  "wt-ports",
  "wt-protocol",
+ "wt-relay",
+ "wt-roulette",
+ "wt-session",
  "zbus",
 ]
 

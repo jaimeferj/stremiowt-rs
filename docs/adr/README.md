@@ -33,6 +33,7 @@ None at the moment.
 | [Everyone in the room can control playback, unless the host keeps it for themselves](guests-control-playback.md) | user and agent | partly: the room does it, also between ours and the original's, with the switch off, on and changed during a session; the switch is in the panel, the tray and the commands, on Linux |
 | [The host can pass their role to someone else in the room](pass-the-host.md) | user and agent | no |
 | [Between our own programs, the same messages travel a faster way](fast-protocol.md) | user and agent | no: being built on the branch `fast-protocol` |
+| [One person's subtitle can be used for everyone, from each one's own list if it is there](share-the-subtitle.md) | user and agent | yes, on Linux; seen between two real Stremio apps in a sandbox, and in rooms with the original |
 
 ### How people connect
 
@@ -68,7 +69,9 @@ None at the moment.
 | Decision | Who decided | Built |
 | --- | --- | --- |
 | [It runs on Windows too](windows.md) | user and agent | partly: rooms and invites, under Wine; the link to Stremio and the program are missing |
-| [Windows is tested from Linux, in a container with Wine and without a virtual machine](windows-tests-in-wine.md) | user and agent | yes, except with the real Stremio |
+| [Windows is tested from Linux, in a container with Wine and without a virtual machine](windows-tests-in-wine.md) | user and agent | yes |
+| [The Windows tests can also run the real Stremio 5, as a step of its own](windows-real-stremio.md) | user and agent | yes |
+| [On Windows, our script gets into Stremio's page through a debugging port with a random number](windows-debugging-port.md) | agent | no: being built on the branch `windows-stremio` |
 
 ### How we work
 
