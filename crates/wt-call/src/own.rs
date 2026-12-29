@@ -43,17 +43,61 @@ pub async fn failed(broadcast: &LocalBroadcast, slot: fn(&PublishStatus) -> &Slo
     }
 }
 
-/// Why it does not work: `busy` and `missing`, which the program has words for, or what the system says.
+/// What stands for each reason in every language: numbers of Linux and of Windows, and the libraries' own words.
+const REASONS: [(&str, &[&str]); 3] = [
+    (
+        "busy",
+        &[
+            "(os error 16)",
+            "(os error -2004287478)", // AUDCLNT_E_DEVICE_IN_USE
+            "(0xC00D3704)", // MF_E_HW_MFT_FAILED_START_STREAMING, for a camera that another program has
+            "(0xC00D3EA3)", // MF_E_VIDEO_RECORDING_DEVICE_PREEMPTED
+        ],
+    ),
+    (
+        "missing",
+        &[
+            "(os error 2)",
+            "(os error 19)",
+            "no default input device",
+            "(0 found)",
+            "(0xC00D3EA2)", // MF_E_VIDEO_RECORDING_DEVICE_INVALIDATED: pulled out
+        ],
+    ),
+    // E_ACCESSDENIED, twice: the privacy settings of Windows.
+    ("blocked", &["(os error -2147024891)", "(0x80070005)"]),
+];
+
+/// Why it does not work: `busy`, `missing` and `blocked`, which the program has words for, or what the system says.
 pub fn why(error: &Error) -> String {
-    // By itself the error only says "device failed". What it comes from is more use, and Linux puts a number there that
-    // is the same in every language.
-    let whole = format!("{error:#}");
-    let is = |number: u8| whole.contains(&format!("(os error {number})"));
-    if is(16) {
-        "busy".into()
-    } else if is(2) || is(19) {
-        "missing".into()
-    } else {
-        whole
+    // By itself the error only says "device failed". What it comes from is more use.
+    reason(format!("{error:#}"))
+}
+
+fn reason(whole: String) -> String {
+    let known = REASONS
+        .iter()
+        .find(|(_, signs)| signs.iter().any(|sign| whole.contains(sign)));
+    known.map_or(whole, |(word, _)| (*word).into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_reason_is_known_in_every_language() {
+        for (whole, word) in [
+            ("device failed: Ger\u{e4}t belegt (os error 16)", "busy"),
+            (
+                "audio capture: Acceso denegado. (os error -2147024891)",
+                "blocked",
+            ),
+            ("activate camera: Acceso denegado. (0x80070005)", "blocked"),
+            ("camera index 0 out of range (0 found)", "missing"),
+            ("Broken pipe (os error 32)", "Broken pipe (os error 32)"),
+        ] {
+            assert_eq!(reason(whole.into()), word);
+        }
     }
 }

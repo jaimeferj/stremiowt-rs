@@ -35,6 +35,7 @@ const NO_MICROPHONE: &str = "Micro indisponible ({0}).";
 const NO_CAMERA: &str = "Caméra indisponible ({0}).";
 const BUSY: &str = "un autre programme l'utilise";
 const NOT_FOUND: &str = "introuvable";
+const BLOCKED: &str = "accès bloqué dans les paramètres de confidentialité de Windows";
 const NO_WINDOW: &str = "La fenêtre des caméras ne s'ouvre pas ({0}).";
 const NO_SPEAKER: &str = "Tu n'entends pas l'appel : le son ne s'ouvre pas ({0}).";
 pub const NOT_IN_CALL: &str = "Tu n'es pas dans l'appel.";
@@ -563,6 +564,7 @@ impl State {
             let why = match why.as_str() {
                 "busy" => texts.t(BUSY),
                 "missing" => texts.t(NOT_FOUND),
+                "blocked" => texts.t(BLOCKED),
                 _ => why,
             };
             match own {
