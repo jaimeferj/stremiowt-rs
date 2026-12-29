@@ -16,6 +16,7 @@ mod list;
 mod player;
 mod relay;
 mod roulette;
+mod subtitles;
 mod talk;
 mod waiting;
 
@@ -52,6 +53,7 @@ pub fn all() -> impl Iterator<Item = &'static Scenario> {
         links::ALL,
         roulette::ALL,
         list::ALL,
+        subtitles::ALL,
         relay::ALL,
     ]
     .into_iter()

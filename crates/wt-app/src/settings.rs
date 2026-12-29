@@ -107,14 +107,23 @@ impl Settings {
     }
 }
 
-/// The data folder can be a link, to a bigger disk for example, but not to a folder of the original StremioWT, which has
-/// files with the same names.
-pub fn not_the_originals(data: &Path) -> io::Result<()> {
-    let real = data.canonicalize()?;
-    for theirs in ["StremioWT", "stremiowt"].map(|name| data.with_file_name(name)) {
-        if theirs.canonicalize().is_ok_and(|dir| real.starts_with(dir)) {
-            let why = format!("this is a link into {}", theirs.display());
-            return Err(io::Error::other(why));
+/// Our folder can be a link, to a bigger disk for example, but not to a folder of the original StremioWT, which has files
+/// with the same names. The settings can be a link too, and not to theirs either. Theirs are looked for next to ours and in
+/// `usual`.
+pub fn not_the_originals(data: &Path, usual: Option<&Path>) -> io::Result<()> {
+    for dir in data.parent().into_iter().chain(usual) {
+        for theirs in ["StremioWT", "stremiowt"].map(|name| dir.join(name)) {
+            // Not everybody has the original.
+            let Ok(real) = theirs.canonicalize() else {
+                continue;
+            };
+            for ours in [data, &data.join("settings.json")] {
+                if ours.canonicalize().is_ok_and(|p| p.starts_with(&real)) {
+                    let [ours, theirs] = [ours, &theirs].map(Path::display);
+                    let why = format!("{ours} leads into {theirs}");
+                    return Err(io::Error::other(why));
+                }
+            }
         }
     }
     Ok(())
@@ -199,6 +208,36 @@ mod tests {
             assert_eq!(fs::read_to_string(&theirs).unwrap(), "theirs");
             assert_eq!(Settings::load(&file).name(), Some("Ana"));
             fs::remove_file(&file).unwrap();
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn our_folder_never_leads_into_the_originals() {
+        use std::os::unix::fs::symlink;
+
+        let dir = tempfile::tempdir().unwrap();
+        let at = |name: &str| dir.path().join(name);
+        let data = at("share/stremiowt-rs");
+        fs::create_dir_all(&data).unwrap();
+        let (disk, beside, usual) = ("disk", "share/StremioWT/in", "home/stremiowt");
+        for dir in [disk, beside, usual] {
+            fs::create_dir_all(at(dir)).unwrap();
+            fs::write(at(dir).join("settings.json"), "{}").unwrap();
+        }
+        let is_fine = || not_the_originals(&data, Some(&at("home"))).is_ok();
+        let settings = data.join("settings.json");
+        for dir in [disk, beside, usual] {
+            symlink(at(dir).join("settings.json"), &settings).unwrap();
+            assert_eq!(is_fine(), dir == disk, "the settings in {dir}");
+            fs::remove_file(&settings).unwrap();
+        }
+        assert!(is_fine());
+        fs::remove_dir(&data).unwrap();
+        for dir in [disk, beside, "share/StremioWT", usual] {
+            symlink(at(dir), &data).unwrap();
+            assert_eq!(is_fine(), dir == disk, "{dir}");
+            fs::remove_file(&data).unwrap();
         }
     }
 

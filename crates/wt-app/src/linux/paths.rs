@@ -4,7 +4,7 @@ use std::env;
 use std::fs::{self, DirBuilder};
 use std::io;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
@@ -52,7 +52,9 @@ impl Places {
             .recursive(true)
             .mode(0o700)
             .create(&self.data)?;
-        not_the_originals(&self.data)
+        // Theirs can also be in the usual place, whatever `XDG_DATA_HOME` says to us.
+        let usual = env::var_os("HOME").map(|home| Path::new(&home).join(".local/share"));
+        not_the_originals(&self.data, usual.as_deref())
     }
 }
 
@@ -88,35 +90,19 @@ fn full_name(line: &str) -> Option<&str> {
 
 #[cfg(test)]
 mod tests {
-    use std::os::unix::fs::symlink;
-
     use super::*;
 
     #[test]
-    fn the_data_folder_is_never_one_of_the_original() {
+    fn the_data_folder_is_for_the_user_only() {
         let dir = tempfile::tempdir().unwrap();
-        let at = |name: &str| dir.path().join(name);
         let places = Places {
-            data: at("share/stremiowt-rs"),
-            lock: at("lock"),
-            socket: at("socket"),
+            data: dir.path().join("share/stremiowt-rs"),
+            lock: dir.path().join("lock"),
+            socket: dir.path().join("socket"),
         };
-        places.make_data_dir().unwrap();
-        assert_eq!(places.data.metadata().unwrap().mode() & 0o777, 0o700);
-        places.make_data_dir().unwrap();
-
-        fs::create_dir_all(at("share/StremioWT/inside")).unwrap();
-        fs::create_dir(at("disk")).unwrap();
-        for (target, is_fine) in [
-            ("disk", true),
-            ("share/StremioWT", false),
-            ("share/StremioWT/inside", false),
-        ] {
-            fs::remove_dir(&places.data)
-                .or_else(|_| fs::remove_file(&places.data))
-                .unwrap();
-            symlink(at(target), &places.data).unwrap();
-            assert_eq!(places.make_data_dir().is_ok(), is_fine, "{target}");
+        for _ in 0..2 {
+            places.make_data_dir().unwrap();
+            assert_eq!(places.data.metadata().unwrap().mode() & 0o777, 0o700);
         }
     }
 

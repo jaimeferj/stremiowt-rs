@@ -3,6 +3,7 @@
 //   node page.mjs <address of page.js>
 import readline from 'node:readline';
 import vm from 'node:vm';
+import { Stremio } from './stremio.mjs';
 
 const [, , SCRIPT] = process.argv;
 const ORIGIN = 'http://127.0.0.1:11470', PATH = '/proxy/d=https%3A%2F%2Fweb.stremio.com/';
@@ -18,6 +19,7 @@ class Element extends Target {
   appendChild(item) { this.append(item); }
   remove() { if (this.parent) this.parent.children = this.parent.children.filter(c => c !== this); }
   contains(item) { return item === this || this.children.some(c => c.contains(item)); }
+  find(id) { return this.id === id ? this : this.children.map(c => c.find(id)).find(Boolean); }
   get childElementCount() { return this.children.length; }
   get textContent() { return this.text + this.children.map(c => c.textContent).join(''); }
   set textContent(text) { this.text = String(text); this.children = []; }
@@ -40,9 +42,9 @@ function makePlayer() {
 
 const page = { loads: 0, clean: null, log: [] };
 async function load(hash) {
-  const timers = new Set(), sockets = [], player = makePlayer(), window = new Target();
+  const timers = new Set(), sockets = [], player = makePlayer(), window = new Target(), stremio = new Stremio();
   const document = Object.assign(new Target(), { readyState: 'loading', head: new Element('HEAD'), body: new Element('BODY'), activeElement: null,
-    createElement: tag => new Element(tag.toUpperCase()), createTextNode: text => text, getElementById: () => null, currentScript: { src: SCRIPT, remove() {} } });
+    createElement: tag => new Element(tag.toUpperCase()), createTextNode: text => text, getElementById: id => id === 'app' ? stremio.root : document.head.find(id) || document.body.find(id) || null, currentScript: { src: SCRIPT, remove() {} } });
   const leave = () => { timers.forEach(clearTimeout); sockets.forEach(s => { s.onclose = null; s.close(); }); };
   const timer = set => (...args) => { const t = set(...args); timers.add(t); return t; };
   const location = {
@@ -54,7 +56,7 @@ async function load(hash) {
     replace(to) { leave(); page.clean = to; },
   };
   page.context = vm.createContext({
-    document, location, player, console, URL, TextDecoder, clearTimeout, clearInterval: clearTimeout, setTimeout: timer(setTimeout), setInterval: timer(setInterval), cancelAnimationFrame() {},
+    document, location, player, stremio, console, URL, TextDecoder, TextEncoder, crypto, AbortSignal, fetch: stremio.fetch, clearTimeout, clearInterval: clearTimeout, setTimeout: timer(setTimeout), setInterval: timer(setInterval), cancelAnimationFrame() {},
     chrome: { webview: player.webview }, open: address => 'the app opens ' + address, addEventListener: window.addEventListener.bind(window),
     WebSocket: class extends WebSocket {
       constructor(address) {
@@ -69,6 +71,7 @@ async function load(hash) {
     // What the person does goes the same way as in the app: Stremio's page tells the player, and our script sees it pass.
     person: (what, ...args) => player.webview.postMessage(JSON.stringify({ id: 0, type: 6, args: [what, args] })),
     click: (href, download) => { let app = true; const link = { href, hasAttribute: () => !!download }; window.tell('click', { target: { closest: () => link }, preventDefault: () => (app = false) }); return app; },
+    button: text => { const at = e => e.onclick && e.textContent.includes(text) ? e : e.children.map(at).find(Boolean); at(document.body).onclick({ stopPropagation() {} }); },
     drop: () => sockets.at(-1).close(), page,
   });
   page.context.window = page.context;

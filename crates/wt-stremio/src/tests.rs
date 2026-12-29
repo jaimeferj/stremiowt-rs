@@ -6,6 +6,7 @@ mod link;
 mod page;
 mod start;
 mod streaming;
+mod subtitles;
 
 use std::path::Path;
 use std::process::Stdio;
