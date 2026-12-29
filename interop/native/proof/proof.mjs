@@ -42,8 +42,8 @@ async function step(what, actor, other, act, { type, pauses = [], jumps = 0, by,
   if (!same(told(actor, since), [type])) wrong[actor.name + ' tells'] = told(actor, since);
   if (told(other, since).length) wrong[other.name + ' tells'] = told(other, since);
   const apart = Math.abs(actor.position() - other.position());
-  // As in the original, a player that plays is corrected only from 2.5 s on, and a paused one from 1 s on, by the time that was told: the
-  // actor's player still shows a picture or two after that.
+  // As in the original, the host's regular `sync` corrects a player only from 2.5 s on, and what somebody does from 1 s on. That goes by the
+  // time that was told, and the player of the person who paused still shows a picture or two after it.
   if (!(apart < (actor.paused && !held ? 1100 : 2500))) wrong.apart = seconds(apart);
   const ok = check(!Object.keys(wrong).length, `${what}: ${other.name} follows after ${first(other) - begun} ms; ${seconds(apart)} apart`, wrong);
   if (!ok) evidence(people, since);
