@@ -74,11 +74,23 @@ fn frame_rate(fps: u32) -> FrameRate {
     FrameRate::new(fps.clamp(1, 30), 1).expect("not zero")
 }
 
+/// The size that is really sent. Intel's driver for Linux moves the colours 32 lines up in the pictures that it gets to
+/// encode, unless the height rounded up to 16 is a multiple of 32. These are the nearest that are. Seen with iHD 26.1.2 on a
+/// Core Ultra 7 355.
+fn size(rung: &Rung) -> Size {
+    let (width, height) = match rung.height {
+        144 if cfg!(target_os = "linux") => (260, 146),
+        240 if cfg!(target_os = "linux") => (430, 242),
+        360 if cfg!(target_os = "linux") => (626, 352),
+        height => (rung.width, height),
+    };
+    Size::new(width, height)
+}
+
 fn encoding(plan: &Plan, source: VideoFormat) -> VideoEncoding {
     let rate = frame_rate(plan.fps);
     VideoEncoding::ladder(plan.rungs.iter().map(|rung| {
-        let mut encoded =
-            VideoRendition::new(plan.name(rung)).with_size(Size::new(rung.width, rung.height));
+        let mut encoded = VideoRendition::new(plan.name(rung)).with_size(size(rung));
         encoded.config.codec = plan.codec;
         encoded.config.bitrate = Some(Rate::from_kbps(rung.kbps));
         if source.rate > rate {
@@ -321,12 +333,93 @@ mod tests {
         assert_eq!(low.config.bitrate, Some(Rate::from_kbps(48)));
         let high = &encoded.renditions[2];
         assert_eq!(high.rate, None);
-        assert_eq!(high.size, Some(Size::new(426, 240)));
+        assert_eq!(high.size, Some(size(&plan.rungs[2])));
         assert_eq!(high.config.bitrate, Some(Rate::from_kbps(75)));
         assert_eq!(
             plan.describe(&plan.rungs[2], source),
             "H.264 \u{b7} 240p \u{b7} 8 fps \u{b7} 75 kbit/s"
         );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn intel_gets_only_heights_that_it_gives_the_right_colours() {
+        for rung in plan(5000, 480, 15, Codec::H264).rungs {
+            let sent = size(&rung);
+            assert_eq!(sent.height.next_multiple_of(16) % 32, 0, "{sent:?}");
+            assert!(sent.height.abs_diff(rung.height) <= 8 && sent.width % 2 == 0);
+        }
+    }
+
+    /// Says nothing on a computer without such a card, or without its driver.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_graphics_card_leaves_the_colours_where_they_were() {
+        use iroh_live::media::video::{Frame, I420, Output, Surface, decode, encode};
+        use iroh_live::moq_net::Timestamp;
+
+        for (codec, name) in [
+            (Codec::H264, "avc3.42E01E"),
+            (Codec::H265, "hev1.1.6.L93.B0"),
+        ] {
+            for rung in plan(5000, 480, 15, codec).rungs {
+                let size = size(&rung);
+                let mut settings = encode::Config::new(size.width, size.height, frame_rate(15));
+                settings.codec = codec;
+                settings.backend = encode::Backend::Hardware;
+                settings.bitrate = Some(Rate::from_kbps(1000));
+                let Ok(mut encoder) = encode::Encoder::new(&settings) else {
+                    eprintln!("no graphics card that sends {codec:?}");
+                    break;
+                };
+                let mut settings = decode::Config::new();
+                settings.backend = decode::Backend::Hardware;
+                settings.output = Output::Cpu;
+                let catalog = serde_json::from_value(serde_json::json!({
+                    "codec": name, "codedWidth": size.width, "codedHeight": size.height
+                }));
+                let Ok(mut decoder) = decode::Decoder::new(&catalog.unwrap(), &settings) else {
+                    eprintln!("no graphics card that shows {codec:?}");
+                    break;
+                };
+
+                // Grey, with colours that change from the top to the bottom.
+                let (width, height) = (size.width as usize, size.height as usize);
+                let blue = |row: usize| u8::try_from(60 + row * 130 / (height / 2)).unwrap();
+                let mut pixels = vec![128; width * height];
+                for row in 0..height / 2 {
+                    pixels.extend(vec![blue(row); width / 2]);
+                }
+                for row in 0..height / 2 {
+                    pixels.extend(vec![255 - blue(row); width / 2]);
+                }
+                let picture = Surface::I420(I420::new(size, pixels).unwrap());
+
+                let mut shown = 0;
+                for at in 0..5 {
+                    let at = Timestamp::from_millis(at * 66).unwrap();
+                    encoder.encode(&Frame::new(at, picture.clone())).unwrap();
+                    while let Some(sent) = encoder.receive().unwrap() {
+                        let (payload, at) = (&sent.payload, sent.timestamp);
+                        decoder.decode(payload, at, sent.keyframe).unwrap();
+                    }
+                    while let Some(frame) = decoder.receive().unwrap() {
+                        shown += 1;
+                        let got = frame.surface.to_i420().unwrap();
+                        assert_eq!(got.size(), size);
+                        for row in 0..height / 2 {
+                            let middle = row * width / 2 + width / 4;
+                            let (u, v) = (got.u()[middle], got.v()[middle]);
+                            assert!(
+                                u.abs_diff(blue(row)) < 9 && v.abs_diff(255 - blue(row)) < 9,
+                                "{codec:?} at {size}, row {row} of the colours: {u} and {v}"
+                            );
+                        }
+                    }
+                }
+                assert!(shown > 0, "{codec:?} at {size} shows nothing");
+            }
+        }
     }
 
     #[test]
