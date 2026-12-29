@@ -18,6 +18,7 @@ const forms = {
   'error': res => res.writeHead(502, html).end('<head>'),
   'list': res => res.writeHead(200, ['content-type', 'text/html']).end('<head>'),
   'empty': res => res.writeHead(304).end(),
+  'folder': res => res.end(process.env.APP_PATH || 'none'),
   // What it asks at Stremio's address, itself and through a program, and the proxy settings that it sees.
   'asks': (res, req) => req.url === '/film' ? res.end('mine') : execFile(process.execPath, ['-p', 'process.argv[1]', 'http://127.0.0.1:11470/film?a=localhost:11470'], async (_, out) => {
     const answers = [fetch('http://127.0.0.1:11470/film').then(r => r.text())];

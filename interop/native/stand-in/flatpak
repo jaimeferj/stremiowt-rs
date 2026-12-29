@@ -17,7 +17,12 @@ case "$1" in
     [ "$1" = com.stremio.Stremio ] || unexpected "$@"
     shift
     echo $$ >"$T/stremio.pid"
+    log=${WT_STREMIO_LOG:-$T/stremio.log}
     # The sandbox has no network: Stremio's server reaches its own site through a file socket.
-    NODE_OPTIONS="--require=$HERE/web-inside.cjs $NODE_OPTIONS" exec stremio "$@" 2>>"${WT_STREMIO_LOG:-$T/stremio.log}" >&2 ;;
+    NODE_OPTIONS="--require=$HERE/web-inside.cjs $NODE_OPTIONS"
+    export NODE_OPTIONS
+    # Only the server of the app, with a home of its own: for beside/folder.mjs.
+    [ -z "${WT_SERVER_HOME:-}" ] || HOME=$WT_SERVER_HOME XDG_DATA_HOME=$WT_SERVER_HOME/data exec node "$SERVER_PATH" 2>>"$log" >&2
+    exec stremio "$@" 2>>"$log" >&2 ;;
   *) unexpected "$@" ;;
 esac

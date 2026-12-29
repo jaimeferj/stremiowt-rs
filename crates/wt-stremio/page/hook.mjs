@@ -1,9 +1,12 @@
-// Runs inside Stremio's own server, loaded by NODE_OPTIONS (see `start.rs`). It does two things: it adds our script to one page, the
-// one with our mark in its address, and it answers for 127.0.0.1:11470 without taking that port. Whatever goes wrong here, Stremio
-// must work as if we did not exist.
+// Runs inside Stremio's own server, loaded by NODE_OPTIONS (see `start.rs`). It does three things: it adds our script to one page, the
+// one with our mark in its address, it answers for 127.0.0.1:11470 without taking that port, and it gives the server a folder of its
+// own. Whatever goes wrong here, Stremio must work as if we did not exist.
 import { ChildProcess } from 'node:child_process';
+import { accessSync, constants, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
+import { homedir } from 'node:os';
+import { isAbsolute, join as inside } from 'node:path';
 
 // ---- The page
 
@@ -17,7 +20,8 @@ process.env.NODE_OPTIONS = (process.env.NODE_OPTIONS || '')
   .split(' ').filter(option => !(option.startsWith('--import=data:') && option.includes(MARK))).join(' ');
 
 // A page waits for its scripts. If stremiowt-rs is gone or stuck, the page must not even ask for ours.
-const answers = () => fetch(SCRIPT, { headers: { origin: 'http://127.0.0.1:11470' }, signal: AbortSignal.timeout(2000) })
+const hello = { origin: 'http://127.0.0.1:11470' };
+const answers = () => fetch(SCRIPT, { headers: hello, signal: AbortSignal.timeout(2000) })
   .then(async answer => { await answer.arrayBuffer(); return answer.ok; }, () => false);
 
 // First in the head, before Stremio's scripts. latin1 keeps every byte as it is, whatever the page is written in.
@@ -85,6 +89,29 @@ http.Server.prototype.emit = function (event, req, res) {
   } catch {}
   return emit.apply(this, arguments);
 };
+
+// ---- The folder
+//
+// For films and settings. With one folder for both, this server and the one of another Stremio delete each other's films and write over
+// each other's settings: see docs/adr/own-stremio-next-to-others.md.
+
+try {
+  const data = process.env.XDG_DATA_HOME || '', folder = inside(data, 'stremiowt-rs'), settings = inside(folder, 'server-settings.json');
+  if (!isAbsolute(data)) throw new Error('no XDG_DATA_HOME');
+  mkdirSync(folder, { recursive: true });
+  accessSync(folder, constants.W_OK);
+  process.env.APP_PATH = folder; // the server reads it when it starts, after this
+  if (!existsSync(settings)) {
+    try {
+      // The person's own, the first time, except what says where their server keeps its films.
+      const theirs = JSON.parse(readFileSync(inside(homedir(), '.stremio-server/server-settings.json'), 'utf8'));
+      const { appPath, cacheRoot, cacheRootVersion, cacheRootsToClean, ...rest } = theirs;
+      writeFileSync(settings, JSON.stringify(rest));
+    } catch {} // Stremio was never open here: the server makes its own
+  }
+} catch (error) {
+  hello['x-wt-no-folder'] = error.code || error.message; // for the log of stremiowt-rs
+}
 
 // ---- The address
 //

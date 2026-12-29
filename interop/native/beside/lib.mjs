@@ -128,13 +128,16 @@ export const closeAll = async () => { for (const program of [...running]) await 
 
 const preload = `--require=${HERE}/web-inside.cjs --require=${BESIDE}/preload.cjs`;
 
-// The streaming server alone, as the original StremioWT or its service runs it. `docs/STREMIO.md` says where the file comes from.
-export async function service() {
-  mkdirSync(`${T}/home-service`, { recursive: true });
-  const program = new Program('service', 'node', [`${T}/server.js`], { HOME: `${T}/home-service`, NODE_OPTIONS: preload }, `${T}/home-service`);
+// A streaming server alone, without the app: the one in `file`, or with `own` the app's, as ours starts it.
+export async function server(name, file, home, { own = false } = {}) {
+  mkdirSync(home, { recursive: true });
+  const program = own ? await new Ours(name, { WT_SERVER_HOME: home }).start()
+    : new Program(name, 'node', [file], { HOME: home, XDG_DATA_HOME: `${home}/data`, NODE_OPTIONS: preload }, home);
   await until(() => program.port);
   return program;
 }
+// The one the original StremioWT or its service runs. `docs/STREMIO.md` says where the file comes from.
+export const service = () => server('service', `${T}/server.js`, `${T}/home-service`);
 
 // A Stremio as anyone starts it.
 export async function other() {
@@ -155,23 +158,28 @@ export async function other() {
 
 // Ours, started by the real crate: see ../stremio.mjs.
 class Ours {
-  name = 'ours';
-  constructor() {
-    this.log = `${T}/ours.log`;
+  constructor(name, env = {}) {
+    this.name = name;
+    this.log = `${T}/${name}.log`;
     rmSync(this.log, { force: true });
-    this.program = new Drive({ WHO: 'ours', RUST_LOG: 'debug', NODE_OPTIONS: `--require=${BESIDE}/preload.cjs`, WT_STREMIO_LOG: this.log });
+    this.program = new Drive({ WHO: name, RUST_LOG: 'debug', NODE_OPTIONS: `--require=${BESIDE}/preload.cjs`, WT_STREMIO_LOG: this.log, ...env });
     running.add(this);
   }
-  async open() {
+  async start() {
+    rmSync(`${T}/stremio.pid`, { force: true });
     await this.program.ask('start');
+    await until(() => existsSync(`${T}/stremio.pid`) && (this.pid = +readFileSync(`${T}/stremio.pid`, 'utf8')));
+    return this;
+  }
+  async open() {
+    await this.start();
     await this.program.event('attached');
-    this.pid = +readFileSync(`${T}/stremio.pid`, 'utf8');
     this.proxy = +/http_proxy=http:\/\/127\.0\.0\.1:(\d+)/.exec(readFileSync(`/proc/${this.pid}/environ`, 'latin1'))[1];
     this.streaming = (await this.program.ask('streaming')).split(' ')[1];
     await sleep(4000);
     return this;
   }
-  get text() { return readFileSync(this.log, 'utf8'); }
+  get text() { return existsSync(this.log) ? readFileSync(this.log, 'utf8') : ''; }
   get port() { return portIn(this.text); }
   get gone() { return !this.pid || !existsSync(`/proc/${this.pid}`); }
   async run(code) {
@@ -186,4 +194,4 @@ class Ours {
     await sleep(1500);
   }
 }
-export const ours = () => new Ours().open();
+export const ours = () => new Ours('ours').open();
