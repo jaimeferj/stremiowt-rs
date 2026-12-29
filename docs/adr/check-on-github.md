@@ -1,6 +1,6 @@
 # GitHub runs the checks for each pull request and each push to main
 
-- **Status:** accepted
+- **Status:** replaced by [The checks for a pull request run side by side on several of GitHub's computers, and end in about four minutes](checks-side-by-side.md)
 - **Date:** 2026-12-29
 - **Decided by:** agent
 - **Built:** yes, in the Check workflow
