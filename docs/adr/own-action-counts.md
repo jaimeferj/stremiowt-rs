@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-29
 - **Decided by:** agent
-- **Built:** no
+- **Built:** yes, tried with simulated players only; not yet with the real Stremio app
 
 Every 5 seconds the host tells everyone "playing, at minute X". If a guest paused while that was on its way, their film started again, and stopped at the next message, up to 5 seconds later. A play or a jump was undone in the same way. An agent saw it once in a room with two real Stremio apps, with the original StremioWT as host.
 
