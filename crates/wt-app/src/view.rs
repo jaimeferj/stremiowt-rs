@@ -1,0 +1,421 @@
+//! What there is to see at one moment. The panel, the tray and `status` are drawn from this and nothing else.
+//!
+//! Two questions are kept apart although today they have the same answer (`docs/VERTICALS.md`): the host's rights come
+//! from [`RoomState::is_host`], and the invite and the tunnel's news from [`Hosted`], which is there when the room's
+//! relay runs here.
+
+use wt_i18n::Texts;
+use wt_ports::RoomState;
+use wt_protocol::{Msg, Value};
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct View {
+    pub name: String,
+    pub stremio: StremioIs,
+    pub place: Place,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StremioIs {
+    Starting,
+    Open,
+    Closed,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Place {
+    /// In no room.
+    Start(Start),
+    /// A room is being opened or looked up. What it is busy with.
+    Opening(String),
+    Room(Box<Room>),
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Start {
+    /// Why the last room did not work out.
+    pub error: Option<String>,
+    /// Put into the field for the code, so that trying again is one click.
+    pub invite: String,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Room {
+    pub state: RoomState,
+    pub hosted: Option<Hosted>,
+}
+
+/// The room's relay runs here, so the invite is ours to give.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Hosted {
+    /// `WT-…`
+    pub invite: String,
+    /// 8 characters that stand for it, if a server for them is configured.
+    pub short_code: Option<String>,
+    /// A page that explains everything to a friend, if one is configured.
+    pub link: Option<String>,
+    pub lan: bool,
+    pub friends: Friends,
+}
+
+/// Whether friends can get in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Friends {
+    NotYet,
+    Welcome,
+    /// The tunnel is gone.
+    Lost,
+}
+
+impl Hosted {
+    pub fn code(&self) -> &str {
+        self.short_code.as_deref().unwrap_or(&self.invite)
+    }
+
+    fn notice(&self) -> Option<&'static str> {
+        match self.friends {
+            Friends::NotYet => Some(NOT_YET),
+            Friends::Lost => Some(LOST),
+            Friends::Welcome if self.lan => Some("Mode réseau local uniquement."),
+            Friends::Welcome => None,
+        }
+    }
+}
+
+pub const NOT_YET: &str = "Tes amis ne peuvent pas encore entrer : l'adresse du salon se met en place. Ça peut prendre quelques minutes.";
+pub const WELCOME: &str = "Tes amis peuvent entrer.";
+pub const LOST: &str = "L'accès Internet du salon s'est arrêté : plus personne ne peut entrer. Quitte le salon et ouvres-en un autre.";
+
+impl View {
+    pub fn room(&self) -> Option<&Room> {
+        match &self.place {
+            Place::Room(room) => Some(room),
+            _ => None,
+        }
+    }
+
+    /// For `window.__wt.panel`, without `open`.
+    pub fn panel(&self, texts: &Texts) -> Msg {
+        let state = Msg::new().with("name", &self.name);
+        match &self.place {
+            Place::Start(start) => state
+                .with("mode", "idle")
+                .with("message", start.error.as_deref().unwrap_or(""))
+                .with("error", start.error.is_some())
+                .with("invite", &start.invite),
+            Place::Opening(message) => state
+                .with("mode", "busy")
+                .with("message", message)
+                .with("error", false),
+            Place::Room(room) => {
+                let members: Vec<String> = room
+                    .state
+                    .members
+                    .iter()
+                    .map(|who| who.clone() + &shell_note(&room.state, who))
+                    .collect();
+                let mut state = state
+                    .with("mode", "room")
+                    .with("room", &room.state.room)
+                    .with("host", room.state.is_host)
+                    .with("connected", room.state.connected)
+                    .with("admin", room.state.admin)
+                    .with("members", members);
+                if let Some(hosted) = &room.hosted {
+                    state.set("code", hosted.code());
+                    if let Some(link) = &hosted.link {
+                        state.set("link", link);
+                    }
+                    if let Some(notice) = hosted.notice() {
+                        state.set("notice", texts.t(notice));
+                    }
+                }
+                state
+            }
+        }
+    }
+
+    /// For a person at a terminal.
+    pub fn status(&self, texts: &Texts) -> Vec<String> {
+        let mut lines = Vec::new();
+        match &self.place {
+            Place::Start(start) => {
+                lines.push(texts.t("Aucun salon en cours."));
+                lines.extend(start.error.clone());
+            }
+            Place::Opening(message) => lines.push(message.clone()),
+            Place::Room(room) => {
+                let state = &room.state;
+                lines.push(room_line(room, texts));
+                let people: Vec<String> = state
+                    .members
+                    .iter()
+                    .map(|who| {
+                        // Texts of the original for a list, with blanks in front.
+                        let note = if state.not_waited.contains(who) {
+                            texts.t("   ⏩ on ne l'attend pas")
+                        } else if state.loading.contains(who) {
+                            texts.t("   ⏳ chargement…")
+                        } else {
+                            return who.clone();
+                        };
+                        format!("{who} ({})", note.trim())
+                    })
+                    .collect();
+                lines.push(format!(
+                    "{}: {}",
+                    texts.t("Participants"),
+                    people.join(", ")
+                ));
+                let on = texts.t(if state.admin { "Oui" } else { "Non" });
+                lines.push(format!("{}: {on}", texts.t("Hébergeur admin")));
+                if let Some(hosted) = &room.hosted {
+                    lines.extend(hosted.lines(texts));
+                }
+            }
+        }
+        if self.stremio == StremioIs::Starting {
+            lines.push(texts.t(STARTING));
+        }
+        lines
+    }
+
+    /// For programs: every key is always there, `null` when it means nothing now.
+    pub fn status_json(&self) -> Msg {
+        let state = self.room().map(|room| &room.state);
+        let hosted = self.room().and_then(|room| room.hosted.as_ref());
+        let names = |list: fn(&RoomState) -> &Vec<String>| match state {
+            Some(state) => Value::from(list(state).as_slice()),
+            None => Value::Arr(Vec::new()),
+        };
+        Msg::new()
+            .with("running", true)
+            .with(
+                "stremio",
+                match self.stremio {
+                    StremioIs::Starting => "starting",
+                    StremioIs::Open => "open",
+                    StremioIs::Closed => "closed",
+                },
+            )
+            .with(
+                "place",
+                match &self.place {
+                    Place::Start(_) => "start",
+                    Place::Opening(_) => "opening",
+                    Place::Room(_) => "room",
+                },
+            )
+            .with(
+                "message",
+                match &self.place {
+                    Place::Start(start) => start.error.clone(),
+                    Place::Opening(message) => Some(message.clone()),
+                    Place::Room(_) => None,
+                },
+            )
+            .with("room", state.map(|s| s.room.clone()))
+            .with("host", state.map(|s| s.is_host))
+            .with("connected", state.map(|s| s.connected))
+            .with("controls", state.map(|s| s.admin))
+            .with("people", names(|s| &s.members))
+            .with("loading", names(|s| &s.loading))
+            .with("notWaited", names(|s| &s.not_waited))
+            .with("invite", hosted.map(|h| h.invite.clone()))
+            .with("shortCode", hosted.and_then(|h| h.short_code.clone()))
+            .with(
+                "friendsCanJoin",
+                hosted.map(|h| h.friends == Friends::Welcome),
+            )
+    }
+}
+
+pub const STARTING: &str = "Lancement de Stremio en mode Watch Together…";
+
+impl Hosted {
+    /// The invite and what is to be known about it.
+    pub fn lines(&self, texts: &Texts) -> Vec<String> {
+        let mut lines = Vec::new();
+        if let Some(short) = &self.short_code {
+            lines.push(format!("{}: {short}", texts.t("Code d'invitation")));
+        }
+        lines.push(format!("{}: {}", texts.t("Code d'invitation"), self.invite));
+        lines.extend(self.link.clone());
+        lines.push(texts.t(self.notice().unwrap_or(WELCOME)));
+        lines
+    }
+}
+
+/// "Room 4F21AB · you are hosting", and so on.
+pub fn room_line(room: &Room, texts: &Texts) -> String {
+    let state = &room.state;
+    let text = match (state.stremio_down, state.connected, state.is_host) {
+        (true, ..) => "Salon {0} · Stremio fermé",
+        (_, false, _) => "Salon {0} · connexion…",
+        (.., true) => "Salon {0} · tu héberges",
+        (.., false) => "Salon {0} · connecté",
+    };
+    texts.f(text, &[&state.room])
+}
+
+/// Which Stremio someone has, with a warning if theirs cannot open what ours opens.
+fn shell_note(state: &RoomState, who: &str) -> String {
+    let Some(theirs) = state.shells.get(who) else {
+        return String::new();
+    };
+    let label = match theirs.as_str() {
+        "web" => "Web",
+        version => version,
+    };
+    let is_old = |shell: &String| shell == "4";
+    let ours = state.shells.get(&state.name);
+    let warning = match ours.is_some_and(|ours| is_old(ours) != is_old(theirs)) {
+        true => " ⚠",
+        false => "",
+    };
+    format!("  · Stremio {label}{warning}")
+}
+
+#[cfg(test)]
+mod tests {
+    use wt_protocol::json;
+
+    use super::*;
+
+    fn hosting() -> Room {
+        Room {
+            state: RoomState {
+                room: "4F21AB".into(),
+                name: "Ana".into(),
+                is_host: true,
+                connected: true,
+                members: vec!["Ana".into(), "Bea".into(), "Carla".into()],
+                shells: [("Ana", "5"), ("Bea", "4"), ("Carla", "web")]
+                    .map(|(who, shell)| (who.to_owned(), shell.to_owned()))
+                    .into(),
+                ..RoomState::default()
+            },
+            hosted: Some(Hosted {
+                invite: "WT-longlonglong".into(),
+                short_code: None,
+                link: None,
+                lan: false,
+                friends: Friends::Welcome,
+            }),
+        }
+    }
+
+    fn in_room(room: Room) -> View {
+        View {
+            name: "Ana".into(),
+            stremio: StremioIs::Open,
+            place: Place::Room(Box::new(room)),
+        }
+    }
+
+    fn panel(view: &View) -> String {
+        json::write_msg(&view.panel(&Texts::new("en"))).unwrap()
+    }
+
+    #[test]
+    fn the_panel_at_the_start() {
+        let mut view = View {
+            name: "Ana".into(),
+            stremio: StremioIs::Open,
+            place: Place::Start(Start::default()),
+        };
+        assert_eq!(
+            panel(&view),
+            r#"{"name":"Ana","mode":"idle","message":"","error":false,"invite":""}"#
+        );
+        view.place = Place::Start(Start {
+            error: Some("No".into()),
+            invite: "WT-x".into(),
+        });
+        assert_eq!(
+            panel(&view),
+            r#"{"name":"Ana","mode":"idle","message":"No","error":true,"invite":"WT-x"}"#
+        );
+        view.place = Place::Opening("Wait".into());
+        assert_eq!(
+            panel(&view),
+            r#"{"name":"Ana","mode":"busy","message":"Wait","error":false}"#
+        );
+    }
+
+    #[test]
+    fn the_panel_in_a_room() {
+        let mut room = hosting();
+        let told = in_room(room.clone()).panel(&Texts::new("en"));
+        assert_eq!(told.str("mode"), Some("room"));
+        assert_eq!(told.str("code"), Some("WT-longlonglong"));
+        assert!(!told.contains("link") && !told.contains("notice"));
+        // What the original's Linux version sends to keep the switch on.
+        assert!(!told.contains("adminLocked") && !told.contains("adminHint"));
+        let members: Vec<_> = told.arr("members").unwrap().iter().collect();
+        assert_eq!(
+            members
+                .iter()
+                .filter_map(|m| m.as_str())
+                .collect::<Vec<_>>(),
+            [
+                "Ana  · Stremio 5",
+                "Bea  · Stremio 4 ⚠",
+                "Carla  · Stremio Web"
+            ]
+        );
+
+        let hosted = room.hosted.as_mut().unwrap();
+        hosted.short_code = Some("K7MQ2X9F".into());
+        hosted.link = Some("https://page.example#WT-longlonglong".into());
+        hosted.friends = Friends::NotYet;
+        let told = in_room(room.clone()).panel(&Texts::new("fr"));
+        assert_eq!(told.str("code"), Some("K7MQ2X9F"));
+        assert!(told.str("link").unwrap().ends_with("#WT-longlonglong"));
+        assert_eq!(told.str("notice"), Some(NOT_YET));
+    }
+
+    /// Issue #7: the role can move to someone else while the relay stays.
+    #[test]
+    fn being_the_host_and_having_the_relay_are_two_things() {
+        let mut gave_it_away = hosting();
+        gave_it_away.state.is_host = false;
+        let told = in_room(gave_it_away).panel(&Texts::new("en"));
+        assert!(!told.flag("host") && told.contains("code"));
+
+        let mut was_given_it = hosting();
+        was_given_it.hosted = None;
+        let told = in_room(was_given_it).panel(&Texts::new("en"));
+        assert!(told.flag("host") && !told.contains("code"));
+    }
+
+    #[test]
+    fn status_says_it_all() {
+        let mut room = hosting();
+        room.state.loading = vec!["Bea".into()];
+        room.state.not_waited = vec!["Carla".into()];
+        let view = in_room(room);
+        assert_eq!(
+            view.status(&Texts::new("en")),
+            [
+                "Room 4F21AB · you are hosting",
+                "Participants: Ana, Bea (⏳ loading…), Carla (⏩ not waited for)",
+                "Host controls: No",
+                "Invite code: WT-longlonglong",
+                "Your friends can get in.",
+            ]
+        );
+        assert_eq!(
+            json::write_msg(&view.status_json()).unwrap(),
+            r#"{"running":true,"stremio":"open","place":"room","message":null,"room":"4F21AB","host":true,"connected":true,"controls":false,"people":["Ana","Bea","Carla"],"loading":["Bea"],"notWaited":["Carla"],"invite":"WT-longlonglong","shortCode":null,"friendsCanJoin":true}"#
+        );
+        let start = View {
+            place: Place::Start(Start::default()),
+            ..view
+        };
+        assert_eq!(
+            json::write_msg(&start.status_json()).unwrap(),
+            r#"{"running":true,"stremio":"open","place":"start","message":null,"room":null,"host":null,"connected":null,"controls":null,"people":[],"loading":[],"notWaited":[],"invite":null,"shortCode":null,"friendsCanJoin":null}"#
+        );
+    }
+}
