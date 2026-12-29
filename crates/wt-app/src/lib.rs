@@ -8,6 +8,7 @@
 mod app;
 mod call;
 mod clipboard;
+mod codec;
 pub mod command;
 pub mod desktop;
 mod installing;
@@ -35,6 +36,7 @@ use windows as system;
 
 pub use app::{App, OpenRoom, Options, Remote, Request};
 pub use call::{CallProgram, Part, Program};
+pub use codec::Codec;
 pub use command::{Command, Line, Talk};
 pub use desktop::{Answer, Desktop};
 pub use program::{Connected, Connection, run};

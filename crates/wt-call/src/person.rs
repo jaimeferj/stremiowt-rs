@@ -94,6 +94,7 @@ async fn listen_once(
     let theirs = subscription.remote_broadcast();
     let mut catalog = theirs.catalog();
     let mut seen = pictures.follow();
+    let mut codec = pictures.codec.subscribe();
     loop {
         let engine = speaker.borrow_and_update().clone();
         let config = PlayerConfig::default()
@@ -104,6 +105,7 @@ async fn listen_once(
         set(shared, Some(player.clone()));
         let mut status = player.status();
         let mut had_camera = None;
+        let mut no_decoder = false;
         let mut copying = None;
         loop {
             let has_camera = (catalog.borrow_and_update().as_ref())
@@ -127,11 +129,13 @@ async fn listen_once(
                 () = theirs.closed() => return Ok(()),
                 // The loudspeaker appeared.
                 Ok(()) = speaker.changed() => break,
+                Ok(()) = codec.changed(), if no_decoder => break,
                 Ok(()) = catalog.changed() => {}
                 Ok(_) = seen.wait_for(|seen| seen.shown(id) != are_wanted) => {}
                 // Better no picture than a black one that nobody explains. The voice goes on.
                 Ok(_) = status.wait_for(has_no_decoder), if are_wanted && pictures.has(id) => {
-                    pictures.set(id, None);
+                    no_decoder = true;
+                    pictures.cannot_show(id);
                     say(&Is::Pictures {
                         shown: pictures.all_shown(),
                         error: Some("no-decoder".into()),

@@ -42,6 +42,8 @@ pub enum Do {
     },
     /// Show the other pictures again.
     Pictures,
+    /// Whoever could not be shown can be asked for again: there is a codec now, or its offer was turned down.
+    Codec,
     /// The same as closing our input.
     Leave,
 }
@@ -66,6 +68,9 @@ pub struct Join {
     pub places: Option<std::path::PathBuf>,
     #[serde(default)]
     pub name: String,
+    /// Where Cisco's codec is, or will be once the person has downloaded it. Without it there are no pictures.
+    #[cfg(target_os = "linux")]
+    pub codec: Option<std::path::PathBuf>,
     /// For tests: a made-up sound instead of the microphone.
     pub sound: Option<String>,
     /// For tests: a made-up picture instead of the camera.

@@ -34,6 +34,7 @@ These are all the outside services. Each of them sees your IP address, as any se
 | `sentry.io` | when `cloudflared` fails; it has no option against it | Cloudflare's own error report about `cloudflared` |
 | `*.relay.n0.iroh.link` | while you host over the Internet, or are in the room of someone who uses this program too, and once when you join a call. "Always use the tunnel" turns it off | that you and the others connect, when, and how much you send until there is a direct way; it cannot read it. They are [iroh](https://www.iroh.computer)'s free servers |
 | `dns.iroh.link` | while you host over the Internet, and when you join with a short code. `"shortCodes": false` in the [settings](docs/APP.md#settings) turns it off | the room's invite, encrypted with a key made from the short code, which it does not get. It learns that you and the others looked for the same thing, and when. It is one of iroh's free public servers, which are "for development and hobby use only" and may be down or refuse us. Then the long code still works |
+| `ciscobinary.openh264.org` | on Linux, when you press the button in the panel that downloads a video codec for the cameras | a request for Cisco's codec |
 | `v3-cinemeta.strem.io`, which redirects to `cinemeta-catalogs.strem.io` | when the roulette is used, or a film is looked up for the room's list; Stremio's page asks it too | which genres, years and films, and what you type in that search. It is Stremio's catalogue |
 | `*.metahub.space` | when the roulette or the room's list shows a film's poster; Stremio's page loads it | which film. It is where Stremio's catalogue keeps its posters |
 | `*.giphy.com`, `*.tenor.com` | when a GIF is shown in the chat; Stremio's page loads it | which GIF |
@@ -73,7 +74,8 @@ You can keep the original StremioWT installed. On Linux, here is [how to try bot
   `.\stremiowt-rs.exe install`, in a terminal, puts it in the Start menu.
 - **To talk to each other** choose **Voice call** in the panel. Both downloads include `stremiowt-rs-call`; keep it next to the main program. Everybody
   who wants to talk needs it, and so does whoever opens the room. Without it everything else works.
-- **To see each other** on Linux, build it [from the source](#from-the-source): [the Linux download has voice only](docs/adr/linux-download-without-pictures.md).
+- **To see each other** on Linux, the panel offers [a video codec from Cisco](docs/adr/linux-cameras-with-ciscos-codec.md) the first time you want a camera.
+  Nobody has tried a real camera with the downloaded Linux program yet.
   The Windows download has cameras. They need hardware support for H.264, and nobody has tested the pictures there yet.
 - **A newer version:** the same steps with the new download.
 - **To remove it:** `~/.local/bin/stremiowt-rs uninstall`, or Windows' list of installed apps. It shows what goes and asks. Your settings stay, and so does the folder
@@ -81,7 +83,7 @@ You can keep the original StremioWT installed. On Linux, here is [how to try bot
 
 ### From the source
 
-On Linux, with [Rust](https://rustup.rs). The program for calls needs `sudo apt install pkg-config libasound2-dev nasm` on Ubuntu; other systems are in
+On Linux, with [Rust](https://rustup.rs). The program for calls needs `sudo apt install pkg-config libasound2-dev` on Ubuntu; other systems are in
 [docs/CALLS.md](docs/CALLS.md#building-it). Without its line everything but calls works.
 
 ```
