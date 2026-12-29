@@ -60,6 +60,7 @@ interop/native/proof.sh guest         # the original hosts, ours is the guest
 interop/native/proof.sh both          # two of ours, each with a real Stremio
 interop/native/proof.sh requests      # the same two, where no WebSocket gets through; only when asked for
 interop/native/proof.sh numbers       # what we cost, and how far apart a film is: half an hour
+interop/native/proof.sh apart         # how close three of ours stay after what a person does: six minutes
 ```
 
 - **Everybody has a computer of their own**, without a network: ours in the sandbox of `run.sh`, the original in
@@ -76,6 +77,9 @@ interop/native/proof.sh numbers       # what we cost, and how far apart a film i
 - **`numbers`** (`proof/numbers.mjs`) plays a film of four minutes in full HD, from its start to its end: Stremio alone and
   Stremio with ours, twice each and in turns, and then two of ours together, into the next episode. mpv counts the pictures, the
   kernel the time and memory of every program. Only for a computer that does nothing else. The sound is decoded, but not heard.
+- **`apart`** (`proof/apart.mjs`) puts three of ours in a room, and two of them out of place on purpose. Then it looks at how far
+  apart every two of them are, guests with each other too, and at mpv's own speed after a correction that something ended: leaving
+  the room, the next episode, a page that loads again, our program killed ([why](adr/stay-close.md)).
 
 ## Rooms
 

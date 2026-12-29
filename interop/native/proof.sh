@@ -7,7 +7,8 @@
 #   requests  the same two where no WebSocket gets through, so that they talk in numbered requests
 # Or, by itself, one that measures, on a computer that does nothing else:
 #   numbers a film from its start to its end, with and without us (proof/numbers.mjs). About half an hour
-#   apart   three of ours, and how far apart their players are after everything that a person does (proof/apart.mjs). Ten minutes
+#   apart   three of ours, how far apart their players are after what a person does, and that nobody keeps a speed of ours
+#           (proof/apart.mjs). Six minutes, with the small film
 # Everybody has a computer of their own, without a network: ours in the sandbox of run.sh, the original in ../sandbox.sh. Between them
 # are file sockets in the place of the tunnel, so the tunnel itself is not proven here. Ends with 0 only if everything was as
 # expected. Takes about four minutes for each part. Needs the .NET 9 SDK and, the first time, ffmpeg.

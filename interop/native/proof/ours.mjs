@@ -34,7 +34,7 @@ app.told = text => tell({ rows: JSON.parse(text) });
 prepare('#!/bin/sh\necho "$@" >"${0%/*}/tunnel"\necho "|  https://quiet-fake-name.trycloudflare.com  |" >&2\nexec sleep 100000\n', app.spy + ';' + WATCH);
 Object.assign(env, { USER: name, LOGNAME: name });
 
-let ours = null, alone = null;
+let ours = null, alone = null, killed = false;
 // An order for mpv, as the page gives them.
 const mpv = (...order) => app.ask(`window.chrome.webview.postMessage(${JSON.stringify(JSON.stringify({ id: 9000, type: 6, object: 'transport', method: 'onEvent', args: ['mpv-command', order] }))}) ?? 1`);
 // This computer has no sound, and without it mpv ends every film with an error, and Stremio stays there. This output only keeps the time.
@@ -59,7 +59,7 @@ const does = {
   async start({ args = [], address, file, streams }) {
     if (address) env.http_proxy = 'http://127.0.0.1:' + await proxy(address, file, streams, (way, text) => tell({ at: Date.now(), log: `${name} relay ${way}`, text }));
     ours = run(...args);
-    ours.ended.then(() => tell({ ended: ours.code, text: ours.text }));
+    ours.ended.then(() => tell({ ended: killed ? 0 : ours.code, text: ours.text }));
     await until('the program answers', async () => ours.code !== undefined || (await status()).running);
     await attached();
     await findPage();
@@ -73,6 +73,8 @@ const does = {
     if (await app.ask('!!window.__wt')) throw new Error('our script is in this page');
     await silent();
   },
+  // As in a crash: it can do nothing more.
+  async die() { killed = true; ours.process.kill('SIGKILL'); await ours.ended; },
   // Our relay, for the others.
   async serve({ file }) {
     const [, port] = await until('the tunnel', () => existsSync(FOLDER + '/tunnel') && /:(\d+)/.exec(readFileSync(FOLDER + '/tunnel', 'utf8')));
@@ -96,15 +98,15 @@ const does = {
   open: ({ film }) => app.ask(`location.hash = ${JSON.stringify(player(film))}`),
   screenshot: ({ as }) => screenshot(as),
   uses: () => ({ at: Date.now(), programs: programs() }),
-  // The app does not pass these counts on, but mpv can write them down itself.
+  // The app does not pass these counts on, and our script keeps a speed of ours to itself, but mpv can write them down.
   async frames() {
-    const file = process.env.T + '/frames', counts = ['estimated-frame-number', 'frame-drop-count', 'decoder-frame-drop-count', 'vo-delayed-frame-count', 'hwdec-current'];
+    const file = process.env.T + '/frames', counts = ['estimated-frame-number', 'frame-drop-count', 'decoder-frame-drop-count', 'vo-delayed-frame-count', 'speed', 'hwdec-current'];
     rmSync(file, { force: true });
     const order = ['expand-properties', 'run', '/bin/sh', '-c', 'echo "$1" >"$0.part" && mv "$0.part" "$0"', file, counts.map(name => '${' + name + '}').join(' ')];
     await mpv(...order);
     await until('the counts of mpv', () => existsSync(file));
-    const [shown, late, undecoded, delayed, decoder] = readFileSync(file, 'utf8').trim().split(' ');
-    return { shown: +shown, late: +late, undecoded: +undecoded, delayed: +delayed, decoder };
+    const [shown, late, undecoded, delayed, speed, decoder] = readFileSync(file, 'utf8').trim().split(' ');
+    return { shown: +shown, late: +late, undecoded: +undecoded, delayed: +delayed, speed: +speed, decoder };
   },
 };
 tell({ ready: true });
