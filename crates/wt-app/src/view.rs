@@ -146,7 +146,7 @@ pub const LOST_FOR_SOME: &str = "L'accès Internet du salon s'est arrêté : seu
 pub const ONLY_DIRECT: &str = "L'accès Internet du salon n'a pas pu s'ouvrir : cette invitation ne marche que pour tes amis qui ont stremiowt-rs, pas StremioWT. Pour les autres, quitte le salon et ouvres-en un autre.";
 
 /// `{0}` is [`ALWAYS_TUNNEL`].
-pub const ADDRESSES: &str = "Les connexions directes sont activées : celui qui a ouvert le salon et chacun de ses amis peuvent voir l'adresse IP l'un de l'autre. Pour l'éviter, coche « {0} » dans le menu de l'icône avant d'ouvrir ou de rejoindre un salon.";
+pub const ADDRESSES: &str = "Les connexions directes sont activées : celui qui a ouvert le salon et chacun de ses amis peuvent voir l'adresse IP l'un de l'autre. Pour cacher la tienne quand tu ouvres un salon, coche d'abord « {0} » dans le menu de l'icône.";
 pub const ALWAYS_TUNNEL: &str = "Toujours passer par le tunnel";
 
 impl View {

@@ -65,7 +65,7 @@ impl Settings {
         self.address("invitePage")
     }
 
-    /// Whether friends only come through the tunnel, so that nobody sees another's IP address.
+    /// Whether friends only come through the tunnel, so that they don't see this computer's IP address. The tunnel tells it theirs.
     pub fn always_tunnel(&self) -> bool {
         // Someone who wrote "yes" did not want direct connections.
         !matches!(
