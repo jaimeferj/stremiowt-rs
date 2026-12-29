@@ -10,17 +10,17 @@ use wt_ports::{Page, PageError};
 
 use super::bus::Desktop;
 use super::*;
-use crate::start::System;
-use crate::{Presence, Stremio, StremioError};
+use crate::start::{System, is_ours};
+use crate::{Presence, Stremio, StremioError, ours_is_open};
 
 /// Files in the folder say what state it is in.
-struct Computer {
+pub struct Computer {
     dir: TempDir,
     desktop: Desktop,
 }
 
 impl Computer {
-    fn new(state: &[&str]) -> Computer {
+    pub fn new(state: &[&str]) -> Computer {
         let dir = TempDir::new().unwrap();
         let fake = concat!(env!("CARGO_MANIFEST_DIR"), "/src/tests/fake.sh");
         std::os::unix::fs::symlink(fake, dir.path().join("flatpak")).unwrap();
@@ -49,12 +49,12 @@ impl Computer {
         }
     }
 
-    async fn stremio(&self) -> Stremio {
+    pub async fn stremio(&self) -> Stremio {
         Stremio::find_in(self.system()).await.unwrap()
     }
 
     /// The app starts a moment after `start` has returned.
-    async fn until_open(&self) {
+    pub async fn until_open(&self) {
         let open = async {
             while !self.path("open").exists() {
                 tokio::time::sleep(Duration::from_millis(10)).await;
@@ -64,13 +64,13 @@ impl Computer {
     }
 
     /// What the app was started with, by the name of the variable.
-    fn variable(&self, name: &str) -> Option<String> {
+    pub fn variable(&self, name: &str) -> Option<String> {
         let environment = self.read("environment");
         let mut lines = environment.lines();
         lines.find_map(|line| Some(line.strip_prefix(name)?.strip_prefix('=')?.to_owned()))
     }
 
-    fn close(&self) {
+    pub fn close(&self) {
         fs::remove_file(self.path("open")).unwrap();
     }
 }
@@ -103,6 +103,36 @@ async fn is_another_one_open() {
     system.bus.0 = Some("unix:path=/nothing/here".to_owned());
     let stremio = Stremio::find_in(system).await.unwrap();
     assert_eq!(stremio.presence().await, Presence::Closed);
+}
+
+#[tokio::test]
+async fn is_one_of_ours_open() {
+    let page = "http://127.0.0.1:11470/proxy/d=https%3A%2F%2Fweb.stremio.com/";
+    let us = std::os::unix::fs::MetadataExt::uid(&fs::metadata("/proc/self").unwrap());
+    for (address, ours) in [
+        (format!("{page}?wt=0123456789abcdef"), true),
+        (page.to_owned(), false),
+        (format!("{page}#/?wt=0"), false),
+        (format!("about {page}?wt=0"), false),
+    ] {
+        // Not called `stremio`, and it has more arguments. It ends when its input does.
+        let mut process = Command::new("sh")
+            .args(["-c", "read line; exit 0", "sh", "--url", &address, "-v"])
+            .stdin(Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        let place = PathBuf::from(format!("/proc/{}", process.id().unwrap()));
+        assert_eq!(is_ours(&place, us), ours, "{address}");
+        // The other tests, and whoever runs them, may have one open too, so only this answer is certain.
+        if ours {
+            assert!(ours_is_open().unwrap());
+        }
+        assert!(!is_ours(&place, us + 1), "of another user");
+        drop(process.stdin.take());
+        process.wait().await.unwrap();
+        assert!(!is_ours(&place, us), "it has ended");
+    }
 }
 
 #[tokio::test]

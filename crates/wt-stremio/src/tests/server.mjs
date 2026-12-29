@@ -18,6 +18,7 @@ const forms = {
   'error': res => res.writeHead(502, html).end('<head>'),
   'list': res => res.writeHead(200, ['content-type', 'text/html']).end('<head>'),
   'empty': res => res.writeHead(304).end(),
+  'folder': res => res.end(process.env.APP_PATH || 'none'),
   // What it asks at Stremio's address, itself and through a program, and the proxy settings that it sees.
   'asks': (res, req) => req.url === '/film' ? res.end('mine') : execFile(process.execPath, ['-p', 'process.argv[1]', 'http://127.0.0.1:11470/film?a=localhost:11470'], async (_, out) => {
     const answers = [fetch('http://127.0.0.1:11470/film').then(r => r.text())];
@@ -26,9 +27,11 @@ const forms = {
     res.end(JSON.stringify([...await Promise.all(answers), out.trim(), { http_proxy, https_proxy, HTTP_PROXY, no_proxy, NO_HTTPS_SERVER }]));
   }),
 };
-globalThis.otherStremio = http.createServer((req, res) => res.end('the other Stremio')).listen(0, '127.0.0.1');
+let others = 0; // how often the other Stremio was asked
+globalThis.otherStremio = http.createServer((req, res) => { others++; res.end('the other Stremio'); }).listen(0, '127.0.0.1');
 const server = http.createServer((req, res) => {
   res.setHeader('x-seen', req.url + ' ' + (req.headers['accept-encoding'] || '-'));
+  res.setHeader('x-others', others);
   res.setHeader('x-from', [req.headers.host, req.headers['proxy-connection']].join());
   forms[form](res, req);
 });

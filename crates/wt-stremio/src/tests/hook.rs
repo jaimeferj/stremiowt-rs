@@ -1,7 +1,11 @@
 //! The hook in a server like the one of the app.
 
+use std::fs;
+use std::io;
 use std::sync::atomic::{AtomicU16, Ordering};
+use std::sync::{Arc, Mutex};
 
+use tempfile::TempDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use wt_protocol::Msg;
@@ -12,7 +16,7 @@ use crate::script;
 const PATH: &str = "/proxy/d=https%3A%2F%2Fweb.stremio.com/";
 const PAGE: &str = "<!doctype html>\n<html><HEAD lang=\"fr\"><title>é 漢</title><script src=\"main.js\"></script></head></html>";
 
-struct App {
+pub struct App {
     node: Node,
     /// The one that Stremio's server really has.
     port: u16,
@@ -28,9 +32,23 @@ impl App {
 
     async fn start_with(form: &str, script_address: &str, proxy: u16, theirs: &Msg) -> App {
         let hook = script::hook(script_address, proxy, theirs);
+        Self::start_as(form, &hook.mark, &hook.option, proxy).await
+    }
+
+    pub async fn start_as(form: &str, mark: &str, option: &str, proxy: u16) -> App {
+        Self::start_in(None, form, mark, option, proxy).await
+    }
+
+    async fn start_in(
+        home: Option<&Path>,
+        form: &str,
+        mark: &str,
+        option: &str,
+        proxy: u16,
+    ) -> App {
         let guard = concat!(env!("CARGO_MANIFEST_DIR"), "/src/tests/guard.cjs");
-        let options = format!("--require={guard} {} --no-deprecation", hook.option);
-        let mut node = Node::start("server.mjs", form, &options);
+        let options = format!("--require={guard} {option} --no-deprecation");
+        let mut node = Node::start_in(home, "server.mjs", form, &options);
         let line = node.line().await;
         // The programs that the server starts are not told anything.
         let (port, options) = line.split_once(' ').unwrap();
@@ -40,7 +58,7 @@ impl App {
             port: port.parse().unwrap(),
             node,
             proxy,
-            marked: format!("{PATH}?wt={}", hook.mark),
+            marked: format!("{PATH}?wt={mark}"),
         }
     }
 
@@ -57,9 +75,12 @@ impl App {
     }
 
     async fn answer(&self, port: u16, address: &str, headers: &str) -> (String, String) {
-        let request = format!(
-            "GET {address} HTTP/1.1\r\nHost: 127.0.0.1:11470\r\n{headers}Connection: close\r\n\r\n"
-        );
+        let host = address
+            .strip_prefix("http://")
+            .and_then(|rest| rest.split(['/', '?']).next())
+            .unwrap_or("127.0.0.1:11470");
+        let request =
+            format!("GET {address} HTTP/1.1\r\nHost: {host}\r\n{headers}Connection: close\r\n\r\n");
         let answer = say(port, &request).await;
         let (head, body) = answer
             .split_once("\r\n\r\n")
@@ -275,7 +296,9 @@ async fn everything_else_is_passed_on() {
         .await;
     assert_eq!(
         asked.await.unwrap(),
-        "GET /?q HTTP/1.1\r\nHost: 127.0.0.1:11470\r\nX-Own: a  b\r\nAccept-Encoding: gzip\r\nConnection: close\r\n\r\n"
+        format!(
+            "GET /?q HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Own: a  b\r\nAccept-Encoding: gzip\r\nConnection: close\r\n\r\n"
+        )
     );
     let head = "http/1.1 206 some of it\r\nx-own: 1\r\nx-own: 2\r\ncontent-length: 2";
     assert!(answer.0.starts_with(head), "{}", answer.0);
@@ -305,8 +328,14 @@ async fn everything_else_is_passed_on() {
         let answer = app.get_through_proxy(address).await;
         assert_eq!(answer, (String::new(), "nothing".to_owned()), "{address}");
     }
-    let connect = say(app.proxy, "CONNECT 127.0.0.1 HTTP/1.1\r\n\r\n").await;
-    assert_eq!(connect, "");
+    for request in [
+        "CONNECT 127.0.0.1 HTTP/1.1\r\n\r\n",
+        "GET http://127.0.0.1:11470/ HTTP/1.1\r\nHost: evil.example\r\n\r\n",
+        "GET http://127.0.0.1:11470/ HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
+        "GET ws://127.0.0.1:11470/ HTTP/1.1\r\nHost: evil.example\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n",
+    ] {
+        assert_eq!(say(app.proxy, request).await, "", "{request}");
+    }
     assert!(app.node.child.try_wait().unwrap().is_none());
 }
 
@@ -376,4 +405,92 @@ async fn a_port_that_is_taken_for_a_moment() {
         }
     };
     timeout(SOON, answers).await.unwrap();
+}
+
+/// Starts the server of our Stremio in this home, and gives the folder that it is told to use. The log has what the
+/// program says when the page is asked for.
+async fn folder_in(home: &Path) -> (String, String) {
+    let log = Log::default();
+    let writer = log.clone();
+    let subscriber = tracing_subscriber::fmt().with_writer(move || writer.clone());
+    // For this thread, on which the whole test runs.
+    let _guard = tracing::subscriber::set_default(subscriber.finish());
+    let (link, _events) = link_on(no_desktop()).await;
+    let proxy = free_port();
+    let hook = script::hook(&script_address(&link), proxy, &Msg::new());
+    let start = |form| App::start_in(Some(home), form, &hook.mark, &hook.option, proxy);
+    let folder = start("folder").await.get("/").await.1;
+    let app = start("writeHead").await;
+    let (_, page) = app.get(&app.marked).await;
+    assert!(page.contains("<script crossorigin"), "{page}");
+    let log = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+    (folder, log)
+}
+
+#[derive(Clone, Default)]
+struct Log(Arc<Mutex<Vec<u8>>>);
+
+impl io::Write for Log {
+    fn write(&mut self, text: &[u8]) -> io::Result<usize> {
+        io::Write::write(&mut *self.0.lock().unwrap(), text)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn the_server_has_a_folder_of_its_own() {
+    let home = TempDir::new().unwrap();
+    let home = home.path();
+    let (theirs, folder) = (home.join(".stremio-server"), home.join("data/stremiowt-rs"));
+    let settings = folder.join("server-settings.json");
+    let told = (folder.to_str().unwrap().to_owned(), String::new());
+
+    // Stremio was never open here, or what it left cannot be read: its server makes its own settings.
+    assert_eq!(folder_in(home).await, told);
+    assert!(folder.is_dir() && !settings.exists());
+    fs::create_dir(&theirs).unwrap();
+    let theirs = theirs.join("server-settings.json");
+    fs::write(&theirs, "{\"cacheSize\":").unwrap();
+    assert_eq!(folder_in(home).await, told);
+    assert!(!settings.exists());
+
+    // The first time it gets the person's, except for the places.
+    let text = r#"{"serverVersion":"4.20.17","appPath":"/a","cacheRoot":"/b","cacheSize":5,"cacheRootVersion":2,"cacheRootsToClean":["/c"],"btMaxConnections":null}"#;
+    fs::write(&theirs, text).unwrap();
+    assert_eq!(folder_in(home).await, told);
+    let copied = r#"{"serverVersion":"4.20.17","cacheSize":5,"btMaxConnections":null}"#;
+    assert_eq!(fs::read_to_string(&settings).unwrap(), copied);
+    assert_eq!(fs::read_to_string(&theirs).unwrap(), text);
+
+    // After that it has its own.
+    fs::write(&settings, "{\"cacheSize\":7}").unwrap();
+    assert_eq!(folder_in(home).await, told);
+    assert_eq!(fs::read_to_string(&settings).unwrap(), "{\"cacheSize\":7}");
+}
+
+#[tokio::test]
+async fn without_a_folder_stremio_starts_and_the_log_says_so() {
+    let home = TempDir::new().unwrap();
+    fs::write(home.path().join("data"), "a file in its place").unwrap();
+    let (folder, log) = folder_in(home.path()).await;
+    assert_eq!(folder, "none");
+    let warning = "no folder for the server of our Stremio (ENOTDIR): it shares films and settings with any other Stremio";
+    assert!(log.contains(warning), "{log}");
+}
+
+#[tokio::test]
+async fn without_a_place_for_folders_neither() {
+    let app = App::start("folder", NOWHERE).await;
+    assert_eq!(app.get("/").await.1, "none");
+    let (port, asked) = site("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n").await;
+    let app = App::start("writeHead", &format!("http://127.0.0.1:{port}/x/page.js")).await;
+    app.get(&app.marked).await;
+    let asked = asked.await.unwrap();
+    assert!(
+        asked.contains("x-wt-no-folder: no XDG_DATA_HOME\r\n"),
+        "{asked}"
+    );
 }

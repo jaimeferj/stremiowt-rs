@@ -18,6 +18,7 @@ tempfile.workspace = true
 
 [dev-dependencies]
 wt-i18n.workspace = true
+wt-interop.workspace = true
 wt-invite.workspace = true
 wt-ports.workspace = true
 wt-protocol.workspace = true

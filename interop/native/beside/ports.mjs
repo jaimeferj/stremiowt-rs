@@ -1,10 +1,10 @@
 // Ours next to whatever has port 11470, with the real Stremio app. Ends with 1 if something is not as it should be.
-//   LIMIT=580 WT_NATIVE_DIR=/tmp/x interop/native/run.sh node $PWD/interop/native/beside/ports.mjs [case...]
+//   LIMIT=580 WT_NATIVE_DIR=/tmp/x interop/native/beside/run.sh ports.mjs [case...]
 import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { FILM, T, asked, closeAll, forget, other, ours, play, say, service, shot, sleep, until } from './lib.mjs';
 
 let wrong = 0;
@@ -61,8 +61,12 @@ const cases = {
     await sleep(2000);
     await theirs.close();
     forget();
+    const settings = `${process.env.HOME}/.stremio-server/server-settings.json`;
+    const before = [statSync(settings).mtimeMs, readFileSync(settings, 'utf8')].join();
     const app = await ours();
     check('ours did not take 11470', app.port !== '11470', app.port);
+    check('ours left the folder of Stremio\'s server alone', before === [statSync(settings).mtimeMs, readFileSync(settings, 'utf8')].join());
+    check('ours has a folder of its own', existsSync(`${process.env.XDG_DATA_HOME}/stremiowt-rs/server-settings.json`), process.env.XDG_DATA_HOME.replace(T, ''));
     check('ours has the profile that was there', await app.run('localStorage.getItem("wt_login")') === 'kept');
     await plays(app);
     askedOnly('ours', '/wt-film.mp4');
@@ -87,6 +91,18 @@ const cases = {
     await app.close();
     await sleep(2000);
     stop();
+    check('the service goes on', !first.gone);
+  },
+
+  async 'what the session asks about a torrent'() {
+    const first = await service();
+    forget();
+    const app = await ours();
+    const hash = 'ab'.repeat(20), before = asked().length;
+    const answers = [];
+    for (const path of [`/${hash}/-1/stats.json`, `/${hash}/remove`]) answers.push(await fetch(app.streaming + path).then(async r => `${r.status} ${await r.text()}`, String));
+    const who = asked().slice(before).filter(line => line.includes(hash)).map(line => line.split(' ').slice(0, 3).join(' '));
+    check('ours answers, and only ours is asked', who.join() === `ours GET /${hash}/-1/stats.json,ours GET /${hash}/remove` && answers.every(a => a.startsWith('200 ')), `${answers.join(' / ')} / ${who}`);
     check('the service goes on', !first.gone);
   },
 
@@ -128,9 +144,8 @@ const cases = {
         'content-length': film.length - start, 'content-range': `bytes ${start}-${film.length - 1}/${film.length}` });
       res.end(req.method === 'HEAD' ? undefined : film.subarray(start));
     }).listen(8444, '127.0.0.1');
-    const app = await ours({ WT_PROXY_LOG: '1' });
+    const app = await ours();
     await plays(app, 'https://127.0.0.1:8444/film.mp4');
-    say('through our proxy:', app.text.match(/CONNECT 127\.0\.0\.1:8444/g)?.length ?? 0, 'times');
   },
 
   // Any program, and any website open in a browser, can reach a port on 127.0.0.1.

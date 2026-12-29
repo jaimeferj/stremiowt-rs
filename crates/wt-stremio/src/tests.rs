@@ -5,8 +5,10 @@ mod hook;
 mod link;
 mod page;
 mod start;
+mod streaming;
 mod subtitles;
 
+use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
 
@@ -32,7 +34,18 @@ struct Node {
 
 impl Node {
     fn start(file: &str, arg: &str, options: &str) -> Node {
-        let mut child = Command::new("node")
+        Self::start_in(None, file, arg, options)
+    }
+
+    /// `home` has the person's folders, as an app from Flathub sees them. Without it there is no place for a folder of ours.
+    fn start_in(home: Option<&Path>, file: &str, arg: &str, options: &str) -> Node {
+        let mut node = Command::new("node");
+        node.env_remove("XDG_DATA_HOME").env_remove("APP_PATH");
+        if let Some(home) = home {
+            // `guard.cjs` makes it the home. `node` itself may be a script that needs the real one.
+            node.env("WT_HOME", home);
+        }
+        let mut child = node
             .arg(format!("{}/src/tests/{file}", env!("CARGO_MANIFEST_DIR")))
             .arg(arg)
             .env("NODE_OPTIONS", options)

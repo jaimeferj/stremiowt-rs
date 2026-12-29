@@ -1,9 +1,12 @@
-// Runs inside Stremio's own server, loaded by NODE_OPTIONS (see `start.rs`). It does two things: it adds our script to one page, the
-// one with our mark in its address, and it answers for 127.0.0.1:11470 without taking that port. Whatever goes wrong here, Stremio
-// must work as if we did not exist.
+// Runs inside Stremio's own server, loaded by NODE_OPTIONS (see `start.rs`). It does three things: it adds our script to one page, the
+// one with our mark in its address, it answers for 127.0.0.1:11470 without taking that port, and it gives the server a folder of its
+// own. Whatever goes wrong here, Stremio must work as if we did not exist.
 import { ChildProcess } from 'node:child_process';
+import { accessSync, constants, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
+import { homedir } from 'node:os';
+import { isAbsolute, join as inside } from 'node:path';
 
 // ---- The page
 
@@ -17,7 +20,8 @@ process.env.NODE_OPTIONS = (process.env.NODE_OPTIONS || '')
   .split(' ').filter(option => !(option.startsWith('--import=data:') && option.includes(MARK))).join(' ');
 
 // A page waits for its scripts. If stremiowt-rs is gone or stuck, the page must not even ask for ours.
-const answers = () => fetch(SCRIPT, { headers: { origin: 'http://127.0.0.1:11470' }, signal: AbortSignal.timeout(2000) })
+const hello = { origin: 'http://127.0.0.1:11470' };
+const answers = () => fetch(SCRIPT, { headers: hello, signal: AbortSignal.timeout(2000) })
   .then(async answer => { await answer.arrayBuffer(); return answer.ok; }, () => false);
 
 // First in the head, before Stremio's scripts. latin1 keeps every byte as it is, whatever the page is written in.
@@ -86,6 +90,29 @@ http.Server.prototype.emit = function (event, req, res) {
   return emit.apply(this, arguments);
 };
 
+// ---- The folder
+//
+// For films and settings. With one folder for both, this server and the one of another Stremio delete each other's films and write over
+// each other's settings: see docs/adr/own-stremio-next-to-others.md.
+
+try {
+  const data = process.env.XDG_DATA_HOME || '', folder = inside(data, 'stremiowt-rs'), settings = inside(folder, 'server-settings.json');
+  if (!isAbsolute(data)) throw new Error('no XDG_DATA_HOME');
+  mkdirSync(folder, { recursive: true });
+  accessSync(folder, constants.W_OK);
+  process.env.APP_PATH = folder; // the server reads it when it starts, after this
+  if (!existsSync(settings)) {
+    try {
+      // The person's own, the first time, except what says where their server keeps its films.
+      const theirs = JSON.parse(readFileSync(inside(homedir(), '.stremio-server/server-settings.json'), 'utf8'));
+      const { appPath, cacheRoot, cacheRootVersion, cacheRootsToClean, ...rest } = theirs;
+      writeFileSync(settings, JSON.stringify(rest));
+    } catch {} // Stremio was never open here: the server makes its own
+  }
+} catch (error) {
+  hello['x-wt-no-folder'] = error.code || error.message; // for the log of stremiowt-rs
+}
+
 // ---- The address
 //
 // Stremio's page lives at 127.0.0.1:11470 and has to stay there: the login belongs to that address. But another Stremio, or the
@@ -133,8 +160,9 @@ ChildProcess.prototype.spawn = function (options) {
 };
 
 // Only what a program says to its proxy: a whole address. A website open in a browser can only say a path, and gets nothing.
-function target(url) {
+function target({ url, headers }) {
   const [, host, port, path] = /^(?:http|ws):\/\/(\[[\da-f:.]+\]|[^/?#@:[\]]+)(?::(\d+))?([/?].*)?$/i.exec(url);
+  if (isStremio(host, port) && headers.host !== `${host}:${port}`) throw new Error('it is for somebody else');
   return { host: host.replace(/[[\]]/g, ''), port: +(port || 80), path: (path || '').replace(/^(?!\/)/, '/') };
 }
 
@@ -156,10 +184,9 @@ const lines = headers => headers.map((x, i) => x + (i % 2 ? '\r\n' : ': ')).join
 const passed = req => req.rawHeaders.filter((_, i, all) => !/^proxy-/i.test(all[i - (i % 2)]));
 
 function answer(req, res) {
-  const to = target(req.url);
+  const to = target(req);
   if (isStremio(to.host, to.port)) {
     req.url = to.path;
-    req.headers.host = `${to.host}:11470`;
     for (const name in req.headers) if (name.startsWith('proxy-')) delete req.headers[name];
     begun.then(() => main.emit('request', req, res));
     return;
@@ -202,7 +229,7 @@ function tunnel(req, socket, head) {
 }
 
 function upgrade(req, socket, head) {
-  const to = target(req.url), via = further(to.host);
+  const to = target(req), via = further(to.host);
   const open = () => {
     const other = join(socket, via || to, () => {
       other.write(`${req.method} ${via ? req.url : to.path} HTTP/1.1\r\n${lines([...passed(req), ...(via?.headers || [])])}\r\n`);

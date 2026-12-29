@@ -18,6 +18,7 @@ wt-relay = { path = "crates/wt-relay" }
 wt-session = { path = "crates/wt-session" }
 wt-stremio = { path = "crates/wt-stremio" }
 wt-roulette = { path = "crates/wt-roulette" }
+wt-interop = { path = "crates/wt-interop" }
 wt-invite = { path = "crates/wt-invite" }
 wt-i18n = { path = "crates/wt-i18n" }
 

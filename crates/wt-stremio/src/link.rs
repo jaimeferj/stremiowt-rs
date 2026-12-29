@@ -70,6 +70,7 @@ impl Link {
         let (events, receiver) = mpsc::unbounded_channel();
         let shared = Arc::new(Shared {
             script_address: server.script_address(),
+            streaming_address: server.streaming_address(),
             events,
             page: Mutex::default(),
             attached: watch::channel(false).0,
@@ -89,6 +90,15 @@ impl Link {
             screen,
         };
         Ok((Link(Arc::new(open)), receiver))
+    }
+
+    /// Where the session finds the streaming server of our Stremio, for `SessionConfig`: `http://127.0.0.1:11470` can be
+    /// another one's. It stays the same for as long as the link lives. While our Stremio is not there, and for anything
+    /// but `/{hash}/remove` and `/{hash}/{file}/stats.json`, the connection closes at once.
+    ///
+    /// There is a secret in it: it is for this program only.
+    pub fn streaming_server(&self) -> String {
+        self.0.shared.streaming_address.clone()
     }
 
     /// Loads Stremio's page again, with our script: for leaving a room. Nothing of the room stays in the page.
@@ -145,6 +155,7 @@ type Answer = Result<Value, PageError>;
 pub(crate) struct Shared {
     /// With the secret in it, for the hook in Stremio's server.
     pub script_address: String,
+    streaming_address: String,
     events: mpsc::UnboundedSender<PageEvent>,
     page: Mutex<Current>,
     attached: watch::Sender<bool>,
@@ -160,6 +171,10 @@ struct Current {
     /// Counts connections and questions, so that a late word from an old page is never taken for one of the new.
     last_number: u64,
     released: bool,
+    /// The port of the proxy in the Stremio that is running, see `hook.mjs`.
+    proxy: Option<u16>,
+    /// Its page has been here. The page comes from its server, so that one answers from then on.
+    is_up: bool,
 }
 
 struct Connection {
@@ -253,6 +268,7 @@ impl Shared {
             orders,
             waiting: HashMap::new(),
         });
+        page.is_up = true;
         info!("attached to Stremio's page");
         self.attached.send_replace(true);
         self.emit(PageEvent::Attached);
@@ -280,13 +296,29 @@ impl Shared {
                 .send_if_modified(|running| !std::mem::replace(running, true))
     }
 
+    pub fn opened(&self, proxy: u16) {
+        let mut page = self.page();
+        page.proxy = Some(proxy);
+        page.is_up = false;
+    }
+
+    /// Where the streaming server of our Stremio can be asked now.
+    pub fn streaming_port(&self) -> Option<u16> {
+        let page = self.page();
+        page.proxy.filter(|_| page.is_up)
+    }
+
     pub fn did_not_open(&self) {
         self.running.send_replace(false);
     }
 
     /// Stremio has ended.
     pub fn closed(&self) {
-        self.page().connection = None;
+        {
+            let mut page = self.page();
+            page.connection = None;
+            page.proxy = None;
+        }
         self.attached.send_replace(false);
         self.film.send_replace(Film::Closed);
         self.emit(PageEvent::Detached { closed: true });

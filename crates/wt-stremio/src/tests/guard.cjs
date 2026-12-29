@@ -11,3 +11,5 @@ net.Socket.prototype.connect = function (...args) {
   if (+to.port === 11470) to.port = globalThis.otherStremio.address().port;
   return connect.apply(this, args);
 };
+const home = process.env.WT_HOME;
+if (home) Object.assign(process.env, { HOME: home, XDG_DATA_HOME: home + '/data' });

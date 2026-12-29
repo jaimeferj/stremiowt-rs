@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createWriteStream, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
+import { Program as Drive } from '../stremio.mjs';
 
 export const { T, HERE } = process.env;
 if (!T || !HERE || process.env.HOME !== `${T}/home`) throw new Error('only through interop/native/run.sh');
@@ -98,6 +99,8 @@ class Page {
   }
 }
 
+const portIn = text => /EngineFS server started at http:\/\/127\.0\.0\.1:(\d+)/.exec(text)?.[1];
+
 const running = new Set();
 class Program {
   constructor(name, command, args, env, cwd) {
@@ -111,7 +114,7 @@ class Program {
   }
 
   // The port Stremio's server says it got.
-  get port() { return /EngineFS server started at http:\/\/127\.0\.0\.1:(\d+)/.exec(this.text)?.[1]; }
+  get port() { return portIn(this.text); }
 
   async close() {
     if (!this.gone) this.process.kill();
@@ -124,20 +127,24 @@ class Program {
 export const closeAll = async () => { for (const program of [...running]) await program.close(); };
 
 const preload = `--require=${HERE}/web-inside.cjs --require=${BESIDE}/preload.cjs`;
-const module = file => `--import=data:text/javascript,${encodeURIComponent(readFileSync(file, 'utf8'))}`;
 
-// The streaming server alone, as the original StremioWT or its service runs it. `docs/STREMIO.md` says where the file comes from.
-export async function service() {
-  mkdirSync(`${T}/home-service`, { recursive: true });
-  const program = new Program('service', 'node', [`${T}/server.js`], { HOME: `${T}/home-service`, NODE_OPTIONS: preload }, `${T}/home-service`);
+// A streaming server alone, without the app: the one in `file`, or with `own` the app's, as ours starts it.
+export async function server(name, file, home, { own = false } = {}) {
+  mkdirSync(home, { recursive: true });
+  const program = own ? await new Ours(name, { WT_SERVER_HOME: home }).start()
+    : new Program(name, 'node', [file], { HOME: home, XDG_DATA_HOME: `${home}/data`, NODE_OPTIONS: preload }, home);
   await until(() => program.port);
   return program;
 }
+// The one the original StremioWT or its service runs. `docs/STREMIO.md` says where the file comes from.
+export const service = () => server('service', `${T}/server.js`, `${T}/home-service`);
 
-async function app(name, env, options = '') {
+// A Stremio as anyone starts it.
+export async function other() {
+  const name = 'other';
   const page = new Page();
   const program = new Program(name, 'stremio', ['--url', 'http://127.0.0.1:11470/proxy/d=https%3A%2F%2Fweb.stremio.com/?wt=1'], {
-    RUST_LOG: 'debug', WT_PAGE: `http://127.0.0.1:${page.port}/page.js`, NODE_OPTIONS: `${options} ${preload}`, ...env,
+    RUST_LOG: 'debug', WT_PAGE: `http://127.0.0.1:${page.port}/page.js`, NODE_OPTIONS: preload, GIO_USE_PROXY_RESOLVER: 'dummy',
   });
   program.page = page;
   program.run = code => page.run(code);
@@ -149,16 +156,42 @@ async function app(name, env, options = '') {
   return program;
 }
 
-// A Stremio as anyone starts it.
-export const other = () => app('other', { GIO_USE_PROXY_RESOLVER: 'dummy' });
-
-// Ours: the route, and without the session bus.
-export async function ours(env = {}) {
-  const proxy = ports++;
-  const program = await app('ours', {
-    GIO_USE_PROXY_RESOLVER: 'libproxy', http_proxy: `http://127.0.0.1:${proxy}`, https_proxy: 'direct://', WT_PROXY: proxy,
-    DBUS_SESSION_BUS_ADDRESS: 'disabled:', ...env,
-  }, module(`${BESIDE}/proxy.mjs`));
-  program.proxy = proxy;
-  return program;
+// Ours, started by the real crate: see ../stremio.mjs.
+class Ours {
+  constructor(name, env = {}) {
+    this.name = name;
+    this.log = `${T}/${name}.log`;
+    rmSync(this.log, { force: true });
+    this.program = new Drive({ WHO: name, RUST_LOG: 'debug', NODE_OPTIONS: `--require=${BESIDE}/preload.cjs`, WT_STREMIO_LOG: this.log, ...env });
+    running.add(this);
+  }
+  async start() {
+    rmSync(`${T}/stremio.pid`, { force: true });
+    await this.program.ask('start');
+    await until(() => existsSync(`${T}/stremio.pid`) && (this.pid = +readFileSync(`${T}/stremio.pid`, 'utf8')));
+    return this;
+  }
+  async open() {
+    await this.start();
+    await this.program.event('attached');
+    this.proxy = +/http_proxy=http:\/\/127\.0\.0\.1:(\d+)/.exec(readFileSync(`/proc/${this.pid}/environ`, 'latin1'))[1];
+    this.streaming = (await this.program.ask('streaming')).split(' ')[1];
+    await sleep(4000);
+    return this;
+  }
+  get text() { return existsSync(this.log) ? readFileSync(this.log, 'utf8') : ''; }
+  get port() { return portIn(this.text); }
+  get gone() { return !this.pid || !existsSync(`/proc/${this.pid}`); }
+  async run(code) {
+    const answer = await this.program.raw(code);
+    return answer[0] === '!' ? 'THROWS ' + answer : JSON.parse(answer);
+  }
+  async close() {
+    if (!this.gone) process.kill(this.pid);
+    await until(() => this.gone, 8000);
+    this.program.process.kill();
+    running.delete(this);
+    await sleep(1500);
+  }
 }
+export const ours = () => new Ours('ours').open();

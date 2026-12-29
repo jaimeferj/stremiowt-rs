@@ -32,7 +32,7 @@ mod start;
 mod tests;
 
 pub use link::Link;
-pub use start::{Presence, Stremio, StremioError};
+pub use start::{Presence, Stremio, StremioError, ours_is_open};
 
 /// 128 random bits, for what other programs must not guess.
 fn random_name() -> String {
