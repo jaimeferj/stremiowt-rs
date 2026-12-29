@@ -52,7 +52,7 @@ class Person {
     if (way === '==') return this.streams.push(text);
     let msgs = [];
     try { msgs = [JSON.parse(text)].flat(); } catch {}
-    const how = way.includes('=') ? 'one stream' : way.includes('+') ? 'numbered requests' : 'plain requests';
+    const how = way.includes('=') ? 'one stream' : way.includes('+') ? 'numbered requests' : way.includes('-') ? 'plain requests' : 'requests with numbers on one side';
     (way[1] === '>' ? this.posted : this.heard).push(...msgs.map(msg => ({ at, msg, how })));
   }
   // What the player does, noted when it changes.

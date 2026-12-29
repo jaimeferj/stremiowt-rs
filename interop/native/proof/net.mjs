@@ -54,8 +54,8 @@ const MESSAGE = 1, TIME = 4;
 const numbered = answer => /^\d+;/.test(answer), plain = answer => numbered(answer) ? `[${answer.split('\n').slice(1).join()}]` : answer;
 // A guest's side for our program, which only accepts an invite to a tunnel or to an address on a local network: a proxy that knows
 // one such address. `heard` gets what the person posts and what the relay tells them, as text: `->` and `<-` in requests, `+>` and
-// `<+` in those with numbers, `=>` and `<=` over a stream, and `==` when a stream opens or does not. `streams`: whether a WebSocket gets
-// through.
+// `<+` in those with numbers, `?>` and `<?` where only one side has them (as in our relay's first answer), `=>` and `<=` over a stream,
+// and `==` when a stream opens or does not. `streams`: whether a WebSocket gets through.
 export const proxy = (host, file, streams, heard) => new Promise(ready => {
   const server = http.createServer((req, res) => {
     const { host: name, pathname, search } = new URL(req.url, 'http://none');
@@ -63,13 +63,14 @@ export const proxy = (host, file, streams, heard) => new Promise(ready => {
     const parts = [];
     req.on('data', part => parts.push(part)).on('end', () => {
       const body = Buffer.concat(parts);
-      if (req.method === 'POST') heard(/&fast=\d+;.*\bnumber=/.test(search) ? '+>' : '->', body.toString());
+      const asked = /&fast=\d+;/.test(search);
+      if (req.method === 'POST') heard(!asked ? '->' : /\bnumber=/.test(search) ? '+>' : '?>', body.toString());
       const relay = http.request({ socketPath: file, method: req.method, path: pathname + search, headers: req.headers }, answer => {
         res.writeHead(answer.statusCode, answer.headers);
         const told = [];
         answer.on('data', part => told.push(part)).on('end', () => {
           const text = Buffer.concat(told).toString();
-          if (text) heard(numbered(text) ? '<+' : '<-', plain(text));
+          if (text) heard(numbered(text) !== asked ? '<?' : asked ? '<+' : '<-', plain(text));
         }).pipe(res);
       });
       relay.on('error', () => res.destroy());
