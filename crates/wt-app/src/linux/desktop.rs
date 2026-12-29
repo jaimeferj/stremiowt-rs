@@ -1,20 +1,23 @@
-//! Notifications, the clipboard and the browser.
+//! Notifications and the browser.
 
 use std::collections::HashMap;
 use std::os::unix::process::CommandExt;
 use std::process::Stdio;
-use std::sync::Mutex;
-use std::sync::mpsc as threads;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
 use futures_util::StreamExt;
 use tokio::runtime::Handle;
-use tokio::sync::{OnceCell, oneshot};
+use tokio::sync::OnceCell;
 use tokio::task::JoinSet;
 use tokio::time::timeout;
+use wt_i18n::Texts;
 use zbus::Variant;
 
+use super::tray;
+use crate::app::Remote;
+use crate::clipboard::Clipboard;
 use crate::desktop::{Answer, Desktop};
 
 /// Nobody waits longer than this for something that should take no time.
@@ -48,9 +51,9 @@ trait Notifications {
 
 /// Connects when it is first needed. Most evenings do without.
 #[derive(Default)]
-pub struct LinuxDesktop {
+pub struct SystemDesktop {
     notifications: OnceCell<Option<Notifications>>,
-    clipboard: Mutex<Option<Clipboard>>,
+    clipboard: Clipboard,
     /// Notifications that are being taken away.
     leaving: Mutex<JoinSet<()>>,
 }
@@ -117,7 +120,17 @@ impl Notifications {
     }
 }
 
-impl LinuxDesktop {
+impl SystemDesktop {
+    /// The icon near the clock, until the program ends.
+    pub async fn show_icon(self: Arc<Self>, texts: Texts, remote: Remote) {
+        tray::show(texts, remote).await;
+    }
+
+    /// To somebody who has just started us, has no terminal, and may see nothing else of us.
+    pub async fn tell(&self, text: &str) {
+        self.notify(text).await;
+    }
+
     async fn notifications(&self) -> Option<&Notifications> {
         let connect = async || {
             (Notifications::connect().await)
@@ -168,20 +181,16 @@ impl LinuxDesktop {
     /// Waits for what is still on its way out.
     pub async fn finish(&self) {
         let mut leaving = std::mem::take(&mut *self.leaving.lock().unwrap());
-        let clipboard = self.clipboard.lock().unwrap().take();
         let rest = async {
             while leaving.join_next().await.is_some() {}
-            if let Some(Clipboard { requests, ended }) = clipboard {
-                drop(requests);
-                let _ = ended.await;
-            }
+            self.clipboard.finish().await;
         };
         let _ = timeout(LAST_PATIENCE, rest).await;
     }
 }
 
 #[async_trait]
-impl Desktop for LinuxDesktop {
+impl Desktop for SystemDesktop {
     async fn notify(&self, text: &str) {
         if let Some(notifications) = self.notifications().await
             && let Err(e) = notifications.show(text, &[]).await
@@ -205,16 +214,7 @@ impl Desktop for LinuxDesktop {
     }
 
     async fn copy(&self, text: &str) -> bool {
-        let (done, is_done) = oneshot::channel();
-        let sent = self
-            .clipboard
-            .lock()
-            .unwrap()
-            .get_or_insert_with(Clipboard::start)
-            .requests
-            .send((text.to_owned(), done))
-            .is_ok();
-        sent && matches!(timeout(PATIENCE, is_done).await, Ok(Ok(true)))
+        self.clipboard.copy(text).await
     }
 }
 
@@ -223,7 +223,7 @@ struct Shown<'a> {
     /// `None` once it is gone.
     server: Option<NotificationsProxy<'static>>,
     id: u32,
-    desktop: &'a LinuxDesktop,
+    desktop: &'a SystemDesktop,
 }
 
 impl Drop for Shown<'_> {
@@ -238,38 +238,6 @@ impl Drop for Shown<'_> {
         };
         let mut leaving = self.desktop.leaving.lock().unwrap();
         leaving.spawn_on(close, &runtime);
-    }
-}
-
-/// What was copied is only there for as long as somebody can be asked for it, so one thread keeps it until the end.
-struct Clipboard {
-    requests: threads::Sender<(String, oneshot::Sender<bool>)>,
-    /// Ends with the thread.
-    ended: oneshot::Receiver<()>,
-}
-
-impl Clipboard {
-    fn start() -> Clipboard {
-        let (requests, texts) = threads::channel::<(String, oneshot::Sender<bool>)>();
-        let (end, ended) = oneshot::channel();
-        std::thread::spawn(move || {
-            let _end: oneshot::Sender<()> = end;
-            let mut clipboard = None;
-            for (text, done) in texts {
-                let copied = match &mut clipboard {
-                    Some(clipboard) => arboard::Clipboard::set_text(clipboard, text),
-                    None => arboard::Clipboard::new()
-                        .and_then(|new| clipboard.insert(new).set_text(text)),
-                };
-                if let Err(e) = &copied {
-                    tracing::warn!("nothing was copied: {e}");
-                    // Perhaps only the connection is gone.
-                    clipboard = None;
-                }
-                let _ = done.send(copied.is_ok());
-            }
-        });
-        Clipboard { requests, ended }
     }
 }
 

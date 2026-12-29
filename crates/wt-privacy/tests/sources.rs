@@ -190,7 +190,6 @@ fn nothing_of_the_originals_reporting_is_there() {
         "bugsnag",
         "minidump",
         "self_update",
-        "self-replace",
         "updater",
     ];
     let lock = read(Path::new("Cargo.lock"));
@@ -201,6 +200,21 @@ fn nothing_of_the_originals_reporting_is_there() {
         .map(str::to_owned)
         .collect();
     none("packages that report or update", found);
+
+    // Updaters use this one. On Windows a program also needs it to remove itself, and only the installer may, which can
+    // reach no network.
+    let uses_it = |file: &PathBuf| {
+        file.ends_with("Cargo.toml")
+            && file.starts_with("crates")
+            && read(file).contains("self-replace")
+    };
+    let users: Vec<_> = files().into_iter().filter(uses_it).collect();
+    assert_eq!(users, [Path::new("crates/wt-install/Cargo.toml")]);
+    assert!(
+        CRATES
+            .iter()
+            .any(|(name, role)| *name == "wt-install" && *role == Quiet)
+    );
 }
 
 #[test]

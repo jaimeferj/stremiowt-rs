@@ -204,7 +204,7 @@ async fn an_evening() {
 /// Its loop with nothing set: `wt_stremio::Link` and the commands too. `program.rs` has the whole process.
 async fn the_program(data: &Path) {
     let texts = Texts::new("en");
-    let connected = wt_app::linux::connect(texts.clone()).await.unwrap();
+    let connected = wt_app::connect(texts.clone()).await.unwrap();
     let options = Options {
         settings: Settings::load(&data.join("settings.json")),
         texts,
