@@ -20,8 +20,8 @@
 ## Not built or not tested
 
 - Nothing has been tried yet with both really installed, on Linux or on Windows. The original's streaming server and our Stremio have been tried together, in a sandbox.
-- How somebody opens an invite in our program with a click is not decided. Pasting the code always works.
+- An invite cannot be opened in our program with a click: [it is pasted](install-from-one-file.md).
 
 ## See also
 
-- [Issue 8](https://github.com/jaimeferj/stremiowt-rs/issues/8), [the program's names](../APP.md)
+- [Issue 8](https://github.com/jaimeferj/stremiowt-rs/issues/8), [what each program uses, and what happens where both want the same](../SIDE-BY-SIDE.md), [the program's names](../APP.md)

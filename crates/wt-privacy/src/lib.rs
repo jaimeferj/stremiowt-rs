@@ -2,6 +2,7 @@
 //!
 //! - `tests/sources.rs` reads the code we ship: no address outside [`SERVICES`], nothing of the original author's.
 //! - `tests/network.rs` runs a host and a guest without a network and lists what they tried to reach.
+//! - `tests/rooms.rs` does the same with every room of `wt-interop`.
 //! - `tests/original.rs` checks how we run the original's own code.
 
 mod recorder;
