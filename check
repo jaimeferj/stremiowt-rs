@@ -141,7 +141,9 @@ heavy beside interop/side-by-side.sh
 heavy windows-clippy windows/cargo.sh clippy --workspace --all-targets -- -D warnings
 if [ "${why[windows]-}" = "you asked" ]; then
   heavy windows-tests windows/cargo.sh test --workspace --no-fail-fast
+  heavy windows-recorded cargo test --offline -p wt-privacy --test program -- --ignored
   heavy windows-original interop/windows/room.sh ours
+  heavy windows-beside interop/windows/room.sh beside
 elif [ ${#crates[@]} -gt 0 ]; then
   heavy windows-changed windows/cargo.sh test --no-fail-fast "${crates[@]}"
 fi

@@ -29,7 +29,7 @@ It goes from cheap to dear and stops at the first failure. What passed is not ru
 | 6 | `windows`: clippy for Windows, and the tests of the crates that changed, under Wine | any crate, `windows/` or `.cargo/` changed |
 | 7 | `original`: the scenarios with the original's code, and its relay | what goes between people changed, or `interop/` |
 | 8 | `call`: clippy and the tests of the voice program, which is apart from the workspace. It needs [ALSA's headers](CALLS.md#building-it) | `wt-call` or `wt-direct` changed |
-| 9 | `./check windows`: every test for Windows, and the original's Windows program in a room with ours, under Wine | for a release, or when somebody asks |
+| 9 | `./check windows`: the whole workspace under Wine, who our program contacts, and the original's Windows program both in a room with ours and installed beside it | for a release, or when somebody asks |
 | 10 | Everything with the real Stremio, and [what we cost the computer](PERFORMANCE.md) | for a release, or when somebody asks |
 
 For 4 to 8, `check` has the exact list of folders. What it does not know, such as `Cargo.lock`, runs 4, 6 and 7. To run one of them
