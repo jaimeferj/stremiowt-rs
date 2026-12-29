@@ -138,6 +138,42 @@ async fn a_new_page_hears_what_the_last_one_hung_on() {
     me.nothing_more().await;
 }
 
+/// A `go` before the film it is for is lost on it.
+#[tokio::test(start_paused = true)]
+async fn a_new_page_hears_the_film_before_the_go() {
+    let open = r##"{"type":"open","hash":"#/player/s/a/k/1","from":"Hote"}"##;
+    let go = r#"{"type":"go","paused":false,"time":5,"exact":true,"from":"Hote"}"#;
+    // Both on their own way to the page or, once it was away, on the same. And it hears nothing of the first of them because
+    // it goes, or hangs and then goes.
+    for (was_away, hangs) in [(false, false), (false, true), (true, false), (true, true)] {
+        let mut me = Someone::guest().await;
+        *me.page.trip.lock().unwrap() = secs(1.0);
+        if was_away {
+            me.detach(false);
+        }
+        me.server.say(&[open, go]);
+        pass(secs(0.5)).await;
+        if was_away {
+            me.attach();
+            pass(secs(1.5)).await;
+            assert!(me.shown().await.starts_with(r#"{"type":"status""#));
+        }
+        if hangs {
+            *me.page.hangs.lock().unwrap() = Some(Vec::new());
+            pass(secs(5.0)).await;
+        }
+        me.detach(false);
+        me.page.is_new();
+        me.attach();
+        pass(secs(30.0)).await;
+        *me.page.trip.lock().unwrap() = Duration::ZERO;
+        let mut heard = [me.shown().await, me.shown().await, me.shown().await].to_vec();
+        heard.retain(|msg| !msg.contains("status"));
+        assert_eq!(heard, [open, go], "{was_away} {hangs}");
+        me.nothing_more().await;
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_page_that_was_only_slow_hears_it_once() {
     let go = r#"{"type":"go","paused":false,"time":5,"exact":true,"from":"Hote"}"#;

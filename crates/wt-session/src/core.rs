@@ -116,6 +116,12 @@ pub(crate) struct Core {
     tasks: Mutex<Option<JoinSet<()>>>,
 }
 
+/// A `go` means nothing to a page that has not heard of the film yet, so what it missed before this one comes first.
+fn after_the_older(st: &State, said: Said) -> Vec<Said> {
+    let older = st.unheard.iter().filter(|last| last.number < said.number);
+    older.cloned().chain([said.clone()]).collect()
+}
+
 impl Core {
     pub fn start(
         config: SessionConfig,
@@ -318,13 +324,13 @@ impl Core {
     fn whose_turn(&self, turn: i64) -> Vec<Said> {
         let mut st = self.state();
         st.turn.take_if(|last| *last == turn);
-        let mut theirs = Vec::new();
+        let mut newest = None;
         for last in st.unheard.iter_mut() {
             if last.again.take_if(|its| *its == turn).is_some() {
-                theirs.push(last.clone());
+                newest = Some(last.clone());
             }
         }
-        theirs
+        newest.map_or_else(Vec::new, |newest| after_the_older(&st, newest))
     }
 
     async fn call_page(
@@ -345,15 +351,22 @@ impl Core {
                     let _ = reply.send(eval(&js).await);
                     continue;
                 }
-                PageCall::Say(said, space) => (vec![said], Some(space)),
+                PageCall::Say(said, space) => (after_the_older(&self.state(), said), Some(space)),
                 PageCall::SayAgain(turn) => (self.whose_turn(turn), None),
             };
-            for said in these {
+            let mut these = these.iter();
+            while let Some(said) = these.next() {
                 match eval(&said.js).await {
-                    // Again once it is attached.
-                    Err(PageError::Detached) => {}
+                    // Again once it is attached, and what comes after it too: the next one can be a new page.
+                    Err(PageError::Detached) => break,
                     // It hangs. Whether it goes on and hears this, or never does, only an answer tells.
-                    Err(PageError::Timeout) => self.say_again(&mut self.state(), said.number),
+                    Err(PageError::Timeout) => {
+                        let mut st = self.state();
+                        for said in std::iter::once(said).chain(these) {
+                            self.say_again(&mut st, said.number);
+                        }
+                        break;
+                    }
                     Ok(_) | Err(PageError::Script(_)) => {
                         let unheard = &mut self.state().unheard;
                         unheard.retain(|last| last.number != said.number);
