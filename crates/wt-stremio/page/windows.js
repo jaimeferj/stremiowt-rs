@@ -12,7 +12,7 @@
   // Nothing tells a page that the debugger is gone, so silence does. It is counted in our own seconds: a hidden page has longer ones.
   function dial(again) {
     const socket = { readyState: 0, send: say };
-    let silent = 0;
+    let silent = again ? 3 : 0; // a program that is there answers at once, and the film may be waiting for this
     const watch = setInterval(() => {
       if (++silent < 5) return;
       clearInterval(watch);

@@ -22,7 +22,7 @@ use crate::devtools::{self, PORT_FILE, Script};
 /// The browser reads it, and adds it to what Stremio asks for.
 const ARGUMENTS: &str = "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS";
 /// One that is free. A fixed one could be somebody else's: the original has 9333.
-pub const ANY_PORT: &str = "--remote-debugging-port=0";
+const ANY_PORT: &str = "--remote-debugging-port=0";
 /// In the browser's profile for as long as the browser runs.
 const RUNS_FILE: &str = "lockfile";
 /// The Stremio before may have gone a moment ago.

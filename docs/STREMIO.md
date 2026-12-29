@@ -132,7 +132,7 @@ debugging port of the browser in the app: [why, and who else can use it](adr/win
 - It asks for port 0 in `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`. The browser picks a free one and writes it to `DevToolsActivePort` in its profile. A
   file left from last time is deleted first.
 - `start` returns when the browser answers there, after a minute at most. It is `AlreadyOpen` if Stremio says goodbye at once, as a second one
-  does, and there is no port. If there is one, an earlier run of ours has left it open and we go on with it.
+  does, and there is no port. If there is one, most likely left open by an earlier run of ours, we go on with it.
 - Closing the window ends Stremio, or only hides it if the person has set it so. It has ended when its process, the browser's `lockfile` and the
   port are all gone.
 
@@ -140,12 +140,13 @@ debugging port of the browser in the app: [why, and who else can use it](adr/win
 
 - `Page.addScriptToEvaluateOnNewDocument` puts the script before the page's own ones. If the page was there first, it is loaded again, once.
 - `Runtime.addBinding` gives the page a function to call us with, and `Runtime.evaluate` calls one in the page. Both names are random and new in
-  every run, and the script takes the first one away before the page's own scripts can see it.
+  every run, and the script takes the first one away before the page's own scripts can see it. When a debugger connects again it is there for a
+  moment. That is against accidents, not against Stremio's own scripts: those can do all that ours can.
 - `Emulation.setDefaultBackgroundColorOverride` keeps the page transparent, at once and every three seconds. The film is behind the page.
 
 `page/windows.js` makes a WebSocket out of that for `page/bridge.js`. A page is not told when a debugger leaves, so the program sends a beat every
-second, and after five without one the page takes the program for gone. So if the debugger's connection breaks while the program lives, what the
-person does in those seconds is not told to the room.
+second. After five without one the page asks once more, and two seconds later it takes the program for gone. So if the debugger's connection breaks
+while the program lives, what the person does in those seconds is not told to the room.
 
 Not needed here: the proxy, the folder for a second server, keeping the screen on and opening links, because the app does those itself or there is
 only one of it.
@@ -238,4 +239,5 @@ opens a torrent: beyond the limit it deletes the files read longest ago, whole, 
 - **On Windows: a person without administrator rights**, which is the usual case. For Wine every program is one of an administrator,
   so there our link goes through the policy. The variable for everybody else is only covered by tests with a stand-in for Stremio. It is what the
   original uses too.
-- **On Windows: a real PC**: see [what passing under Wine means](WINDOWS.md#what-passing-there-means).
+- **On Windows: a real PC**: see [what passing under Wine means](WINDOWS.md#what-passing-there-means). One thing to look at there: nobody keeps the
+  page transparent after our program has died. Under Wine the film stays to be seen, but the page is in no picture there, with or without us.
