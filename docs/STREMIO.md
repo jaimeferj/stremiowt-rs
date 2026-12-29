@@ -133,7 +133,8 @@ debugging port of the browser in the app: [why, and who else can use it](adr/win
   file left from last time is deleted first.
 - `start` returns when the browser answers there, after a minute at most. It is `AlreadyOpen` if Stremio says goodbye at once, as a second one
   does, and there is no port. If there is one, an earlier run of ours has left it open and we go on with it.
-- Closing the window only hides Stremio. It has ended when its process, the browser's `lockfile` and the port are all gone.
+- Closing the window ends Stremio, or only hides it if the person has set it so. It has ended when its process, the browser's `lockfile` and the
+  port are all gone.
 
 `devtools.rs` keeps the script in the page. It uses one connection to the browser, with these calls:
 
@@ -234,6 +235,7 @@ opens a torrent: beyond the limit it deletes the files read longest ago, whole, 
   and other distributions.
 - The screen lock of a real desktop. GNOME's own service for it runs in the sandbox, and was asked and let go as it should.
 - Accents typed in the chat, the dark theme and the mouse pointer. They may depend on the session bus.
-- **On Windows: a person without administrator rights**, which is the usual case. Wine's user is an administrator, so there our link goes through the
-  policy. The variable for everybody else is only covered by tests with a stand-in for Stremio.
+- **On Windows: a person without administrator rights**, which is the usual case. For Wine every program is one of an administrator,
+  so there our link goes through the policy. The variable for everybody else is only covered by tests with a stand-in for Stremio. It is what the
+  original uses too.
 - **On Windows: a real PC**: see [what passing under Wine means](WINDOWS.md#what-passing-there-means).
