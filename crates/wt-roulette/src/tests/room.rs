@@ -2,6 +2,7 @@
 
 use std::collections::HashSet;
 use std::ops::RangeInclusive;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
@@ -14,6 +15,8 @@ use wt_protocol::{HOST_ONLY_TYPES, Msg, Value, json, room};
 use super::{FakeCatalogue, Known};
 use crate::{Roulette, RouletteConfig};
 
+mod host;
+
 struct Room {
     seats: Mutex<Vec<Arc<Seat>>>,
     posted: mpsc::UnboundedSender<(String, Msg)>,
@@ -24,7 +27,9 @@ struct Room {
 struct Seat {
     room: Weak<Room>,
     name: String,
-    host: bool,
+    /// The relay is here.
+    home: bool,
+    host: AtomicBool,
     history: Value,
     /// None for someone whose app never answers by itself.
     app: Mutex<Option<Arc<Roulette>>>,
@@ -57,7 +62,8 @@ impl Room {
             return;
         };
         let kind = msg.kind().unwrap().to_owned();
-        if !sender.host && HOST_ONLY_TYPES.contains(&kind.as_str()) {
+        let theirs = sender.is_host() || (sender.home && kind == "roulette-list");
+        if !theirs && HOST_ONLY_TYPES.contains(&kind.as_str()) {
             return;
         }
         msg.set("from", from);
@@ -90,7 +96,8 @@ impl Room {
         let seat = Arc::new(Seat {
             room: Arc::downgrade(self),
             name: name.to_owned(),
-            host: seats.is_empty(),
+            home: seats.is_empty(),
+            host: seats.is_empty().into(),
             history,
             app: Mutex::new(None),
             page: Mutex::default(),
@@ -107,7 +114,10 @@ impl Room {
 #[async_trait::async_trait]
 impl RoomPort for Seat {
     fn is_host(&self) -> bool {
-        self.host
+        self.host.load(Relaxed)
+    }
+    fn is_home(&self) -> bool {
+        self.home
     }
     fn my_name(&self) -> String {
         self.name.clone()
@@ -241,7 +251,7 @@ async fn the_same_wheel_for_all_and_the_film_opens() {
     let spin = ana.sees("roulette-spin", 1).await;
     for seat in everyone {
         let theirs = seat.sees("roulette-spin", 1).await;
-        assert_eq!(theirs.flag("host"), seat.host);
+        assert_eq!(theirs.flag("host"), seat.is_host());
         for key in ["round", "reels", "picks", "winner", "compat", "items"] {
             assert_eq!(theirs.get(key), spin.get(key), "{key} for {}", seat.name);
         }
@@ -442,7 +452,7 @@ async fn one_list_for_the_room() {
     for seat in everyone {
         let list = seat.sees("roulette-list", 1).await;
         assert_eq!(films(&list), ["tt8000001"]);
-        assert_eq!(list.flag("host"), seat.host);
+        assert_eq!(list.flag("host"), seat.is_host());
         let film = list.arr("films").unwrap()[0].as_obj().unwrap();
         assert_eq!(film.str("by"), Some("Bob"));
     }

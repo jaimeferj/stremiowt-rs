@@ -3,7 +3,8 @@
 //! These are room messages like those in `wt_protocol::room`, but between one person and the relay, and only the fast
 //! protocol has them.
 
-use wt_protocol::{Msg, Value};
+use wt_protocol::text::len_utf16;
+use wt_protocol::{MAX_CLIENTS_PER_ROOM, MAX_NAME, Msg, Value};
 
 /// The first version that has these messages.
 pub const SINCE: u32 = 2;
@@ -11,6 +12,10 @@ pub const SINCE: u32 = 2;
 const ASK: &str = "host-ask";
 const ANSWER: &str = "host-answer";
 const PASS: &str = "host-pass";
+/// Refused films that go along. With them and every name of a full room, a `host-pass` still fits in one message.
+const FILMS: usize = 200;
+/// `tt` and up to 10 digits.
+const FILM_ID: usize = 12;
 /// What the relay says.
 pub const IS: &str = "host-is";
 
@@ -86,12 +91,23 @@ impl Kept {
             not_waited: strings(msg, "notWaited"),
             refused: strings(msg, "refused"),
         }
+        .cut()
+    }
+
+    /// No more than there can be: the relay keeps it for the next host.
+    fn cut(mut self) -> Self {
+        self.not_waited.retain(|name| len_utf16(name) <= MAX_NAME);
+        self.not_waited.truncate(MAX_CLIENTS_PER_ROOM);
+        self.refused.retain(|id| len_utf16(id) <= FILM_ID);
+        self.refused.truncate(FILMS);
+        self
     }
 
     fn into_msg(self) -> Msg {
+        let kept = self.cut();
         Msg::new()
-            .with("notWaited", self.not_waited)
-            .with("refused", self.refused)
+            .with("notWaited", kept.not_waited)
+            .with("refused", kept.refused)
     }
 }
 
@@ -213,6 +229,34 @@ mod tests {
     fn nobody_in_the_room_can_say_who_the_host_is() {
         let said = r#"{"type":"host-is","who":"Bea","you":true,"from":"Bea"}"#;
         assert_eq!(HostIs::read(&json::parse_msg(said).unwrap().unwrap()), None);
+    }
+
+    #[test]
+    fn what_goes_along_fits_in_one_message() {
+        let long = |text: &str, times| text.repeat(times);
+        let all = Kept {
+            not_waited: vec![long("é", MAX_NAME); 2 * MAX_CLIENTS_PER_ROOM],
+            refused: vec![format!("tt{}", long("1", FILM_ID - 2)); 2 * FILMS],
+        };
+        let some = Kept {
+            not_waited: vec![long("é", MAX_NAME); MAX_CLIENTS_PER_ROOM],
+            refused: vec![format!("tt{}", long("1", FILM_ID - 2)); FILMS],
+        };
+        let pass = |kept| ToRelay::Pass {
+            to: Some(long("é", MAX_NAME)),
+            kept,
+        };
+        let msg = pass(all).into_msg();
+        assert!(json::write_msg(&msg).unwrap().len() <= wt_protocol::MAX_BODY as usize);
+        assert_eq!(ToRelay::read(&msg), Some(pass(some)));
+        let odd = Kept {
+            not_waited: vec![long("a", MAX_NAME + 1)],
+            refused: vec![long("1", FILM_ID + 1)],
+        };
+        assert_eq!(
+            ToRelay::read(&pass(odd).into_msg()),
+            Some(pass(Kept::default()))
+        );
     }
 
     #[test]

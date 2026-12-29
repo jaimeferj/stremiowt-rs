@@ -26,7 +26,7 @@ fn no_echo(others: &[&Arc<Person>]) -> Outcome {
 
 /// With host controls off, what a guest does in their Stremio reaches the host's page, and the host's player follows
 /// without sending it back. They were watching `from`; the guest ends by opening `to`.
-async fn guest_is_followed(
+pub async fn guest_is_followed(
     room: &Room,
     host: &Arc<Person>,
     guest: &Arc<Person>,
@@ -124,7 +124,7 @@ fn msg_hash(msg: &str) -> &str {
 
 /// With host controls on, a guest's page keeps its actions to itself and goes back to where the host is. A client that sends
 /// them all the same is not listened to.
-async fn guest_is_ignored(
+pub async fn guest_is_ignored(
     room: &Room,
     host: &Arc<Person>,
     guest: &Arc<Person>,
@@ -187,7 +187,7 @@ async fn guest_is_ignored(
         .await
 }
 
-async fn switch(room: &Room, host: &Arc<Person>, guests: &[&Arc<Person>], on: bool) -> Outcome {
+pub async fn switch(room: &Room, host: &Arc<Person>, guests: &[&Arc<Person>], on: bool) -> Outcome {
     room.step(&format!(
         "{} switches host controls {}",
         host.name,
@@ -280,7 +280,7 @@ scenarios! {
         switch(&room, &ana, &[&bea, &cleo], false).await?;
         let dan = room.enter("Dan").await?;
         dan.tap.told().ever("…").iter().try_for_each(|text| {
-            if text.contains("admin") { Err(format!("Dan was told {text}")) } else { Ok(()) }
+            if text.contains(r#""type":"admin""#) { Err(format!("Dan was told {text}")) } else { Ok(()) }
         })?;
         dan.page.is("watching with them", |s| s.location() == FILM && s.is_playing_something() && !s.paused()).await?;
         room.wait(1500).await;

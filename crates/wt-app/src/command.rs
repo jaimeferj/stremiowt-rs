@@ -17,6 +17,10 @@ pub enum Command {
     },
     /// "Host controls".
     Controls(bool),
+    /// Asks someone to be the host instead of us, or takes the question back.
+    PassHost(Option<String>),
+    /// Yes or no, when we are asked.
+    AnswerHost(bool),
     Status {
         json: bool,
     },
@@ -38,6 +42,8 @@ stremiowt-rs                           start; if it is already running, open Str
 stremiowt-rs host [--name N] [--lan]   open a room (--lan: for the local network, without a tunnel)
 stremiowt-rs join <invite> [--name N]  join a room; the invite may be anywhere in the text
 stremiowt-rs controls on|off           \"Host controls\": only the host can play, pause and seek
+stremiowt-rs pass [name]               ask someone to be the host; without a name, take the question back
+stremiowt-rs accept|decline            the answer, when you are asked
 stremiowt-rs status [--json]           the room, who is in it, the invite
 stremiowt-rs leave                     leave the room, or give up opening it
 stremiowt-rs quit                      end the program; Stremio stays open
@@ -108,6 +114,10 @@ impl Command {
             ["controls", "on"] => Typed::Command(Command::Controls(true)),
             ["controls", "off"] => Typed::Command(Command::Controls(false)),
             ["controls", ..] => return Err("controls needs on or off".to_owned()),
+            ["pass"] => Typed::Command(Command::PassHost(None)),
+            ["pass", name @ ..] => Typed::Command(Command::PassHost(Some(name.join(" ")))),
+            ["accept"] => Typed::Command(Command::AnswerHost(true)),
+            ["decline"] => Typed::Command(Command::AnswerHost(false)),
             ["status"] => Typed::Command(Command::Status {
                 json: std::mem::take(&mut json),
             }),
@@ -240,6 +250,10 @@ mod tests {
             ),
             ("controls on", Command::Controls(true)),
             ("controls off", Command::Controls(false)),
+            ("pass", Command::PassHost(None)),
+            ("pass Bea B", Command::PassHost(Some("Bea B".to_owned()))),
+            ("accept", Command::AnswerHost(true)),
+            ("decline", Command::AnswerHost(false)),
             ("status", Command::Status { json: false }),
             ("status --json", Command::Status { json: true }),
             ("leave", Command::Leave),
@@ -267,6 +281,7 @@ mod tests {
             "join",
             "controls",
             "controls maybe",
+            "accept it",
             "leave --lan",
             "quit --json",
             "--name Ana",

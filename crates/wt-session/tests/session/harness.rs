@@ -528,19 +528,31 @@ impl RelayControl for FakeRelay {
     }
 }
 
-pub struct FakeRoulette(UnboundedSender<String>);
+pub struct FakeRoulette {
+    said: UnboundedSender<String>,
+    /// `None` while the wheel turns.
+    refused: Refused,
+}
+
+pub type Refused = Arc<Mutex<Option<Vec<String>>>>;
 
 impl RoulettePort for FakeRoulette {
     fn on_room(&self, kind: &str, msg: Msg) {
         let msg = json::write_msg(&msg).unwrap();
-        let _ = self.0.send(format!("room {kind} {msg}"));
+        let _ = self.said.send(format!("room {kind} {msg}"));
     }
     fn on_page(&self, kind: &str, msg: Msg) {
         let msg = json::write_msg(&msg).unwrap();
-        let _ = self.0.send(format!("page {kind} {msg}"));
+        let _ = self.said.send(format!("page {kind} {msg}"));
     }
     fn on_watched(&self, imdb: &str) {
-        let _ = self.0.send(format!("watched {imdb}"));
+        let _ = self.said.send(format!("watched {imdb}"));
+    }
+    fn hand_over(&self) -> Option<Vec<String>> {
+        self.refused.lock().unwrap().clone()
+    }
+    fn take_over(&self, refused: &[String]) {
+        let _ = self.said.send(format!("take over {refused:?}"));
     }
 }
 
@@ -555,6 +567,8 @@ pub struct Someone {
     pub link: UnboundedSender<PageEvent>,
     pub relay: Arc<FakeRelay>,
     pub roulette: UnboundedReceiver<String>,
+    /// What the roulette hands over.
+    pub refused: Refused,
     pub port: Arc<dyn RoomPort>,
     /// Hands over a stream to the relay.
     pub hand: UnboundedSender<BoxStream>,
@@ -598,6 +612,11 @@ impl Someone {
         let relay = Arc::new(FakeRelay::default());
         let (link, link_out) = unbounded_channel();
         let (heard, roulette) = unbounded_channel();
+        let refused: Refused = Arc::new(Mutex::new(Some(vec![])));
+        let fake = FakeRoulette {
+            said: heard,
+            refused: refused.clone(),
+        };
         let port: Arc<OnceLock<Arc<dyn RoomPort>>> = Default::default();
         let given = port.clone();
         let config = SessionConfig {
@@ -617,7 +636,7 @@ impl Someone {
             link_out,
             Box::new(move |room| {
                 let _ = given.set(room);
-                Arc::new(FakeRoulette(heard))
+                Arc::new(fake)
             }),
         );
         let port = port.get().expect("start makes the roulette").clone();
@@ -630,6 +649,7 @@ impl Someone {
             link,
             relay,
             roulette,
+            refused,
             port,
             hand,
             _still: still,

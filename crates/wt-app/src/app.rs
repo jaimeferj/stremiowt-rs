@@ -11,7 +11,7 @@ use std::time::Duration;
 use futures_util::future::BoxFuture;
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
-use tokio::time::sleep;
+use tokio::time::{sleep, timeout};
 use wt_i18n::Texts;
 use wt_invite::{HostOptions, HostedRoom, Invite, InviteError, ShortCodes, Step};
 use wt_ports::{Fatal, PageEvent, RelayControl, SessionEvent};
@@ -24,7 +24,9 @@ use crate::desktop::{Answer, Desktop};
 use crate::page::{Offers, RoomPage, keep_panel};
 use crate::settings::Settings;
 use crate::stremio::Stremio;
-use crate::view::{self, Friends, Hosted, Place, Start, StremioIs, View};
+use crate::view::{
+    self, Friends, Hosted, NO_ANSWER_YET, Place, SOON_HOST, Start, StremioIs, View, WHO_CAN,
+};
 
 /// Opens a room and says what it is busy with. [`wt_invite::host_early`], except in tests.
 pub type OpenRoom = Arc<
@@ -190,6 +192,9 @@ const IS_CLOSED: &str = "Stremio a été fermé. Fin du Watch Together.";
 const LOOK_EVERY: Duration = Duration::from_secs(1);
 /// The original gives up after about as long.
 const ATTACHES_WITHIN: Duration = Duration::from_secs(60);
+
+/// How long leaving may take because of a relay that does not answer.
+const GIVES_BACK_WITHIN: Duration = Duration::from_secs(1);
 
 pub struct App {
     options: Options,
@@ -366,7 +371,7 @@ impl App {
         match std::mem::replace(&mut self.at, At::Start(Start::default())) {
             At::Start(_) => {}
             At::Opening { job, .. } => job.stop().await,
-            At::Room(room) => drop(room),
+            At::Room(room) => go(room).await,
         }
         if let Some(launch) = self.launch.take() {
             launch.stop().await;
@@ -592,6 +597,8 @@ impl App {
                 name: Some(text("name")),
             },
             "admin" => Command::Controls(msg.flag("on")),
+            "pass-host" => Command::PassHost(Some(text("to")).filter(|to| !to.is_empty())),
+            "answer-host" => Command::AnswerHost(msg.flag("yes")),
             "leave" => Command::Leave,
             // It has the click browsers ask for, so it usually can do it by itself.
             "copy-link" | "copy-code" if !msg.flag("done") => {
@@ -646,6 +653,20 @@ impl App {
                     } else {
                         "Désactivé : tout le monde peut mettre pause, avancer ou changer d'épisode."
                     }));
+                }
+                talk.done(result);
+            }
+            Command::PassHost(to) => {
+                let result = self.pass_host(to.as_deref());
+                if let (Ok(()), Some(to)) = (&result, &to) {
+                    talk.say(self.options.texts.f(NO_ANSWER_YET, &[to]));
+                }
+                talk.done(result);
+            }
+            Command::AnswerHost(yes) => {
+                let result = self.answer_host(yes);
+                if result.is_ok() && yes {
+                    talk.say(self.t(SOON_HOST));
                 }
                 talk.done(result);
             }
@@ -710,6 +731,36 @@ impl App {
             return Err(self.t("Seul l'hôte peut changer ça."));
         }
         room.session.set_admin(on);
+        Ok(())
+    }
+
+    fn pass_host(&self, to: Option<&str>) -> Result<(), String> {
+        let At::Room(room) = &self.at else {
+            return Err(self.t(NO_ROOM));
+        };
+        let state = room.session.state();
+        if !state.is_host {
+            return Err(self.t("Seul l'hôte peut changer ça."));
+        }
+        let can = |name: &str| {
+            let role = state.role.as_ref();
+            role.is_some_and(|role| role.can.iter().any(|can| can == name))
+        };
+        if to.is_some_and(|to| !can(to)) {
+            return Err(self.t(WHO_CAN));
+        }
+        room.session.pass_host(to);
+        Ok(())
+    }
+
+    fn answer_host(&self, yes: bool) -> Result<(), String> {
+        let At::Room(room) = &self.at else {
+            return Err(self.t(NO_ROOM));
+        };
+        if !(room.session.state().role).is_some_and(|role| role.asks_me) {
+            return Err(self.t("Personne ne te propose de devenir l'hôte."));
+        }
+        room.session.answer_host(yes);
         Ok(())
     }
 
@@ -942,7 +993,7 @@ impl App {
         match std::mem::replace(&mut self.at, At::Start(start)) {
             At::Start(_) => return,
             At::Opening { job, .. } => return job.stop().await,
-            At::Room(room) => drop(room),
+            At::Room(room) => go(room).await,
         }
         self.offer = None;
         self.page_ready = false;
@@ -1194,6 +1245,11 @@ impl Room {
             hosted: self.hosted().cloned(),
         }
     }
+}
+
+/// Leaves. A host elsewhere gives the role back first, or the others would be without a host until the relay notices.
+async fn go(room: Box<Room>) {
+    let _ = timeout(GIVES_BACK_WITHIN, room.session.give_back()).await;
 }
 
 fn name(options: &Options) -> String {

@@ -1455,7 +1455,7 @@
       if (s.host) rou.append(big, rouletteChoice('wt-hint wt-rchoice'), listBtn);
       else rou.append(make('div', 'wt-hint', T('Seul l\'hôte peut lancer la roulette, mais tout le monde peut ajouter des films à la liste.')), listBtn);
       panelEl.append(rou);
-      if (s.host && s.code) {
+      if (s.code) { // stremiowt-rs: whoever opened the room keeps the invite, also when someone else is the host
         const inv = section('link', T('Inviter des amis'));
         // Code court (« K7MQ2X9F ») : assez court pour être lu à voix haute ou recopié.
         if (/^[0-9A-Z]{8}$/.test(s.code)) inv.append(make('div', 'wt-code', s.code));
@@ -1465,14 +1465,17 @@
         if (s.link) inv.append(make('div', 'wt-hint', T("Le lien fait aussi télécharger StremioWT aux amis qui ne l'ont pas.")));
         panelEl.append(inv);
       }
-      const who = section('users', T('Participants'));
+      const who = section('users', T('Participants')), names = [];
       (s.members || []).forEach(m => {
         const at = m.indexOf(' · '), name = (at < 0 ? m : m.slice(0, at)).trim();
         const row = make('div', 'wt-member');
         row.append(avatar(name), make('span', null, name));
         if (at >= 0) row.append(make('small', null, m.slice(at + 3)));
+        W.host.row(row, name, s); // stremiowt-rs: host.js
+        names.push(name);
         who.append(row);
       });
+      W.host.people(who, s, names);
       panelEl.append(who);
       const adm = section(null, null);
       // stremiowt-rs: no `adminLocked`. The original's Linux version forces this on, here it is the host's choice (docs/STREMIO.md).
@@ -2301,13 +2304,14 @@
     if (s.mode === 'room' && first) panelOpen = false;
     ensureFab();
     renderPanel();
+    W.host.card(s); // stremiowt-rs: host.js
   };
   // Au chargement (et après chaque rechargement de l'interface), on redemande l'état à l'appli.
   send('ready');
   // Page ouverte (ou rechargée) directement sur le lecteur : le torrent est signalé tout de suite.
   if (V5 && inPlayer()) reportTorrent('');
   setInterval(() => { if (panelState) ensureFab(); }, 2000);
-  // stremiowt-rs: for subtitles.js, which takes it away again.
-  W.parts = { T, toast, toNode, debug, sharedHash, make, section, button, gone: () => gone, redraw: () => { if (panelOpen) renderPanel(); },
+  // stremiowt-rs: for host.js and subtitles.js, which takes it away again.
+  W.parts = { T, toast, toNode, send, debug, sharedHash, make, section, button, gone: () => gone, redraw: () => { if (panelOpen) renderPanel(); },
     ready: () => inPlayer() && !loading && isReady(device()), readyAt: () => readyAt };
 })();

@@ -187,10 +187,14 @@ passes them on to nobody. From anyone else they are an unknown type and go to th
 What comes back is one message, `host-is`. It says how things are now, not what happened. Everyone on version 2 gets one
 when they come in, and another when theirs changes:
 
-- `who`: the host's name. `you`: whether that is the one who reads this.
+- `who`: the host's name. `you`: whether that is the one who reads this. `admin`: whether host controls are on, so that nobody
+  goes by what they missed. A change of `admin` alone sends no `host-is`: the `admin` message tells that.
 - `asks`: true for whoever is asked. `yes`: whether they said yes.
 - Only for the host: `can`, the names that can be asked, and `asked`, the one who is.
 - Only for a new host, once: `kept`, as the last one gave it.
+
+The host also gets one after every `host-pass`, also when the role stays. Without it they would not know whether to try again. A
+queue that is full (200 messages) still takes a `host-is`, up to twice that: whoever missed one would act on what was before.
 
 It has no `from`. The relay writes `from` on everything it passes on, so nobody else can send one: a `host-is` with a
 `from` is an unknown type.
@@ -210,11 +214,13 @@ passed, the host takes the question back, or the person leaves, says no after al
 **When the host is lost**, after 45 s like anyone, or falls back to plain 3.6, the role goes home without a `kept`. So
 everyone keeps track of what the host has under way without acting on it: who is waited for, whether the wheel is
 turning, and which films were refused. Whoever becomes the host goes on from there. They end the wait when the last one
-is ready, call off a draw that will not end, and answer a `need-sync` that nobody answered. The old host may come back.
+is ready, call off a wheel that still turns, because only the old host knew its films, and answer a `need-sync` that nobody
+answered. The old host may come back.
 They hear from the relay that they are not the host any more, let their own page go on, and ask where the room is.
 
 **`kept`** is what the others may not know: `notWaited`, the names the host does not wait for, and `refused`, the ids of the
-films that were refused or vetoed. The new host checks it like any message from someone else.
+films that were refused or vetoed. At most 20 names and 200 films, so that it fits in one message (8 KB) with everything else in
+it. The new host checks it like any message from someone else.
 
 **The rules of the room follow the role.** What only the host may say is refused from the old one from that moment. Two
 rules are ours:
@@ -226,7 +232,7 @@ rules are ours:
 
 **The room's list of films stays at home**, in the file of whoever opened the room. They answer `roulette-list-get`,
 `-add` and `-remove` whoever the host is, and `-clear` from the host. So the relay takes `roulette-list` from home, too. To
-draw from the list, a host elsewhere asks for it like anyone else. Their own file is not touched.
+draw from the list, a host elsewhere asks for it like anyone else, and gives up after 5 s. Their own file is not touched.
 
 **Someone with the original** in the room sees none of this. Their program takes `wait`, `go` and `sync` from whoever sends
 them. The role cannot go to them, and the app says why.

@@ -11,8 +11,9 @@ use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::{Child, Command};
 use tokio::sync::mpsc;
+use tokio::time::sleep;
 use wt_i18n::Texts;
-use wt_ports::{Fatal, RelayControl, SessionEvent};
+use wt_ports::{Fatal, RelayControl, Role, SessionEvent};
 use wt_protocol::{Msg, Value};
 use wt_relay::{Relay, RelayConfig};
 use wt_roulette::{Roulette, RouletteConfig};
@@ -333,6 +334,49 @@ impl Person {
                     .with("rating", rating),
             ),
         }
+    }
+
+    // Passing the host, which the original cannot.
+
+    /// `None`: they use the original, or are with an original host.
+    pub fn role(&self) -> Option<Role> {
+        self.ours()?.state().role
+    }
+
+    /// Their program has taken in who the host is, not only been told.
+    pub async fn knows_the_host(&self, name: &str) -> Outcome {
+        for _ in 0..100 {
+            if self.role().is_some_and(|role| role.host == name) {
+                return Ok(());
+            }
+            sleep(Duration::from_millis(20)).await;
+        }
+        Err(format!(
+            "{} takes {:?} for the host",
+            self.name,
+            self.role()
+        ))
+    }
+
+    /// Asks someone to be the host, or takes the question back.
+    pub fn pass_host(&self, to: Option<&str>) {
+        if let Some(session) = self.ours() {
+            session.pass_host(to);
+        }
+    }
+
+    pub fn answer_host(&self, yes: bool) {
+        if let Some(session) = self.ours() {
+            session.answer_host(yes);
+        }
+    }
+
+    /// Closes our program as people do: a host who is not at home gives the role back first.
+    pub async fn say_goodbye(&self) {
+        if let Some(session) = self.ours() {
+            session.give_back().await;
+        }
+        self.leave().await;
     }
 
     /// Closes the program, without a word to anyone, as the original does. For a host the relay goes too.

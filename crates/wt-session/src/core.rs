@@ -24,6 +24,7 @@ use crate::SessionConfig;
 use crate::health::Torrent;
 use crate::http::Http;
 use crate::line::{Line, News, Post, Way};
+use crate::role::Passing;
 use crate::subtitles::Shared;
 use crate::waiting::{WaitTurn, Waiting};
 
@@ -48,6 +49,9 @@ impl<E: std::error::Error> From<E> for Unreadable {
 #[derive(Default)]
 pub(crate) struct State {
     pub connected: bool,
+    /// Whoever opened the room is, until the relay says otherwise.
+    pub is_host: bool,
+    pub passing: Passing,
     pub admin: bool,
     pub stremio_down: bool,
     pub members: Vec<String>,
@@ -70,6 +74,13 @@ pub(crate) struct State {
     syncs_asked: usize,
     /// Someone asked when there were [`SYNCS_ASKED`] already.
     sync_again: bool,
+}
+
+impl State {
+    /// The host has something to finish, which the next one would have to guess at.
+    pub fn is_busy(&self) -> bool {
+        self.waiting.is_busy() || self.syncs_asked > 0
+    }
 }
 
 /// What our page must hear, also when it is away.
@@ -96,7 +107,6 @@ enum PageCall {
 pub(crate) struct Core {
     pub room: String,
     pub name: String,
-    pub is_host: bool,
     pub texts: Texts,
     pub gif_server: Option<String>,
     pub streaming_server: String,
@@ -144,18 +154,18 @@ impl Core {
         let core = Arc::new(Core {
             room: config.room,
             name: config.name,
-            is_host: config.relay.is_some(),
             texts: config.texts,
             gif_server: config.gif_server,
             streaming_server: config.streaming_server,
             http,
-            relay: config.relay,
             wait_turn: Default::default(),
             state: Mutex::new(State {
+                is_host: config.relay.is_some(),
                 // A page can outlive a room, and must not take the next one's for something it has heard.
                 said: rand::random::<u32>().into(),
                 ..Default::default()
             }),
+            relay: config.relay,
             events,
             posts,
             long_posts,
@@ -181,6 +191,11 @@ impl Core {
     /// Never held while calling anything else here: [`Core::begin`] may need it.
     pub fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap()
+    }
+
+    /// Now. What only the host may do looks again after each wait: the role may have gone.
+    pub fn is_host(&self) -> bool {
+        self.state().is_host
     }
 
     /// Runs `work` at once up to its first wait and the rest in a task, like a C# async method nobody awaits.
@@ -388,13 +403,7 @@ impl Core {
     pub fn push_status(&self) {
         let status = {
             let st = self.state();
-            page::status(
-                &self.room,
-                st.connected,
-                &st.members,
-                st.admin,
-                self.is_host,
-            )
+            page::status(&self.room, st.connected, &st.members, st.admin, st.is_host)
         };
         self.to_page(&status);
         self.changed();
@@ -402,7 +411,12 @@ impl Core {
 
     pub fn snapshot(&self) -> RoomState {
         let st = self.state();
-        let mut loading = st.waiting.loading();
+        // Who has yet to open the film is the host's to know: the others only keep it for when they are.
+        let mut loading = if st.is_host {
+            st.waiting.loading()
+        } else {
+            st.waiting.buffering.iter().cloned().collect()
+        };
         sort_names(&mut loading);
         let mut not_waited: Vec<String> = st.waiting.not_waited.iter().cloned().collect();
         sort_names(&mut not_waited);
@@ -413,7 +427,8 @@ impl Core {
         RoomState {
             room: self.room.clone(),
             name: self.name.clone(),
-            is_host: self.is_host,
+            is_host: st.is_host,
+            role: st.passing.role.clone(),
             connected: st.connected,
             admin: st.admin,
             stremio_down: st.stremio_down,
@@ -488,8 +503,8 @@ impl Core {
     async fn join(self: Arc<Self>, go: oneshot::Sender<()>) {
         self.read_my_shell().await;
         self.begin(self.clone().watch_download());
-        if self.is_host {
-            self.begin(self.clone().keep_in_sync());
+        if self.is_host() {
+            self.start_syncing();
         }
         let _ = go.send(());
     }
@@ -500,11 +515,13 @@ impl Core {
             info!("connected to the room");
             self.announce_shell();
             self.push_status();
-            if !self.is_host {
+            if !self.is_host() {
                 let core = self.clone();
                 self.begin(async move {
                     sleep(NEED_SYNC_AFTER).await;
-                    core.post(&room::need_sync());
+                    if !core.is_host() {
+                        core.ask_for_sync();
+                    }
                 });
             }
         }
@@ -517,13 +534,19 @@ impl Core {
 
     // ---- Playback position ----
 
-    async fn keep_in_sync(self: Arc<Self>) {
+    pub async fn keep_in_sync(self: Arc<Self>) {
         loop {
             sleep(SYNC_EVERY).await;
             if self.state().connected {
                 self.send_sync(false).await;
             }
         }
+    }
+
+    /// We do not know where the room is. Whoever asks is ready to go there, so nobody waits for them any more.
+    pub fn ask_for_sync(self: &Arc<Self>) {
+        self.on_ready(&self.name);
+        self.post(&room::need_sync());
     }
 
     /// Someone asked where we are.
@@ -573,8 +596,8 @@ impl Core {
         }
         let notice = self.texts.t("✓ Mon Stremio est relancé, je reprends.");
         self.send_chat(&notice, None);
-        if !self.is_host {
-            self.post(&room::need_sync());
+        if !self.is_host() {
+            self.ask_for_sync();
         }
         self.changed();
     }
@@ -608,7 +631,11 @@ struct Port {
 #[async_trait]
 impl RoomPort for Port {
     fn is_host(&self) -> bool {
-        self.core.upgrade().is_some_and(|core| core.is_host)
+        self.core.upgrade().is_some_and(|core| core.is_host())
+    }
+
+    fn is_home(&self) -> bool {
+        self.core.upgrade().is_some_and(|core| core.relay.is_some())
     }
 
     fn my_name(&self) -> String {
@@ -697,5 +724,9 @@ mod tests {
         fn on_room(&self, _kind: &str, _msg: Msg) {}
         fn on_page(&self, _kind: &str, _msg: Msg) {}
         fn on_watched(&self, _imdb: &str) {}
+        fn hand_over(&self) -> Option<Vec<String>> {
+            None
+        }
+        fn take_over(&self, _refused: &[String]) {}
     }
 }

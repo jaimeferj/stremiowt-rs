@@ -80,6 +80,8 @@ stremiowt-rs join WT-…        join a friend's room
 - **Whoever has the invite can get in.** Give it only to those you want there.
 - **Everybody can pause and skip** until you, as the host, switch on "Host controls": in the panel, near the clock, or with
   `stremiowt-rs controls on`.
+- **Someone else can be the host**: "Make host" next to their name in the panel. They have to accept, and they need this program, not the
+  original. The room stays on your computer and still ends when you leave it.
 - **A Stremio you already have open** stays open, and ours opens next to it. Both have the same library and settings, and what you change
   in one can get lost when the other saves, so it is better to close one.
 - Leave with `stremiowt-rs leave`, and end the program with Ctrl+C or `stremiowt-rs quit`. The room ends with it. Stremio stays open;

@@ -19,8 +19,6 @@ const SEEN_WAIT: Duration = Duration::from_secs(5);
 pub const SHORTLIST: usize = 60;
 const REEL: usize = 12;
 const BATTLE_REEL: usize = 20;
-/// Films of the last draws, left out of the next ones.
-const SHOWN_LATELY: usize = 48;
 const MAX_CHOSEN_GENRES: usize = 4;
 /// The vote opens by itself when the host's page never says that the wheel stopped.
 const SPIN_WAIT: Duration = Duration::from_secs(30);
@@ -102,8 +100,11 @@ impl Game {
         let Ok(mut chance) = self.chance.try_lock() else {
             return;
         };
-        if let Err(e) = self.draw(options, &mut **chance).await {
+        let round = self.state().next_round();
+        if let Err(e) = self.draw(round, options, &mut **chance).await {
             tracing::warn!("roulette: {e}");
+            self.state().stop(round);
+            // Someone who is no longer the host cannot say so to the others, and need not.
             self.room.post(room::roulette_error());
             self.room.to_page(room::roulette_error());
         }
@@ -111,11 +112,11 @@ impl Game {
 
     async fn draw(
         self: &Arc<Self>,
+        round: i32,
         mut options: Options,
         chance: &mut (dyn RngCore + Send),
     ) -> Result<(), Failure> {
         let me = self.room.my_name();
-        let round = self.state().next_round();
         tracing::info!("roulette: round {round}, {options:?}");
         self.room.post(room::roulette_ask(round, &me));
         self.room.to_page(page::roulette_wait(&self.texts.t("toi")));
@@ -124,7 +125,7 @@ impl Game {
             Source::List => Choice {
                 people: Vec::new(),
                 top: Vec::new(),
-                films: self.films_of_the_list(chance)?,
+                films: self.films_of_the_list(chance).await?,
             },
             _ => {
                 self.films_for_the_room(round, &me, &mut options, chance)
@@ -143,15 +144,7 @@ impl Game {
             .into_iter()
             .map(|i| &choice.films[i])
             .collect();
-        {
-            let mut state = self.state();
-            state
-                .shown_lately
-                .extend(items.iter().map(|f| f.id.clone()));
-            while state.shown_lately.len() > SHOWN_LATELY {
-                state.shown_lately.pop_front();
-            }
-        }
+        self.state().were_shown(items.iter().map(|f| f.id.clone()));
 
         let score_of =
             |places: &[usize]| -> Vec<f64> { places.iter().map(|i| items[*i].score).collect() };
@@ -220,6 +213,9 @@ impl Game {
         });
         // A rating that is not a finite number cannot be sent.
         json::write_msg(&spin)?;
+        if !self.room.is_host() {
+            return Err("someone else is the host now".into());
+        }
         let for_us = self.for_our_page(&spin, true);
         self.room.post(spin);
         self.room.to_page(for_us);
@@ -234,8 +230,16 @@ impl Game {
 
     /// The films the room chose, without tastes and without asking who saw them: they were chosen on purpose. Those
     /// refused tonight are left out as long as there are others.
-    fn films_of_the_list(&self, chance: &mut dyn RngCore) -> Result<Vec<Film>, Failure> {
-        let all: Vec<Film> = self.list.load().into_iter().map(from_list).collect();
+    async fn films_of_the_list(
+        &self,
+        chance: &mut (dyn RngCore + Send),
+    ) -> Result<Vec<Film>, Failure> {
+        let list = if self.room.is_home() {
+            self.list.load()
+        } else {
+            self.list_from_home().await?
+        };
+        let all: Vec<Film> = list.into_iter().map(from_list).collect();
         let refused = self.state().refused.clone();
         let mut films = draw::shuffle(
             chance,
