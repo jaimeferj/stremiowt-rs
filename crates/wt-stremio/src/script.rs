@@ -7,6 +7,7 @@ const BRIDGE: &str = include_str!("../page/bridge.js");
 const INJECT: &str = include_str!("../page/inject.js");
 /// A function that stops the film, for before the page is loaded again.
 pub const STOPPED: &str = include_str!("../page/stopped.js");
+const SUBTITLES: &str = include_str!("../page/subtitles.js");
 
 /// `system` is `linux.js` or `windows.js`. The original fills in the other two in the same way, see `StremioApp.ReadInject`.
 pub fn page(system: &str, texts: &Texts) -> String {
@@ -22,5 +23,5 @@ pub fn page(system: &str, texts: &Texts) -> String {
     let bridge = BRIDGE
         .replace("__WT_STOPPED__", STOPPED.trim_end())
         .replace("__WT_SYSTEM__", system);
-    format!("{bridge}\n{inject}")
+    format!("{bridge}\n{inject}\n{SUBTITLES}")
 }

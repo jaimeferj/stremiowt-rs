@@ -31,6 +31,9 @@ impl Core {
                 }
             }
             _ if kind.starts_with("roulette-") => self.roulette().on_room(&kind, msg),
+            _ if kind.starts_with("rs-subtitle") => return self.on_subtitle_room(&kind, &msg),
+            // What only we tell our page.
+            _ if kind.starts_with("subtitle") => {}
             // Playback, and whatever a later version may add: the page decides.
             _ => {
                 if kind == "open" {
@@ -75,9 +78,11 @@ impl Core {
                 self.post(&room::admin(true));
             }
             self.announce_shell();
+            self.subtitle_for_newcomer(who);
         }
         if !joined {
             self.forget_shell(who);
+            self.forget_subtitle_of(who);
             if self.is_loading(who) {
                 self.on_buffer(who, false, None)?;
             }
@@ -153,6 +158,7 @@ impl Core {
                 self.post(&msg);
             }
             _ if kind.starts_with("roulette") => self.roulette().on_page(&kind, msg),
+            _ if kind.starts_with("subtitle") => return self.on_subtitle_page(&kind, &msg),
             _ => {}
         }
         Ok(())

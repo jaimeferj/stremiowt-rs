@@ -17,11 +17,7 @@ recording=../crates/wt-relay/tests/golden/relay.txt
 XDG_DATA_HOME=$(mktemp -d)
 export XDG_DATA_HOME
 trap 'rm -rf "$XDG_DATA_HOME"' EXIT
-sandbox=(bwrap --dev-bind / / --unshare-net --unshare-pid --proc /proc --die-with-parent)
-if [ "$("${sandbox[@]}" ip -brief addr | awk '{print $1}')" != lo ]; then
-  echo "The sandbox has a network. Nothing was run." >&2
-  exit 2
-fi
+sandbox=(./sandbox.sh)
 
 "${sandbox[@]}" "$examples/conformance" record "$DOTNET" out/relay/relay.dll > out/relay/original.txt &
 original=$!

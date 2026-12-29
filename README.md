@@ -12,6 +12,7 @@ nobody has watched a film with it.
 - [docs/INTEROP.md](docs/INTEROP.md): how it is tested against the original
 - [docs/STREMIO.md](docs/STREMIO.md): how it reaches the Stremio app
 - [docs/APP.md](docs/APP.md): the program itself
+- [docs/SUBTITLES.md](docs/SUBTITLES.md): one person's subtitle for everyone in the room
 - [docs/SIDE-BY-SIDE.md](docs/SIDE-BY-SIDE.md): what it uses on a computer that also has StremioWT
 - [docs/WINDOWS.md](docs/WINDOWS.md): building and testing for Windows, from Linux
 - [docs/adr](docs/adr/README.md): what has been decided, why and by whom
@@ -26,7 +27,7 @@ These are all the outside services. Each of them sees your IP address, as any se
 | Service | When | What it gets |
 |---|---|---|
 | `github.com`, which redirects to `release-assets.githubusercontent.com` | the first time you host a room over the Internet, if `cloudflared` is not in the data folder | a request for Cloudflare's tunnel program |
-| `*.trycloudflare.com` | while you host over the Internet, or are in such a room | everything in the room passes through Cloudflare: names, chat, ratings, what you watch and where you are in it, stream addresses |
+| `*.trycloudflare.com` | while you host over the Internet, or are in such a room | everything in the room passes through Cloudflare: names, chat, ratings, what you watch and where you are in it, stream addresses, and the text of [a subtitle that someone shares](docs/SUBTITLES.md), if others do not have it |
 | `*.argotunnel.com` | while you host over the Internet; `cloudflared` contacts it | the same, from the host's side |
 | `sentry.io` | when `cloudflared` fails; it has no option against it | Cloudflare's own error report about `cloudflared` |
 | `v3-cinemeta.strem.io` | when the roulette is used | which genres, years and films it asks for. It is Stremio's catalogue |

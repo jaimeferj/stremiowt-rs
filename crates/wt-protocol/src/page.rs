@@ -3,6 +3,7 @@
 //! Playback messages from the room go to the page as received, with [`received_at`] added. `inject.js`
 //! must keep understanding everything here, so shapes follow the original too.
 
+use crate::room::{self, Subtitle};
 use crate::{Msg, Value};
 
 /// Adds when this machine got the message (Unix milliseconds); the page adds the delay since then to `time`.
@@ -122,6 +123,36 @@ pub fn roulette_react(emoji: &str, from: &str) -> Msg {
 
 pub fn roulette_list(list: &Msg, host: bool) -> Msg {
     list.clone().with("host", host)
+}
+
+// ---- A subtitle for everyone, `docs/SUBTITLES.md` ----
+
+/// `back`: this person went back to their own, so it is not to be applied again by itself.
+pub fn subtitle(subtitle: &Subtitle, mine: bool, back: bool) -> Msg {
+    room::subtitle(subtitle, None)
+        .with("type", "subtitle")
+        .with("mine", mine)
+        .with("back", back)
+}
+
+pub fn subtitle_text(id: &str, text: &str) -> Msg {
+    Msg::typed("subtitle-text")
+        .with("id", id)
+        .with("text", text)
+}
+
+/// Nobody sent the text.
+pub fn subtitle_lost(id: &str) -> Msg {
+    Msg::typed("subtitle-lost").with("id", id)
+}
+
+/// How it went for someone else with the subtitle we shared. `how` as in the room, or `silent`.
+pub fn subtitle_got(id: &str, from: &str, how: &str, why: Option<&str>) -> Msg {
+    Msg::typed("subtitle-got")
+        .with("id", id)
+        .with("from", from)
+        .with("how", how)
+        .with("why", why)
 }
 
 /// The script call that hands `msg` to the page.

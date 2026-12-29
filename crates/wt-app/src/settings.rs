@@ -1,10 +1,10 @@
 //! The settings file. The program itself only ever writes the name.
 
-use std::fs;
-use std::io;
+use std::fs::{self, File};
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use wt_protocol::{MAX_NAME, Msg, json};
+use wt_protocol::{MAX_NAME, Msg, json, text};
 
 /// A JSON object: `name`, `language`, `shortCodeServer`, `gifServer`, `invitePage`. Keys we do not know are kept.
 ///
@@ -60,7 +60,7 @@ impl Settings {
 
     /// Kept for the next time. An empty name changes nothing.
     pub fn set_name(&mut self, name: &str) {
-        let name: String = name.trim().chars().take(MAX_NAME).collect();
+        let name = text::cut_utf16(name.trim(), MAX_NAME);
         let name = name.trim_end();
         if name.is_empty() || self.name() == Some(name) {
             return;
@@ -102,8 +102,16 @@ impl Settings {
         }
         // Whole or not at all: a full disk must not cost the settings.
         let part = file.with_extension("part");
-        fs::write(&part, format!("{{\n{}\n}}\n", lines.join(",\n")))?;
+        write!(new_file(&part)?, "{{\n{}\n}}\n", lines.join(",\n"))?;
         fs::rename(part, file)
+    }
+}
+
+/// In the place of whatever is there. If that is a link, the file it leads to stays as it is.
+pub fn new_file(path: &Path) -> io::Result<File> {
+    match fs::remove_file(path) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+        _ => File::create_new(path),
     }
 }
 
@@ -155,6 +163,30 @@ mod tests {
         let mut settings = Settings::default();
         settings.set_name(&"é".repeat(40));
         assert_eq!(settings.name(), Some("é".repeat(32).as_str()));
+        // They count as JavaScript does: two for each of these.
+        settings.set_name(&"🎬".repeat(40));
+        assert_eq!(settings.name(), Some("🎬".repeat(16).as_str()));
+    }
+
+    /// Nor the one of the program that this one is not, if the folder is shared by mistake.
+    #[cfg(unix)]
+    #[test]
+    fn a_file_behind_a_link_stays_as_it_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let theirs = dir.path().join("theirs");
+        fs::write(&theirs, "theirs").unwrap();
+        let file = dir.path().join("settings.json");
+        for link in [&file, &file.with_extension("part")] {
+            std::os::unix::fs::symlink(&theirs, link).unwrap();
+            Settings {
+                file: Some(file.clone()),
+                ..Settings::default()
+            }
+            .set_name("Ana");
+            assert_eq!(fs::read_to_string(&theirs).unwrap(), "theirs");
+            assert_eq!(Settings::load(&file).name(), Some("Ana"));
+            fs::remove_file(&file).unwrap();
+        }
     }
 
     #[test]

@@ -1,7 +1,7 @@
 //! Key order and value forms of the messages, as text on the wire.
 
 use wt_protocol::json::write_msg;
-use wt_protocol::room::{Compat, ListFilm, Spin, SpinItem};
+use wt_protocol::room::{Compat, ListFilm, Spin, SpinItem, Subtitle, SubtitleSource};
 use wt_protocol::{Msg, json, page, room};
 
 fn text(m: &Msg) -> String {
@@ -144,5 +144,72 @@ fn roulette() {
     assert_eq!(
         text(&room::roulette_votes(1, 2, 0, None)),
         r#"{"type":"roulette-votes","round":1,"yes":2,"no":0,"result":null}"#
+    );
+}
+
+#[test]
+fn a_shared_subtitle() {
+    let text_hash = "ab".repeat(32);
+    let mut subtitle = Subtitle {
+        id: "0123456789abcdef".into(),
+        seq: 1_798_500_000,
+        by: "Zoé".into(),
+        video: "#/player/series/tt0000009/tt0000009:1:1".into(),
+        length: 2_700_000.0,
+        name: "Some subtitle.srt".into(),
+        lang: "spa".into(),
+        source: SubtitleSource::Text {
+            item_hash: Some("1f2e".into()),
+            text_hash: text_hash.clone(),
+        },
+    };
+    let start = |kind: &str, to: &str| {
+        format!(
+            r##"{{"type":"{kind}","id":"0123456789abcdef","seq":1798500000,"by":"Zo\u00E9","to":{to},"video":"#/player/series/tt0000009/tt0000009:1:1","length":2700000,"name":"Some subtitle.srt","lang":"spa","##
+        )
+    };
+    let hashes = format!(r#""kind":"text","itemHash":"1f2e","textHash":"{text_hash}""#);
+    assert_eq!(
+        text(&room::subtitle(&subtitle, None)),
+        format!("{}{hashes}}}", start("rs-subtitle", "null"))
+    );
+    assert_eq!(
+        text(&page::subtitle(&subtitle, true, false)),
+        format!(
+            r#"{}{hashes},"mine":true,"back":false}}"#,
+            start("subtitle", "null")
+        )
+    );
+    subtitle.source = SubtitleSource::Track { at: 1, of: 3 };
+    assert_eq!(
+        text(&room::subtitle(&subtitle, Some("Ana"))),
+        format!(
+            r#"{}"kind":"track","at":1,"of":3}}"#,
+            start("rs-subtitle", r#""Ana""#)
+        )
+    );
+    assert_eq!(
+        text(&room::subtitle_get("7", "Ana", 16)),
+        r#"{"type":"rs-subtitle-get","id":"7","to":"Ana","next":16}"#
+    );
+    assert_eq!(
+        text(&room::subtitle_part("7", 0, 6, "eJw-_w")),
+        r#"{"type":"rs-subtitle-part","id":"7","n":0,"of":6,"data":"eJw-_w"}"#
+    );
+    assert_eq!(
+        text(&room::subtitle_got("7", "no", Some("big"))),
+        r#"{"type":"rs-subtitle-got","id":"7","how":"no","why":"big"}"#
+    );
+    assert_eq!(
+        text(&page::subtitle_got("7", "Ana", "silent", None)),
+        r#"{"type":"subtitle-got","id":"7","from":"Ana","how":"silent","why":null}"#
+    );
+    assert_eq!(
+        text(&page::subtitle_text("7", "1\n")),
+        r#"{"type":"subtitle-text","id":"7","text":"1\n"}"#
+    );
+    assert_eq!(
+        text(&page::subtitle_lost("7")),
+        r#"{"type":"subtitle-lost","id":"7"}"#
     );
 }

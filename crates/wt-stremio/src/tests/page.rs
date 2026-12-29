@@ -22,7 +22,7 @@ pub struct Room {
 }
 
 impl Room {
-    async fn new() -> Room {
+    pub async fn new() -> Room {
         Self::on(no_desktop()).await
     }
 
@@ -46,23 +46,38 @@ impl Room {
 
     /// The next one, in short. Only the film: not the log, the question for the panel's state, how loading goes.
     pub async fn event(&mut self) -> String {
-        loop {
-            match next(&mut self.events).await {
-                PageEvent::Attached => return "attached".into(),
-                PageEvent::Detached { closed } => return format!("detached {closed}"),
-                PageEvent::Message(msg)
-                    if matches!(msg.kind(), Some("debug" | "torrent" | "panel" | "buffer")) => {}
-                PageEvent::Message(msg) => {
-                    let what = ["time", "paused"].map(|key| msg.get(key).cloned());
-                    let mut text = msg.kind().unwrap_or_default().to_owned();
-                    for value in what.into_iter().flatten() {
-                        text += " ";
-                        text += &json::write(&value).unwrap();
-                    }
-                    return text;
+        match self.whole_event().await {
+            PageEvent::Attached => "attached".into(),
+            PageEvent::Detached { closed } => format!("detached {closed}"),
+            PageEvent::Message(msg) => {
+                let what = ["time", "paused"].map(|key| msg.get(key).cloned());
+                let mut text = msg.kind().unwrap_or_default().to_owned();
+                for value in what.into_iter().flatten() {
+                    text += " ";
+                    text += &json::write(&value).unwrap();
                 }
+                text
             }
         }
+    }
+
+    async fn whole_event(&mut self) -> PageEvent {
+        loop {
+            match next(&mut self.events).await {
+                PageEvent::Message(msg)
+                    if matches!(msg.kind(), Some("debug" | "torrent" | "panel" | "buffer")) => {}
+                event => return event,
+            }
+        }
+    }
+
+    /// The next message, which has to be of this kind.
+    pub async fn says(&mut self, kind: &str) -> Msg {
+        let PageEvent::Message(msg) = self.whole_event().await else {
+            panic!("not a message, wanted {kind}");
+        };
+        assert_eq!(msg.kind(), Some(kind));
+        msg
     }
 
     /// Nothing more comes: what the page says to a question is behind all it said before.
@@ -191,6 +206,50 @@ async fn every_action_goes_one_way_once() {
         }
         room.guest_does("{type: 'play', time: 90000}").await;
         assert_eq!(room.told().await, r#"[["mpv-set-prop","pause",false]]"#);
+        room.silence().await;
+    }
+}
+
+/// Else anybody in the room could open any page of Stremio, such as the one that installs an addon.
+#[tokio::test]
+async fn the_room_opens_nothing_but_films() {
+    let mut room = Room::new().await;
+    for (episode, wrong) in [
+        "'#/addons?addon=https%3A%2F%2Fevil.example%2Fmanifest.json'",
+        "'https://evil.example/'",
+        // Another one than it says.
+        "'#/player/source/addon/addon/series/tt0000009/tt0000009%3A9%3A9'",
+        "{}",
+        "7",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        room.page.run("location.hash = '#/'").await;
+        let hash = format!("#/player/series/tt0000009/tt0000009:2:{episode}");
+        room.guest_does(&format!("{{type: 'open', hash: '{hash}', v5: {wrong}}}"))
+            .await;
+        // As with somebody who has a source that is not to be shared.
+        let choose = format!("\"#/detail/series/tt0000009/tt0000009%3A2%3A{episode}\"");
+        assert_eq!(room.page.run("location.hash").await, choose, "{wrong}");
+    }
+    let hash = "#/player/series/tt0000009/tt0000009:1:1";
+    room.guest_does(&format!("{{type: 'open', hash: '{hash}', v5: '{FILM}'}}"))
+        .await;
+    assert_eq!(room.page.run("location.hash").await, format!("\"{FILM}\""));
+}
+
+#[tokio::test]
+async fn what_happens_without_a_connection_is_told_later() {
+    let mut room = Room::new().await;
+    room.play_film().await;
+    for (pause, message) in [("true", "pause 0"), ("false", "play 0")] {
+        room.page
+            .run(&format!("drop(); person('mpv-set-prop', 'pause', {pause})"))
+            .await;
+        assert_eq!(room.event().await, "detached false");
+        assert_eq!(room.event().await, "attached");
+        assert_eq!(room.event().await, message);
         room.silence().await;
     }
 }

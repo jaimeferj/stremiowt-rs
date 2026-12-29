@@ -9,7 +9,7 @@ use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::{WebSocketStream, client_async};
 use wt_ports::{Page, PageError};
-use wt_protocol::Value;
+use wt_protocol::{Msg, Value};
 
 use super::*;
 use crate::server;
@@ -139,6 +139,35 @@ async fn a_new_page_takes_the_place_of_the_old_one() {
         new.say(&order.replace("eval", "value")).await;
     });
     assert!(answer.is_ok());
+    assert!(events.try_recv().is_err());
+}
+
+/// A room can be left while the page is on its way back to us. It still shows that room.
+#[tokio::test]
+async fn a_reload_waits_for_the_page() {
+    let (link, mut events, page) = attached().await;
+    drop(page);
+    assert_eq!(next(&mut events).await, GONE);
+    link.reload();
+    let mut back = FakePage::open(&link).await;
+    assert_eq!(back.hear().await.unwrap(), "reload");
+    // What it says is about the room that was left.
+    back.say(r#"send {"type":"old"}"#).await;
+    assert_eq!(link.eval("1").await, Err(PageError::Detached));
+
+    for old_is_gone_first in [false, true] {
+        if old_is_gone_first {
+            link.reload();
+            assert_eq!(back.hear().await.unwrap(), "reload");
+            drop(back);
+            assert_eq!(next(&mut events).await, GONE);
+        }
+        back = FakePage::open(&link).await;
+        assert_eq!(next(&mut events).await, PageEvent::Attached);
+        back.say(r#"send {"type":"new"}"#).await;
+        let new = PageEvent::Message(Msg::typed("new"));
+        assert_eq!(next(&mut events).await, new);
+    }
     assert!(events.try_recv().is_err());
 }
 

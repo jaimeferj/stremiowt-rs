@@ -18,17 +18,19 @@ the page script and what the program says to it are the same there.
 
 ## The route: one script tag in Stremio's own page
 
-`stremiowt-rs` starts the stock app with two additions:
+`stremiowt-rs` starts the stock app with two additions (and with those of the next section):
 
 - `--url http://127.0.0.1:11470/proxy/d=https%3A%2F%2Fweb.stremio.com/?wt=<mark>`, the usual address with a mark, a new random one each time;
 - `NODE_OPTIONS=--import=data:text/javascript,…`, a few lines that run inside the app's server (`page/hook.mjs`). For the marked address
-  only, they add `<script src="http://127.0.0.1:<our port>/<secret>/page.js">` as the first element of the page's `<head>`. They remove the
+  only, and only when it is asked for through our proxy (next section), they add `<script src="http://127.0.0.1:<our port>/<secret>/page.js">` as the first element of the page's `<head>`. They remove the
   mark before the server handles the request, so Stremio's site never sees it.
 
 The script then talks to stremiowt-rs over a WebSocket on `127.0.0.1`. The secret in the address is another one than the mark, which every
 program can read on the command line.
 
 - **Without our program the page is Stremio's own.** The hook first asks our program for the script. No answer within two seconds, no tag.
+- **The tag is for this app only.** Whoever has the page has the secret, and everybody who uses the computer can read the mark on the
+  command line. So our proxy only takes connections of the same user, and nobody gets the tag without the proxy.
 - **Our server gives nothing to anybody else.** It wants the secret, this computer's name for itself in `Host`, the page's `Origin`, and a
   connection of the same user. For anything else it closes the connection without a word.
 
@@ -58,6 +60,7 @@ So the page keeps its address, and with it the login.
 
 What the proxy does:
 
+- It closes the connection of another user of the computer: `/proc/net/tcp` says whose it is.
 - It accepts whole `http://` and `ws://` addresses, and `CONNECT`. WebKit does not use `CONNECT` for WebSockets; mpv does for `https`.
 - It closes the connection for a path, and for `127.0.0.1:11470` when `Host` says something else. A website can only ask for paths, so it gets
   nothing. `Origin` passes unchanged, so Stremio's own guard against other sites sees what it always saw.
@@ -89,7 +92,7 @@ not ours. `Link::streaming_server()` gives an address on our own small server, w
 ## The page
 
 `page/inject.js` is the original's script. Each change has a comment that starts with `stremiowt-rs:`, and `page/bridge.js` is what the original
-does through Chromium's debugging port. What had to change:
+does through Chromium's debugging port. `page/subtitles.js` is ours, for [a subtitle shared with the room](SUBTITLES.md). What had to change:
 
 | | Why |
 |---|---|
@@ -99,6 +102,7 @@ does through Chromium's debugging port. What had to change:
 | No button for the original's window, no forced "host controls", a line for the program's notices | [the program has no window](APP.md) |
 | The page copies the code and the link by itself | it has the click that WebKit wants. `navigator.clipboard` works in the app, and so does the other way if that is refused |
 | The film the page was loaded with is not told as chosen | Stremio opens it again by itself after `reload`, below |
+| An address from the room (`v5`) is only opened if it is the player's, for the episode it came with | else anybody in the room could open any page of Stremio, such as the one that installs an addon |
 | `quiet()` | for when our program is gone, below |
 
 Also good to know:
@@ -170,6 +174,8 @@ With the real app, sealed off from the computer's own Stremio, its profile and i
 interop/native/run.sh bash $PWD/interop/native/check.sh
 # A film: what both sides do, copying, links, the screen, reloading, closing Stremio, and our program dying.
 LIMIT=580 interop/native/film.sh
+# Two apps in one room, and a subtitle that goes from one to the other: SUBTITLES.md. With Ana or Bruno, one has the whole program.
+interop/native/subtitles.sh
 # Next to others: the ports, the proxy, the streaming server.
 LIMIT=580 WT_NATIVE_DIR=/tmp/x interop/native/beside/run.sh ports.mjs
 # Two streaming servers and their folders.
