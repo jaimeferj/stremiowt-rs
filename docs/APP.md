@@ -29,6 +29,7 @@ stremiowt-rs call on|off              join or leave the voice call of the room
 stremiowt-rs mic on|off               your microphone in it
 stremiowt-rs mic list                 list microphones in a call; * marks your choice
 stremiowt-rs mic use [name]           choose by name; without a name, use the system default
+stremiowt-rs volume <0-100> <name>    how loud you hear that person in it; only you, and 100 is as they come
 stremiowt-rs camera on|off|show       your camera in it; `show` brings back the other pictures
 stremiowt-rs camera preview on|off    whether you see your own picture
 stremiowt-rs status [--json]          room, people, invite, controls, call, whether friends can get in yet

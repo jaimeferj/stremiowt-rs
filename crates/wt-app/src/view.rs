@@ -9,6 +9,8 @@ use wt_invite::lookup;
 use wt_ports::RoomState;
 use wt_protocol::{Msg, Value};
 
+use crate::call::LOUDEST;
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct View {
     pub name: String,
@@ -107,6 +109,10 @@ pub enum Joined {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Caller {
+    /// Which one on the page. Two may have the same name.
+    pub n: i64,
+    /// How loud we hear them, in percent. `None` if that cannot be changed.
+    pub volume: Option<u8>,
     pub name: String,
     pub way: Way,
     pub talks: bool,
@@ -278,7 +284,12 @@ impl Call {
             // Whoever is not in the call is connected to nobody.
             let is_lost = self.joined == Joined::Yes && who.way == Way::None;
             let person = person.with("lost", is_lost).with("talks", who.talks);
-            Value::Obj(person.with("camera", who.camera))
+            let mut person = person.with("camera", who.camera);
+            if let Some(volume) = who.volume {
+                person.set("n", who.n);
+                person.set("volume", i64::from(volume));
+            }
+            Value::Obj(person)
         });
         let mut call = Msg::new()
             .with("joined", self.joined.word())
@@ -309,7 +320,10 @@ impl Call {
     /// For a person at a terminal. Nothing while nobody calls.
     fn status(&self, texts: &Texts) -> Option<String> {
         let mut people: Vec<String> = (self.people.iter())
-            .map(|who| one_line(&who.name))
+            .map(|who| match who.volume {
+                Some(volume) if volume < LOUDEST => format!("{} ({volume} %)", one_line(&who.name)),
+                _ => one_line(&who.name),
+            })
             .collect();
         let me = match (self.joined, self.mic) {
             (Joined::No, _) if people.is_empty() => return None,
@@ -596,7 +610,8 @@ impl View {
                 Way::Relay => Some("relay"),
             };
             let person = Msg::new().with("name", &who.name).with("way", way);
-            Value::Obj(person.with("talks", who.talks).with("camera", who.camera))
+            let person = person.with("talks", who.talks).with("camera", who.camera);
+            Value::Obj(person.with("volume", who.volume.map(i64::from)))
         });
         let names = |list: fn(&RoomState) -> &Vec<String>| match state {
             Some(state) => Value::from(list(state).as_slice()),
@@ -960,6 +975,8 @@ mod tests {
     #[test]
     fn the_call() {
         let caller = |name: &str, way, talks| Caller {
+            n: 1,
+            volume: None,
             name: name.into(),
             way,
             talks,
@@ -1005,8 +1022,19 @@ mod tests {
         assert!(says(&call, "Voice call: Bea, Carla, you, microphone off"));
         let status = json::write_msg(&shown(&call).status_json()).unwrap();
         assert!(status.contains(
-            r#""call":"yes","microphone":false,"camera":false,"callers":[{"name":"Bea","way":null,"talks":false,"camera":false},{"name":"Carla","way":"relay","talks":true,"camera":false}]"#
+            r#""call":"yes","microphone":false,"camera":false,"callers":[{"name":"Bea","way":null,"talks":false,"camera":false,"volume":null},{"name":"Carla","way":"relay","talks":true,"camera":false,"volume":null}]"#
         ));
+
+        (call.people[1].n, call.people[1].volume) = (7, Some(40));
+        let carla =
+            r#"{"name":"Carla","lost":false,"talks":true,"camera":false,"n":7,"volume":40}"#;
+        assert!(panel(&call).contains(carla), "{}", panel(&call));
+        let line = "Voice call: Bea, Carla (40 %), you, microphone off";
+        assert!(says(&call, line));
+        let status = json::write_msg(&shown(&call).status_json()).unwrap();
+        assert!(status.contains(r#""talks":true,"camera":false,"volume":40}"#));
+        call.people[1].volume = Some(LOUDEST);
+        assert!(says(&call, "Voice call: Bea, Carla, you, microphone off"));
 
         call.people[1].camera = true;
         assert!(panel(&call).contains(r#""cameraHint":null,"hiddenCameras":true"#));

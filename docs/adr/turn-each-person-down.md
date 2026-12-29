@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-30
 - **Decided by:** user and agent
-- **Built:** no
+- **Built:** yes; tried with made-up sounds and people
 
 ## What the user asked
 
@@ -13,8 +13,8 @@
 
 - A slider for each other person in the call, in the panel under "Voice call", and `stremiowt-rs volume <0-100> <name>` in a terminal.
   Only what you hear changes. Nobody is told, and neither the film nor your microphone is touched.
-- From 0 to 100 %, where 100 % is as before. The scale is the one of mpv, which plays the film: 50 % sounds about half as loud,
-  and there are fine steps near silence.
+- From 0 to 100 %, where 100 % is as before. The scale is the one of mpv, which plays the film (the cube of the
+  number), because the ear needs finer steps near silence.
 - It takes effect at once, on the sound that plays. The connection stays as it is, so there is no gap.
 - Someone at 0 % still shows as talking: that is measured before the volume.
 - **It is kept by the person's identifier in the call.** So it stays when their connection drops and comes back, and when you leave the call
