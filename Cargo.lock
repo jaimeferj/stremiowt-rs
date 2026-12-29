@@ -2359,6 +2359,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "wt-i18n",
+ "wt-interop",
  "wt-invite",
  "wt-ports",
  "wt-protocol",
