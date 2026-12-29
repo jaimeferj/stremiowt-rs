@@ -43,12 +43,24 @@ stremiowt-rs leave                     leave the room, or give up opening it
 stremiowt-rs quit                      end the program; Stremio stays open
 
 The first one stays in the foreground, and the others talk to it. All of it is also in the panel inside Stremio.
+
+stremiowt-rs install                   put this program in your home and in the menu, also over an older version
+stremiowt-rs uninstall [--yes] [--everything]
+                                       show what would go, ask, and take it away (--yes: without asking;
+                                       --everything: your settings too)
 ";
 
 /// What was typed in the terminal.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Typed {
     Command(Command),
+    Install,
+    Uninstall {
+        /// Without asking.
+        yes: bool,
+        /// Also what the person made.
+        everything: bool,
+    },
     Help,
     Version,
 }
@@ -58,6 +70,7 @@ impl Command {
     pub fn parse(args: &[String]) -> Result<Typed, String> {
         let mut words = Vec::new();
         let (mut name, mut lan, mut json) = (None, false, false);
+        let (mut yes, mut everything) = (false, false);
         let mut args = args.iter().map(String::as_str);
         while let Some(arg) = args.next() {
             match arg {
@@ -65,6 +78,8 @@ impl Command {
                 "-V" | "--version" => return Ok(Typed::Version),
                 "--lan" => lan = true,
                 "--json" => json = true,
+                "--yes" => yes = true,
+                "--everything" => everything = true,
                 "--name" => name = Some(args.next().ok_or("--name needs a name")?.to_owned()),
                 _ => match arg.strip_prefix("--name=") {
                     Some(given) => name = Some(given.to_owned()),
@@ -73,35 +88,46 @@ impl Command {
                 },
             }
         }
-        let command = match words.as_slice() {
-            [] => Command::Open,
+        let typed = match words.as_slice() {
+            [] => Typed::Command(Command::Open),
             ["help"] => return Ok(Typed::Help),
-            ["host"] => Command::Host {
+            ["install"] => Typed::Install,
+            ["uninstall"] => Typed::Uninstall {
+                yes: std::mem::take(&mut yes),
+                everything: std::mem::take(&mut everything),
+            },
+            ["host"] => Typed::Command(Command::Host {
                 name: name.take(),
                 lan: std::mem::take(&mut lan),
-            },
+            }),
             ["join"] => return Err("join needs an invite".to_owned()),
-            ["join", text @ ..] => Command::Join {
+            ["join", text @ ..] => Typed::Command(Command::Join {
                 text: text.join(" "),
                 name: name.take(),
-            },
-            ["controls", "on"] => Command::Controls(true),
-            ["controls", "off"] => Command::Controls(false),
+            }),
+            ["controls", "on"] => Typed::Command(Command::Controls(true)),
+            ["controls", "off"] => Typed::Command(Command::Controls(false)),
             ["controls", ..] => return Err("controls needs on or off".to_owned()),
-            ["status"] => Command::Status {
+            ["status"] => Typed::Command(Command::Status {
                 json: std::mem::take(&mut json),
-            },
-            ["leave"] => Command::Leave,
-            ["quit"] => Command::Quit,
+            }),
+            ["leave"] => Typed::Command(Command::Leave),
+            ["quit"] => Typed::Command(Command::Quit),
             [first, ..] => return Err(format!("unknown command {first}")),
         };
         // Those that were meant for it have been taken.
-        for (given, option) in [(name.is_some(), "--name"), (lan, "--lan"), (json, "--json")] {
+        for (given, option) in [
+            (name.is_some(), "--name"),
+            (lan, "--lan"),
+            (json, "--json"),
+            (yes, "--yes"),
+            (everything, "--everything"),
+        ] {
             if given {
                 return Err(format!("{option} does not go with this command"));
             }
         }
-        Ok(Typed::Command(command))
+        Ok(typed)
     }
 
     /// Whether it makes sense to start the program for it.
@@ -221,6 +247,14 @@ mod tests {
         ] {
             assert_eq!(parse(line), Ok(Typed::Command(command)), "{line}");
         }
+        for (line, yes, everything) in [
+            ("uninstall", false, false),
+            ("uninstall --yes", true, false),
+            ("--everything uninstall --yes", true, true),
+        ] {
+            assert_eq!(parse(line), Ok(Typed::Uninstall { yes, everything }));
+        }
+        assert_eq!(parse("install"), Ok(Typed::Install));
         assert_eq!(parse("host --help"), Ok(Typed::Help));
         assert_eq!(parse("-V"), Ok(Typed::Version));
     }
@@ -238,6 +272,9 @@ mod tests {
             "--name Ana",
             "host --name",
             "host --port=1",
+            "install --yes",
+            "install here",
+            "quit --everything",
         ] {
             assert!(parse(line).is_err(), "{line}");
         }

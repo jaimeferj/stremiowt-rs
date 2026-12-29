@@ -86,6 +86,11 @@ impl Door {
         })
     }
 
+    /// Without ever having answered. The lock goes last.
+    pub fn close(self) {
+        let _ = fs::remove_file(&self.path);
+    }
+
     /// Answers from now on.
     pub fn serve(self, remote: Remote) -> Server {
         let (close, mut closed) = tokio::sync::oneshot::channel::<()>();

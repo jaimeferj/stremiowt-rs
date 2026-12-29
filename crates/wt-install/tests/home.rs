@@ -42,6 +42,8 @@ const OURS: [&str; 3] = [
     ".local/share/applications/stremiowt-rs.desktop",
     ".local/share/icons/hicolor/scalable/apps/stremiowt-rs.svg",
 ];
+/// The real one.
+const MENU: &str = include_str!("../../wt-app/linux/stremiowt-rs.desktop");
 const DATA: &str = ".local/share/stremiowt-rs";
 const SERVER: &str = ".var/app/com.stremio.Stremio/data/stremiowt-rs";
 /// The person made them.
@@ -96,6 +98,7 @@ impl Home {
         let program = Program {
             file: download.path(),
             icon: "<svg/>",
+            menu: MENU,
         };
         let mut out = Vec::new();
         install(&self.places(), &program, &mut out)?;
@@ -188,7 +191,17 @@ fn the_menu_entry_starts_it_and_opens_no_links() {
     let entry = home.read(OURS[1]);
     let program = home.path(OURS[0]);
     assert!(entry.contains(&format!("\nExec=\"{}\"\n", program.display())));
+    assert!(entry.contains(&format!("\nExec=\"{}\" host\n", program.display())));
+    assert!(entry.contains(&format!("\nTryExec={}\n", program.display())));
     assert!(entry.contains(&format!("\nIcon={}\n", home.path(OURS[2]).display())));
+    // Nothing else is changed.
+    let others = |entry: &str| -> Vec<String> {
+        (entry.lines())
+            .filter(|line| !["Exec", "TryExec", "Icon"].contains(&line.split('=').next().unwrap()))
+            .map(str::to_owned)
+            .collect()
+    };
+    assert_eq!(others(&entry), others(MENU));
     assert!(!entry.contains("MimeType"));
     // The original's entry is "Stremio Watch Together".
     assert!(entry.contains("\nName=Watch Together (stremiowt-rs)\n"));
@@ -215,6 +228,7 @@ fn a_program_can_be_installed_over_itself() {
     let program = Program {
         file: &file,
         icon: "<svg/>",
+        menu: MENU,
     };
     install(&home.places(), &program, &mut Vec::new()).unwrap();
     assert_eq!(home.read(OURS[0]), "the program");
