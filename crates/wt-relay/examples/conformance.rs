@@ -17,7 +17,8 @@ async fn main() -> ExitCode {
         .lines()
         .skip(2)
         .filter(|l| !l.trim().starts_with("lo:"));
-    if others.count() > 0 {
+    // Without a network, systemd-resolved still looks up names outside for whoever asks on its file socket.
+    if others.count() > 0 || std::path::Path::new("/run/systemd/resolve").exists() {
         eprintln!("There is a network here. Run this through interop/relay.sh.");
         return ExitCode::from(2);
     }

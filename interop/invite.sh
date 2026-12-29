@@ -7,5 +7,5 @@ dotnet=${DOTNET:-$(command -v dotnet || echo "$HOME/.dotnet/dotnet")}
 golden=../crates/wt-invite/tests/golden
 "$dotnet" build dotnet/invite -c Release --nologo -v q -o out/invite
 mkdir -p "$golden"
-bwrap --dev-bind / / --unshare-net --unshare-pid --proc /proc --die-with-parent "$dotnet" out/invite/invite.dll > "$golden/dotnet.tsv.new"
+./sandbox.sh "$dotnet" out/invite/invite.dll > "$golden/dotnet.tsv.new"
 mv "$golden/dotnet.tsv"{.new,}
