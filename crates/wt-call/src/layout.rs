@@ -85,11 +85,13 @@ impl Layout {
     }
 }
 
-/// A window of that size at the same place, but whole on the screen with the centre of `place`.
+/// A window of that size at the same place, but whole on the screen that shows most of `place`, or on the first one.
 pub fn whole(place: Rect, size: Vec2, screens: &[Rect]) -> Rect {
+    let shows = |screen: &Rect| screen.intersect(place).area();
     let start = screens
         .iter()
-        .find(|screen| screen.contains(place.center()))
+        .rev()
+        .max_by(|a, b| shows(a).total_cmp(&shows(b)))
         .map_or(place.min, |screen| {
             place.min.min(screen.max - size).max(screen.min)
         });
@@ -149,6 +151,12 @@ mod tests {
         layout.remember(2, sticks_out);
         let back = Rect::from_min_size(Pos2::ZERO, sticks_out.size());
         assert_eq!(layout.place(2, &[first]), back);
+        // Its centre is on no screen.
+        let far = sticks_out.translate(vec2(-200., 0.));
+        assert_eq!(
+            whole(far, far.size(), &[first, other.translate(vec2(0., 720.))]),
+            back
+        );
         assert_eq!(
             resized(
                 Rect::from_min_size(pos2(-620., 65.), vec2(320., 180.)),
