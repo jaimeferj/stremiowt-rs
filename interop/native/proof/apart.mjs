@@ -17,7 +17,7 @@ function against(person, at) {
 }
 
 const rows = [], close = [];
-let people = [];
+let people = [], host;
 const frames = () => Promise.all(people.map(p => p.do('frames')));
 // Looks for a while after `act`, and says how far apart every two of them are.
 async function look(what, act, { ms = LOOK } = {}) {
@@ -44,12 +44,29 @@ async function look(what, act, { ms = LOOK } = {}) {
   }
   check(people.every(p => p.plays), 'all of them play', people.map(p => [p.name, p.paused, p.came()]));
 }
+// Where everybody stands in a pause: the last picture that each mpv told of. Once soon after, and once after a regular message of the host.
+const stood = {};
+async function stands(what, act) {
+  await act();
+  say(`\n=== ${what}`);
+  for (const [wait, when] of [[1000, 1], [6000, 7]]) {
+    await sleep(wait);
+    const at = people.map(p => p.events.findLast(e => e.what === 'time').value), off = at.map(t => Math.round(t - at[0]));
+    say(`      after ${when} s: ${people.slice(1).map((p, i) => `${p.name} ${off[i + 1]} ms before ${people[0].name}`).join(', ')}`);
+    (stood[when] ??= []).push(...off.slice(1).map(Math.abs));
+    rows.push(...people.slice(1).map((p, i) => [what, p.name, people[0].name, `${when * 1000} standing`, off[i + 1]]));
+  }
+  check(people.every(p => p.paused), 'all of them stand', people.map(p => [p.name, p.paused, p.came()]));
+  await host.play();
+  await plays();
+}
 const together = (...names) => until('all are in the room', async () => (await Promise.all(people.map(p => p.isWith(...names)))).every(Boolean), 60000);
 const plays = () => until('all play', () => people.every(p => p.film === 'a' && p.plays), 60000);
 
 clear(PART);
 try {
-  const host = new Ours('Eva', PART), guest = new Ours('Fran', PART), late = new Ours('Gus', PART);
+  host = new Ours('Eva', PART);
+  const guest = new Ours('Fran', PART), late = new Ours('Gus', PART);
   people = [host, guest];
   const room = await host.hosts();
   await guest.joins(room, host.file);
@@ -67,8 +84,13 @@ try {
   // As after a jump that took long. Our script does not see this one, so nobody follows.
   await look('one guest falls 700 ms back, the other gets 700 ms ahead', () => Promise.all([guest.do('shift', { by: -700 }), late.do('shift', { by: 700 })]), { ms: 2 * LOOK });
   await look('one guest falls 2 s back', () => guest.do('shift', { by: -2000 }), { ms: 2 * LOOK });
+  // Too little for the original's rule to correct it: it leaves alone what is less than a second away.
+  await stands('the host pauses while one guest is 900 ms behind, the other 900 ms ahead', async () => { await Promise.all([guest.do('shift', { by: -900 }), late.do('shift', { by: 900 })]); await sleep(1500); await host.pause(); });
+  await stands('a guest who is 900 ms behind pauses', async () => { await guest.do('shift', { by: -900 }); await sleep(1500); await guest.pause(); });
+  await stands('the host pauses', () => host.pause());
   const settled = rows.filter(([, , , t, by]) => t >= 20000 && !Number.isNaN(by)).map(row => Math.abs(row[4]));
   say(`\n      from 20 s after each: half of the time under ${least(settled, .5)} ms, 95 % under ${least(settled, .95)} ms, at most ${Math.max(...settled)} ms`);
+  say(`      in a pause: at most ${Math.max(...stood[1])} ms after a second, ${Math.max(...stood[7])} ms after seven`);
   check(!process.env.STRICT || close.every(({ from }) => from !== null && from <= 25000), `everybody is within ${CLOSE} ms of everybody after 25 s at the latest`, close.filter(({ from }) => from === null || from > 25000));
   say(`      load of the computer: ${loadavg()[0].toFixed(1)}`);
 } catch (e) { check(false, 'came to an end: ' + e.stack, null); evidence(people, Date.now() - 20000); }

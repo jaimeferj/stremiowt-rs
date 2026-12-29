@@ -23,7 +23,7 @@ Asked whether two of our own programs should stay closer together than the origi
 - **Guests know the relay's clock**, so they no longer run behind by the network's delay.
 - **JSON, compressed as one stream.** 28 typical messages take 812 bytes that way, 7317 as they are.
 - **It does not depend on how the two connect**: the tunnel, the home network or [directly](direct-connections.md).
-- **Two of our programs may drift 2.5 seconds apart, as in the original.** Staying closer is [issue 10](https://github.com/jaimeferj/stremiowt-rs/issues/10), for later.
+- **How close two of our programs stay** has [its own page](stay-close.md) since 29 December 2026. Before, they could drift 2.5 seconds apart, as in the original.
 - **Network use gets hard limits in the automatic checks**: bytes, messages and round trips. Times are only shown.
 
 ## Set aside
