@@ -6,7 +6,7 @@ import { loadavg } from 'node:os';
 import { BASE, LENGTH, Original, Ours, sleep, until } from './computers.mjs';
 import { check, clear, evidence, goHome, say, verdict } from './judge.mjs';
 
-const PART = 'numbers', RUNS = +process.env.RUNS || 2, OURS = 'stremiowt-rs';
+const PART = 'numbers', RUNS = +(process.env.RUNS ?? 2), OURS = 'stremiowt-rs';
 const least = (list, share) => list.toSorted((a, b) => a - b)[Math.min(list.length - 1, Math.floor(list.length * share))];
 
 // From ten seconds after its start to ten seconds before its end: what it takes to open a film is another matter.
@@ -26,20 +26,20 @@ async function film(what, person, others = []) {
   return it;
 }
 
-let number = 0;
+let number = 0, here = [];
 async function alone() {
-  const person = new Ours('Alone' + ++number, PART);
+  const [person] = here = [new Ours('Alone' + ++number, PART)];
   await person.do('alone');
   await person.do('open', { film: 'a' });
   const it = await film('Stremio alone', person);
-  await goHome(PART, [person]);
+  await home();
   return it;
 }
 async function hosting() {
-  const person = new Ours('Host' + ++number, PART), guest = new Original('Guest' + number, PART);
+  const [person, guest] = here = [new Ours('Host' + ++number, PART), new Original('Guest' + number, PART)];
   await enter(person, guest);
   const it = await film('Stremio with ours', person, [guest]);
-  await goHome(PART, [person, guest]);
+  await home();
   return it;
 }
 async function enter(host, guest) {
@@ -54,10 +54,10 @@ function where(person, at) {
   return last && at - last.at < 1000 ? last.value + at - last.at : null;
 }
 async function together() {
-  const host = new Ours('Eva', PART), guest = new Ours('Fran', PART);
+  const [host, guest] = here = [new Ours('Eva', PART), new Ours('Fran', PART)];
   await enter(host, guest);
-  const begin = Date.now(), measuring = film('two of ours, the host', host, [guest]);
-  await measuring;
+  const begin = Date.now();
+  await film('two of ours, the host', host, [guest]);
   const over = Date.now(), apart = [];
   for (let at = begin; at < over; at += 1000) {
     const [a, b] = [where(host, at), where(guest, at)];
@@ -73,18 +73,16 @@ async function together() {
   // The end: Stremio goes on with the next episode by itself, for both at nearly the same time.
   const end = Date.now();
   await sleep(40000);
-  const both = [host, guest];
+  const both = here;
   const ok = check(both.every(p => p.film === 'b' && p.paused === false && JSON.stringify(p.changes('film', end).filter(Boolean)) === '["b"]'), 'after the end both are in the next episode, and it plays', both.map(p => ({ name: p.name, films: p.changes('film', end), paused: p.paused })));
   check(Math.abs(host.position() - guest.position()) < 2500, `and there ${Math.round(Math.abs(host.position() - guest.position()))} ms apart`, both.map(p => p.position()));
   if (!ok) evidence(both, end);
   for (const p of both) await p.picture('next');
-  await goHome(PART, both);
+  await home();
 }
+const home = () => goHome(here[0].name, PART, here.splice(0));
 
-clear(PART);
-const results = [];
-try {
-  for (let i = 0; i < RUNS; i++) results.push(await alone(), await hosting());
+function compare() {
   const [without, using] = ['Stremio alone', 'Stremio with ours'].map(what => results.filter(it => it.what === what));
   const mean = (list, of) => list.reduce((sum, it) => sum + of(it), 0) / list.length, dropped = it => it.late + it.undecoded;
   say('\n=== with us and without us, on average');
@@ -96,7 +94,15 @@ try {
   check(using.every(it => it.programs[OURS].rss < 40), 'our program takes less than 40 MB', using.map(it => it.programs[OURS].rss));
   check(using.every(it => it.programs[OURS].cpu < .1), 'our program takes less than 0.1 % of a core', using.map(it => it.programs[OURS].cpu));
   check(mean(using, dropped) <= mean(without, dropped) + 5, 'as many dropped pictures as without us', [without, using].map(list => list.map(dropped)));
-  if (!process.env.SHORT) { say('\n=== two of ours, to the end of the film'); await together(); }
-} catch (e) { check(false, 'came to an end: ' + e.stack, null); }
+}
+
+clear(PART);
+const results = [];
+try {
+  for (let i = 0; i < RUNS; i++) results.push(await alone(), await hosting());
+  if (RUNS) compare();
+  say('\n=== two of ours, to the end of the film');
+  await together();
+} catch (e) { check(false, 'came to an end: ' + e.stack, null); if (here.length) { evidence(here, Date.now() - 20000); await home(); } }
 writeFileSync(`${BASE}/${PART}/numbers.json`, JSON.stringify(results, null, 1));
 verdict();

@@ -108,7 +108,7 @@ async function room(part, title, host, guest) {
     evidence(people, Date.now() - 20000);
     for (const p of people) await p.picture('end').catch(() => {});
   }
-  await goHome(part, people);
+  await goHome('log', part, people);
   say(`      took ${seconds(Date.now() - begin)}`);
 }
 

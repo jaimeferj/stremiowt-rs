@@ -24,11 +24,12 @@ export function clear(part) {
   rmSync(`${BASE}/${part}`, { recursive: true, force: true, maxRetries: 5, retryDelay: 1000 });
   mkdirSync(`${BASE}/${part}`, { recursive: true });
 }
-export async function goHome(part, people) {
+// `log`: the file with everything they said.
+export async function goHome(log, part, people) {
   for (const p of people) await p.ends();
   for (const p of people) for (const fault of p.faults) check(false, `${p.name}: ${fault}`, null);
-  writeFileSync(`${BASE}/${part}/log.txt`, people.flatMap(p => p.log).sort((a, b) => a[0] - b[0]).map(([at, who, text]) => `${new Date(at).toISOString().slice(11, 23)} ${who.padEnd(8)} ${text}`).join('\n') + '\n');
-  say(`      everything they said: ${BASE}/${part}/log.txt; pictures: ${BASE}/${part}/*/shots`);
+  writeFileSync(`${BASE}/${part}/${log}.txt`, people.flatMap(p => p.log).sort((a, b) => a[0] - b[0]).map(([at, who, text]) => `${new Date(at).toISOString().slice(11, 23)} ${who.padEnd(8)} ${text}`).join('\n') + '\n');
+  say(`      everything they said: ${BASE}/${part}/${log}.txt; pictures: ${BASE}/${part}/*/shots`);
 }
 export function verdict() {
   stopAll();
