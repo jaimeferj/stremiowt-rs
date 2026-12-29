@@ -1,6 +1,6 @@
 # Windows
 
-How the Windows version is built and tested from Linux, without a Windows computer. Checked on 2026-12-28.
+How the Windows version is built and tested from Linux, without a Windows computer. Checked on 2026-12-29.
 
 ## Every day
 
@@ -42,6 +42,12 @@ room, closing and quitting Stremio, and our program dying in the middle of the f
 sound, the graphics card, a login. It is WebView2 without a graphics card: Wine 11 lacks a part of DirectComposition, so the browser's process for
 drawing ends every few seconds and is started again.
 
+## The program
+
+`interop/windows/app.sh` builds `stremiowt-rs.exe` and uses it there as a person would, with the real Stremio 5: installing it, starting it from the Start
+menu, a room with a friend, the icon and its menu, ending it in every way Windows has, a newer version, and removing it from the list of installed apps.
+Pictures of each step are in `interop/out/windows/stremio/app-*.png`. The tunnel is a stand-in, and nobody watches a film in it.
+
 ## What passing there means
 
 [Wine](https://www.winehq.org) runs Windows programs on Linux. It is not Windows.
@@ -53,7 +59,8 @@ drawing ends every few seconds and is started again.
   once, both see the same people, chat, films and jumps. See "On Windows" in [INTEROP.md](INTEROP.md).
 - **Not run there:** the comparison of the relay with the original (`wt-relay/tests/conformance.rs`) and the checks of whom we contact
   (`wt-privacy`), which are for Linux only. The second read the Windows code too, but nobody has recorded what the program contacts there.
-- **Cannot be shown:** the firewall's question, SmartScreen, an antivirus, the installer on a clean PC, smooth playback, sound and camera. Those
+- **Cannot be shown:** how the icon near the clock, its notifications and the black window of a program for the terminal look, links between folders,
+  the firewall's question, SmartScreen, an antivirus, the installer on a clean PC, smooth playback, sound and camera. Those
   wait for a borrowed Windows PC, before a release.
 
 ## MinGW or Microsoft's tools

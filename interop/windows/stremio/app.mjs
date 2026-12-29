@@ -1,0 +1,146 @@
+#!/usr/bin/env -S node --no-warnings
+// See ../app.sh.
+import { spawn, spawnSync } from 'node:child_process';
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+
+const BUILT = process.cwd() + '/target/windows/x86_64-pc-windows-gnu/debug';
+const HOME = process.env.HOME + '/.wine/drive_c/users/dev', LOCAL = HOME + '/AppData/Local', ROAMING = HOME + '/AppData/Roaming';
+const PROGRAM = LOCAL + '/Programs/stremiowt-rs/stremiowt-rs.exe', DATA = LOCAL + '/stremiowt-rs', LOG = DATA + '/stremiowt-rs.log', BEA = process.env.HOME + '/.wine/drive_c/bea';
+const MENU = ROAMING + '/Microsoft/Windows/Start Menu/Programs/Watch Together (stremiowt-rs).lnk';
+const LIST = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\stremiowt-rs';
+
+let wrong = 0;
+const check = (good, what, seen = '') => { if (!good) wrong++; console.log(good ? 'ok  ' : 'FAIL', what, good ? '' : seen); };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function until(what, test, ms = 90000) {
+  for (const end = Date.now() + ms; Date.now() < end; await sleep(200)) { const x = await test(); if (x) return x; }
+  screenshot('stuck');
+  if (existsSync('/tmp/bea')) console.log('the friend said:', readFileSync('/tmp/bea', 'utf8'));
+  throw new Error(`timed out: ${what}\n${existsSync(LOG) ? readFileSync(LOG, 'utf8') : 'no log'}`);
+}
+const screenshot = name => spawnSync('import', ['-window', 'root', `/out/${name}.png`]);
+const xdotool = (...args) => spawnSync('xdotool', args.map(String)).stdout.toString().trim();
+const dos = file => file.replace(process.env.HOME + '/.wine/drive_c', 'C:').replace(/^\//, 'Z:/').replaceAll('/', '\\');
+// Through `cmd`, because of Wine: if a program's threads end just when `main` returns 1, Linux can see their 0 instead. Ours did it
+// in 1 of 10 cases, and ten lines that do nothing else in 146 of 150. What runs inside Windows saw the 1 every time.
+function wine(args, env = {}) {
+  const { status, stdout, stderr } = spawnSync('wine', ['cmd', '/c', ...args], { env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'], timeout: 120000 });
+  return { status, out: stdout.toString().replaceAll('\r', ''), err: stderr.toString().replaceAll('\r', '') };
+}
+const types = (...args) => wine([dos(PROGRAM), ...args]);
+const status = () => { try { return JSON.parse(types('status', '--json').out); } catch { return {}; } };
+const running = () => wine(['tasklist']).out.split('\n').filter(line => line.startsWith('stremiowt-rs.exe')).length;
+const files = dir => existsSync(dir) ? readdirSync(dir).sort() : [];
+async function start_from_the_menu() {
+  // It would hold on to our pipes for as long as it runs.
+  spawnSync('wine', ['start', '/unix', MENU], { stdio: 'ignore', timeout: 120000 });
+  return until('Stremio is open', () => { const now = status(); return now.stremio === 'open' && now; }, 120000);
+}
+async function has_ended(how) {
+  await until('its end', () => !running(), 20000);
+  check(!existsSync(DATA + '/stremiowt-rs.pipe'), `${how}: it cleaned up`);
+  check(/over: Ok/.test(readFileSync(LOG, 'utf8').split('\n').slice(-5).join('\n')), `${how}: it ended in order`, readFileSync(LOG, 'utf8').slice(-600));
+}
+
+// What the original and the person have there.
+mkdirSync(LOCAL + '/StremioWT', { recursive: true });
+writeFileSync(LOCAL + '/StremioWT/config.json', '{"telemetry":false}');
+
+console.log('--- installed');
+mkdirSync(HOME + '/Downloads', { recursive: true });
+const download = HOME + '/Downloads/stremiowt-rs.exe';
+copyFileSync(BUILT + '/stremiowt-rs.exe', download);
+let said = wine([dos(download), 'install']);
+console.log(said.out + said.err);
+check(said.status === 0 && existsSync(PROGRAM) && existsSync(MENU), 'the program and its menu entry are there');
+check(wine(['reg', 'query', LIST]).out.includes('Watch Together'), 'and it is in the list of installed apps');
+check(types('--version').out.startsWith('stremiowt-rs '), 'it prints in a terminal');
+check(types('status').status === 1, 'nothing runs yet');
+
+console.log('--- a room');
+mkdirSync(DATA, { recursive: true });
+copyFileSync(BUILT + '/examples/fake-cloudflared.exe', DATA + '/cloudflared.exe');
+writeFileSync(DATA + '/behave', 'good');
+await start_from_the_menu();
+check(running() === 1, 'one program runs');
+screenshot('app-1-started');
+said = types('host', '--name', 'Ana');
+check(said.status === 0, 'host', said.out + said.err);
+let now = await until('the invite', () => { const now = status(); return now.invite && now; });
+check(now.host && now.people.length === 1, 'the host is in the room', JSON.stringify(now));
+const { r } = JSON.parse(Buffer.from(now.invite.slice(3), 'base64url'));
+const invite = 'WT-' + Buffer.from(JSON.stringify({ s: 'http://10.77.0.1:8787', r })).toString('base64url');
+// Wine sets these folders itself for a program that Linux starts.
+mkdirSync(BEA, { recursive: true });
+writeFileSync(BEA + '/join.cmd', `@set LOCALAPPDATA=C:\\bea\r\n@set APPDATA=C:\\bea\r\n@"Z:${(BUILT + '/examples/without-stremio.exe').replaceAll('/', '\\')}" join ${invite} --name Bea\r\n`);
+const friend = spawn('wine', ['cmd', '/c', 'C:\\bea\\join.cmd'], { stdio: ['pipe', openSync('/tmp/bea', 'w'), openSync('/tmp/bea', 'a')] });
+now = await until('a friend', () => { const now = status(); return now.people?.length === 2 && now; });
+check(true, 'a friend joined: ' + JSON.stringify(now.people));
+said = types('controls', 'on');
+check(said.status === 0 && status().controls, 'controls on', said.out + said.err);
+said = types('status');
+console.log(said.out);
+screenshot('app-2-room');
+said = types('leave');
+check(said.status === 0 && status().place === 'start', 'leave', said.out + said.err);
+wine(['taskkill', '/F', '/IM', 'without-stremio.exe']);
+friend.kill();
+
+console.log('--- its icon');
+screenshot('app-3-icon');
+// Without a taskbar, Wine puts the icons in a small window. Ours came first, before Stremio's.
+const visible = () => xdotool('search', '--onlyvisible', '--name', '.*').split('\n')
+  .map(id => Object.fromEntries(xdotool('getwindowgeometry', '--shell', id).split('\n').map(line => line.split('='))));
+async function last_but_quit(picture) {
+  xdotool('mousemove', 13, 39, 'click', 3);
+  const menu = await until('the menu', () => visible().find(w => w.X === '13' && w.Y === '39'), 10000);
+  await sleep(500);
+  screenshot(picture);
+  xdotool('mousemove', 60, 39 + Number(menu.HEIGHT) - 36, 'click', 1);
+}
+await last_but_quit('app-3-menu');
+check(await until('a room from the menu', () => status().people?.length === 1), 'its menu opens a room');
+await last_but_quit('app-3-menu-room');
+check(await until('the start', () => status().place === 'start'), 'and leaves it');
+
+console.log('--- a newer version, while the old one runs');
+appendFileSync(download, 'newer');
+said = wine([dos(download), 'install']);
+console.log(said.out + said.err);
+check(said.status === 0 && readFileSync(PROGRAM).equals(readFileSync(download)), 'it is in its place');
+check(status().running, 'and the old one still answers');
+
+console.log('--- every way to end');
+check(types('quit').status === 0, 'quit');
+await has_ended('quit');
+await start_from_the_menu();
+wine(['taskkill', '/IM', 'stremiowt-rs.exe']);
+await has_ended('taskkill');
+await start_from_the_menu();
+wine(['wineboot', '--end-session']);
+await has_ended('the end of the session');
+
+console.log('--- removed');
+await start_from_the_menu();
+said = types('uninstall', '--yes');
+check(said.status === 1 && existsSync(PROGRAM), 'not while it runs', `ended with ${said.status}: ${said.out}${said.err}`);
+types('quit');
+await has_ended('quit');
+writeFileSync(DATA + '/settings.json', '{"name":"Ana"}');
+const command = /UninstallString\s+REG_SZ\s+"(.*?)" (.*)/.exec(wine(['reg', 'query', LIST, '/v', 'UninstallString']).out);
+const removing = spawn('wine', [command[1], ...command[2].trim().split(' ')], { stdio: 'ignore' });
+const gone = new Promise(end => removing.on('exit', end));
+const box = await until('its question', () => xdotool('search', '--onlyvisible', '--name', 'Watch Together').split('\n')[0], 30000);
+await sleep(1000);
+screenshot('app-4-question');
+check(existsSync(PROGRAM), 'it asks first');
+xdotool('windowfocus', '--sync', box, 'key', 'alt+y');
+check(await Promise.race([gone, sleep(30000)]) === 0, 'and ends well after a yes');
+await until('the program is gone', () => !existsSync(PROGRAM), 20000);
+check(!existsSync(LOCAL + '/Programs/stremiowt-rs') || !files(LOCAL + '/Programs/stremiowt-rs').length, 'nothing is left where it was', files(LOCAL + '/Programs/stremiowt-rs').join());
+check(!existsSync(MENU) && wine(['reg', 'query', LIST]).status !== 0, 'nor in the menu and the list');
+check(files(DATA).join() === 'args,behave,running,settings.json', 'the settings stay, and what we do not know', files(DATA).join());
+check(readFileSync(LOCAL + '/StremioWT/config.json', 'utf8') === '{"telemetry":false}' && files(LOCAL + '/StremioWT').length === 1, "the original's folder is as it was");
+
+console.log(wrong ? `${wrong} wrong` : 'all good');
+process.exit(wrong ? 1 : 0);

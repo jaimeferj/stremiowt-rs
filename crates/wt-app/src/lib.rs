@@ -2,22 +2,41 @@
 //!
 //! [`App`] is one loop that takes one thing at a time: what the page says, what the room says, what somebody asks for
 //! (panel, tray, terminal, notification) and how its own slow work went. Everything shown anywhere is drawn from the
-//! [`View`] it publishes, so no two places can disagree. What only exists on Linux is in [`linux`].
+//! [`View`] it publishes, so no two places can disagree. What is different on each system is in `linux` and
+//! `windows`, which have the same names; the rest calls it `system`.
 
 mod app;
+mod clipboard;
 pub mod command;
 pub mod desktop;
+mod installing;
 #[cfg(target_os = "linux")]
-pub mod linux;
+mod linux;
+mod log;
+mod menu;
+mod name;
+mod only_one;
 mod opened;
 mod page;
+mod program;
+mod real;
 pub mod settings;
 pub mod stremio;
+mod terminal;
 pub mod view;
+#[cfg(windows)]
+mod windows;
+
+#[cfg(target_os = "linux")]
+use linux as system;
+#[cfg(windows)]
+use windows as system;
 
 pub use app::{App, OpenRoom, Options, Remote, Request};
 pub use command::{Command, Line, Talk};
 pub use desktop::{Answer, Desktop};
+pub use program::{Connected, Connection, run};
+pub use real::{connect, ours_is_open};
 pub use settings::Settings;
 pub use stremio::{Problem, Stremio};
 pub use view::View;

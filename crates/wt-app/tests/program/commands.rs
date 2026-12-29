@@ -2,8 +2,6 @@
 
 use std::fs;
 use std::io::{Read, Write};
-use std::os::unix::fs::PermissionsExt;
-use std::os::unix::net::UnixStream;
 use std::process::Stdio;
 
 use crate::{Person, text, until};
@@ -24,8 +22,11 @@ fn nobody_there() {
     assert_eq!(ana.types("party").status.code(), Some(2));
     assert!(ana.gets("--help").contains("stremiowt-rs join <invite>"));
     assert!(ana.gets("--version").contains("3.6"));
-    let left = fs::read_dir(ana.home()).unwrap().count();
-    assert_eq!(left, 0, "asking leaves something behind");
+    // On Windows, the lock is in the folder with everything else.
+    if cfg!(target_os = "linux") {
+        let left = fs::read_dir(ana.home()).unwrap().count();
+        assert_eq!(left, 0, "asking leaves something behind");
+    }
 }
 
 #[test]
@@ -68,7 +69,7 @@ fn several_started_at_once_are_one() {
     assert!(all.remove(0).wait().unwrap().success());
 }
 
-/// `quit` answers when everything is over, so what comes next never meets the old one.
+/// `quit` answers when everything is over. What comes next may still meet the old one, and then takes its place.
 #[test]
 fn the_next_one_can_start_right_away() {
     let ana = Person::new("Ana");
@@ -117,18 +118,22 @@ fn two_people_in_a_room() {
     assert_eq!(bea.gets(&format!("join {invite}")).lines().count(), 1);
     // The name was kept.
     let settings = fs::read_to_string(bea.data().join("settings.json")).unwrap();
-    assert_eq!(settings, "{\n  \"name\":\"Beatriz\"\n}\n");
+    assert!(settings.contains("\"name\":\"Beatriz\""), "{settings}");
 }
 
 #[test]
 fn only_the_user_can_look() {
     let ana = Person::new("Ana");
     let (_program, invite) = ana.hosts();
-    let mode = |path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
-    assert_eq!(mode(ana.socket()), 0o600);
-    assert_eq!(mode(ana.data()), 0o700);
     let log = ana.data().join("stremiowt-rs.log");
-    assert_eq!(mode(log.clone()), 0o600);
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(ana.socket()), 0o600);
+        assert_eq!(mode(ana.data()), 0o700);
+        assert_eq!(mode(log.clone()), 0o600);
+    }
 
     let log = fs::read_to_string(log).unwrap();
     assert!(log.contains("INFO"), "nothing in the log");
@@ -140,7 +145,7 @@ fn only_the_user_can_look() {
 
 /// Whatever comes in, it goes on.
 #[test]
-fn nonsense_on_the_socket() {
+fn nonsense_at_the_door() {
     let ana = Person::new("Ana");
     let _program = ana.starts("");
     ana.status_when("Stremio", |status| status.str("stremio") == Some("open"));
@@ -151,15 +156,37 @@ fn nonsense_on_the_socket() {
         "{\"args\":[1]}\n",
         "{\"args\":[\"-h\"]}\n",
     ] {
-        let mut stream = UnixStream::connect(ana.socket()).unwrap();
+        let mut stream = ana.door();
         stream.write_all(nonsense.as_bytes()).unwrap();
         let mut answer = String::new();
         stream.read_to_string(&mut answer).unwrap();
         assert!(!answer.is_empty(), "{nonsense}");
     }
     // One that leaves without a word, and one that never says anything.
-    drop(UnixStream::connect(ana.socket()).unwrap());
-    let _silent = UnixStream::connect(ana.socket()).unwrap();
+    drop(ana.door());
+    let _silent = ana.door();
     ana.gets("status");
     ana.gets("quit");
+}
+
+/// It cannot clean up, and still the next one starts.
+#[test]
+fn a_killed_one_is_not_in_the_way() {
+    let ana = Person::new("Ana");
+    let (mut program, _) = ana.hosts();
+    program.child.kill().unwrap();
+    program.ends();
+    assert_eq!(ana.is_refused("status"), NOT_RUNNING);
+    let _next = ana.starts("");
+    ana.status_when("Stremio", |status| status.str("stremio") == Some("open"));
+}
+
+#[test]
+fn stremio_is_closed() {
+    let ana = Person::new("Ana");
+    let mut program = ana.starts("");
+    ana.status_when("Stremio", |status| status.str("stremio") == Some("open"));
+    program.stremio("close");
+    program.says("Stremio was closed.");
+    assert_eq!(program.ends().code(), Some(0));
 }

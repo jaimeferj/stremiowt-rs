@@ -1,4 +1,4 @@
-//! The whole program with a Stremio that is not real, for `tests/linux`. It says in lines on its standard input what
+//! The whole program with a Stremio that is not real, for `tests/program`. It says in lines on its standard input what
 //! happens there: `close`, `stuck`, or a message of the page.
 //!
 //! Its rooms are safe to open anywhere: `--lan` ones are on this computer only, and the others need a `cloudflared` in
@@ -7,21 +7,20 @@
 //! With `REAL_INTERNET=1` they go through a real tunnel and real meeting servers instead. That is for trying by hand
 //! what `docs/DIRECT.md` says, with an `XDG_DATA_HOME` and an `XDG_RUNTIME_DIR` for each person.
 //!
-//! For `uninstall`, a file `stremio-is-open` in `$XDG_RUNTIME_DIR` is an open Stremio.
+//! For `uninstall` on Linux, a file `stremio-is-open` in `$XDG_RUNTIME_DIR` is an open Stremio.
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 #[path = "../tests/app/fake.rs"]
 #[allow(dead_code)]
 mod fake;
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 fn main() -> std::process::ExitCode {
     use std::net::Ipv4Addr;
     use std::sync::Arc;
 
     use tokio::io::{AsyncBufReadExt, BufReader, stdin};
-    use wt_app::Options;
-    use wt_app::linux::{Connected, run};
+    use wt_app::{Connected, Options, run};
     use wt_invite::InviteError;
 
     use fake::FakeStremio;
@@ -33,7 +32,10 @@ fn main() -> std::process::ExitCode {
         while let Ok(Some(line)) = lines.next_line().await {
             match line.as_str() {
                 "close" => stremio.close(),
-                "stuck" => stremio.change(|now| now.stuck = true),
+                "stuck" => {
+                    stremio.change(|now| now.stuck = true);
+                    println!("Stremio is stuck");
+                }
                 msg => stremio.says(msg),
             }
         }
@@ -54,7 +56,8 @@ fn main() -> std::process::ExitCode {
                 if options.lan {
                     return wt_invite::host_at(ADDRESS, 0).await;
                 }
-                if !options.data_dir.join("cloudflared").exists() {
+                let cloudflared = format!("cloudflared{}", std::env::consts::EXE_SUFFIX);
+                if !options.data_dir.join(cloudflared).exists() {
                     return Err(InviteError::Tunnel("no cloudflared for this test".into()));
                 }
                 wt_invite::host_early(options, on_step).await
@@ -72,14 +75,14 @@ fn main() -> std::process::ExitCode {
             streaming_server: "http://127.0.0.1:1".to_owned(),
         })
     };
-    let ours_is_open = || {
-        let dir = std::env::var_os("XDG_RUNTIME_DIR").unwrap();
-        std::path::Path::new(&dir)
+    let ours_is_open = || match std::env::var_os("XDG_RUNTIME_DIR") {
+        Some(dir) if cfg!(target_os = "linux") => std::path::Path::new(&dir)
             .join("stremio-is-open")
-            .try_exists()
+            .try_exists(),
+        _ => Ok(false),
     };
     run(connect, ours_is_open, adjust)
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", windows)))]
 fn main() {}

@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-28
 - **Decided by:** user and agent
-- **Built:** partly: rooms, invites and the link to Stremio, under Wine; the program is missing
+- **Built:** yes, tried under Wine only
 
 ## What the user asked
 
@@ -23,9 +23,8 @@ Asked whether it has to work with Stremio 4 on Windows too, or Stremio 5 is enou
 
 ## Not built or not tested
 
-- **The program itself**: its panel, icon and commands. Our script already reaches Stremio's page there, [through a debugging port](windows-debugging-port.md).
 - **A real Windows PC.** Everything so far ran under Wine.
 
 ## See also
 
-- [Building and testing for Windows](../WINDOWS.md), [issue 2](https://github.com/jaimeferj/stremiowt-rs/issues/2)
+- [The program](windows-program.md), [installing it](windows-install.md), [how it reaches Stremio's page](windows-debugging-port.md), [building and testing for Windows](../WINDOWS.md), [issue 2](https://github.com/jaimeferj/stremiowt-rs/issues/2)

@@ -1,4 +1,4 @@
-//! It ends in order, and `cloudflared` never outlives it.
+//! It ends in order when it gets a signal, and `cloudflared` never outlives it.
 
 use std::fs;
 use std::path::Path;
@@ -78,6 +78,8 @@ fn a_second_signal_does_not_wait() {
     let mut program = hosting(&ana);
     let cloudflared = ana.cloudflared();
     program.stremio("stuck");
+    // The signal takes another way, and could be there first.
+    program.says("Stremio is stuck");
     program.signal("-INT");
     until("the room is closed", || {
         fs::read(cloudflared.join("cmdline"))
@@ -88,14 +90,4 @@ fn a_second_signal_does_not_wait() {
     assert!(program.child.try_wait().unwrap().is_none(), "it waits");
     program.signal("-INT");
     assert_eq!(program.ends().code(), Some(130));
-}
-
-#[test]
-fn stremio_is_closed() {
-    let ana = Person::new("Ana");
-    let mut program = ana.starts("");
-    ana.status_when("Stremio", |status| status.str("stremio") == Some("open"));
-    program.stremio("close");
-    program.says("Stremio was closed.");
-    assert_eq!(program.ends().code(), Some(0));
 }

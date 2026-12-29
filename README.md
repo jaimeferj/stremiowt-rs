@@ -15,6 +15,7 @@ app for Linux in our tests. Nobody has watched a whole film with a friend over t
 - [docs/SUBTITLES.md](docs/SUBTITLES.md): one person's subtitle for everyone in the room
 - [docs/SIDE-BY-SIDE.md](docs/SIDE-BY-SIDE.md): what it uses on a computer that also has StremioWT
 - [docs/WINDOWS.md](docs/WINDOWS.md): building and testing for Windows, from Linux
+- [docs/PERFORMANCE.md](docs/PERFORMANCE.md): what the program costs the computer, and how that is measured
 - [docs/adr](docs/adr/README.md): what has been decided, why and by whom
 
 ## What it contacts
@@ -31,14 +32,15 @@ These are all the outside services. Each of them sees your IP address, as any se
 | `*.argotunnel.com` | while you host over the Internet; `cloudflared` contacts it | the same, from the host's side |
 | `sentry.io` | when `cloudflared` fails; it has no option against it | Cloudflare's own error report about `cloudflared` |
 | `*.relay.n0.iroh.link` | while you host over the Internet, or are in the room of someone who uses this program too. "Always use the tunnel" turns it off | that you and the others connect, when, and how much you send until there is a direct way; it cannot read it. They are [iroh](https://www.iroh.computer)'s free servers |
-| `v3-cinemeta.strem.io` | when the roulette is used | which genres, years and films it asks for. It is Stremio's catalogue |
+| `v3-cinemeta.strem.io`, which redirects to `cinemeta-catalogs.strem.io` | when the roulette is used, or a film is looked up for the room's list; Stremio's page asks it too | which genres, years and films, and what you type in that search. It is Stremio's catalogue |
+| `*.metahub.space` | when the roulette or the room's list shows a film's poster; Stremio's page loads it | which film. It is where Stremio's catalogue keeps its posters |
 | `*.giphy.com`, `*.tenor.com` | when a GIF is shown in the chat; Stremio's page loads it | which GIF |
 | `www.youtube.com` | when you ask for a trailer; it opens in your browser | which trailer |
 | `web.stremio.com` | when Stremio opens. It is the page Stremio always shows, with or without this program | what it gets from any Stremio |
 | `*.stremio.com` | never by itself: a message names its download page | |
 
-- **Film posters** in the roulette and the room's list are loaded from the address that comes with the film. In a room, that
-  address can come from someone else in it.
+- **A picture with an address anywhere else is not loaded**, whoever in the room sent it. Where those services themselves may send
+  a request on to is not checked. A film that someone opens for the room does come from wherever its stream is.
 - **On a local network** there is no tunnel: guests talk to the host directly.
 - **Direct connections** are made between two of our programs when their networks allow it. What you say then does not pass through
   Cloudflare, but host and guest see each other's IP address. "Always use the tunnel", in the icon's menu, turns them off and hides the
@@ -48,7 +50,8 @@ These are all the outside services. Each of them sees your IP address, as any se
 - What Stremio and its add-ons contact is up to them.
 
 `crates/wt-privacy` checks this with `cargo test`: it reads the code we ship, and runs a host and a guest without a network
-to see whom they try to reach. That part needs Linux, `bwrap` and `strace`.
+to see whom they try to reach. That part needs Linux, `bwrap` and `strace`. What our script contacts inside Stremio's page is
+recorded in the real app, with a command of its own: see [the decision](docs/adr/no-telemetry.md).
 
 ## Install
 
@@ -68,6 +71,10 @@ in again: some systems only look into `~/.local/bin` if it was there at login.
 - **A newer version:** `git pull` in that folder, and the last command again.
 - **To remove it:** `stremiowt-rs uninstall`. It shows what goes and asks. Your settings stay, and so does the folder where our Stremio kept
   films to play them, which can be 2 GB. `--everything` removes those too.
+
+**On Windows** there is no file to download yet, and nobody has tried it on a real Windows PC, only under Wine. It needs
+[Stremio 5](https://www.stremio.com/downloads). `windows/cargo.sh build --release -p wt-app` builds `stremiowt-rs.exe` from Linux, with Docker;
+`stremiowt-rs.exe install`, in a terminal, puts it in the Start menu. To remove it, use Windows' list of installed apps.
 
 ## Use
 

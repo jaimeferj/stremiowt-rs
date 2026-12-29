@@ -23,7 +23,8 @@ None at the moment.
 | [A new program in Rust, in its own repository, that uses the Stremio app and not Chromium](rust-version.md) | user and agent | yes, on Linux: the program itself, tried with the real Stremio app in a sandbox, not yet with a film and friends |
 | [First the original's protocol, then the Stremio app, then everything new](order-of-work.md) | user and agent | partly: the first stage passes its comparison with the original; of the second, the link to Stremio and the program are there on Linux, and nobody has watched a film with friends in it yet |
 | [The repository is private, the code is MIT, and GPL code stays apart](private-and-mit.md) | agent | yes |
-| [Speed and memory are measured first, and improved against numbers](performance.md) | user and agent | no |
+| [Speed and memory are measured first, and improved against numbers](performance.md) | user and agent | partly: the measuring and the limit for the size; some targets have no final number yet |
+| [The released program is optimized as a whole, and an error in one connection does not end the room](optimized-as-a-whole.md) | agent | yes |
 
 ### Rooms
 
@@ -61,14 +62,16 @@ None at the moment.
 
 | Decision | Who decided | Built |
 | --- | --- | --- |
-| [No telemetry, and nothing goes to the original author's servers](no-telemetry.md) | user and agent | yes, on Linux; the page's script and Windows are not recorded |
+| [No telemetry, and nothing goes to the original author's servers](no-telemetry.md) | user and agent | yes, on Linux; Windows is not recorded |
 | [Short codes, GIF search and the invite page are off, and no server is built in](short-codes-and-gifs-off.md) | user and agent | yes |
 
 ### Windows
 
 | Decision | Who decided | Built |
 | --- | --- | --- |
-| [It runs on Windows too](windows.md) | user and agent | partly: rooms, invites and the link to Stremio, under Wine; the program is missing |
+| [On Windows it is the same program, with a named pipe, an icon near the clock and no window of its own](windows-program.md) | agent | yes, tried under Wine only |
+| [On Windows too, the program is one file that installs and removes itself](windows-install.md) | agent | yes, tried under Wine only |
+| [It runs on Windows too](windows.md) | user and agent | yes, tried under Wine only |
 | [Windows is tested from Linux, in a container with Wine and without a virtual machine](windows-tests-in-wine.md) | user and agent | yes |
 | [The Windows tests can also run the real Stremio 5, as a step of its own](windows-real-stremio.md) | user and agent | yes |
 | [On Windows, our script gets into Stremio's page through a debugging port with a random number](windows-debugging-port.md) | agent | yes, tried under Wine only |

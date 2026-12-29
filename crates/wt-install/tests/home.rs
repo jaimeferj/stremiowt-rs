@@ -3,12 +3,12 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::{BufReader, Cursor};
+use std::io;
 use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 
 use tempfile::TempDir;
-use wt_install::{Consent, Places, Program, install, uninstall};
+use wt_install::{Consent, Places, Program, install, uninstall, yes_in};
 
 /// The original's own files (`linux/install.sh` and `src/`), the settings both could reach, and Stremio's.
 const NOT_OURS: &[&str] = &[
@@ -216,7 +216,7 @@ fn a_newer_version_leaves_the_running_one_alone() {
     let said = home.install("new").unwrap();
     assert!(said.contains("quit it and start it again"), "{said}");
     assert_eq!(home.read(OURS[0]), "new");
-    assert_eq!(std::io::read_to_string(running).unwrap(), "old");
+    assert_eq!(io::read_to_string(running).unwrap(), "old");
     assert_eq!(home.read(&format!("{DATA}/settings.json")), "settings.json");
 }
 
@@ -310,7 +310,8 @@ fn it_says_what_goes_and_waits_for_a_yes() {
     home.use_it();
     let all = home.files();
     for answer in ["", "\n", "n\n", "no\n", "yeah no\n", "stremiowt-rs\n"] {
-        let (result, said) = home.uninstall(false, Consent::Ask(&mut Cursor::new(answer)));
+        let mut ask = |_: &str| yes_in(&mut answer.as_bytes(), &mut Vec::new());
+        let (result, said) = home.uninstall(false, Consent::Ask(&mut ask));
         assert_eq!(result, Err("Nothing was removed.".to_owned()), "{answer:?}");
         assert_eq!(home.files(), all, "{answer:?}");
         let (goes, stays) = said.split_once("This stays").unwrap();
@@ -324,14 +325,15 @@ fn it_says_what_goes_and_waits_for_a_yes() {
         }
         assert!(stays.contains("films") && stays.contains("server's settings"));
     }
-    let (_, said) = home.uninstall(true, Consent::Ask(&mut Cursor::new("n\n")));
+    let (_, said) = home.uninstall(true, Consent::Ask(&mut |_| Ok(false)));
     assert!(said.contains("films") && said.contains("server's settings"));
     assert!(!said.contains("This stays"), "{said}");
     let (result, _) = home.uninstall(false, Consent::NobodyThere);
     assert!(result.unwrap_err().contains("--yes"));
     assert_eq!(home.files(), all);
 
-    let (result, _) = home.uninstall(false, Consent::Ask(&mut Cursor::new("Y\n")));
+    let mut ask = |_: &str| yes_in(&mut "Y\n".as_bytes(), &mut Vec::new());
+    let (result, _) = home.uninstall(false, Consent::Ask(&mut ask));
     assert_eq!(result, Ok(()));
     assert!(!home.has(OURS[0]));
 }
@@ -524,13 +526,10 @@ fn a_link_of_stremio_to_our_films_stops_it() {
 }
 
 /// Somebody who does something else before they answer yes.
-struct Meanwhile<F>(F);
-
-impl<F: FnMut()> std::io::Read for Meanwhile<F> {
-    fn read(&mut self, answer: &mut [u8]) -> std::io::Result<usize> {
-        (self.0)();
-        answer[..4].copy_from_slice(b"yes\n");
-        Ok(4)
+fn after(meanwhile: impl Fn()) -> impl FnMut(&str) -> io::Result<bool> {
+    move |_| {
+        meanwhile();
+        Ok(true)
     }
 }
 
@@ -540,27 +539,27 @@ fn what_changes_while_it_asks_stays() {
     let before = home.not_ours();
     home.install("the program").unwrap();
     home.use_it();
-    let mut answer = BufReader::new(Meanwhile(|| {
+    let mut answer = after(|| {
         fs::rename(home.path(DATA), home.path("moved")).unwrap();
         symlink(home.path(".local/share/StremioWT"), home.path(DATA)).unwrap();
-    }));
+    });
     let (result, _) = home.uninstall(false, Consent::Ask(&mut answer));
     assert!(result.unwrap_err().contains("changed meanwhile"));
     assert_eq!(home.not_ours(), before);
     assert!(home.has(OURS[0]));
 
     // The same name, and another folder.
-    let mut answer = BufReader::new(Meanwhile(|| {
+    let mut answer = after(|| {
         fs::remove_file(home.path(DATA)).unwrap();
         fs::rename(home.path("moved"), home.path(DATA)).unwrap();
-    }));
+    });
     let (result, _) = home.uninstall(true, Consent::Ask(&mut answer));
     assert!(result.unwrap_err().contains("changed meanwhile"));
     assert!(home.has(&format!("{DATA}/settings.json")));
 
     // One more, deep in a folder that goes.
     let film = format!("{SERVER}/stremio-cache/abc/1");
-    let mut answer = BufReader::new(Meanwhile(|| home.write(&film, "another film")));
+    let mut answer = after(|| home.write(&film, "another film"));
     let (result, _) = home.uninstall(true, Consent::Ask(&mut answer));
     assert!(result.unwrap_err().contains("changed meanwhile"));
     assert!(home.has(&film));
