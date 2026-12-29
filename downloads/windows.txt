@@ -16,6 +16,6 @@ A newer version: do the same with the new download. To remove it, use Windows' l
 
 To talk, choose "Voice call" in the panel. Your microphone stays off until you turn it on. Use headphones.
 The camera stays off too until you turn it on. Nobody has tried cameras on a real Windows computer yet. They need a graphics
-card with H.264; without one you can still talk. Friends with our Linux download can talk too, but they have no cameras.
+card with H.264; without one you can still talk.
 On Windows N, install the Media Feature Pack first: calls may not start without it.
 Keep stremiowt-rs-call.exe next to stremiowt-rs.exe. You do not need to start it yourself.

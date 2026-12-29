@@ -13,9 +13,9 @@ not there, log out and in again.
 - In the panel inside Stremio, open a room and send its invite to your friends, or paste the invite you got.
 - To talk, choose "Voice call" in the panel. Your microphone stays off until you turn it on. Use headphones.
   Choosing which microphone to use needs PipeWire, with pipewire-pulse and pipewire-alsa.
-- Cameras are not in this download: you cannot show yours or see the others'. They are if you build it from the source:
-  https://github.com/jaimeferj/stremiowt-rs#from-the-source
-  But they are not ready: somebody who tried did not see their own picture.
+- The camera stays off too until you turn it on. Cameras need a graphics card with H.264 and its video driver: for Intel on
+  Ubuntu and Debian that is the package intel-media-va-driver. Without it you can still talk.
+  Cameras are new and not ready: somebody who tried an earlier version did not see their own picture.
 - Keep the two programs next to each other: stremiowt-rs-call is the one for calls.
 - A newer version: do the same with the new download.
 - To remove it: ~/.local/bin/stremiowt-rs uninstall

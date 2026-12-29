@@ -1,6 +1,6 @@
 # The Linux download has voice but no cameras, and a build from source has both
 
-- **Status:** accepted
+- **Status:** replaced by [On Linux, the download uses the graphics card's own codec for cameras, and has none inside](linux-cameras-in-the-graphics-card.md)
 - **Date:** 2026-12-29
 - **Decided by:** agent
 - **Built:** yes, the program without the codec is tested in calls on GitHub
