@@ -255,7 +255,7 @@ fn cell(value: Option<f64>, beside: Beside) -> String {
 }
 
 /// 1234567 as "1 234 567", with a space that does not break the line.
-fn grouped(value: f64) -> String {
+pub fn grouped(value: f64) -> String {
     let digits = format!("{value:.0}");
     let mut text = String::new();
     for (index, digit) in digits.chars().enumerate() {
