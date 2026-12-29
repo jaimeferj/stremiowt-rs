@@ -67,13 +67,13 @@ pub(crate) struct State {
     pub subtitle: Option<Shared>,
     /// The last `open` of the room, and its last `wait` or `go`, until our page has heard them.
     unheard: Vec<Said>,
-    said: u64,
+    said: i64,
 }
 
 /// What our page must hear, also when it is away.
 #[derive(Clone)]
 struct Said {
-    number: u64,
+    number: i64,
     is_open: bool,
     js: String,
 }
@@ -154,7 +154,11 @@ impl Core {
             http: http.clone(),
             relay: config.relay,
             wait_turn: Default::default(),
-            state: Default::default(),
+            state: Mutex::new(State {
+                // A page can outlive a room, and must not take the next one's for something it has heard.
+                said: rand::random::<u32>().into(),
+                ..Default::default()
+            }),
             events,
             posts,
             long_posts,
@@ -249,14 +253,15 @@ impl Core {
     /// the next `sync`, but nothing says again which film it is, or that the wait for someone is over. So those are said
     /// until they are heard.
     pub fn surely_to_page(&self, msg: &Msg) {
-        let js = match page::deliver(msg) {
-            Ok(js) => js,
-            Err(e) => return warn!("message for the page: {e}"),
-        };
         let is_open = msg.kind() == Some("open");
         let mut st = self.state();
         st.said += 1;
         let number = st.said;
+        // For the page: it may hear this twice, see `call_page`.
+        let js = match page::deliver(&msg.clone().with("said", number)) {
+            Ok(js) => js,
+            Err(e) => return warn!("message for the page: {e}"),
+        };
         #[rustfmt::skip]
         let said = Said { number, is_open, js };
         st.unheard.retain(|last| last.is_open != is_open);
@@ -292,9 +297,15 @@ impl Core {
                     said
                 }
             };
-            if !matches!(eval(&said.js).await, Err(PageError::Detached)) {
-                let unheard = &mut self.state().unheard;
-                unheard.retain(|last| last.number != said.number);
+            match eval(&said.js).await {
+                // Again once it is attached.
+                Err(PageError::Detached) => {}
+                // It hangs. Whether it goes on and hears this, or never does, only an answer tells.
+                Err(PageError::Timeout) => drop(self.calls.send(PageCall::SayAgain(said))),
+                Ok(_) | Err(PageError::Script(_)) => {
+                    let unheard = &mut self.state().unheard;
+                    unheard.retain(|last| last.number != said.number);
+                }
             }
         }
     }
