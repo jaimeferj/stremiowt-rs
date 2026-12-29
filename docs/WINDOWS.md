@@ -18,7 +18,7 @@ windows/cargo.sh build --release                                     .exe files,
 - What cargo downloads stays in the volume `stremiowt-windows-cargo`, what it builds in `target/windows`.
 - The source is read-only in there. When dependencies change, run any cargo command outside first, to update `Cargo.lock`.
 - It uses two processors only while the original `stremiowt` is running, so as not to disturb a film.
-- To remove it all: `docker image rm stremiowt-windows; docker volume rm stremiowt-windows-cargo; rm -r target/windows`.
+- To remove it all: `docker image rm stremiowt-record-windows stremiowt-windows; docker volume rm stremiowt-windows-cargo; rm -r target/windows`.
 
 ## Stremio 5 itself
 
@@ -63,8 +63,10 @@ Pictures of each step are in `interop/out/windows/stremio/app-*.png`. The tunnel
   `TUNNEL_TRANSPORT_PROTOCOL=http2`, because Wine 10 lacks a UDP call it makes (`wsaioctl: winapi error #10045`). Windows has that call.
 - **Shown with the original's `StremioWT.exe`:** it hosts a room and another one joins it. In a room with our session and relay, each as the host
   once, both see the same people, chat, films and jumps. See "On Windows" in [INTEROP.md](INTEROP.md).
-- **Not run there:** the comparison of the relay with the original (`wt-relay/tests/conformance.rs`) and the checks of whom we contact
-  (`wt-privacy`), which are for Linux only. The second read the Windows code too, but nobody has recorded what the program contacts there.
+- **Shown for the program, with a stand-in for Stremio:** it tries to reach the same four hosts as on Linux, and nobody else.
+  `cargo test -p wt-privacy --test program -- --ignored` records it from Linux, with `interop/windows/record.sh`. See
+  [what that does not cover](adr/no-telemetry.md).
+- **Not run there:** the comparison of the relay with the original (`wt-relay/tests/conformance.rs`), which is for Linux only.
 - **Cannot be shown:** how the icon near the clock, its notifications and the black window of a program for the terminal look, links between folders,
   the firewall's question, SmartScreen, an antivirus, the installer on a clean PC, smooth playback, sound and camera. Those
   wait for a borrowed Windows PC, before a release.
