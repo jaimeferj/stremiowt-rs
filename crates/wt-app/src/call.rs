@@ -33,6 +33,8 @@ const NO_RELAY: &str = "L'appel ne marche pas dans ce salon : l'ordinateur qui l
 const STOPPED: &str = "L'appel s'est arrêté ({0}). Le film continue.";
 const NO_MICROPHONE: &str = "Micro indisponible ({0}).";
 const NO_CAMERA: &str = "Caméra indisponible ({0}).";
+const BUSY: &str = "un autre programme l'utilise";
+const NOT_FOUND: &str = "introuvable";
 const NO_WINDOW: &str = "La fenêtre des caméras ne s'ouvre pas ({0}).";
 const NO_SPEAKER: &str = "Tu n'entends pas l'appel : le son ne s'ouvre pas ({0}).";
 pub const NOT_IN_CALL: &str = "Tu n'es pas dans l'appel.";
@@ -556,9 +558,17 @@ impl State {
     fn on_turned(&mut self, own: Own, on: bool, error: Option<String>) {
         let Some(mine) = &mut self.mine else { return };
         mine.switch(own).is_on = on;
-        let failed = error.map(|why| match own {
-            Own::Mic => self.setup.texts.f(NO_MICROPHONE, &[&why]),
-            Own::Camera => self.setup.texts.f(NO_CAMERA, &[&why]),
+        let texts = &self.setup.texts;
+        let failed = error.map(|why| {
+            let why = match why.as_str() {
+                "busy" => texts.t(BUSY),
+                "missing" => texts.t(NOT_FOUND),
+                _ => why,
+            };
+            match own {
+                Own::Mic => texts.f(NO_MICROPHONE, &[&why]),
+                Own::Camera => texts.f(NO_CAMERA, &[&why]),
+            }
         });
         // Something else may have been asked for meanwhile. The answer to that is still to come.
         let is_answered = |asked: &mut Asked| {
@@ -1198,9 +1208,12 @@ mod tests {
         call.is_told(r#"{"do":"mic","on":true}"#).await;
         let answer = bea.turns(Own::Camera, true);
         call.is_told(r#"{"do":"camera","on":true}"#).await;
-        call.says(r#"{"is":"camera","on":false,"error":"in use"}"#);
-        assert_eq!(answer.await.unwrap_err(), "No camera (in use).");
-        bea.reads("No camera (in use)").await;
+        call.says(r#"{"is":"camera","on":false,"error":"busy"}"#);
+        assert_eq!(
+            answer.await.unwrap_err(),
+            "No camera (another program is using it)."
+        );
+        bea.reads("No camera (another program").await;
         call.is_told(r#"{"do":"camera","on":false}"#).await;
         let answer = bea.turns(Own::Camera, true);
         call.is_told(r#"{"do":"camera","on":true}"#).await;

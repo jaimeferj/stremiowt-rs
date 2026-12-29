@@ -71,7 +71,7 @@ cargo run --release -p wt-app -- install
 It is then in the menu of your desktop as "Watch Together (stremiowt-rs)". If it is not there, or the command is not found, log out and
 in again: some systems only look into `~/.local/bin` if it was there at login.
 
-- **To talk to each other** there is a second program. On Ubuntu, building it needs `sudo apt install pkg-config libasound2-dev`;
+- **To talk to each other** there is a second program. On Ubuntu, building it needs `sudo apt install pkg-config libasound2-dev nasm`;
   other systems are in [docs/CALLS.md](docs/CALLS.md#building-it). Everybody who wants to talk needs it, and so does whoever opens the room. Without it
   everything else works. Build it, and install again:
 
