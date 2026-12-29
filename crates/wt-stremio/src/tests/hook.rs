@@ -3,11 +3,13 @@
 use std::fs;
 use std::io;
 use std::sync::atomic::{AtomicU16, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
+use tracing::Dispatch;
+use tracing::subscriber::NoSubscriber;
 use wt_protocol::Msg;
 
 use super::*;
@@ -515,23 +517,28 @@ async fn folder_in(home: &Path) -> (String, String) {
     (folder, log.text())
 }
 
+/// While there is only one log in the process, `tracing` switches a line off for everybody if a test without a log is the first to
+/// get there. With this one there are always two.
+static NO_LOG: LazyLock<Dispatch> = LazyLock::new(|| Dispatch::new(NoSubscriber::default()));
+
 #[derive(Clone, Default)]
-struct Log(Arc<Mutex<Vec<u8>>>);
+pub struct Log(Arc<Mutex<Vec<u8>>>);
 
 impl Log {
     /// For this thread, on which the whole test runs.
-    fn start() -> (Log, tracing::subscriber::DefaultGuard) {
+    pub fn start() -> (Log, tracing::subscriber::DefaultGuard) {
+        LazyLock::force(&NO_LOG);
         let log = Log::default();
         let writer = log.clone();
         let subscriber = tracing_subscriber::fmt().with_writer(move || writer.clone());
         (log, tracing::subscriber::set_default(subscriber.finish()))
     }
 
-    fn text(&self) -> String {
+    pub fn text(&self) -> String {
         String::from_utf8(self.0.lock().unwrap().clone()).unwrap()
     }
 
-    async fn wait_for(&self, line: &str) {
+    pub async fn wait_for(&self, line: &str) {
         let there = async {
             while !self.text().contains(line) {
                 tokio::time::sleep(Duration::from_millis(20)).await;

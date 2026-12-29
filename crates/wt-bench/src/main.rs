@@ -1,9 +1,13 @@
-//! What a room costs on the network, and how fast it reacts. See `docs/BENCH.md`.
+//! What a room costs on the network and how fast it reacts, and what each message costs. See `docs/BENCH.md`.
 
 mod clock;
+#[cfg(target_os = "linux")]
+mod messages;
 mod report;
 mod room;
 mod situations;
+#[cfg(target_os = "linux")]
+mod turns;
 mod wire;
 
 use std::process::ExitCode;
@@ -14,7 +18,8 @@ use situations::{Case, Situation, measure};
 
 const HELP: &str = "wt-bench run [PROTOCOL] [SITUATION…]      measure, and print the numbers as JSON
 wt-bench limits NUMBERS                   print limits a little above these numbers
-wt-bench report NUMBERS LIMITS [BEFORE]   print a table; fails when something is over its limit or missing";
+wt-bench report NUMBERS LIMITS [BEFORE]   print a table; fails when something is over its limit or missing
+wt-bench messages                         print how big each message is, and its processor time (on Linux)";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -24,6 +29,8 @@ fn main() -> ExitCode {
         ["limits", numbers] => read(numbers).map(|n| print!("{}", n.limits().write())),
         ["report", numbers, limits] => report(numbers, limits, None),
         ["report", numbers, limits, before] => report(numbers, limits, Some(before)),
+        #[cfg(target_os = "linux")]
+        ["messages"] => messages::table().map(|table| println!("{table}")),
         _ => Err(HELP.to_owned()),
     };
     match done {

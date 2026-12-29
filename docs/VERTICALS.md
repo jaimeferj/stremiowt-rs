@@ -15,7 +15,7 @@ is up to whoever builds it.
 | `wt-invite` | invites, short codes, LAN address, tunnel, opening a room | `src/Invite.cs`, `src/Rooms.cs`, `src/Network/Tunnel.cs` |
 | `wt-i18n` | the texts, 15 languages | `src/Localization/L.cs` |
 | `wt-interop` | fake page, scenarios, C# programs in `interop/dotnet/` | |
-| `wt-bench` | tests only: what a room costs on the network; see `BENCH.md` | |
+| `wt-bench` | tests only: what a room costs on the network, and what each message costs; see `BENCH.md` | |
 | `wt-privacy` | tests only: whom the app may contact, and that it contacts nobody else | |
 | `wt-stremio` | starts the Stremio app, puts the script in its page | `src/Stremio/`; see `STREMIO.md` |
 | `wt-call` | calls: the program `stremiowt-rs-call`, apart from the others and with a lock file of its own; see `CALLS.md` | |
