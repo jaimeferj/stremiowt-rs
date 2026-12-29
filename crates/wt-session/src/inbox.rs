@@ -50,6 +50,10 @@ impl Core {
     }
 
     fn on_presence(self: &Arc<Self>, msg: &Msg) -> Result<(), Unreadable> {
+        // The relay says who sent something. Its own have nobody there, so somebody in the room made this one up.
+        if msg.get("from").is_some() {
+            return Ok(());
+        }
         let members = match msg.get("members").ok_or(Unreadable)? {
             Value::Arr(names) => names
                 .iter()

@@ -123,7 +123,9 @@ A sender is not told that a message was dropped. The rules:
 
 What is left gets `from` (the sender's name, replacing any `from` it had) and goes to everyone but the sender.
 
-`presence` is the only message the relay writes: `{type, event: "join"|"leave", who, members: [name…]}`.
+`presence` is the only message the relay writes: `{type, event: "join"|"leave", who, members: [name…]}`. It has no `from`, which tells it apart from
+one that somebody in the room made up. Our relay also writes `rs-call-gone`, for somebody who did not say it themselves, and drops what somebody says about
+another person's place in the call: see [CALLS.md](CALLS.md#who-is-in-it).
 
 ## 4. Host controls
 
@@ -180,7 +182,7 @@ Times are milliseconds. `hash` is Stremio's address (`#/player/…`); `v5` is th
 - `sync`, `go`, `open`, `play`, `pause`, `seek` and **unknown types** go to the page with `receivedAt` (Unix ms) added
   last. A `time` that is not a number loses the message, except on an unforced `sync`.
 - `presence`: the page gets `status`, and a toast unless it is about our own arrival. If someone else joined, `info` is
-  posted. Someone who left is no longer waited for.
+  posted. Someone who left is no longer waited for. Ours ignores one that has a `from`; the original believes it.
 - `need-sync`, host: that person is no longer "opening" (5.4), though a `buffer on` of theirs still counts, and `sync`
   with `force: true` is posted. Nothing is posted while the host's own page has no state to read, as when its player is
   loading; the `go` that follows puts that person in place.

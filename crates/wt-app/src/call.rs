@@ -263,8 +263,10 @@ struct Mine {
     id: Option<String>,
     /// The people it knows about.
     told: Vec<String>,
-    /// As it says, not as it was told.
+    /// As it says.
     mic: bool,
+    /// As it was told last.
+    wants_mic: bool,
     /// What it was told and has not done yet, until when it should have, and who waits for that.
     asked: Vec<(bool, Instant, Talk)>,
     /// Whether it knows the host's relay, and how long we wait for that.
@@ -306,25 +308,22 @@ impl State {
                 let Some(mine) = &mut self.mine else {
                     return talk.done(Err(self.setup.texts.t(NOT_IN_CALL)));
                 };
-                if mine.mic == on && mine.asked.is_empty() {
+                if mine.mic == on && mine.wants_mic == on {
                     return confirm(&talk, self.setup.texts.t(mic_is(on)));
                 }
-                tell(&mine.program, &Msg::new().with("do", "mic").with("on", on));
+                mine.turn_mic(on);
                 mine.asked.push((on, Instant::now() + MIC_AFTER, talk));
             }
             Order::Heard(msg) => self.on_room(&msg),
             Order::Members(members) => {
-                self.members = members;
-                // Of two with the same name, whoever is still there says so.
-                let has_left =
-                    |person: &&Person| self.seats(&person.name) < self.called(&person.name).count();
-                let left: Vec<String> = (self.people.values().filter(has_left))
-                    .map(|person| person.name.clone())
-                    .collect();
+                // The room says when somebody in the call is gone. But we may have been away then.
                 let soon = Instant::now() + LEFT_AFTER;
-                for person in self.people.values_mut().filter(|p| left.contains(&p.name)) {
-                    person.until = person.until.min(soon);
+                for person in self.people.values_mut() {
+                    if !members.contains(&person.name) {
+                        person.until = person.until.min(soon);
+                    }
                 }
+                self.members = members;
                 // Somebody may be new. Or we were away, and the others have forgotten us.
                 self.say_soon();
             }
@@ -364,6 +363,7 @@ impl State {
             id: None,
             told: Vec::new(),
             mic: false,
+            wants_mic: false,
             asked: Vec::new(),
             has_relay: false,
             patience: now + PATIENCE,
@@ -411,15 +411,6 @@ impl State {
         }
     }
 
-    /// How many people in the room have this name. The room does not mind two with the same.
-    fn seats(&self, name: &str) -> usize {
-        self.members.iter().filter(|member| *member == name).count()
-    }
-
-    fn called<'a>(&'a self, name: &'a str) -> impl Iterator<Item = (&'a String, &'a Person)> {
-        self.people.iter().filter(move |(_, p)| p.name == name)
-    }
-
     fn on_room(&mut self, msg: &Msg) {
         let from = msg.from_name();
         match (msg.kind(), msg.str("id")) {
@@ -437,7 +428,8 @@ impl State {
         let is_me = (self.mine.as_ref()).is_some_and(|mine| mine.id.as_deref() == Some(id));
         let is_known = self.people.get(id).map(|person| person.name == from);
         // Whoever is let into the call has to be somebody whom everybody can see in the room.
-        if is_me || !is_id(id) || self.seats(from) == 0 || is_known == Some(false) {
+        let is_member = self.members.iter().any(|member| member == from);
+        if is_me || !is_id(id) || !is_member || is_known == Some(false) {
             return;
         }
         let person = self.people.entry(id.to_owned()).or_insert_with(|| Person {
@@ -447,14 +439,6 @@ impl State {
             talks: false,
         });
         person.until = Instant::now() + FORGOTTEN_AFTER;
-        // Somebody who started the program again has a new name in the call, and nobody uses the old one any more.
-        while self.called(from).count() > self.seats(from) {
-            let oldest = self.called(from).min_by_key(|(_, person)| person.until);
-            let Some(oldest) = oldest.map(|(id, _)| id.clone()) else {
-                break;
-            };
-            self.people.remove(&oldest);
-        }
         let is_new = is_known.is_none();
         if is_new {
             self.say_soon();
@@ -576,6 +560,10 @@ impl State {
                     false => talk.done(Err(so)),
                 }
             }
+            // They were told that it is off, so it must not open after all.
+            if mine.wants_mic && !mine.mic && mine.asked.is_empty() {
+                mine.turn_mic(false);
+            }
         }
         let is_on = self.is_on();
         let mut posts = Vec::new();
@@ -650,6 +638,13 @@ impl State {
             shows_address: self.setup.direct.is_some() && !self.setup.is_lan,
             people,
         }
+    }
+}
+
+impl Mine {
+    fn turn_mic(&mut self, on: bool) {
+        self.wants_mic = on;
+        tell(&self.program, &Msg::new().with("do", "mic").with("on", on));
     }
 }
 
@@ -926,10 +921,7 @@ mod tests {
         bea.hears("Carla", goodbye(&id('a')));
         bea.hears_id("Carla", id('c'));
         call.is_told(&people(&['a', 'c'])).await;
-        // Carla started the program again.
-        bea.hears_id("Carla", id('e'));
-        call.is_told(&people(&['a', 'e'])).await;
-        bea.hears("Carla", goodbye(&id('e')));
+        bea.hears("Carla", goodbye(&id('c')));
         call.is_told(&people(&['a'])).await;
     }
 
@@ -941,16 +933,8 @@ mod tests {
         bea.members(&["Ana", "Ana", "Bea"]);
         bea.hears_id("Ana", id('c'));
         call.is_told(&people(&['a', 'c'])).await;
-        for a in ['a', 'c', 'a'] {
-            bea.hears_id("Ana", id(a));
-        }
-        bea.hears("Ana", goodbye(&id('a')));
-        call.is_told(&people(&['c'])).await;
-        // One of them is gone without a word, and the other one says that they are still there.
-        bea.hears_id("Ana", id('a'));
-        call.is_told(&people(&['a', 'c'])).await;
         bea.members(&["Ana", "Bea"]);
-        bea.hears_id("Ana", id('c'));
+        bea.hears("Ana", goodbye(&id('a')));
         call.is_told(&people(&['c'])).await;
     }
 
@@ -993,6 +977,21 @@ mod tests {
         assert_eq!(off.await.unwrap(), "Microphone off.");
         assert_eq!(on.await.unwrap_err(), "Microphone off.");
         assert_eq!(start.elapsed(), MIC_AFTER);
+
+        // It takes too long, and then it must not open any more.
+        let mut call = call;
+        while call.told.try_recv().is_ok() {}
+        let answer = bea.mic(true);
+        call.is_told(r#"{"do":"mic","on":true}"#).await;
+        assert_eq!(answer.await.unwrap_err(), "Microphone off.");
+        call.is_told(r#"{"do":"mic","on":false}"#).await;
+        // It was open for a moment.
+        call.says(r#"{"is":"mic","on":true,"error":null}"#);
+        bea.sees(|call| call.mic).await;
+        let answer = bea.mic(false);
+        call.is_told(r#"{"do":"mic","on":false}"#).await;
+        call.says(r#"{"is":"mic","on":false,"error":null}"#);
+        assert_eq!(answer.await.unwrap(), "Microphone off.");
 
         let answer = bea.mic(true);
         bea.order(Order::Leave);

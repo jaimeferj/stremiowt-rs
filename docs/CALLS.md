@@ -35,9 +35,10 @@ The room says who is in the call, with messages that only our own programs know.
 | `rs-call-relay` | host | | the relay for calls is there: when it starts, and when somebody new comes or asks |
 
 `id` is a public key in 64 hexadecimal digits, made for that one call. An `id` counts only if whoever sent it is in the room, and nobody else has it.
-Two people in a room may have the same name, so people in the call are told apart by their `id`; a name has at most as many as there are people with it.
-Somebody who has not said `rs-call-here` for 70 s is not in the call any more. Somebody who left the room is given 10 s: their connection to it may only
-have been lost for a moment. The room's server passes on `rs-call-relay` only from the host.
+Two people in a room may have the same name, so people in the call are told apart by their `id`. The room's server, which knows who sent what, watches
+over it: each person has one `id`, nobody else can say `rs-call-here` or `rs-call-gone` for it, and when they take another one or leave the room without a
+word, the server says `rs-call-gone` for them. It passes on `rs-call-relay` only from the host. Somebody who has not said `rs-call-here` for 70 s is not in the
+call any more.
 
 What is said is encrypted between those keys, so neither the tunnel nor the relay can listen. But the keys come through the room, so **whoever hosts the
 room could hand out keys of their own and listen in**. You trust the host with that, as with the rest of the room.

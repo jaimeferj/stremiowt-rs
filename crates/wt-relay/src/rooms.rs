@@ -18,6 +18,9 @@ use wt_protocol::{
 const NOTHING: &str = "[]";
 /// The host lends a relay to the call. The original has no calls, so its list of what only the host says is without it.
 const CALL_RELAY: &str = "rs-call-relay";
+/// Somebody is in the call under this `id`, or not any more.
+const CALL_HERE: &str = "rs-call-here";
+const CALL_GONE: &str = "rs-call-gone";
 /// A guest who says that something was said longer ago than this, in milliseconds, is not believed.
 const MAX_AGO: u32 = 60_000;
 
@@ -47,6 +50,8 @@ struct Client {
     polling: bool,
     last_seen: SystemTime,
     chats: VecDeque<SystemTime>,
+    /// Their `id` in the call. Two people may have the same name, so the others cannot tell whose it is.
+    call: Option<String>,
     /// None for whoever speaks 3.6.
     fast: Option<Fast>,
 }
@@ -173,6 +178,7 @@ impl Rooms {
             polling: false,
             last_seen: now.wall,
             chats: VecDeque::new(),
+            call: None,
             fast: None,
         });
         tracing::info!(room, name, "joined");
@@ -334,10 +340,14 @@ impl Rooms {
         let Some(clients) = self.rooms.get_mut(room) else {
             return Ok(());
         };
+        let kind = msg.kind().unwrap_or_default();
+        if matches!(kind, CALL_HERE | CALL_GONE) && !on_call(clients, id, kind, &msg, now) {
+            tracing::debug!(room, kind, "dropped: not theirs to say");
+            return Ok(());
+        }
         let Some(sender) = find(clients, id) else {
             return Ok(());
         };
-        let kind = msg.kind().unwrap_or_default();
         let from_host = self.host_id.as_deref() == Some(id);
         let is_the_hosts = HOST_ONLY_TYPES.contains(&kind) || kind == CALL_RELAY;
         if !from_host && (is_the_hosts || (self.admin && CONTROL_TYPES.contains(&kind))) {
@@ -374,6 +384,9 @@ impl Rooms {
                 .collect();
             for client in left {
                 tracing::info!(room, name = client.name, "gone");
+                if let Some(call) = &client.call {
+                    call_is_over(clients, &client.name, call, None, now);
+                }
                 announce(clients, false, &client.name, now);
             }
             !clients.is_empty()
@@ -388,6 +401,39 @@ fn announce(clients: &mut [Client], joined: bool, who: &str, now: Now) {
         .into();
     let said = now.clock;
     broadcast(clients, &Queued { text, said }, None);
+}
+
+/// Somebody says that they are in the call, or not any more. Each has one `id` there, and nobody else can use it.
+fn on_call(clients: &mut [Client], id: &str, kind: &str, msg: &Msg, now: Now) -> bool {
+    let Some(call) = msg.str("id") else {
+        return false;
+    };
+    let is_taken = (clients.iter()).any(|c| c.id != id && c.call.as_deref() == Some(call));
+    let Some(sender) = find(clients, id) else {
+        return false;
+    };
+    let is_theirs = sender.call.as_deref() == Some(call);
+    if kind == CALL_GONE {
+        sender.call.take_if(|_| is_theirs);
+        return is_theirs;
+    }
+    if !is_theirs && !is_taken {
+        let name = sender.name.clone();
+        if let Some(old) = sender.call.replace(call.to_owned()) {
+            call_is_over(clients, &name, &old, Some(id), now);
+        }
+    }
+    !is_taken
+}
+
+/// For somebody who does not say it themselves.
+fn call_is_over(clients: &mut [Client], name: &str, call: &str, except: Option<&str>, now: Now) {
+    let gone = Msg::typed(CALL_GONE).with("id", call).with("from", name);
+    let text = json::write_msg(&gone)
+        .expect("text can always be written")
+        .into();
+    let said = now.clock;
+    broadcast(clients, &Queued { text, said }, except);
 }
 
 fn broadcast(clients: &mut [Client], message: &Queued, except: Option<&str>) {
@@ -602,6 +648,50 @@ mod tests {
         rooms.confirm("ROOM", "a", &held.waiter, all);
         say(&mut rooms, "b", "{}", at(0));
         assert_eq!(after(&mut rooms, "a", &held, all), Some((1, all + 1)));
+    }
+
+    /// The others only see the name, and two people may have the same.
+    #[test]
+    fn nobody_speaks_for_somebody_else_in_the_call() {
+        let mut rooms = Rooms::default();
+        join(&mut rooms, &["c"], at(0));
+        for id in ["a", "b"] {
+            rooms.poll("ROOM", id, "Ana", at(0));
+        }
+        waiting(&mut rooms, "c", at(0));
+        let from = |line: &str| line.replace('}', r#","from":"Ana"}"#);
+        let here = |call: u8| format!(r#"{{"type":"rs-call-here","id":"{call}"}}"#);
+        let gone = |call: u8| format!(r#"{{"type":"rs-call-gone","id":"{call}"}}"#);
+        let mut heard = |said: &[(&str, String)]| {
+            for (id, line) in said {
+                assert!(say(&mut rooms, id, line, at(40_000)).is_fine());
+            }
+            waiting(&mut rooms, "c", at(40_000)).unwrap_or_default()
+        };
+        let said = [
+            ("a", here(1)),
+            ("b", here(1)),
+            ("b", gone(1)),
+            ("b", r#"{"type":"rs-call-here"}"#.to_owned()),
+            ("b", here(2)),
+        ];
+        let both = [from(&here(1)), from(&here(2))].join(",");
+        assert_eq!(heard(&said), format!("[{both}]"));
+        // The program was started again.
+        let other = [from(&gone(1)), from(&here(3))].join(",");
+        assert_eq!(heard(&[("a", here(3))]), format!("[{other}]"));
+        assert_eq!(
+            heard(&[("a", gone(3)), ("a", gone(3))]),
+            format!("[{}]", from(&gone(3)))
+        );
+        // Without a goodbye.
+        assert!(alive(&mut rooms, "a", at(80_000)) && alive(&mut rooms, "c", at(80_000)));
+        rooms.reap(GONE, at(90_000));
+        let left = r#"{"type":"presence","event":"leave","who":"Ana","members":["c","Ana"]}"#;
+        assert_eq!(
+            waiting(&mut rooms, "c", at(90_000)).unwrap(),
+            format!("[{},{left}]", from(&gone(2)))
+        );
     }
 
     #[test]
