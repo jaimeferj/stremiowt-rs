@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-28
 - **Decided by:** user and agent
-- **Built:** partly: both can be installed and removed next to each other on Linux; running next to each other comes with the program, on another branch
+- **Built:** partly: on Linux both can be installed and removed next to each other; both with a room at the same time has not been tried
 
 ## What the user asked
 

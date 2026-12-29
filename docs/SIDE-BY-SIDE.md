@@ -63,7 +63,7 @@ Ours must never install anything called `stremio` either: the original takes `~/
 ## Tried
 
 [`interop/side-by-side.sh`](INTEROP.md#next-to-each-other) installs both on a made-up computer, in both orders, and removes one of them. The
-original's installer, program, service and room are the real ones; of ours there is only installing and removing so far.
+original's installer, program, service and room are the real ones. Ours is the real program too, but there it is only installed and removed.
 
 - Installing and removing ours changes no file of the original, not even its date. Its links, service and rooms still work.
 - Installing and removing the original changes no file of ours.

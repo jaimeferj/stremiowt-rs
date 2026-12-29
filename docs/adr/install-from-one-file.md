@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-29
 - **Decided by:** user and agent
-- **Built:** partly: installing and removing; the two commands come with the program, on another branch
+- **Built:** yes, on Linux; there is no file to download yet, it is built from the source
 
 ## What the user asked
 
@@ -31,6 +31,7 @@ How to install and remove it is the agents' choice.
 - **What stays, because the person made it:** the settings, how often the roulette was right, and its list of films. `--everything` removes these too. So does anything in our folder that we don't know.
 - **Not while it is in use.** It refuses while our program is running, and while our Stremio is still open, which can be long after our program ended. If it cannot find out, it refuses too. Our program cannot start while it is being removed.
 - **It deletes by full name, never by pattern**, and nothing above our own two folders. Shared folders such as `~/.local/bin` stay, even when they are empty.
+- An empty file for [the one copy](one-copy-in-the-foreground.md) stays in `$XDG_RUNTIME_DIR`. The system empties that folder at logout.
 - Nothing of the original or of Stremio is touched, and the person's own Stremio keeps its films, login and settings.
 
 ## Set aside
@@ -43,10 +44,8 @@ How to install and remove it is the agents' choice.
 
 ## Not built or not tested
 
-- The two commands, and that they refuse while our program or our Stremio is open. The rest is tested in made-up homes, and
-  [next to the original's real installer](../SIDE-BY-SIDE.md#tried) in both orders.
 - A home folder with `%` in its name: some desktops do not start any program from there.
-- There is no file to download yet. One built on a new system does not start on an older one, so where to build it has to be decided first.
+- There is no file to download yet: `cargo run --release -p wt-app -- install` builds it and installs it. One built on a new system does not start on an older one, so where to build it has to be decided first.
 - Windows is decided apart, in [issue 2](https://github.com/jaimeferj/stremiowt-rs/issues/2).
 
 ## See also
