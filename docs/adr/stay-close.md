@@ -32,6 +32,14 @@ On the first film, the guest can already be playing while the host waits. We saw
 - [Jellyfin SyncPlay](https://github.com/jellyfin/jellyfin/blob/8d9b2e8f7a75476ef4a9830960d8a38991f7144a/MediaBrowser.Controller/SyncPlay/GroupStates/PlayingGroupState.cs#L67) allows two trips. Use a smaller minimum, not its automatic end to waiting. Check [the position](https://github.com/jellyfin/jellyfin/pull/17797), [units](https://github.com/jellyfin/jellyfin/pull/17798) and [reported trip](https://github.com/jellyfin/jellyfin-web/pull/8201).
 - Like [Snapcast](https://github.com/badaix/snapcast/blob/8425cd33efe14e5d38812b0426f683663f021d13/client/stream.cpp#L386-L430), wait for a persistent gap, not its tiny audio speed steps. Not [WatchParty’s](https://github.com/howardchung/watchparty/blob/24f23f1a2b3a2fb60fd16e359339106c39c6ef9f/src/components/App/App.tsx#L811-L835) fastest player or 10 % speed change. Ideas and numbers only, no code.
 
+## What it costs
+
+Measured between our own programs, with 40 ms each way:
+
+- **A start takes longer:** about 0.55 s when joining, 0.3 s for the next film or after a stall. That is one round trip to hear that everybody stands there, up to a quarter of a second until a page looks again after a jump, and the 250 ms ahead. Nobody sees the film run meanwhile.
+- **5 % more bytes in a film of two hours,** within the limit, and nothing more while nobody does anything.
+- **Seven [limits](../BENCH.md#the-limits) went up**, each to 15 % above the new number. Pause, play and jumps with 4, 8 and 20 people (bytes: 4 977 to 5 814, 9 067 to 10 951, 21 480 to 26 421): an action has a number, and the host answers it with all numbers it knows. The next film (6 270 to 7 277) and a stall (2 965 to 3 878): the place, everybody's “ready” and the receipts. A player that falls behind (1 826 to 2 458, bursts 69 to 82): the report, the meeting and the receipts.
+
 ## Not tested
 
 No revision of this correction has run in the real Stremio app. For [the first release](https://github.com/jaimeferj/stremiowt-rs/issues/39), check time from play to first picture, the first film, stalls, meetings, two guests, crossings, speed changes, reload and program death. Only then try lowering the 1.1 s paused limit in `interop/native/proof/proof.mjs` towards 0.15 s where ours follows. The original guest decides for itself.

@@ -51,21 +51,21 @@ The host's own session is on the same computer as the relay, so its traffic does
 
 **What makes people drift apart.** The original's rule corrects nobody who is less than 1 s away when the film starts or goes
 on, and nobody who is less than 2.5 s away later. So whoever starts 0.9 s away stays there, and whoever starts 1.1 s away ends
-up in place: chance, and not the protocol, made it 40 ms in one situation and 880 ms in another. Between our own programs a
-small gap is [closed with the speed](adr/stay-close.md). In the tables, with 3.6 the guest does not know when a message was
-said, so only a film that stands is lined up:
+up in place: chance, and not the protocol, made it 40 ms in one situation and 880 ms in another. Between our own programs
+everybody [starts together](adr/stay-close.md), whoever is ahead waits, and a small gap is closed with the speed. With 3.6 the
+guest does not know when a message was said, so only a film that stands is lined up:
 
 | Situation, 29 December 2026 | People | Apart, before | Apart, ours | Widest, before | Widest, ours | Apart, with 3.6 |
 |---|---:|---:|---:|---:|---:|---:|
-| Everyone joins while the host watches | 4 | 710 | 82 | 710 | 123 | 120 |
+| Everyone joins while the host watches | 4 | 710 | 0 | 710 | 0 | 120 |
 | 10 minutes in which nobody does anything | 4 | 710 | 0 | 710 | 0 | 120 |
-| 10 minutes in which nobody does anything | 20 | 784 | 2 | 1030 | 40 | 880 |
-| One guest's video stops for 5 s, the others wait | 4 | 570 | 79 | 1000 | 238 | 93 |
-| One guest loses the connection for 10 s and misses a pause | 4 | 500 | 17 | 790 | 52 | 53 |
-| One guest's player falls 1.5 s behind | 4 | 737 | 153 | 1500 | 460 | 620 |
+| 10 minutes in which nobody does anything | 20 | 784 | 0 | 1030 | 0 | 880 |
+| One guest's video stops for 5 s, the others wait | 4 | 570 | 0 | 1000 | 0 | 93 |
+| One guest loses the connection for 10 s and misses a pause | 4 | 500 | 22 | 790 | 67 | 53 |
+| One guest's player falls 1.5 s behind | 4 | 737 | 116 | 1500 | 348 | 620 |
 
-These are means over a minute, or ten, in which the gap is still being closed. The player of the model does at once what it is
-told; how close real ones get is measured by `interop/native/proof.sh apart` ([INTEROP.md](INTEROP.md#the-whole-program)).
+These are means over a minute, or ten, in which a gap may still be closing. The player of the model does at once what it is
+told, so a 0 only says that the plan was right; how close real ones get is measured by `interop/native/proof.sh apart` ([INTEROP.md](INTEROP.md#the-whole-program)).
 
 "A film of two hours" adds up the situations in a room of 4, each as many times as it happens in an evening (`times` in
 `situations.rs`), and divides by the 3 guests. How often each one happens is a guess.
@@ -74,8 +74,8 @@ What it said on 29 December 2026, for each guest in a room of 4 during a film of
 
 | | 3.6 | Fast |
 |---|---:|---:|
-| Bytes | 1 016 347 | 80 131 |
-| Bursts | 3 204 | 2 562 |
+| Bytes | 1 016 443 | 83 595 |
+| Bursts | 3 204 | 2 593 |
 | Requests | 1 610 | 9 |
 
 ## The limits
