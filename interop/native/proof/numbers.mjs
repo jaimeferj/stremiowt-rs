@@ -21,6 +21,7 @@ async function film(what, person, others = []) {
     const all = programs[name] ??= { cpu: 0, rss: 0, pss: 0 };
     all.cpu += 100 * (cpu - (begin.programs.find(it => it.id === id)?.cpu ?? 0)) / time; all.rss += rss; all.pss += pss;
   }
+  check(time > LENGTH - 25000, 'the whole film was measured', time);
   check(!gone.length && programs.stremio, 'the same programs run from the start to the end', { gone, there: Object.keys(programs) });
   const it = { what, seconds: time / 1000, load: [begin.load, end.load], shown: end.shown - begin.shown, late: end.late - begin.late,
     undecoded: end.undecoded - begin.undecoded, delayed: end.delayed - begin.delayed, decoder: end.decoder, programs };
@@ -51,7 +52,7 @@ async function hosting() {
 }
 async function enter(host, guest) {
   await guest.joins(await host.hosts(), host.file);
-  await until('both are in the room', async () => await host.sees(guest.name) && await guest.sees(host.name), 60000);
+  await until('both are in the room', async () => await host.isWith(host.name, guest.name) && await guest.isWith(host.name, guest.name), 60000);
   await host.open('a');
 }
 

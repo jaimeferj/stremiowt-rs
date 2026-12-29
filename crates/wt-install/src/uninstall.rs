@@ -6,12 +6,10 @@ use std::path::{Path, PathBuf};
 use crate::files::{about, at, failed, is_file, is_nothing, remove, say, size, walk};
 use crate::system::{self, Places, Which};
 
-/// In our data folder, what the program makes or downloads again by itself, on either system. The person made the rest, or
-/// we don't know it.
-const MADE_AGAIN: [&str; 5] = [
+/// In our data folder, what the program makes or downloads again by itself. The person made the rest, or we don't know it.
+const MADE_AGAIN: [&str; 4] = [
     "stremiowt-rs.log",
-    "cloudflared",
-    "cloudflared.exe",
+    system::CLOUDFLARED,
     "cloudflared.part",
     "genres.json",
 ];
@@ -159,7 +157,7 @@ impl Plan {
         let data = places.data();
         let films = places.films();
         // The folders from which something goes.
-        let mut folders = vec![data];
+        let mut folders = places.folders().to_vec();
         folders.extend(films.filter(|_| everything));
         if let Some((link, folder)) = link_into(places, &folders)? {
             return Err(format!(
@@ -170,25 +168,18 @@ impl Plan {
         }
         let mut goes = places.things()?;
         let mut stays = Vec::new();
-        if data.is_symlink() {
+        if everything {
+            if about(data)?.is_some() {
+                goes.push(Thing::at(data.to_owned(), "", remove));
+            }
+        } else if data.is_symlink() {
             // What it leads to may be somebody else's.
-            let link = Thing::at(data.to_owned(), "", remove);
-            if everything { &mut goes } else { &mut stays }.push(link);
+            stays.push(Thing::at(data.to_owned(), "", remove));
         } else {
-            let files = inside(data)?;
-            if !everything {
-                for file in files {
-                    let name = file.file_name().unwrap_or_default();
-                    let is_known = MADE_AGAIN.iter().any(|made| name == *made) && is_file(&file)?;
-                    if is_known { &mut goes } else { &mut stays }.push(Thing::at(file, "", remove));
-                }
-            } else if !files.is_empty() {
-                goes.push(Thing::at(data.to_owned(), "", |data| {
-                    for file in inside(data).map_err(io::Error::other)? {
-                        remove(&file)?;
-                    }
-                    Ok(())
-                }));
+            for file in inside(data)? {
+                let name = file.file_name().unwrap_or_default();
+                let is_known = MADE_AGAIN.iter().any(|made| name == *made) && is_file(&file)?;
+                if is_known { &mut goes } else { &mut stays }.push(Thing::at(file, "", remove));
             }
         }
         if let Some(films) = films

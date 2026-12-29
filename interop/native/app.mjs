@@ -41,7 +41,8 @@ rmSync(SLOW);
 
 console.log('\n--- a room from the panel');
 await press('#wt-panel button', 'Host a room');
-await until('the room', async () => (await status()).place === 'room', 60000);
+// It is there a moment later than the room: once the room can hear a friend.
+await until('the room and its invite', async () => (await status()).invite, 60000);
 let now = await status();
 check(now.host && now.controls === false && now.friendsCanJoin === false, 'we are the host, "Host controls" are off, friends cannot get in yet', { ...now, invite: hidden(now.invite) });
 await says('Host controls');

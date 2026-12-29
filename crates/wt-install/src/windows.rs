@@ -11,9 +11,11 @@ use windows_registry::CURRENT_USER;
 use winsafe::prelude::*;
 use winsafe::{CoCreateInstance, CoInitializeEx, IPersistFile, IShellLink, IUnknown, co};
 
-use crate::files::{at, failed, put, remove_if_there, say, unfinished, with};
+use crate::files::{about, at, failed, put, remove_if_there, say, unfinished, with};
 use crate::uninstall::Thing;
 use crate::{NAME, THEIRS};
+
+pub const CLOUDFLARED: &str = "cloudflared.exe";
 
 /// Of the files in the data folder: who the program is, and how to talk to it.
 pub const IN_USE: [&str; 2] = ["stremiowt-rs.lock", "stremiowt-rs.pipe"];
@@ -108,8 +110,21 @@ impl Places {
         [&self.data, folder_of(&self.program)]
     }
 
+    /// Before anything is written or removed there: a link may lead to a folder of somebody else.
+    fn program_folder_is_ours(&self) -> Result<(), String> {
+        let folder = folder_of(&self.program);
+        match about(folder)? {
+            Some(about) if about.is_symlink() => Err(failed(
+                folder,
+                "this is a link to another folder, so what is there may not be ours. Remove that link first.",
+            )),
+            _ => Ok(()),
+        }
+    }
+
     /// What we have outside the data folder. The menu entry first: if something fails later, no entry leads to nothing.
     pub(crate) fn things(&self) -> Result<Vec<Thing>, String> {
+        self.program_folder_is_ours()?;
         let mut things = Thing::files([
             unfinished(&self.menu),
             self.menu.clone(),
@@ -151,6 +166,7 @@ pub struct Program {
 
 /// Also puts a newer version in the place of an older one.
 pub fn install(places: &Places, program: &Program, out: &mut dyn Write) -> Result<(), String> {
+    places.program_folder_is_ours()?;
     let target = &places.program;
     let update = target.symlink_metadata().is_ok();
     // From the last time. One that still runs stays.
@@ -276,8 +292,8 @@ pub fn take_the_place(new: &Path, of: &Path) -> io::Result<()> {
 /// Links to a folder are folders here. And the file may be the program that is running: this one.
 pub fn remove_file_or_link(file: &Path) -> io::Result<()> {
     if env::current_exe().is_ok_and(|us| is_the_same(&us, file)) {
-        // It is gone from its folder at once, and from the disk when we have ended.
-        return self_replace::self_delete_at(file);
+        // It is gone from its folder at once, also when `%TEMP%` is on another disk, and from the disk when we have ended.
+        return self_replace::self_delete_outside_path(folder_of(file));
     }
     fs::remove_file(file).or_else(|e| fs::remove_dir(file).map_err(|_| e))
 }

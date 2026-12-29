@@ -120,6 +120,63 @@ async fn a_page_that_is_back_hears_only_what_it_has_not_heard() {
     me.nothing_more().await;
 }
 
+/// The host's page hangs, and the user starts Stremio again: the episode a guest chose would be forgotten, and the room would
+/// wait for the host.
+#[tokio::test(start_paused = true)]
+async fn a_new_page_hears_what_the_last_one_hung_on() {
+    let open = r##"{"type":"open","hash":"#/player/s/a/k/1","from":"Hote"}"##;
+    let mut me = Someone::guest().await;
+    *me.page.hangs.lock().unwrap() = Some(Vec::new());
+    me.server.say(&[open]);
+    pass(secs(20.0)).await;
+    me.detach(false);
+    me.page.is_new();
+    me.attach();
+    pass(secs(15.0)).await;
+    assert!(me.shown().await.starts_with(r#"{"type":"status""#));
+    assert_eq!(me.shown().await, open);
+    me.nothing_more().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_page_that_was_only_slow_hears_it_once() {
+    let go = r#"{"type":"go","paused":false,"time":5,"exact":true,"from":"Hote"}"#;
+    let mut me = Someone::guest().await;
+    *me.page.hangs.lock().unwrap() = Some(Vec::new());
+    me.server.say(&[go]);
+    pass(secs(20.0)).await;
+    me.page.goes_on();
+    assert_eq!(me.shown().await, go);
+    // The second time it was said was not answered in time either.
+    pass(secs(15.0)).await;
+    me.detach(false);
+    me.attach();
+    assert!(me.shown().await.starts_with(r#"{"type":"status""#));
+    me.nothing_more().await;
+}
+
+/// What comes after it would wait for each of them.
+#[tokio::test(start_paused = true)]
+async fn a_hanging_page_that_comes_back_often_has_it_in_the_queue_once() {
+    let me = Someone::guest().await;
+    *me.page.hangs.lock().unwrap() = Some(Vec::new());
+    let go = r#"{"type":"go","paused":false,"time":5,"exact":true,"from":"Hote"}"#;
+    me.server.say(&[go]);
+    pass(secs(1.0)).await;
+    for _ in 0..5 {
+        me.detach(false);
+        me.attach();
+    }
+    pass(secs(1.0)).await;
+    me.server
+        .say(&[r#"{"type":"chat","text":"hi","from":"Hote"}"#]);
+    pass(secs(200.0)).await;
+    let missed = me.page.hangs.lock().unwrap().take().unwrap();
+    let chat = missed.iter().position(|msg| msg.contains("chat")).unwrap();
+    let is_go = |msg: &&String| msg.contains(r#""type":"go""#);
+    assert_eq!(missed[..chat].iter().filter(is_go).count(), 2);
+}
+
 /// The page would stay paused, or go on alone.
 #[tokio::test(start_paused = true)]
 async fn a_page_that_was_away_waits_and_goes_with_the_room() {

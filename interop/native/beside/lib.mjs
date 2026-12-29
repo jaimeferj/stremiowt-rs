@@ -99,10 +99,10 @@ class Page {
   }
 }
 
-const portIn = text => /EngineFS server started at http:\/\/127\.0\.0\.1:(\d+)/.exec(text)?.[1];
+export const portIn = text => /EngineFS server started at http:\/\/127\.0\.0\.1:(\d+)/.exec(text)?.[1];
 
 const running = new Set();
-class Program {
+export class Program {
   constructor(name, command, args, env, cwd) {
     this.name = name;
     this.text = '';
@@ -125,6 +125,21 @@ class Program {
   }
 }
 export const closeAll = async () => { for (const program of [...running]) await program.close(); };
+
+// Somebody who watches through 11470 while others come and go. Ends with what they got.
+export function viewer() {
+  let [good, bad, on] = [0, 0, true];
+  const all = (async () => {
+    while (on) {
+      const ok = await fetch(FILM, { headers: { range: 'bytes=0-999', 'user-agent': 'viewer' }, signal: AbortSignal.timeout(5000) }).then(async r => (await r.arrayBuffer()).byteLength === 1000, () => false);
+      if (ok) good++; else bad++;
+      await sleep(100);
+    }
+  })();
+  return async () => { on = false; await all; return { good, bad }; };
+}
+// What anybody else asked the service for. At its start each server tries out ffmpeg through itself, under names that begin with its own port.
+export const askedByOthers = () => asked().filter(line => line.startsWith('service ') && !line.endsWith(' | viewer') && !line.includes('/11470-') && !line.includes('/samples/'));
 
 const preload = `--require=${HERE}/web-inside.cjs --require=${BESIDE}/preload.cjs`;
 

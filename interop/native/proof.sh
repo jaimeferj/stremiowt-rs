@@ -6,7 +6,7 @@
 #   both    two of ours, each with a real Stremio of its own
 # Or, by itself, `numbers`: a film from its start to its end, with and without us (proof/numbers.mjs). About half an hour, and only on
 # a computer that does nothing else.
-# Everybody has a computer of their own, without a network: ours in the sandbox of run.sh, the original in bwrap. Between them
+# Everybody has a computer of their own, without a network: ours in the sandbox of run.sh, the original in ../sandbox.sh. Between them
 # are file sockets in the place of the tunnel, so the tunnel itself is not proven here. Ends with 0 only if everything was as
 # expected. Takes about four minutes for each part. Needs the .NET 9 SDK and, the first time, ffmpeg.
 set -eu

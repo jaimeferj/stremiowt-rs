@@ -11,6 +11,8 @@ use crate::files::{at, failed, put, say, unfinished};
 use crate::uninstall::Thing;
 use crate::{NAME, THEIRS};
 
+pub const CLOUDFLARED: &str = "cloudflared";
+
 /// Of the files in the data folder. Ours are in `$XDG_RUNTIME_DIR`.
 pub const IN_USE: [&str; 0] = [];
 

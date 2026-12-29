@@ -9,6 +9,7 @@ mod window;
 use std::env;
 use std::fs::{self, File};
 use std::io::{self, IsTerminal, stdout};
+use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::io::{AsRawHandle, IntoRawHandle};
 
 use filedescriptor::{FileDescriptor, StdioDescriptor};
@@ -103,6 +104,23 @@ pub fn this_program() -> io::Result<Program> {
 
 /// Windows' list of installed apps starts `uninstall`, and there is no terminal there.
 pub const ASK: Option<fn(&str) -> io::Result<bool>> = Some(window::ask);
+
+/// For `install` and `uninstall`. None: another one is at work.
+pub fn only_installer(places: &Places) -> io::Result<Option<File>> {
+    let file = File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .share_mode(0)
+        // It goes when we end, however that is: after `uninstall`, nobody would take it away.
+        .custom_flags(co::FILE_FLAG::DELETE_ON_CLOSE.raw())
+        .open(places.data.with_extension("installing"));
+    match file {
+        Ok(file) => Ok(Some(file)),
+        Err(e) if e.raw_os_error() == Some(co::ERROR::SHARING_VIOLATION.raw() as i32) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
 
 /// After `uninstall`, which cannot take away what we were using.
 pub fn leave(places: &Places, lock: File) {

@@ -320,4 +320,21 @@ fn links_between_our_folder_and_theirs() {
     let (result, _) = home.uninstall(false, Consent::Given);
     assert!(result.unwrap_err().contains("is a link into"));
     assert!(home.path(&ours).exists() && home.path(PROGRAM).exists());
+
+    // The program's folder is somebody else's.
+    let home = Home::new();
+    let theirs = home.path(r"Local\Theirs");
+    fs::create_dir_all(&theirs).unwrap();
+    fs::write(theirs.join("stremiowt-rs.exe"), "theirs").unwrap();
+    let folder = home.path(PROGRAM).parent().unwrap().to_owned();
+    fs::create_dir_all(folder.parent().unwrap()).unwrap();
+    junction(&folder, &theirs);
+    let (removed, _) = home.uninstall(false, Consent::Given);
+    for result in [home.install("the program").map(drop), removed] {
+        assert!(result.unwrap_err().contains("is a link"));
+    }
+    assert_eq!(
+        fs::read(theirs.join("stremiowt-rs.exe")).unwrap(),
+        b"theirs"
+    );
 }

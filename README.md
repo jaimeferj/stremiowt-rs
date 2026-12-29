@@ -4,8 +4,8 @@ Watch Stremio together on Linux, in your normal Stremio app. This is a Rust vers
 [Stremio Watch Together](https://github.com/ilysay/stremio-watch-together) (StremioWT). It speaks the same protocol
 (3.6), so friends on StremioWT 4.2.x for Windows, Mac, Linux or Android can share a room with you.
 
-**Not ready yet.** The program is there and can be [installed](#install), but it has only been tried in tests without the Internet, and
-nobody has watched a film with it.
+**Try it, but keep the original at hand.** The program can be [installed](#install), and hosting and joining work with the real Stremio
+app for Linux in our tests. Nobody has watched a whole film with a friend over the Internet with it yet.
 
 - [docs/PROTOCOL.md](docs/PROTOCOL.md): what goes over the wire
 - [docs/VERTICALS.md](docs/VERTICALS.md): how the code is split
@@ -49,7 +49,8 @@ to see whom they try to reach. That part needs Linux, `bwrap` and `strace`.
 ## Install
 
 You need Linux, the [Stremio app from Flathub](https://flathub.org/apps/com.stremio.Stremio) and [Rust](https://rustup.rs). It goes
-into your home, without `sudo`, and can be there together with the original StremioWT.
+into your home, without `sudo`, and can be there together with the original StremioWT: here is
+[how to try both at once](docs/SIDE-BY-SIDE.md#to-try-it-yourself).
 
 ```
 git clone https://github.com/jaimeferj/stremiowt-rs

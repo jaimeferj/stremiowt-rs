@@ -6,7 +6,7 @@ mod paths;
 mod socket;
 mod tray;
 
-use std::fs::{File, Permissions};
+use std::fs::{File, Permissions, TryLockError};
 use std::io::{self, IsTerminal, stderr, stdin, stdout};
 use std::os::fd::{AsFd, BorrowedFd};
 use std::os::unix::fs::{FileTypeExt, PermissionsExt};
@@ -42,6 +42,20 @@ pub fn this_program() -> io::Result<Program<'static>> {
 
 /// Nothing here starts `uninstall` for somebody who has no terminal.
 pub const ASK: Option<fn(&str) -> io::Result<bool>> = None;
+
+/// For `install` and `uninstall`. None: another one is at work.
+pub fn only_installer(places: &Places) -> io::Result<Option<File>> {
+    let file = File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(places.lock.with_extension("installing"))?;
+    match file.try_lock() {
+        Ok(()) => Ok(Some(file)),
+        Err(TryLockError::WouldBlock) => Ok(None),
+        Err(TryLockError::Error(e)) => Err(e),
+    }
+}
 
 /// After `uninstall`. The lock and the socket are in a folder that the system empties.
 pub fn leave(_places: &Places, lock: File) {

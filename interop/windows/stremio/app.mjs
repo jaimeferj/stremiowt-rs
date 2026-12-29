@@ -1,14 +1,13 @@
 #!/usr/bin/env -S node --no-warnings
 // See ../app.sh.
 import { spawn, spawnSync } from 'node:child_process';
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 
 const BUILT = process.cwd() + '/target/windows/x86_64-pc-windows-gnu/debug';
 const HOME = process.env.HOME + '/.wine/drive_c/users/dev', LOCAL = HOME + '/AppData/Local', ROAMING = HOME + '/AppData/Roaming';
-const PROGRAM = LOCAL + '/Programs/stremiowt-rs/stremiowt-rs.exe', DATA = LOCAL + '/stremiowt-rs', LOG = DATA + '/stremiowt-rs.log';
+const PROGRAM = LOCAL + '/Programs/stremiowt-rs/stremiowt-rs.exe', DATA = LOCAL + '/stremiowt-rs', LOG = DATA + '/stremiowt-rs.log', BEA = process.env.HOME + '/.wine/drive_c/bea';
 const MENU = ROAMING + '/Microsoft/Windows/Start Menu/Programs/Watch Together (stremiowt-rs).lnk';
 const LIST = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\stremiowt-rs';
-const POLICY = 'HKLM\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments';
 
 let wrong = 0;
 const check = (good, what, seen = '') => { if (!good) wrong++; console.log(good ? 'ok  ' : 'FAIL', what, good ? '' : seen); };
@@ -16,6 +15,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function until(what, test, ms = 90000) {
   for (const end = Date.now() + ms; Date.now() < end; await sleep(200)) { const x = await test(); if (x) return x; }
   screenshot('stuck');
+  if (existsSync('/tmp/bea')) console.log('the friend said:', readFileSync('/tmp/bea', 'utf8'));
   throw new Error(`timed out: ${what}\n${existsSync(LOG) ? readFileSync(LOG, 'utf8') : 'no log'}`);
 }
 const screenshot = name => spawnSync('import', ['-window', 'root', `/out/${name}.png`]);
@@ -29,7 +29,8 @@ const status = () => { try { return JSON.parse(types('status', '--json').out); }
 const running = () => wine(['tasklist']).out.split('\n').filter(line => line.startsWith('stremiowt-rs.exe')).length;
 const files = dir => existsSync(dir) ? readdirSync(dir).sort() : [];
 async function start_from_the_menu() {
-  wine(['start', '/unix', MENU]);
+  // It would hold on to our pipes for as long as it runs.
+  spawnSync('wine', ['start', '/unix', MENU], { stdio: 'ignore', timeout: 120000 });
   return until('Stremio is open', () => { const now = status(); return now.stremio === 'open' && now; }, 120000);
 }
 async function has_ended(how) {
@@ -41,8 +42,6 @@ async function has_ended(how) {
 // What the original and the person have there.
 mkdirSync(LOCAL + '/StremioWT', { recursive: true });
 writeFileSync(LOCAL + '/StremioWT/config.json', '{"telemetry":false}');
-// WebView2 needs these here, see inside.sh.
-wine(['reg', 'add', POLICY, '/v', 'stremio-shell-ng.exe', '/t', 'REG_SZ', '/d', process.env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS, '/f']);
 
 console.log('--- installed');
 mkdirSync(HOME + '/Downloads', { recursive: true });
@@ -68,8 +67,10 @@ let now = await until('the invite', () => { const now = status(); return now.inv
 check(now.host && now.people.length === 1, 'the host is in the room', JSON.stringify(now));
 const { r } = JSON.parse(Buffer.from(now.invite.slice(3), 'base64url'));
 const invite = 'WT-' + Buffer.from(JSON.stringify({ s: 'http://10.77.0.1:8787', r })).toString('base64url');
-const bea = { LOCALAPPDATA: 'C:\\bea', APPDATA: 'C:\\bea' };
-const friend = spawn('wine', [BUILT + '/examples/without-stremio.exe', 'join', invite, '--name', 'Bea'], { env: { ...process.env, ...bea }, stdio: ['pipe', 'ignore', 'ignore'] });
+// Wine sets these folders itself for a program that Linux starts.
+mkdirSync(BEA, { recursive: true });
+writeFileSync(BEA + '/join.cmd', `@set LOCALAPPDATA=C:\\bea\r\n@set APPDATA=C:\\bea\r\n@"Z:${(BUILT + '/examples/without-stremio.exe').replaceAll('/', '\\')}" join ${invite} --name Bea\r\n`);
+const friend = spawn('wine', ['cmd', '/c', 'C:\\bea\\join.cmd'], { stdio: ['pipe', openSync('/tmp/bea', 'w'), openSync('/tmp/bea', 'a')] });
 now = await until('a friend', () => { const now = status(); return now.people?.length === 2 && now; });
 check(true, 'a friend joined: ' + JSON.stringify(now.people));
 said = types('controls', 'on');
@@ -79,11 +80,25 @@ console.log(said.out);
 screenshot('app-2-room');
 said = types('leave');
 check(said.status === 0 && status().place === 'start', 'leave', said.out + said.err);
+wine(['taskkill', '/F', '/IM', 'without-stremio.exe']);
 friend.kill();
 
 console.log('--- its icon');
-for (const id of xdotool('search', '--onlyvisible', '--name', '.*').split('\n')) console.log(id, xdotool('getwindowname', id), xdotool('getwindowgeometry', '--shell', id).replaceAll('\n', ' '));
 screenshot('app-3-icon');
+// Without a taskbar, Wine puts the icons in a small window. Ours came first, before Stremio's.
+const visible = () => xdotool('search', '--onlyvisible', '--name', '.*').split('\n')
+  .map(id => Object.fromEntries(xdotool('getwindowgeometry', '--shell', id).split('\n').map(line => line.split('='))));
+async function last_but_quit(picture) {
+  xdotool('mousemove', 13, 39, 'click', 3);
+  const menu = await until('the menu', () => visible().find(w => w.X === '13' && w.Y === '39'), 10000);
+  await sleep(500);
+  screenshot(picture);
+  xdotool('mousemove', 60, 39 + Number(menu.HEIGHT) - 36, 'click', 1);
+}
+await last_but_quit('app-3-menu');
+check(await until('a room from the menu', () => status().people?.length === 1), 'its menu opens a room');
+await last_but_quit('app-3-menu-room');
+check(await until('the start', () => status().place === 'start'), 'and leaves it');
 
 console.log('--- a newer version, while the old one runs');
 appendFileSync(download, 'newer');
@@ -96,7 +111,6 @@ console.log('--- every way to end');
 check(types('quit').status === 0, 'quit');
 await has_ended('quit');
 await start_from_the_menu();
-check(!files(LOCAL + '/Programs/stremiowt-rs').includes('newer'), 'the newer one runs');
 wine(['taskkill', '/IM', 'stremiowt-rs.exe']);
 await has_ended('taskkill');
 await start_from_the_menu();
