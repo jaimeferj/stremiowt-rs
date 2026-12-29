@@ -17,6 +17,10 @@ pub enum Command {
     },
     /// "Host controls".
     Controls(bool),
+    /// Whether we are in the room's call.
+    Call(bool),
+    /// Whether the others in the call can hear us.
+    Mic(bool),
     Status {
         json: bool,
     },
@@ -40,6 +44,8 @@ stremiowt-rs                           start; if it is already running, open Str
 stremiowt-rs host [--name N] [--lan]   open a room (--lan: for the local network, without a tunnel)
 stremiowt-rs join <invite> [--name N]  join a room; the invite may be anywhere in the text
 stremiowt-rs controls on|off           \"Host controls\": only the host can play, pause and seek
+stremiowt-rs call on|off               join or leave the room's voice call; the microphone starts off
+stremiowt-rs mic on|off                whether the others in the call hear you
 stremiowt-rs status [--json]           the room, who is in it, the invite
 stremiowt-rs leave                     leave the room, or give up opening it
 stremiowt-rs quit                      end the program; Stremio stays open
@@ -90,6 +96,12 @@ impl Command {
             ["controls", "on"] => Command::Controls(true),
             ["controls", "off"] => Command::Controls(false),
             ["controls", ..] => return Err("controls needs on or off".to_owned()),
+            ["call", "on"] => Command::Call(true),
+            ["call", "off"] => Command::Call(false),
+            ["call", ..] => return Err("call needs on or off".to_owned()),
+            ["mic", "on"] => Command::Mic(true),
+            ["mic", "off"] => Command::Mic(false),
+            ["mic", ..] => return Err("mic needs on or off".to_owned()),
             ["status"] => Command::Status {
                 json: std::mem::take(&mut json),
             },
@@ -216,6 +228,10 @@ mod tests {
             ),
             ("controls on", Command::Controls(true)),
             ("controls off", Command::Controls(false)),
+            ("call on", Command::Call(true)),
+            ("call off", Command::Call(false)),
+            ("mic on", Command::Mic(true)),
+            ("mic off", Command::Mic(false)),
             ("status", Command::Status { json: false }),
             ("status --json", Command::Status { json: true }),
             ("leave", Command::Leave),
@@ -235,6 +251,9 @@ mod tests {
             "join",
             "controls",
             "controls maybe",
+            "call",
+            "call Bea",
+            "mic",
             "leave --lan",
             "quit --json",
             "--name Ana",

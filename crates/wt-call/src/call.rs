@@ -65,7 +65,8 @@ pub async fn run() -> Result<(), Box<dyn Error + Send + Sync>> {
             }
             Some(Do::Mic { on }) => orders.send_modify(|wanted| wanted.mic = on),
             Some(Do::People { list }) => {
-                let mut people: BTreeSet<_> = list.iter().filter_map(|id| id.parse().ok()).collect();
+                let mut people: BTreeSet<_> =
+                    list.iter().filter_map(|id| id.parse().ok()).collect();
                 people.remove(&me);
                 orders.send_modify(|wanted| wanted.people = people);
             }
@@ -98,9 +99,7 @@ async fn follow(
         way.endpoint.clone(),
         NodeConfig::default().with_policy(policy),
     );
-    let router = node
-        .mount(Router::builder(way.endpoint.clone()))
-        .spawn();
+    let router = node.mount(Router::builder(way.endpoint.clone())).spawn();
     let (_publication, voice) = node.publish_with(
         layout.path(node.id(), VOICE)?,
         Audience::Peers(known.clone()),

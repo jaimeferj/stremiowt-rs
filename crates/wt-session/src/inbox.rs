@@ -32,6 +32,7 @@ impl Core {
                 }
             }
             _ if kind.starts_with("roulette-") => self.roulette().on_room(&kind, msg),
+            _ if kind.starts_with("rs-call") => self.emit(SessionEvent::Call(msg)),
             // Playback, and whatever a later version may add: the page decides.
             _ => {
                 if kind == "open" {

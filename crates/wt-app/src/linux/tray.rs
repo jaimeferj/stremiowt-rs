@@ -7,12 +7,13 @@ use wt_i18n::Texts;
 
 use crate::app::Remote;
 use crate::command::Command;
-use crate::view::{self, Place, Room, StremioIs, View};
+use crate::view::{self, Joined, Place, Room, StremioIs, View};
 
 /// Follows the program until that ends. Without a tray on this desktop it waits for one, which costs nothing.
 pub async fn show(texts: Texts, remote: Remote) {
     let mut views = remote.view.clone();
     let view = views.borrow_and_update().clone();
+    let mut shown = view.clone();
     let tray = Tray {
         view,
         texts,
@@ -24,9 +25,23 @@ pub async fn show(texts: Texts, remote: Remote) {
     };
     while views.changed().await.is_ok() {
         let view = views.borrow_and_update().clone();
+        // Who talks in the call changes all the time, and an open menu would be drawn again each time.
+        if quiet(view.clone()) == quiet(shown.clone()) {
+            continue;
+        }
+        shown = view.clone();
         tray.update(|tray| tray.view = view).await;
     }
     tray.shutdown().await;
+}
+
+/// The view as if nobody in the call said anything.
+fn quiet(mut view: View) -> View {
+    if let Place::Room(room) = &mut view.place {
+        let people = room.call.iter_mut().flat_map(|call| &mut call.people);
+        people.for_each(|who| who.talks = false);
+    }
+    view
 }
 
 struct Tray {
@@ -87,6 +102,14 @@ impl Tray {
                 room.state.admin,
                 Command::Controls(!room.state.admin),
             ));
+        }
+        if let Some(call) = &room.call {
+            if call.joined == Joined::No {
+                items.push(self.item("Rejoindre l'appel", Command::Call(true)));
+            } else {
+                items.push(self.tick(&self.t("Micro"), call.mic, Command::Mic(!call.mic)));
+                items.push(self.item("Quitter l'appel", Command::Call(false)));
+            }
         }
         items.push(
             Submenu {
@@ -269,6 +292,7 @@ mod tests {
                 friends: Friends::Welcome,
             }),
             direct: false,
+            call: None,
         }
     }
 
@@ -326,6 +350,41 @@ mod tests {
         assert_eq!(lines[0], "(Room 4F21AB · Stremio closed)");
         assert_eq!(lines[1], "Restart Stremio");
         assert!(lines.contains(&"[x] Host controls".to_owned()));
+    }
+
+    #[test]
+    fn the_call() {
+        let caller = |talks| view::Caller {
+            name: "b_a".into(),
+            way: view::Way::Direct,
+            talks,
+        };
+        let in_call = |joined, mic, talks| {
+            let call = Some(view::Call {
+                joined,
+                mic,
+                shows_address: true,
+                people: vec![caller(talks)],
+            });
+            view(
+                StremioIs::Open,
+                Place::Room(Box::new(Room { call, ..room() })),
+            )
+        };
+        let lines = menu(in_call(Joined::No, false, false));
+        assert!(lines.contains(&"Join the call".to_owned()), "{lines:?}");
+        assert!(!lines.iter().any(|line| line.contains("Microphone")));
+        let lines = menu(in_call(Joined::Yes, true, false));
+        assert!(lines.contains(&"[x] Microphone".to_owned()), "{lines:?}");
+        assert!(lines.contains(&"Leave the call".to_owned()));
+
+        let (silent, talks) = (
+            in_call(Joined::Yes, true, false),
+            in_call(Joined::Yes, true, true),
+        );
+        assert_ne!(silent, talks);
+        assert_eq!(quiet(silent.clone()), quiet(talks));
+        assert_ne!(quiet(silent), quiet(in_call(Joined::Yes, false, false)));
     }
 
     /// Issue #7: the role can move to someone else while the relay stays.

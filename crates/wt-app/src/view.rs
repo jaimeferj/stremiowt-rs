@@ -49,6 +49,47 @@ pub struct Room {
     pub hosted: Option<Hosted>,
     /// Whether the relay and its guests can connect directly, and then see each other's IP address.
     pub direct: bool,
+    /// `None` if this room can have no call.
+    pub call: Option<Call>,
+}
+
+/// The call of the people in the room. `call.rs` says what is in here.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Call {
+    /// Whether we are in it.
+    pub joined: Joined,
+    /// Whether the others can hear us.
+    pub mic: bool,
+    /// Whether everybody in the call can see each other's IP address.
+    pub shows_address: bool,
+    /// Everybody else in it.
+    pub people: Vec<Caller>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Joined {
+    #[default]
+    No,
+    /// On our way in.
+    Joining,
+    Yes,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Caller {
+    pub name: String,
+    pub way: Way,
+    pub talks: bool,
+}
+
+/// How we are connected to somebody in the call.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Way {
+    /// Not yet, or not at the moment.
+    None,
+    Direct,
+    /// Through the computer that opened the room.
+    Relay,
 }
 
 /// The room's relay runs here, so the invite is ours to give.
@@ -98,6 +139,59 @@ impl Hosted {
     fn short(&self) -> Option<&str> {
         let short = self.short_code.as_deref();
         short.filter(|_| self.friends != Friends::Lost)
+    }
+}
+
+impl Call {
+    /// What somebody should know before they join.
+    pub fn hints(&self, texts: &Texts) -> Vec<String> {
+        let address = self
+            .shows_address
+            .then(|| texts.f(CALL_ADDRESSES, &[&texts.t(ALWAYS_TUNNEL)]));
+        let mut hints = vec![texts.t(CALL_MIC_IS_OFF), texts.t(CALL_HEADPHONES)];
+        hints.extend(address);
+        hints
+    }
+
+    fn panel(&self, texts: &Texts) -> Msg {
+        let people = self.people.iter().map(|who| {
+            let person = Msg::new().with("name", &who.name);
+            // Whoever is not in the call is connected to nobody.
+            let is_lost = self.joined == Joined::Yes && who.way == Way::None;
+            Value::Obj(person.with("lost", is_lost).with("talks", who.talks))
+        });
+        let call = Msg::new()
+            .with("joined", self.joined.word())
+            .with("mic", self.mic)
+            .with("people", Value::Arr(people.collect()));
+        match self.joined {
+            Joined::No => call.with("hint", self.hints(texts).join(" ")),
+            _ => call,
+        }
+    }
+
+    /// For a person at a terminal. Nothing while nobody calls.
+    fn status(&self, texts: &Texts) -> Option<String> {
+        let mut people: Vec<&str> = self.people.iter().map(|who| &*who.name).collect();
+        let me = match (self.joined, self.mic) {
+            (Joined::No, _) if people.is_empty() => return None,
+            (Joined::No, _) => texts.t("tu n'y es pas"),
+            (Joined::Joining, _) => texts.t("toi, en cours de connexion"),
+            (Joined::Yes, true) => texts.t("toi, micro activé"),
+            (Joined::Yes, false) => texts.t("toi, micro coupé"),
+        };
+        people.push(&me);
+        Some(format!("{}: {}", texts.t("Appel vocal"), people.join(", ")))
+    }
+}
+
+impl Joined {
+    fn word(self) -> &'static str {
+        match self {
+            Joined::No => "no",
+            Joined::Joining => "joining",
+            Joined::Yes => "yes",
+        }
     }
 }
 
@@ -156,6 +250,9 @@ pub const ONLY_DIRECT: &str = "L'accès Internet du salon n'a pas pu s'ouvrir : 
 
 /// `{0}` is [`ALWAYS_TUNNEL`].
 pub const ADDRESSES: &str = "Les connexions directes sont activées : celui qui a ouvert le salon et chacun de ses amis peuvent voir l'adresse IP l'un de l'autre. Pour cacher la tienne quand tu ouvres un salon, coche d'abord « {0} » dans le menu de l'icône.";
+const CALL_ADDRESSES: &str = "Les personnes dans l'appel peuvent voir l'adresse IP l'une de l'autre. Pour cacher la tienne, coche « {0} » dans le menu de l'icône avant d'entrer dans un salon.";
+const CALL_MIC_IS_OFF: &str = "Ton micro reste coupé jusqu'à ce que tu l'actives.";
+const CALL_HEADPHONES: &str = "Avec un casque, les autres n'entendent pas ton film.";
 pub const ALWAYS_TUNNEL: &str = "Toujours passer par le tunnel";
 
 impl View {
@@ -202,6 +299,9 @@ impl View {
                 if let Some(notice) = room.notice(texts) {
                     state.set("notice", notice);
                 }
+                if let Some(call) = &room.call {
+                    state.set("call", call.panel(texts));
+                }
                 state
             }
         }
@@ -241,6 +341,7 @@ impl View {
                 ));
                 let on = texts.t(if state.admin { "Oui" } else { "Non" });
                 lines.push(format!("{}: {on}", texts.t("Hébergeur admin")));
+                lines.extend(room.call.as_ref().and_then(|call| call.status(texts)));
                 lines.extend(room.lines(texts));
             }
         }
@@ -256,6 +357,17 @@ impl View {
     pub fn status_json(&self) -> Msg {
         let state = self.room().map(|room| &room.state);
         let hosted = self.room().and_then(|room| room.hosted.as_ref());
+        let call = self.room().and_then(|room| room.call.as_ref());
+        let callers = call.iter().flat_map(|call| &call.people);
+        let callers = callers.map(|who| {
+            let way = match who.way {
+                Way::None => None,
+                Way::Direct => Some("direct"),
+                Way::Relay => Some("relay"),
+            };
+            let person = Msg::new().with("name", &who.name).with("way", way);
+            Value::Obj(person.with("talks", who.talks))
+        });
         let names = |list: fn(&RoomState) -> &Vec<String>| match state {
             Some(state) => Value::from(list(state).as_slice()),
             None => Value::Arr(Vec::new()),
@@ -300,6 +412,9 @@ impl View {
                 "friendsCanJoin",
                 hosted.map(|h| h.friends == Friends::Welcome),
             )
+            .with("call", call.map(|call| call.joined.word()))
+            .with("microphone", call.map(|call| call.mic))
+            .with("callers", Value::Arr(callers.collect()))
             .with("direct", self.room().map(|room| room.direct))
     }
 }
@@ -364,6 +479,7 @@ mod tests {
                 friends: Friends::Welcome,
             }),
             direct: false,
+            call: None,
         }
     }
 
@@ -482,7 +598,7 @@ mod tests {
         );
         assert_eq!(
             json::write_msg(&view.status_json()).unwrap(),
-            r#"{"running":true,"stremio":"open","place":"room","message":null,"room":"4F21AB","host":true,"connected":true,"controls":false,"people":["Ana","Bea","Carla"],"loading":["Bea"],"notWaited":["Carla"],"invite":"WT-longlonglong","shortCode":null,"friendsCanJoin":true,"direct":false}"#
+            r#"{"running":true,"stremio":"open","place":"room","message":null,"room":"4F21AB","host":true,"connected":true,"controls":false,"people":["Ana","Bea","Carla"],"loading":["Bea"],"notWaited":["Carla"],"invite":"WT-longlonglong","shortCode":null,"friendsCanJoin":true,"call":null,"microphone":null,"callers":[],"direct":false}"#
         );
         let start = View {
             place: Place::Start(Start::default()),
@@ -490,7 +606,53 @@ mod tests {
         };
         assert_eq!(
             json::write_msg(&start.status_json()).unwrap(),
-            r#"{"running":true,"stremio":"open","place":"start","message":null,"room":null,"host":null,"connected":null,"controls":null,"people":[],"loading":[],"notWaited":[],"invite":null,"shortCode":null,"friendsCanJoin":null,"direct":null}"#
+            r#"{"running":true,"stremio":"open","place":"start","message":null,"room":null,"host":null,"connected":null,"controls":null,"people":[],"loading":[],"notWaited":[],"invite":null,"shortCode":null,"friendsCanJoin":null,"call":null,"microphone":null,"callers":[],"direct":null}"#
         );
+    }
+
+    #[test]
+    fn the_call() {
+        let caller = |name: &str, way, talks| Caller {
+            name: name.into(),
+            way,
+            talks,
+        };
+        let mut call = Call {
+            shows_address: true,
+            ..Call::default()
+        };
+        let texts = Texts::new("en");
+        let shown = |call: &Call| {
+            let call = Some(call.clone());
+            in_room(Room { call, ..hosting() })
+        };
+        let panel = |call: &Call| {
+            let told = shown(call).panel(&Texts::new("en"));
+            json::write_msg(told.obj("call").unwrap()).unwrap()
+        };
+        let says = |call: &Call, text: &str| shown(call).status(&texts).iter().any(|l| l == text);
+        let start = r#"{"joined":"no","mic":false,"people":[],"hint":"Your microphone"#;
+        assert!(panel(&call).starts_with(start), "{}", panel(&call));
+        assert!(panel(&call).contains("IP address"));
+        call.shows_address = false;
+        assert!(!panel(&call).contains("IP address"));
+        assert!(!shown(&call).status(&texts).join("").contains("call"));
+
+        // Nobody is connected to somebody whose call they are not in.
+        call.people = vec![caller("Bea", Way::None, false)];
+        assert!(panel(&call).contains(r#""people":[{"name":"Bea","lost":false,"talks":false}]"#));
+        assert!(says(&call, "Voice call: Bea, you are not in it"));
+
+        call.joined = Joined::Yes;
+        call.people.push(caller("Carla", Way::Relay, true));
+        assert_eq!(
+            panel(&call),
+            r#"{"joined":"yes","mic":false,"people":[{"name":"Bea","lost":true,"talks":false},{"name":"Carla","lost":false,"talks":true}]}"#
+        );
+        assert!(says(&call, "Voice call: Bea, Carla, you, microphone off"));
+        let status = json::write_msg(&shown(&call).status_json()).unwrap();
+        assert!(status.contains(
+            r#""call":"yes","microphone":false,"callers":[{"name":"Bea","way":null,"talks":false},{"name":"Carla","way":"relay","talks":true}]"#
+        ));
     }
 }

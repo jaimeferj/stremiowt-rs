@@ -17,7 +17,10 @@ const PLACE: &str = "/call/";
 
 /// `None` when this is not for the call's relay, or there is no call.
 pub(crate) fn port(request: &Request<'_>, shared: &Shared) -> Option<u16> {
-    request.path.starts_with(PLACE).then(|| shared.call_relay())?
+    request
+        .path
+        .starts_with(PLACE)
+        .then(|| shared.call_relay())?
 }
 
 pub(crate) async fn pass_on(

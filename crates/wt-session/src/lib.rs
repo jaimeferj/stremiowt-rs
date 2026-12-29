@@ -21,6 +21,7 @@ use wt_i18n::Texts;
 use wt_ports::{
     BoxStream, Page, PageEvent, RelayControl, RoomState, RouletteFactory, SessionEvent,
 };
+use wt_protocol::Msg;
 
 #[doc(hidden)]
 pub use core::MADE_UP_DATE;
@@ -91,6 +92,12 @@ impl Session {
     pub fn toggle_dont_wait(&self, who: &str) {
         let _context = self.core.runtime.enter();
         self.core.toggle_dont_wait(who);
+    }
+
+    /// A message about the call, whose type starts with `rs-call`. The others get it as [`SessionEvent::Call`].
+    pub fn post_call(&self, msg: &Msg) {
+        let _context = self.core.runtime.enter();
+        self.core.post(msg);
     }
 
     pub fn share_rating(&self, imdb: &str, title: &str, rating: f64) {

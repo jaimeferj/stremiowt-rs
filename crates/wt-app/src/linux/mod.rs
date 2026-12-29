@@ -203,6 +203,7 @@ impl Start {
             }),
             direct: Arc::new(Settings::direct),
             reach: str::to_owned,
+            call_program: crate::call::beside_us(),
             patience: Duration::from_secs(20),
         };
         adjust(&mut options);

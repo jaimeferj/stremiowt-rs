@@ -104,7 +104,10 @@ impl Way {
 
 fn finder(finder: &Finder) -> Result<RelayConfig, Box<dyn Error + Send + Sync>> {
     let quic = RelayQuicConfig::new(finder.udp_port);
-    Ok(RelayConfig::new(finder.url.parse::<RelayUrl>()?, Some(quic)))
+    Ok(RelayConfig::new(
+        finder.url.parse::<RelayUrl>()?,
+        Some(quic),
+    ))
 }
 
 /// Asks what we look like from outside, and keeps telling it to the others when nobody confirms it any more.

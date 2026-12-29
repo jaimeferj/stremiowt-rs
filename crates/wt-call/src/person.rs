@@ -37,7 +37,10 @@ const LONGEST_WAIT: Duration = Duration::from_secs(2);
 /// Until it is dropped, it calls them again whenever the connection is lost.
 pub async fn hear(node: Node, id: EndpointId, speaker: Speaker) {
     let player = Mutex::new(None);
-    tokio::join!(listen(&node, id, speaker, &player), watch(&node, id, &player));
+    tokio::join!(
+        listen(&node, id, speaker, &player),
+        watch(&node, id, &player)
+    );
 }
 
 async fn listen(node: &Node, id: EndpointId, mut speaker: Speaker, player: &Mutex<Option<Player>>) {

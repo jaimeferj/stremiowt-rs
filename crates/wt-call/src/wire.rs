@@ -15,8 +15,12 @@ pub enum Do {
     /// Where the host's relay is now.
     Relay(Relay),
     /// Everybody else in the call. Nobody else is let in.
-    People { list: Vec<String> },
-    Mic { on: bool },
+    People {
+        list: Vec<String>,
+    },
+    Mic {
+        on: bool,
+    },
     /// The same as closing our input.
     Leave,
 }
@@ -54,14 +58,30 @@ pub struct Finder {
 #[serde(tag = "is", rename_all = "kebab-case")]
 pub enum Is {
     /// The relay listens here.
-    Relay { port: u16 },
+    Relay {
+        port: u16,
+    },
     /// Our name in this call. The others need it to call us.
-    Ready { id: String },
-    Person { id: String, way: Way, talks: bool },
-    Mic { on: bool, error: Option<String> },
-    Speaker { on: bool, error: Option<String> },
+    Ready {
+        id: String,
+    },
+    Person {
+        id: String,
+        way: Way,
+        talks: bool,
+    },
+    Mic {
+        on: bool,
+        error: Option<String>,
+    },
+    Speaker {
+        on: bool,
+        error: Option<String>,
+    },
     /// The call can't go on.
-    Error { what: String },
+    Error {
+        what: String,
+    },
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
@@ -121,9 +141,7 @@ mod tests {
         assert!(join.direct && join.relay.is_none() && join.sound.is_none());
         assert_eq!(join.finders[0].udp_port, 7842);
         let relay = r#"{"do":"relay","url":"http://127.0.0.1:8787/call/","token":"t"}"#;
-        assert!(
-            matches!(serde_json::from_str(relay), Ok(Do::Relay(relay)) if relay.token == "t")
-        );
+        assert!(matches!(serde_json::from_str(relay), Ok(Do::Relay(relay)) if relay.token == "t"));
         let people = r#"{"do":"people","list":["ab","cd"]}"#;
         assert!(
             matches!(serde_json::from_str(people), Ok(Do::People { list }) if list == ["ab", "cd"])

@@ -904,6 +904,9 @@
     leave: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/>',
     search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
     alert: '<circle cx="12" cy="12" r="10"/><path d="M12 8v4"/><path d="M12 16h.01"/>',
+    // stremiowt-rs: for the call.
+    phone: '<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.8 19.8 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.8 19.8 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/>',
+    mic: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2"/><path d="M12 19v3"/>',
     shuffle: '<path d="M16 3h5v5"/><path d="M4 20 21 3"/><path d="M21 16v5h-5"/><path d="M15 15l6 6"/><path d="M4 4l5 5"/>'
   };
   const icon = (name, size) => '<svg width="' + (size || 18) + '" height="' + (size || 18) + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + ICONS[name] + '</svg>';
@@ -971,6 +974,8 @@
 #wt-panel .wt-status .wt-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; box-shadow: 0 0 8px currentColor; }
 #wt-panel .wt-member { display: flex; align-items: center; font-weight: 600; }
 #wt-panel .wt-av { display: flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 50%; font-size: 13px; font-weight: 800; color: #fff; flex: none; }
+#wt-panel .wt-member.lost { opacity: .5; }
+#wt-panel .wt-member.talks .wt-av { box-shadow: 0 0 0 2px var(--wt-green); }
 #wt-panel .wt-member small { color: var(--wt-muted); font-weight: 500; }
 #wt-panel .wt-msg { display: flex; align-items: flex-start; margin-top: 12px; font-size: 13px; color: var(--wt-muted); }
 #wt-panel .wt-msg.err { color: #ff8a8a; }
@@ -1379,6 +1384,38 @@
   }
   window.addEventListener('hashchange', () => { placeFab(); if (panelOpen) renderPanel(); if (box) wake(); });
 
+  // stremiowt-rs: the call of the room. Its sound is in a program of our own, this only shows and asks.
+  function callSection(call) {
+    const sec = section('phone', T('Appel vocal'));
+    call.people.forEach(p => {
+      const row = make('div', 'wt-member wt-caller' + (p.lost ? ' lost' : ''));
+      row.classList.toggle('talks', p.talks);
+      row.append(avatar(p.name), make('span', null, p.name));
+      sec.append(row);
+    });
+    if (call.joined === 'no') {
+      sec.append(button('phone', T("Rejoindre l'appel"), '', () => send('call', { on: true })));
+      sec.append(make('div', 'wt-hint', call.hint));
+      return sec;
+    }
+    if (call.joined === 'joining') sec.append(make('div', 'wt-hint', T("Connexion à l'appel…")));
+    else if (!call.people.length) sec.append(make('div', 'wt-hint', T("Personne d'autre dans l'appel pour l'instant.")));
+    sec.append(toggle('mic', T('Micro'), call.mic, true, on => send('mic', { on })));
+    sec.append(button('leave', T("Quitter l'appel"), 'danger', () => send('call', { on: false })));
+    return sec;
+  }
+  // stremiowt-rs: people start and stop talking all the time. Drawing the whole panel again each time would take the
+  // click away from under the mouse. Says whether that was all that is new. If nothing is, the app wants the panel drawn
+  // again, because a switch may have moved without it.
+  function onlyTalkIsNew(before, now) {
+    const quiet = s => JSON.stringify(s, (key, value) => key === 'talks' ? undefined : value);
+    if (!before || !before.call || !now.call || quiet(before) !== quiet(now)) return false;
+    if (JSON.stringify(before) === JSON.stringify(now)) return false;
+    const rows = panelEl ? panelEl.querySelectorAll('.wt-caller') : [];
+    now.call.people.forEach((p, i) => { if (rows[i]) rows[i].classList.toggle('talks', p.talks); });
+    return true;
+  }
+
   function renderPanel() {
     ensureStyle();
     placeFab();
@@ -1452,6 +1489,7 @@
         who.append(row);
       });
       panelEl.append(who);
+      if (s.call) panelEl.append(callSection(s.call)); // stremiowt-rs: the original has no calls
       const adm = section(null, null);
       // stremiowt-rs: no `adminLocked`. The original's Linux version forces this on, here it is the host's choice (docs/STREMIO.md).
       adm.append(toggle('crown', T('Hébergeur admin'), s.admin, s.host, on => send('admin', { on })));
@@ -2274,7 +2312,9 @@
 
   W.panel = s => {
     const first = !panelState;
+    const same = onlyTalkIsNew(panelState, s); // stremiowt-rs
     panelState = s;
+    if (same) return; // stremiowt-rs
     if (s.open && first) panelOpen = true;
     if (s.mode === 'room' && first) panelOpen = false;
     ensureFab();

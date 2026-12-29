@@ -104,6 +104,8 @@ pub enum SessionEvent {
     FilmFinished {
         imdb: String,
     },
+    /// Every `rs-call…` message from the room, `from` included. Ours only: the original knows no calls.
+    Call(Msg),
     /// The session is over and will not retry.
     Fatal(Fatal),
 }

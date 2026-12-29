@@ -19,13 +19,14 @@ use wt_protocol::{DEFAULT_NAME, Msg, PROTOCOL_VERSION, page};
 use wt_roulette::{Roulette, RouletteConfig};
 use wt_session::{Session, SessionConfig};
 
+use crate::call::{self, CallNews, CallProgram, Order};
 use crate::command::{Command, Talk};
 use crate::desktop::{Answer, Desktop};
 use crate::opened::{self, Opened};
 use crate::page::{Offers, RoomPage, keep_panel};
 use crate::settings::Settings;
 use crate::stremio::Stremio;
-use crate::view::{self, Friends, Hosted, Place, Start, StremioIs, View};
+use crate::view::{self, Friends, Hosted, Joined, Place, Start, StremioIs, View};
 
 /// Opens a room and says what it is busy with. [`wt_invite::host_early`], except in tests.
 pub type OpenRoom = Arc<
@@ -57,6 +58,8 @@ pub struct Options {
     /// Where to find the relay with this address in an invite. Right there, except in tests: they have no local
     /// network.
     pub reach: fn(&str) -> String,
+    /// What carries a call. [`call::beside_us`], except in tests.
+    pub call_program: CallProgram,
     /// How long `join` waits for the room before it leaves the terminal.
     pub patience: Duration,
 }
@@ -130,6 +133,7 @@ enum RoomNews {
     /// The short code of our own room.
     ShortCode(String),
     Friends(Friends),
+    Call(CallNews),
     /// Nothing from the room for a while.
     Late,
 }
@@ -179,7 +183,17 @@ struct Room {
     /// Whether anybody can connect directly here: us to the relay, or friends to ours.
     direct: bool,
     was_connected: bool,
+    call: Option<Call>,
     _jobs: Vec<Job>,
+}
+
+/// The room's call. See `call.rs`.
+struct Call {
+    orders: mpsc::UnboundedSender<Order>,
+    now: view::Call,
+    /// Who it knows to be in the room. `None` while we have no connection to it.
+    members: Option<Vec<String>>,
+    _job: Job,
 }
 
 struct Ours {
@@ -194,6 +208,9 @@ impl Drop for Room {
 }
 
 const NO_ROOM: &str = "Aucun salon en cours.";
+const NOT_IN_CALL: &str = "Tu n'es pas dans l'appel.";
+const NO_CALL: &str =
+    "Pas d'appel dans ce salon : son invitation ne marche que par une connexion directe.";
 const LEFT: &str = "Tu as quitté le salon.";
 const GAVE_UP: &str = "Ouverture du salon annulée.";
 const REOPEN: &str = "Relancer Stremio";
@@ -609,6 +626,8 @@ impl App {
                 name: Some(text("name")),
             },
             "admin" => Command::Controls(msg.flag("on")),
+            "call" => Command::Call(msg.flag("on")),
+            "mic" => Command::Mic(msg.flag("on")),
             "leave" => Command::Leave,
             // It has the click browsers ask for, so it usually can do it by itself.
             "copy-link" | "copy-code" if !msg.flag("done") => {
@@ -666,6 +685,38 @@ impl App {
                 }
                 talk.done(result);
             }
+            Command::Call(on) => talk.done(match self.call() {
+                Ok(call) => {
+                    let was_in = call.now.joined != Joined::No;
+                    let _ = call
+                        .orders
+                        .send(if on { Order::Join } else { Order::Leave });
+                    match (on, was_in) {
+                        (true, false) => {
+                            for hint in call.now.hints(&self.options.texts) {
+                                talk.say(hint);
+                            }
+                        }
+                        (true, true) => talk.say(self.t("Tu es déjà dans l'appel.")),
+                        (false, true) => talk.say(self.t("Tu as quitté l'appel.")),
+                        (false, false) => talk.say(self.t(NOT_IN_CALL)),
+                    }
+                    Ok(())
+                }
+                Err(why) => Err(why),
+            }),
+            Command::Mic(on) => talk.done(match self.call() {
+                Ok(call) if call.now.joined == Joined::No => Err(self.t(NOT_IN_CALL)),
+                Ok(call) => {
+                    let _ = call.orders.send(Order::Mic(on));
+                    talk.say(match on {
+                        true => self.t("Micro activé."),
+                        false => self.t("Micro coupé."),
+                    });
+                    Ok(())
+                }
+                Err(why) => Err(why),
+            }),
             Command::Status { json } => {
                 self.publish();
                 let view = self.remote.view.borrow().clone();
@@ -732,6 +783,13 @@ impl App {
         }
         room.session.set_admin(on);
         Ok(())
+    }
+
+    fn call(&self) -> Result<&Call, String> {
+        match &self.at {
+            At::Room(room) => room.call.as_ref().ok_or_else(|| self.t(NO_CALL)),
+            _ => Err(self.t(NO_ROOM)),
+        }
     }
 
     /// The link if there is one and it is wanted, else the code.
@@ -911,6 +969,24 @@ impl App {
             texts: options.texts.clone(),
             open_url: options.open_url.clone(),
         });
+        // Its relay is behind the room's address, so without one there is no call.
+        let call = config.server.clone().filter(|_| invite.server.is_some());
+        let call = call.map(|server| {
+            let is_lan = invite
+                .server
+                .as_deref()
+                .is_some_and(|s| s.starts_with("http://"));
+            let relay = ours.as_ref().map(|(opened, _)| opened.room.relay.clone());
+            self.start_call(call::Setup {
+                program: options.call_program.clone(),
+                texts: options.texts.clone(),
+                server,
+                is_lan,
+                room: invite.room.clone(),
+                relay,
+                direct: (options.direct)(&options.settings),
+            })
+        });
         let (session, events) = Session::start(config, page.clone(), page_events, roulette);
 
         let code = invite.code();
@@ -958,8 +1034,22 @@ impl App {
             relay,
             direct,
             was_connected: false,
+            call,
             _jobs: jobs,
         }));
+    }
+
+    fn start_call(&self, setup: call::Setup) -> Call {
+        let (orders, to_do) = mpsc::unbounded_channel();
+        let report = self.reporter();
+        Call {
+            orders,
+            now: view::Call::default(),
+            members: None,
+            _job: Job::spawn(call::follow(setup, to_do, move |news| {
+                report(RoomNews::Call(news));
+            })),
+        }
     }
 
     /// Reports every change of whether friends can get in.
@@ -1132,6 +1222,21 @@ impl App {
                     self.show(text);
                 }
             }
+            RoomNews::Call(news) => {
+                let At::Room(room) = &mut self.at else { return };
+                match news {
+                    CallNews::Post(msg) => room.session.post_call(&msg),
+                    CallNews::Now(now) => {
+                        if let Some(call) = &mut room.call {
+                            call.now = now;
+                        }
+                    }
+                    CallNews::Say(text) => {
+                        self.home.say(&text);
+                        self.show(text);
+                    }
+                }
+            }
             RoomNews::Late => {
                 if self.waiting.is_some() {
                     self.tell(&self.t("Toujours pas de réponse du salon. On continue d'essayer."));
@@ -1189,6 +1294,12 @@ impl App {
     async fn on_session(&mut self, event: Option<SessionEvent>) {
         let why = match event {
             Some(SessionEvent::State) => return self.on_room_state(),
+            Some(SessionEvent::Call(msg)) => {
+                if let Ok(call) = self.call() {
+                    let _ = call.orders.send(Order::Heard(msg));
+                }
+                return;
+            }
             Some(SessionEvent::Fatal(Fatal::Version { host })) => self.options.texts.f(
                 "L'hôte utilise la version {0} de StremioWT, et ce programme parle la version {1}. Il faut la même des deux côtés.",
                 &[&host, PROTOCOL_VERSION],
@@ -1235,7 +1346,17 @@ impl App {
 
     fn on_room_state(&mut self) {
         let At::Room(room) = &mut self.at else { return };
-        if !room.was_connected && room.session.state().connected {
+        let state = room.session.state();
+        if let Some(call) = &mut room.call {
+            let members = state.connected.then_some(state.members);
+            if call.members != members {
+                call.members.clone_from(&members);
+                if let Some(members) = members {
+                    let _ = call.orders.send(Order::Members(members));
+                }
+            }
+        }
+        if !room.was_connected && state.connected {
             room.was_connected = true;
             let (text, theirs) = (
                 view::room_line(&room.view(), &self.options.texts),
@@ -1256,6 +1377,7 @@ impl Room {
             state: self.session.state(),
             hosted: self.relay.as_ref().map(|ours| ours.hosted.clone()),
             direct: self.direct,
+            call: self.call.as_ref().map(|call| call.now.clone()),
         }
     }
 }

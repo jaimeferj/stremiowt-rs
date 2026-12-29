@@ -5,6 +5,7 @@
 //! [`View`] it publishes, so no two places can disagree. What only exists on Linux is in [`linux`].
 
 mod app;
+mod call;
 pub mod command;
 pub mod desktop;
 #[cfg(target_os = "linux")]
@@ -16,6 +17,7 @@ pub mod stremio;
 pub mod view;
 
 pub use app::{App, OpenRoom, Options, Remote, Request};
+pub use call::{CallProgram, Part, Program};
 pub use command::{Command, Line, Talk};
 pub use desktop::{Answer, Desktop};
 pub use settings::Settings;
