@@ -44,7 +44,8 @@ windows/cargo.sh build --release                                     .exe files,
 | Libraries made with Microsoft's tools | only through a DLL: a window with WebView2 means shipping `WebView2Loader.dll` | can go inside the `.exe` |
 
 Nobody has to install a runtime with either. Our code does not depend on the choice, so a release can still be built with Microsoft's tools, on GitHub's
-machines for instance. The reason to do so would be a library that only comes for them; check that first when voice and camera are added.
+machines for instance. The reason to do so would be a library that only comes for them. The one for calls does not need them: `irl`, the
+ready-made app of `iroh-live`, was built with MinGW and made a call with Linux, under Wine.
 
 ## What is different on Windows
 

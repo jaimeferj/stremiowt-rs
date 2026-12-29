@@ -171,6 +171,7 @@ unchanged.
 | `slow` | anyone | `speed, need, peers` | our torrent is too slow, once per video |
 | `rating` | anyone | `imdb, title, rating` | someone rates a film |
 | `roulette-*` | | | section 6 |
+| `rs-call-*` | anyone | | only ours: who is in the call, see [CALLS.md](CALLS.md#who-is-in-it) |
 
 Times are milliseconds. `hash` is Stremio's address (`#/player/…`); `v5` is the same video for the other Stremio.
 
@@ -187,6 +188,7 @@ Times are milliseconds. `hash` is Stremio's address (`#/player/…`); `v5` is th
   dropped. 700 ms between our own messages.
 - `slow`: numbers are kept within 0–1e9, 0–1e9 and 0–10000; one notice per person and minute.
 - `rating`: kept within 0.5–5.
+- `rs-call-*`: ours goes to the program and not to the page. To the original it is an unknown type, which its page ignores.
 
 ### 5.4 Waiting for each other (`Session.Waiting.cs`, host only)
 

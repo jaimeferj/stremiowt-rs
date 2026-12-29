@@ -1,0 +1,75 @@
+# Calls
+
+The people in a room can talk to each other. Why it is made like this is in
+[Voice and camera run in our own program, without a browser](adr/voice-without-a-browser.md).
+
+**Built:** voice, on Linux. **Not yet:** cameras, and Windows.
+
+## For the people in the room
+
+- The panel inside Stremio has a part "Voice call", with a button to join and a switch for the microphone. The icon's menu has the same, and so has a
+  terminal: `stremiowt-rs call on|off` and `stremiowt-rs mic on|off`.
+- **The microphone is off** when you join, each time, until you turn it on. Off means closed: your system's own sign for it goes out too.
+- **Only people who can be seen in the room** and who joined the call can hear you.
+- **The people in the call can see each other's IP address**, except with "Always use the tunnel" in the icon's menu. The panel says so before you
+  join. The host's computer sees every address either way: see [direct connections](DIRECT.md#with-real-servers).
+- **Use headphones.** Without them your microphone also hears the film. The echo filter knows the voices, but not the film, which comes from another
+  program: some of it stays audible to the others.
+- Friends with the original StremioWT stay in the room, and notice nothing. A room that one of them opened has no calls, because their computer has no relay
+  for them.
+- If the call fails, the film goes on.
+
+## How it works
+
+`stremiowt-rs` starts `stremiowt-rs-call` when its person joins, and ends it when they leave the call or the room. Nothing of it runs while nobody
+calls. On the host's computer a second one runs as soon as anybody is in the call: the relay.
+
+### Who is in it
+
+The room says who is in the call, with messages that only our own programs know. The original's programs ignore them.
+
+| Type | From | Fields | |
+|---|---|---|---|
+| `rs-call-here` | anyone in the call | `id` | when they join, every 20 s, and after somebody new was heard |
+| `rs-call-gone` | the same | `id` | when they leave |
+| `rs-call-relay` | host | | the relay for calls is there |
+
+`id` is a public key in 64 hexadecimal digits, made for that one call. An `id` counts only if whoever sent it is in the room, and nobody else has it.
+Somebody who has not said `rs-call-here` for 70 s is not in the call any more. Somebody who left the room is given 10 s: their connection to it may only
+have been lost for a moment.
+
+What is said is encrypted between those keys, so neither the tunnel nor the relay can listen. But the keys come through the room, so **whoever hosts the
+room could hand out keys of their own and listen in**. You trust the host with that, as with the rest of the room.
+
+### How the sound travels
+
+Everybody sends their voice to everybody else, over [iroh](https://github.com/n0-computer/iroh).
+
+1. **Directly**, if "Always use the tunnel" is off and both networks allow it. For that, a computer needs to know its own public address. It asks one of
+   iroh's free servers, once, before it calls anybody, and then forgets that server. So no call goes through them.
+2. **Through the host's relay** otherwise. That is iroh's own relay, in `stremiowt-rs-call`. It listens only on the host's computer; the room's server passes on
+   to it whatever comes for `/call/`, so it goes the same way as the room: through the tunnel, or over the local network. The room's code is the
+   word that lets people in.
+
+A direct connection that gives no answer for 1.5 s is given up, and the call goes on through the relay. If the direct one works again, the call
+goes back to it.
+
+In a room with friends only on direct connections, because its tunnel failed, there is no call: there is nothing to fall back to.
+
+### The two programs
+
+They tell each other everything in lines of JSON, on the input and output of `stremiowt-rs-call`. The words are in `crates/wt-call/src/wire.rs`. Closing its
+input ends it. `STREMIOWT_CALL_LOG=debug` makes it write what it does to the terminal of `stremiowt-rs`; that includes people's addresses.
+
+It has to be in the same folder as `stremiowt-rs`.
+
+## Building it
+
+`crates/wt-call` is apart from the other crates, with a lock file of its own: it brings about a thousand packages, and needs `clang`, `cmake` and ALSA's
+headers (`libasound2-dev` on Debian and Ubuntu, `alsa-lib-devel` on Fedora). To run, it needs only what every desktop has.
+
+```sh
+cd crates/wt-call && cargo build --release
+```
+
+Without `--release` it is too slow for live sound.

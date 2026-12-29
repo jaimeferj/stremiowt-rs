@@ -23,7 +23,9 @@ stremiowt-rs                          start; if it is already running, open Stre
 stremiowt-rs host [--name N] [--lan]  open a room
 stremiowt-rs join <invite> [--name N] join one; the invite is found anywhere in the text, as Invite::parse does
 stremiowt-rs controls on|off          "Host controls", for the host
-stremiowt-rs status [--json]          room, people, invite, controls, whether friends can get in yet
+stremiowt-rs call on|off              join or leave the voice call of the room
+stremiowt-rs mic on|off               your microphone in it
+stremiowt-rs status [--json]          room, people, invite, controls, call, whether friends can get in yet
 stremiowt-rs leave                    leave the room, or give up opening it
 stremiowt-rs quit
 ```
@@ -34,7 +36,7 @@ the user can open it), prints the answer and ends, with a non-zero code when it 
 ## Tray menu
 
 Host a room / Always use the tunnel (a tick, while in no room: it counts for the next one) / Copy the invite / Host controls (a tick, for the host) /
-Participants (untick someone to stop waiting for them) / Open Stremio again (when it is closed) / Leave the room / Quit. Only what makes sense at that moment.
+Participants (untick someone to stop waiting for them) / Join or leave the call / Microphone (a tick, in the call) / Open Stremio again (when it is closed) / Leave the room / Quit. Only what makes sense at that moment.
 
 ## Stremio
 
@@ -77,6 +79,7 @@ Participants (untick someone to stop waiting for them) / Open Stremio again (whe
 | `link` | only if an invite page is configured. Without it the page offers the code alone |
 | `shortCodes`, `gifs` | only sent, as `true`, when the settings name a server for them. Without them the page has no GIF button and does not speak of 8 characters |
 | `notice` | in a room, lines under its status: "friends cannot get in yet, the address is still being set up", who can see whose IP address, and so on |
+| `call` | in a room that can have one: `joined` (`no`, `joining`, `yes`), `mic`, `people` (`name`, `lost`, `talks`) and `hint`, what to know before joining. See [CALLS.md](CALLS.md) |
 | `adminLocked`, `adminHint` | never sent |
 
 `copy-link` and `copy-code`: the page copies by itself, because it has the click that browsers ask for, and says `"done": true`. The program only
