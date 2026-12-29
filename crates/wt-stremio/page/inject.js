@@ -200,9 +200,9 @@
     const isLoaded = () => ready || (FLATHUB && props.duration > 0 && typeof props['time-pos'] === 'number');
     // stremiowt-rs: Stremio's own note of where the film is follows the clock only forwards. After a friend's step back it kept the
     // furthest point, and the film went on from there once the person left the room or came back to it another day. So Stremio is
-    // told of a step back the way its own player tells it.
+    // told of a step back the way its own player tells it: in whole milliseconds, or its core drops the note without a word.
     const noteBack = time => {
-      const args = { time, duration: dev.length, device: 'ShellVideo' };
+      const args = { time: Math.round(time), duration: Math.round(dev.length), device: 'ShellVideo' };
       Promise.resolve().then(() => window.core.dispatch({ action: 'Player', args: { action: 'Seek', args } }, 'player', location.hash))
         .catch(e => debug('Stremio did not note the step back: ' + (e && e.message || e)));
     };
