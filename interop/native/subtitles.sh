@@ -1,5 +1,6 @@
 #!/bin/bash
-# interop/native/subtitles.sh: two real apps in one room, and a subtitle that goes from one to the other, in the sandbox of run.sh.
+# interop/native/subtitles.sh [Ana|Bruno]: two real apps in one room, and a subtitle that goes from one to the other, in the sandbox
+# of run.sh. With a name, that person has the program itself: Ana opens the room, Bruno joins it.
 # For docs/SUBTITLES.md. Worth running when Stremio's page changes: ours looks for its player inside it.
 # Needs ffmpeg the first time, for a film of its own. Takes about two minutes.
 set -eu
@@ -16,4 +17,5 @@ if [ ! -s "$FILM" ]; then
   mv "$made/film.mkv" "$FILM"
 fi
 cd "$HERE/../.." && nice cargo build -q -p wt-stremio --example drive && cp target/debug/examples/drive "$WT_NATIVE_DIR/drive"
-LIMIT=${LIMIT:-300} "$HERE/run.sh" node "$HERE/subtitles.mjs"
+[ -z "${1:-}" ] || { nice cargo build -q --release -p wt-app && cp target/release/stremiowt-rs "$WT_NATIVE_DIR/stremiowt-rs"; }
+LIMIT=${LIMIT:-900} "$HERE/run.sh" node "$HERE/subtitles.mjs" "$@"

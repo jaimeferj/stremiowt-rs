@@ -108,11 +108,13 @@ Stremio changes them, sharing says that Stremio did not accept it and nothing el
 - `cargo test -p wt-stremio`: the script in a small page with a stand-in for Stremio's player and menu.
 - `cargo test -p wt-session --test session`: the room's part, with a real relay.
 - `interop/rooms.sh --only a_shared_subtitle rs,cs,rs cs,rs`: with the original's program in the room, as host and as guest.
-- `interop/native/subtitles.sh`: two real Stremio apps in one room, sealed off as [STREMIO.md](STREMIO.md) says.
+- `interop/native/subtitles.sh`: two real Stremio apps in one room, sealed off as [STREMIO.md](STREMIO.md) says. With `Ana` or `Bruno` after it,
+  the host or the guest has the program itself, as people get it.
 
-The last one passed on 2026-12-29: the same subtitle found in the other's add-on, which had another key in its address; one that only one add-on
-has; one of 170,000 letters, in 15 pieces and 1 s; a file from disk; ASS; one inside the video; going back, and taking it again; joining later; and
-reloading the page. No message of the 41 about subtitles had an address or a key in it.
+The last one passed on 2026-12-29 in all three ways: the same subtitle found in the other's add-on, which had another key in its address; one that
+only one add-on has; one of 172,185 letters, in 15 pieces and 0.4 to 0.6 s; a file from disk; ASS; one inside the video; going back, and taking it
+again; joining later; reloading the page; and leaving and joining again. No message of the 42 to 47 about subtitles had an address or a key in it,
+and the log of the program had no address, no key and no subtitle.
 
 ## Not tested
 
