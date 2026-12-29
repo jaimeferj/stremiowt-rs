@@ -148,6 +148,7 @@ fn run(mut command: tokio::process::Command) -> io::Result<Program> {
 
 /// What a call in this room needs to know.
 pub struct Setup {
+    pub places: std::path::PathBuf,
     pub program: CallProgram,
     pub texts: Texts,
     /// Where we reach the room's server.
@@ -181,6 +182,7 @@ pub enum Order {
     UseMic(Option<String>, Talk),
     /// Show the window with the cameras again.
     Cameras(Talk),
+    Preview(bool, Talk),
     /// An `rs-call…` message from the room.
     Heard(Msg),
     /// Who is in the room now, us included. Only when that has changed, or when we are back in it.
@@ -299,7 +301,8 @@ struct Mine {
     microphones: Microphones,
     listed: bool,
     camera: Switch,
-    /// Whether its window with the cameras is there.
+    preview: bool,
+    /// Whether all the other cameras are shown.
     has_window: bool,
     /// What it was told and has not done yet.
     asked: Vec<Asked>,
@@ -400,6 +403,16 @@ impl State {
                 }
                 None => Err(self.setup.texts.t(NOT_IN_CALL)),
             }),
+            Order::Preview(on, talk) => talk.done(match &self.mine {
+                Some(mine) => {
+                    tell(
+                        &mine.program,
+                        &Msg::new().with("do", "preview").with("shown", on),
+                    );
+                    Ok(())
+                }
+                None => Err(self.setup.texts.t(NOT_IN_CALL)),
+            }),
             Order::Heard(msg) => self.on_room(&msg),
             Order::Members(members) => {
                 // The room says when somebody in the call is gone. But we may have been away then.
@@ -490,7 +503,17 @@ impl State {
             .with("finders", Value::Arr(finders.collect()))
             .with("direct", direct.is_some())
             .with("title", self.setup.texts.t("Caméras"))
-            .with("name", &self.setup.name);
+            .with("name", &self.setup.name)
+            .with("filming", self.setup.texts.t("caméra activée"))
+            .with(
+                "hide",
+                self.setup
+                    .texts
+                    .t("Masquer mon image. Les autres me voient toujours."),
+            );
+        if let Some(path) = self.setup.places.to_str() {
+            join.set("places", path.to_owned());
+        }
         if let Some(ip) = direct.and_then(|direct| direct.listen_on) {
             join.set("listen_on", ip.to_string());
         }
@@ -509,6 +532,7 @@ impl State {
             listed: false,
             camera: Switch::default(),
             has_window: false,
+            preview: true,
             asked: Vec::new(),
             has_relay: false,
             patience: now + PATIENCE,
@@ -639,6 +663,7 @@ impl State {
                 self.on_turned(Own::Mic, on, error);
             }
             Some("camera") => self.on_turned(Own::Camera, msg.flag("on"), error),
+            Some("preview") => mine.preview = msg.flag("shown"),
             Some("pictures") => {
                 mine.has_window = msg.flag("shown");
                 let texts = &self.setup.texts;
@@ -853,6 +878,7 @@ impl State {
                 .filter(|mine| mine.listed)
                 .map(|mine| Box::new(mine.microphones.clone())),
             camera: self.mine.as_ref().is_some_and(|mine| mine.camera.is_on),
+            preview: self.mine.as_ref().is_some_and(|mine| mine.preview),
             has_window: self.mine.as_ref().is_some_and(|mine| mine.has_window),
             shows_address: self.setup.direct.is_some() && !self.setup.is_lan,
             people,
@@ -985,6 +1011,7 @@ mod tests {
     fn bea(change: impl FnOnce(&mut Setup)) -> Bea {
         let (start, started) = mpsc::unbounded_channel();
         let mut setup = Setup {
+            places: "camera-pictures.json".into(),
             program: Arc::new(move |part| {
                 let (tell, told) = mpsc::unbounded_channel();
                 let (say, says) = mpsc::unbounded_channel();
@@ -1144,7 +1171,7 @@ mod tests {
         assert_eq!(answer.unwrap_err(), "You are not in the call.");
         bea.order(Order::Join);
         let mut call = bea.starts(Part::Call).await;
-        let join = r#"{"do":"join","finders":[],"direct":false,"title":"Cameras","name":"Bea"}"#;
+        let join = r#"{"do":"join","finders":[],"direct":false,"title":"Cameras","name":"Bea","filming":"camera on","hide":"Hide my picture. Others still see me.","places":"camera-pictures.json"}"#;
         call.is_told(join).await;
         assert_eq!(bea.sees(|_| true).await.joined, Joined::Joining);
         call.says(&format!(r#"{{"is":"ready","id":"{}"}}"#, id('b')));
@@ -1448,6 +1475,11 @@ mod tests {
         call.says(r#"{"is":"camera","on":true,"error":null}"#);
         bea.sees(|call| call.camera).await;
         assert_eq!(answer.await.unwrap(), "Camera on.");
+        let answer = bea.asks(|talk| Order::Preview(false, talk));
+        call.is_told(r#"{"do":"preview","shown":false}"#).await;
+        call.says(r#"{"is":"preview","shown":false}"#);
+        assert!(bea.sees(|call| !call.preview).await.camera);
+        answer.await.unwrap();
         assert_eq!(mic.await.unwrap_err(), "Microphone off.");
         call.says(r#"{"is":"pictures","shown":false,"error":"no screen"}"#);
         bea.reads("does not open (no screen)").await;
