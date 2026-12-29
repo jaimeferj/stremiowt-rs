@@ -10,7 +10,7 @@ pub mod source;
 
 use std::path::Path;
 
-pub use recorder::{RESOLVED, is_sealed, record};
+pub use recorder::{is_sealed, record};
 
 /// Who makes the connection.
 #[derive(Clone, Copy, Debug, PartialEq)]

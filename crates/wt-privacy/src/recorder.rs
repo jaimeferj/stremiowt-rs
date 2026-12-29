@@ -16,7 +16,7 @@ use regex::Regex;
 const INSIDE: &str = "WT_PRIVACY_INSIDE";
 
 /// systemd-resolved, which looks up names outside for whoever asks here. A file socket needs no network.
-pub const RESOLVED: &str = "/run/systemd/resolve/io.systemd.Resolve";
+const RESOLVED: &str = "/run/systemd/resolve/io.systemd.Resolve";
 
 /// Whether the loopback interface is the only one.
 pub fn is_sealed() -> bool {

@@ -15,7 +15,7 @@ use wt_app::{Answer, App, Command, Desktop, Line, Options, Settings, Talk};
 use wt_i18n::Texts;
 use wt_invite::{HostOptions, Invite, InviteError, ShortCodes};
 use wt_ports::{Page, PageError, PageEvent, RelayControl};
-use wt_privacy::{By, RESOLVED, SERVICES, record};
+use wt_privacy::{By, SERVICES, record};
 use wt_protocol::{Msg, Value};
 use wt_relay::{Relay, RelayConfig};
 use wt_roulette::{CATALOG, Roulette, RouletteConfig};
@@ -86,8 +86,6 @@ async fn leaks() {
         .args(["ahosts", "a-child.example.com"])
         .status();
     assert!(!child.unwrap().success());
-    // It would answer without a network, and the name would leave this computer.
-    assert!(!Path::new(RESOLVED).exists());
     // This machine does not count.
     let _ = reqwest::get("http://127.0.0.1:1/").await;
     let _ = reqwest::get("http://localhost:1/").await;

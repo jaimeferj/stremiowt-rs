@@ -16,5 +16,6 @@ exec bwrap --dev-bind / / --unshare-net --unshare-pid --proc /proc --die-with-pa
   refuse() { echo "refusing: $1" >&2; exit 3; }
   [ "$(tail -n +3 /proc/net/dev | cut -d: -f1 | tr -d " ")" = lo ] || refuse "the sandbox has a network"
   [ -z "$(ls -A /run)" ] || refuse "the services of this computer are in reach"
-  if getent ahosts example.com >/dev/null; then refuse "names are looked up outside"; fi
+  # 2 is "no such name". Anything else is an address, or a check that did not work.
+  getent ahosts example.com >/dev/null; [ $? = 2 ] || refuse "names may be looked up outside"
   exec "$@"' sandbox "$@"
