@@ -63,12 +63,17 @@ impl Room {
 
     async fn whole_event(&mut self) -> PageEvent {
         loop {
-            match next(&mut self.events).await {
+            match self.next_event().await {
                 PageEvent::Message(msg)
                     if matches!(msg.kind(), Some("debug" | "torrent" | "panel" | "buffer")) => {}
                 event => return event,
             }
         }
+    }
+
+    /// Whatever it is.
+    pub(super) async fn next_event(&mut self) -> PageEvent {
+        next(&mut self.events).await
     }
 
     /// The next message, which has to be of this kind.
