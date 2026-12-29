@@ -35,6 +35,9 @@ const DELAY: Delay = Delay {
 
 const LOOK_EVERY: Duration = Duration::from_millis(200);
 
+/// Going from one codec or bitrate to another, a camera offers nothing for a moment. Only after this long is it off.
+const GAP: Duration = Duration::from_secs(2);
+
 /// Louder than this is a voice. What the microphone's noise filter leaves over is well under it.
 const VOICE_LEVEL: f32 = 0.015;
 
@@ -95,9 +98,19 @@ struct Viewer {
     codecs: Codecs,
     retry: u64,
     overload: Overload,
+    offered: Option<(Offered, Instant)>,
 }
 
 impl Viewer {
+    fn offered(&mut self, camera: Option<Offered>, now: Instant) -> Option<Offered> {
+        if let Some(camera) = camera {
+            self.offered = Some((camera, now));
+        }
+        self.offered
+            .filter(|(_, at)| now.duration_since(*at) < GAP)
+            .map(|(camera, _)| camera)
+    }
+
     fn allowance(
         &mut self,
         camera: Option<Offered>,
@@ -121,7 +134,11 @@ impl Viewer {
         incoming.camera = camera.is_some();
         incoming.old = camera.map_or(0, |camera| if camera.is_old { camera.least } else { 0 });
         incoming.link = link.and_then(|link| Some((link.id, link.sample.throughput?)));
-        let cameras = downloads.values().filter(|other| other.camera).count();
+        // An old picture comes on top, so it takes nothing from the others.
+        let cameras = downloads
+            .values()
+            .filter(|other| other.camera && other.old == 0)
+            .count();
         let old = downloads
             .values()
             .map(|other| other.old)
@@ -176,6 +193,7 @@ fn video_requires_demand_a_budget_and_a_retry_after_overload() {
         codecs: Codecs::default(),
         retry: 0,
         overload: Overload::default(),
+        offered: None,
     };
     let offers = |height, bps| Offered::new([(Some(height), bps)].into_iter());
     let small = offers(144, Some(48_000));
@@ -196,6 +214,33 @@ fn video_requires_demand_a_budget_and_a_retry_after_overload() {
     assert!(!viewer.downloads.lock().unwrap()[&id].paused);
 }
 
+#[test]
+fn a_camera_is_only_off_when_it_offers_nothing_for_a_while() {
+    let id = iroh::SecretKey::generate().public();
+    let mut viewer = Viewer {
+        id,
+        pictures: Pictures::default(),
+        wanted: channel::channel(Wanted::default()).1,
+        downloads: Downloads::default(),
+        codecs: Codecs::default(),
+        retry: 0,
+        overload: Overload::default(),
+        offered: None,
+    };
+    let start = Instant::now();
+    let small = Offered::new([(Some(144), Some(48_000))].into_iter());
+    let mut is_on = |seconds, camera| {
+        let now = start + Duration::from_secs(seconds);
+        viewer.offered(camera, now).is_some()
+    };
+    assert!(!is_on(0, None));
+    assert!(is_on(1, small));
+    assert!(is_on(2, None));
+    assert!(is_on(3, small));
+    assert!(is_on(4, None));
+    assert!(!is_on(5, None));
+}
+
 /// Such a program has one picture of 360 lines and 500 kbit/s, which is more than the usual download.
 #[test]
 fn the_only_picture_of_an_older_program_is_shown_beside_the_others() {
@@ -213,6 +258,7 @@ fn the_only_picture_of_an_older_program_is_shown_beside_the_others() {
         codecs: Codecs::default(),
         retry: 0,
         overload: Overload::default(),
+        offered: None,
     });
     let single = Offered::new([(Some(360), Some(500_000))].into_iter());
     let ladder = [(144, 48_000), (360, 500_000)];
@@ -222,7 +268,7 @@ fn the_only_picture_of_an_older_program_is_shown_beside_the_others() {
             .into_iter(),
     );
     assert_eq!(old.allowance(single, None, true, 0), 625_000);
-    assert_eq!(new.allowance(ladder, None, true, 0), 64_000);
+    assert_eq!(new.allowance(ladder, None, true, 0), 128_000);
     assert_eq!(old.allowance(single, None, true, 0), 625_000);
     orders.send_modify(|current| current.quality.receive = false);
     assert_eq!(old.allowance(single, None, true, 0), 0);
@@ -246,6 +292,7 @@ pub async fn hear(
         codecs,
         retry: 0,
         overload: Overload::default(),
+        offered: None,
     };
     let player = Mutex::new(None);
     tokio::join!(
@@ -312,6 +359,7 @@ async fn listen_once(
         let status = player.status();
         set(shared, Some(player.clone()));
         let mut showing = None;
+        let mut last_error = None;
         loop {
             let (camera, hevc) =
                 catalog
@@ -323,6 +371,7 @@ async fn listen_once(
                         let hevc = video.keys().any(|name| name.contains(codec::HEVC));
                         (Offered::new(sizes), hevc)
                     });
+            let camera = viewer.offered(camera, Instant::now());
             let (requested, retry) = {
                 let seen = seen.borrow_and_update();
                 (seen.are_wanted, seen.retry)
@@ -342,9 +391,16 @@ async fn listen_once(
             network.delivery = Some(network.delivery.unwrap_or(least).min(share));
             signals.send_replace(network);
             let show = share > 0;
-            if show && hevc && matches!(status.borrow().video, SlotState::Failed(_)) {
+            let (error, has_failed) = {
+                let status = status.borrow();
+                let has_failed = matches!(status.video, SlotState::Failed(_));
+                (status.switch_error.clone(), has_failed)
+            };
+            // The player may still show another size, whose decoder opened before.
+            if show && hevc && (has_failed || (error.is_some() && error != last_error)) {
                 codecs.decoder_failed();
             }
+            last_error = error;
             if showing != Some(show) {
                 player.set_rendition(if show {
                     RenditionMode::Auto

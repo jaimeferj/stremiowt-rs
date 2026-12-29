@@ -66,6 +66,12 @@ pub fn send(settings: Quality, people: usize) -> Vec<Rung> {
     rungs
 }
 
+/// How long all has to go well before we send more.
+const HOLD: Duration = Duration::from_secs(8);
+
+/// Going well for this long after sending more, the connection carries it.
+const PROVEN: Duration = Duration::from_secs(30);
+
 /// Sends less while the connection to the one other person is full, and slowly more again.
 #[derive(Default)]
 pub struct Uplink {
@@ -73,6 +79,10 @@ pub struct Uplink {
     pub limit: Option<u64>,
     pressure: Option<Instant>,
     clear: Option<Instant>,
+    raised: Option<Instant>,
+    /// What we had to come back from, and how many times in a row. Each time we wait longer before we try it again.
+    too_much: u64,
+    failures: u32,
 }
 
 impl Uplink {
@@ -144,17 +154,32 @@ impl Uplink {
                 };
                 self.limit = Some(target);
                 self.pressure = None;
+                let raised = self.raised.take();
+                if raised.is_some_and(|at| now.duration_since(at) < PROVEN) {
+                    self.too_much = active;
+                    self.failures += 1;
+                }
             }
         } else {
             self.pressure = None;
+            let is_proven = |at| now.duration_since(at) >= PROVEN;
+            if active >= self.too_much && self.raised.is_some_and(is_proven) {
+                (self.too_much, self.failures) = (0, 0);
+            }
             if link.loss.is_none() && delay.is_none() {
                 self.clear = None;
-            } else if let Some(limit) = self.limit
-                && now.duration_since(*self.clear.get_or_insert(now)) >= Duration::from_secs(8)
-            {
+            } else if let Some(limit) = self.limit {
                 let next = (limit * 4).div_ceil(3);
-                self.limit = (next < ceiling).then_some(next);
-                self.clear = None;
+                let hold = if next < self.too_much {
+                    HOLD
+                } else {
+                    HOLD * (1 << self.failures.min(4))
+                };
+                if now.duration_since(*self.clear.get_or_insert(now)) >= hold {
+                    self.limit = (next < ceiling).then_some(next);
+                    self.clear = None;
+                    self.raised = Some(now);
+                }
             }
         }
     }
@@ -281,6 +306,32 @@ mod tests {
         assert_eq!(apply(13, sample(50, 0.2), 48), Some(48));
         assert_eq!(apply(18, sample(50, 0.2), 48), Some(48));
         assert_eq!(apply(19, sample(50, 0.2), 48), None);
+    }
+
+    #[test]
+    fn what_did_not_fit_is_tried_again_less_and_less_until_it_fits() {
+        let start = Instant::now();
+        let mut uplink = Uplink::default();
+        let mut top = 75;
+        let mut raised = Vec::new();
+        for seconds in 0..800 {
+            // For ten minutes it carries 60, but not 75. Later there is one short trouble.
+            let is_full = top == 75 && (seconds < 600 || (780..782).contains(&seconds));
+            let link = NetworkSample {
+                loss: Some(if is_full { 0.1 } else { 0.0 }),
+                ..NetworkSample::default()
+            };
+            let now = start + Duration::from_secs(seconds);
+            uplink.record(now, link, None, 256, 75, top);
+            let mut rungs = send(256, 1, 240);
+            uplink.apply(&mut rungs);
+            let next = rungs.last().unwrap().kbps;
+            if next > top {
+                raised.push(seconds);
+            }
+            top = next;
+        }
+        assert_eq!(raised, [10, 29, 64, 131, 262, 393, 524, 655, 790]);
     }
 
     #[test]

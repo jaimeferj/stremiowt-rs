@@ -34,14 +34,15 @@ struct Plan {
 }
 
 impl Plan {
-    /// H.265 has names of its own, so that a receiver knows which decoder failed.
+    /// H.265 has names of its own, so that a receiver knows which decoder failed. Another bitrate is another name: under
+    /// the same one, the library goes on telling the receivers the old bitrate.
     fn name(&self, rung: &Rung) -> String {
         let codec = if self.codec == Codec::H265 {
             codec::HEVC
         } else {
             ""
         };
-        format!("{}p{codec}", rung.height)
+        format!("{}p-{}{codec}", rung.height, rung.kbps)
     }
 
     /// The largest one that somebody watches. The others are not even encoded.
@@ -323,13 +324,16 @@ mod tests {
 
     #[test]
     fn the_chosen_rate_and_codec_are_those_of_every_rendition() {
-        for (fps, codec, suffix) in [(10, Codec::H264, "p"), (15, Codec::H265, "p-hevc")] {
+        for (fps, codec, name) in [
+            (10, Codec::H264, "480p-300"),
+            (15, Codec::H265, "480p-300-hevc"),
+        ] {
             let encoded = encoding(&plan(512, 480, fps, codec), camera(1280, 720, 30));
             assert_eq!(encoded.renditions.len(), 5);
+            assert_eq!(encoded.renditions[4].name, name);
             for rendition in encoded.renditions {
                 assert_eq!(rendition.rate, FrameRate::new(fps, 1).ok());
                 assert_eq!(rendition.config.codec, codec);
-                assert!(rendition.name.ends_with(suffix));
             }
         }
     }
@@ -344,8 +348,8 @@ mod tests {
         };
         status
             .renditions
-            .insert("240p".into(), RenditionState::Idle);
-        status.renditions.insert("144p".into(), encoding);
+            .insert("240p-75".into(), RenditionState::Idle);
+        status.renditions.insert("144p-48".into(), encoding);
         assert_eq!(plan.watched(&status).map(|rung| rung.height), Some(144));
     }
 }
