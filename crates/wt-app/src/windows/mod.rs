@@ -14,7 +14,7 @@ use std::os::windows::io::{AsRawHandle, IntoRawHandle};
 use filedescriptor::{FileDescriptor, StdioDescriptor};
 use tokio::signal::windows::{CtrlBreak, CtrlC, CtrlClose, ctrl_break, ctrl_c, ctrl_close};
 use winsafe::{FreeConsole, GetCurrentProcessId, HPROCESSLIST, SysResult, co};
-use wt_install::Program;
+use wt_install::{CALL, Program};
 
 pub use desktop::{SystemDesktop, open_url};
 pub use paths::{Places, account};
@@ -96,8 +96,11 @@ fn leave_the_terminal() {
 
 /// What `install` puts in its place.
 pub fn this_program() -> io::Result<Program> {
+    let file = env::current_exe()?;
+    let call = file.with_file_name(format!("{CALL}.exe"));
     Ok(Program {
-        file: env::current_exe()?,
+        file,
+        call: call.is_file().then_some(call),
     })
 }
 

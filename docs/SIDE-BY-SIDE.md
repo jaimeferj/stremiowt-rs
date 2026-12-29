@@ -30,7 +30,7 @@ The original's names were read in its source, version 4.2.1 at `c29683a`. The na
 
 | | The original | Ours |
 |---|---|---|
-| Program | `StremioWT.exe`, wherever the person keeps it; `.new` and `.old` next to it while it updates | `%LOCALAPPDATA%\Programs\stremiowt-rs\stremiowt-rs.exe`; `.old` next to it if it was running when a newer one was installed |
+| Program | `StremioWT.exe`, wherever the person keeps it; `.new` and `.old` next to it while it updates | `stremiowt-rs.exe` and `stremiowt-rs-call.exe` in `%LOCALAPPDATA%\Programs\stremiowt-rs\`; each can have a `.old` copy if it was running during an update |
 | Start menu | none | "Watch Together (stremiowt-rs)" |
 | Windows' list of installed apps | none | `stremiowt-rs`, in `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall` |
 | Data | `%LOCALAPPDATA%\StremioWT\` | `%LOCALAPPDATA%\stremiowt-rs\` |
