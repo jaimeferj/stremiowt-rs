@@ -389,3 +389,27 @@ async fn a_page_that_does_not_keep_up_is_not_asked_without_end() {
     assert_eq!(me.shown().await, "?state");
     assert_eq!(me.posted().await, sync);
 }
+
+/// A `pause` that comes after a newer film would open the old one again, and no `sync` puts that right.
+#[tokio::test(start_paused = true)]
+async fn what_found_space_is_heard_before_a_newer_film_that_found_none() {
+    // One that never finds space, as it is longer than any that did.
+    let open = |n| {
+        let long = "<".repeat(16_000);
+        format!(r##"{{"type":"open","hash":"#/player/s/a/k/{n}","t":"{long}","from":"Hote"}}"##)
+    };
+    let pause = r##"{"type":"pause","time":1,"hash":"#/player/s/a/k/1","from":"Hote"}"##;
+    let chat = r#"{"type":"chat","text":"ça va ?","from":"Hote"}"#;
+    let mut me = Someone::guest().await;
+    let page = me.page.clone();
+    let hangs = page.frozen.lock().await;
+    let too_much = too_much();
+    let too_much: Vec<_> = too_much[..500].iter().map(String::as_str).collect();
+    me.server.say(&too_much);
+    me.server.say(&[&open(1), pause, &open(2), chat]);
+    me.news().await;
+    drop(hangs);
+    assert_eq!(shown_until(&mut me, &open(2)).await, [pause, &open(2)]);
+    assert!(me.shown().await.contains(r#""chat""#));
+    me.nothing_more().await;
+}

@@ -73,16 +73,28 @@ async function controls(host, guest, on) {
   if (!check(!unmeant(since).length, `${host.name} turns the host controls ${on ? 'on' : 'off'}: ${guest.name} knows, and no film notices`, unmeant(since))) evidence(people, since);
 }
 
-async function room(part, title, host, guest) {
+// Two of our program talk over one stream all the time, or in numbered requests where none gets through. In the room of an original,
+// ours does as an original guest does, and tries no stream.
+function way(host, guest, through, since) {
+  const all = [...guest.posted, ...guest.heard].filter(m => m.at >= since), { streams } = guest;
+  const how = !(host instanceof Ours) ? 'plain requests' : through ? 'one stream' : 'numbered requests', otherwise = all.filter(m => m.how !== how).length;
+  const tried = how === 'plain requests' ? !streams.length : how === 'one stream' ? streams.length === 1 : streams.length;
+  check(tried && all.length && !otherwise, `${guest.name} and the relay talked in ${how} all the time: ${all.length} messages`, { streams, otherwise, all: all.length });
+}
+
+async function room(part, title, host, guest, through = true) {
   say(`\n=== ${title}`);
   people = [host, guest];
   const begin = Date.now();
   try {
     const code = await host.hosts();
     say(`      ${host.name} hosts, after ${seconds(Date.now() - begin)}`);
-    await guest.joins(code, host.file);
+    await guest.joins(code, host.file, through);
     await until('both are in the room', async () => await host.isWith(host.name, guest.name) && await guest.isWith(host.name, guest.name), 60000);
     check(true, `${guest.name} is in ${host.name}'s room, and both see that`);
+    // Until then a guest does not know what kind of relay it is. What it said and asked before may still be on its way.
+    if (host instanceof Ours && guest instanceof Ours) { await until('a stream is tried', () => guest.streams.length); await sleep(1000); }
+    const talk = Date.now();
     await chat(host, guest, 'hello from the host');
     await chat(guest, host, 'hello from the guest');
 
@@ -115,6 +127,7 @@ async function room(part, title, host, guest) {
     const since = Date.now(), at = guest.position(), { clip } = guest;
     await guest.leaves();
     await until(`${host.name} sees that ${guest.name} is gone`, () => host.isWith(host.name), 70000);
+    if (guest instanceof Ours) way(host, guest, through, talk);
     await sleep(8000); // our program loads the page again, and Stremio opens the film again
     check(await host.isWith(host.name) && host.plays && !host.jumps(since).length && !host.changes('pause', since).length, `${host.name}'s film goes on without ${guest.name}`, { pauses: host.changes('pause', since), jumps: host.jumps(since) });
     if (guest instanceof Ours) {
@@ -135,13 +148,14 @@ const parts = {
   host: ['ours hosts, the original is the guest', Ours, 'Ana', Original, 'Bea'],
   guest: ['the original hosts, ours is the guest', Original, 'Carla', Ours, 'Dani'],
   both: ['ours hosts, and ours is the guest', Ours, 'Eva', Ours, 'Fran'],
+  requests: ['ours hosts, and ours is the guest, where no stream gets through', Ours, 'Ida', Ours, 'Jon', false],
   original: ['the original with itself', Original, 'Gil', Original, 'Hana'],
 };
 const wanted = process.argv.slice(2);
 for (const part of wanted.length ? wanted : ['host', 'guest', 'both']) {
   if (!parts[part]) throw new Error('no such part: ' + part);
-  const [title, Host, host, Guest, guest] = parts[part];
+  const [title, Host, host, Guest, guest, through] = parts[part];
   clear(part);
-  await room(part, title, new Host(host, part), new Guest(guest, part));
+  await room(part, title, new Host(host, part), new Guest(guest, part), through);
 }
 verdict();
