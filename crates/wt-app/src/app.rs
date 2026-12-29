@@ -840,10 +840,11 @@ impl App {
             }
         }
         let config = SessionConfig {
-            server: match &open {
+            server: Some(match &open {
                 Some((open, _)) => open.local_server.clone(),
                 None => (options.reach)(&invite),
-            },
+            }),
+            streams: None,
             room: invite.room.clone(),
             name: name(options),
             relay: open

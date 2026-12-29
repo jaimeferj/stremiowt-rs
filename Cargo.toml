@@ -21,6 +21,7 @@ wt-roulette = { path = "crates/wt-roulette" }
 wt-interop = { path = "crates/wt-interop" }
 wt-invite = { path = "crates/wt-invite" }
 wt-i18n = { path = "crates/wt-i18n" }
+wt-fast = { path = "crates/wt-fast" }
 wt-install = { path = "crates/wt-install" }
 wt-app = { path = "crates/wt-app" }
 

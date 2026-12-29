@@ -74,7 +74,8 @@ async fn run() -> Outcome {
         },
         book,
     };
-    let relay = (kind == "guest").then_some(relay);
+    // A guest is in a room of our program.
+    let relay = (kind == "guest").then_some((Side::Rs, relay));
     let who = Who::new(name).on(Shell::Five);
     let person = Person::start(&place, who, Side::Cs, relay).await?;
     person.page.script(|s| {

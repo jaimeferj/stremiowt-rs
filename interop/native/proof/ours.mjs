@@ -56,8 +56,8 @@ function programs() {
 }
 const does = {
   // The network first: only a guest needs the proxy.
-  async start({ args = [], address, file }) {
-    if (address) env.http_proxy = 'http://127.0.0.1:' + await proxy(address, file, (way, text) => tell({ at: Date.now(), log: `${name} relay ${way}`, text }));
+  async start({ args = [], address, file, streams }) {
+    if (address) env.http_proxy = 'http://127.0.0.1:' + await proxy(address, file, streams, (way, text) => tell({ at: Date.now(), log: `${name} relay ${way}`, text }));
     ours = run(...args);
     ours.ended.then(() => tell({ ended: ours.code, text: ours.text }));
     await until('the program answers', async () => ours.code !== undefined || (await status()).running);
