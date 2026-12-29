@@ -50,6 +50,7 @@ async fn run() -> Outcome {
     let out = out
         .canonicalize()
         .map_err(|e| format!("interop/out: {e}"))?;
+    Tools::xdg_open(&out.join("bin")).map_err(|e| e.to_string())?;
     let book = Arc::new(Book::live(Box::new(|log, text| {
         tell(
             Msg::new()
@@ -82,7 +83,7 @@ async fn run() -> Outcome {
         s.load_ms = 500;
         s.local_files = true;
     });
-    tell(Msg::new().with("relay", person.relay));
+    tell(Msg::new().with("relay", i64::from(person.relay)));
 
     let page = person.page.clone();
     tokio::spawn(async move {

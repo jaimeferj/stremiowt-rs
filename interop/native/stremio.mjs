@@ -4,7 +4,9 @@ import { spawn } from 'node:child_process';
 import { createReadStream, existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import readline from 'node:readline';
-import { deflateSync } from 'node:zlib';
+import { ADDON, CLIPS, EPISODES, SERIES, source } from './clips.mjs';
+
+export { episode, player } from './clips.mjs';
 
 const { T, HERE } = process.env;
 if (process.env.HOME !== T + '/home' || !existsSync('/.flatpak-info')) throw new Error('only for interop/native/run.sh');
@@ -103,9 +105,7 @@ export class Program {
   since(at, types) { return this.events.filter(e => e.at >= at && e.msg && (!types || types.includes(e.msg.type))).map(e => e.msg); }
 }
 
-// Films for the player, with ranges as mpv wants them, and a series of two episodes as an addon gives it.
-const CLIPS = 8798, ADDON = `http://127.0.0.1:${CLIPS}/manifest.json`, SERIES = 'tt0000009', EPISODES = { a: SERIES + ':1:1', b: SERIES + ':1:2' };
-const source = name => ({ name, url: `http://127.0.0.1:${CLIPS}/${name}.mp4`, behaviorHints: { bingeGroup: 'clips' } });
+// Films for the player, with ranges as mpv wants them, and the addon of clips.mjs.
 const addon = {
   '/manifest.json': { id: 'clips', version: '1.0.0', name: 'Clips', description: '', types: ['series'], resources: ['meta', 'stream'], catalogs: [] },
   [`/meta/series/${SERIES}.json`]: { meta: { id: SERIES, type: 'series', name: 'Clips', videos: Object.values(EPISODES).map((id, i) => ({ id, title: 'Clip ' + (i + 1), season: 1, episode: i + 1, released: '2020-01-01T00:00:00.000Z' })) } },
@@ -145,7 +145,3 @@ http.createServer((req, res) => {
     ...(from && { 'content-range': `bytes ${start}-${end}/${size}` }) });
   createReadStream(file, { start, end }).on('error', () => res.destroy()).pipe(res);
 }).listen(CLIPS, '127.0.0.1').unref();
-// Address of an episode in Stremio's player, as Stremio writes it (the source is JSON, compressed), and as the room names it.
-export const player = name => ['#/player', deflateSync(JSON.stringify(source(name))).toString('base64'), ADDON, ADDON, 'series', SERIES, EPISODES[name]]
-  .map((part, i) => i ? encodeURIComponent(part) : part).join('/');
-export const episode = name => `#/player/series/${SERIES}/${EPISODES[name]}`;

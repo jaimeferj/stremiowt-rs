@@ -150,6 +150,8 @@ WT_NATIVE_DIR=/tmp/x interop/native/beside/run.sh folder.mjs
 LIMIT=900 WT_NATIVE_DIR=/tmp/x interop/native/beside/run.sh profile.mjs
 # The whole program: a room from the panel, the switch, the invite, leaving, closing Stremio, `quit`. The tunnel is a stand-in.
 interop/native/app.sh
+# The whole program in rooms with others: see "The whole program" in INTEROP.md.
+interop/native/proof.sh
 ```
 
 For the three in `beside` the folder needs a film, `film.mp4`, of at least 30 seconds (H.264), and `server.js`, the streaming server the original
