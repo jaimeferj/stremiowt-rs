@@ -201,8 +201,7 @@ async fn an_evening() {
     );
 }
 
-/// All of it, with nothing set: `wt_stremio::Link` and the commands too. Only the terminal, the tray and the
-/// notifications are missing, which stay on this computer.
+/// Its loop with nothing set: `wt_stremio::Link` and the commands too. `program.rs` has the whole process.
 async fn the_program(data: &Path) {
     let texts = Texts::new("en");
     let connected = wt_app::linux::connect(texts.clone()).await.unwrap();

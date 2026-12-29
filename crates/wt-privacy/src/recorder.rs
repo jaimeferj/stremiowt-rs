@@ -30,6 +30,11 @@ pub fn is_sealed() -> bool {
     })
 }
 
+/// Whether [`record`] started this, so that the home, the services and the network are not the person's.
+pub fn is_recorded() -> bool {
+    std::env::var_os(INSIDE).is_some() && is_sealed()
+}
+
 /// Programs that must not run for real, before all others.
 const STAND_INS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/bin");
 
@@ -53,13 +58,23 @@ pub fn record(test: &str, scenario: impl FnOnce()) -> Option<BTreeSet<String>> {
     fs::create_dir(&home).unwrap();
     fs::create_dir(&traces).unwrap();
 
-    let path = std::env::var("PATH").unwrap_or_default();
+    for program in ["flatpak", "xdg-open"] {
+        let file = Path::new(STAND_INS).join(program);
+        let runs = Command::new("test").arg("-x").arg(&file).status();
+        assert!(
+            file.is_file() && runs.is_ok_and(|status| status.success()),
+            "refusing: without {file:?} the real one would run"
+        );
+    }
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let path = std::iter::once(STAND_INS.into()).chain(std::env::split_paths(&path));
+    let path = std::env::join_paths(path).expect("no `:` in the folder of the checkout");
 
     let mut command = if is_sealed() {
         // Someone already runs all the tests in the sandbox, and one does not start inside another.
-        Command::new("strace")
+        limited("strace")
     } else {
-        let mut bwrap = Command::new("bwrap");
+        let mut bwrap = limited("bwrap");
         bwrap
             .args(["--dev-bind", "/", "/", "--unshare-net", "--unshare-pid"])
             .args(["--proc", "/proc", "--die-with-parent"])
@@ -84,7 +99,7 @@ pub fn record(test: &str, scenario: impl FnOnce()) -> Option<BTreeSet<String>> {
         .arg(std::env::current_exe().unwrap())
         .args(["--exact", test, "--nocapture", "--include-ignored"])
         .env(INSIDE, test)
-        .env("PATH", format!("{STAND_INS}:{path}"))
+        .env("PATH", path)
         .env("HOME", &home)
         .env("XDG_DATA_HOME", home.join("data"))
         .env("XDG_CONFIG_HOME", home.join("config"))
@@ -106,9 +121,18 @@ pub fn record(test: &str, scenario: impl FnOnce()) -> Option<BTreeSet<String>> {
     );
     assert!(
         output.status.success() && said.contains("1 passed"),
-        "{test} did not work in the sandbox (needs bwrap and strace):\n{said}"
+        "{test} did not work in the sandbox (needs bwrap and strace), {}:\n{said}",
+        output.status
     );
     Some(read_traces(&traces, dir.path()))
+}
+
+/// `strace` waits for every process that was started, so one that is left behind would keep it for ever.
+fn limited(program: &str) -> Command {
+    let mut command = Command::new("timeout");
+    // The rooms need three minutes on a computer with nothing else to do.
+    command.args(["--verbose", "--signal=KILL", "15m", program]);
+    command
 }
 
 fn read_traces(traces: &Path, ours: &Path) -> BTreeSet<String> {
