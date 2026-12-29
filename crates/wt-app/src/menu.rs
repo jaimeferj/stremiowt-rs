@@ -62,11 +62,8 @@ pub fn items(view: &View, texts: &Texts) -> Vec<Item> {
 
 fn in_room(room: &Room, texts: &Texts) -> Vec<Item> {
     let mut items = Vec::new();
-    if let Some(hosted) = &room.hosted {
-        let text = match hosted.link {
-            Some(_) => texts.t("Copier le lien d'invitation"),
-            None => texts.t("Copier le code"),
-        };
+    if room.hosted.is_some() {
+        let text = texts.t("Copier le lien d'invitation");
         items.push(Item::Action(text, Command::CopyInvite));
     }
     if room.state.is_host {
@@ -148,7 +145,7 @@ mod tests {
     use wt_ports::RoomState;
 
     use super::*;
-    use crate::view::{Friends, Hosted, Start};
+    use crate::view::{Friends, Hosted, Short, Start};
 
     fn menu(view: View) -> Vec<String> {
         let mut lines = Vec::new();
@@ -196,8 +193,8 @@ mod tests {
             },
             hosted: Some(Hosted {
                 invite: "WT-longlonglong".into(),
-                short_code: None,
-                link: None,
+                short: Short::None,
+                page: None,
                 lan: false,
                 friends: Friends::Welcome,
             }),
@@ -244,7 +241,7 @@ mod tests {
             menu(in_room(StremioIs::Open, &hosting)),
             [
                 "(Room 4F21AB · you are hosting)",
-                "Copy code",
+                "Copy invite link",
                 "[ ] Host controls",
                 "Participants:",
                 "  (Ana)",
@@ -304,13 +301,13 @@ mod tests {
         let mut gave_it_away = room();
         gave_it_away.state.is_host = false;
         let lines = menu(view(StremioIs::Open, Place::Room(Box::new(gave_it_away))));
-        assert!(lines.contains(&"Copy code".to_owned()));
+        assert!(lines.contains(&"Copy invite link".to_owned()));
         assert!(!lines.iter().any(|line| line.contains('[')), "{lines:?}");
 
         let mut was_given_it = room();
         was_given_it.hosted = None;
         let lines = menu(view(StremioIs::Open, Place::Room(Box::new(was_given_it))));
-        assert!(!lines.contains(&"Copy code".to_owned()));
+        assert!(!lines.contains(&"Copy invite link".to_owned()));
         assert!(lines.contains(&"[ ] Host controls".to_owned()));
         assert!(lines.contains(&"  [x] Bea".to_owned()));
     }

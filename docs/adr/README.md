@@ -45,6 +45,7 @@ None at the moment.
 | --- | --- | --- |
 | [Every host opens their own Cloudflare tunnel](tunnel-per-host.md) | user and agent | yes |
 | [Between our own programs, a direct connection when it is possible and the tunnel when it is not](direct-connections.md) | user and agent | yes, on Windows tried only under Wine |
+| [A room has a short code and a link, and iroh's public lookup keeps what they lead to](short-codes-in-irohs-lookup.md) | user and agent | yes, on Windows tried only under Wine |
 
 ### The program
 
@@ -69,8 +70,8 @@ None at the moment.
 
 | Decision | Who decided | Built |
 | --- | --- | --- |
+| [GIF search and the invite page are off, and no server is built in for them](gif-search-and-invite-page-off.md) | user and agent | yes |
 | [No telemetry, and nothing goes to the original author's servers](no-telemetry.md) | user and agent | yes, on Linux; for Windows, under Wine only |
-| [Short codes, GIF search and the invite page are off, and no server is built in](short-codes-and-gifs-off.md) | user and agent | yes |
 
 ### Windows
 
@@ -108,6 +109,7 @@ No longer true. Kept to know why things changed.
 | Decision | Replaced by |
 | --- | --- |
 | [On Linux, the program is one file that installs and removes itself](install-from-one-file.md) | [On Linux, the program is one file that installs and removes itself, and films and settings stay unless everything has to go](uninstall-keeps-films-and-settings.md) |
+| [Short codes, GIF search and the invite page are off, and no server is built in](short-codes-and-gifs-off.md) | [A room has a short code and a link, and iroh's public lookup keeps what they lead to](short-codes-in-irohs-lookup.md) |
 | [The repository is private, the code is MIT, and GPL code stays apart](private-and-mit.md) | [The repository is public, the code is MIT, and GPL code stays apart](public-repository.md) |
 | [Voice and camera run in a browser page, directly between people, or through the host's computer](voice-and-camera.md) | [Voice and camera run in our own program, without a browser](voice-without-a-browser.md) |
 | [Speed and memory are measured first, and improved against numbers](performance.md) | [Measure typical messages in seconds instead of timing a whole film](message-costs.md) |

@@ -1,9 +1,10 @@
 //! Nobody is left behind: everyone pauses while someone's video loads.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use super::{FILM, FILM_KEY, FILM_V5, scenarios, together, watch};
-use crate::person::{Side, Who};
+use crate::person::{Person, Side, Who};
 use crate::script::Shell;
 
 scenarios! {
@@ -73,11 +74,7 @@ scenarios! {
         // What the host loads is its own affair: nobody hears it as `buffer`.
         ana.tap.posts().never(r#"{"type":"buffer",…"#)?;
 
-        ana.posts(r#"{"type":"go",…"#).await?;
-        for person in [&ana, &bea, &cleo] {
-            person.page.is("playing", |s| s.is_playing_something() && !s.paused()).await?;
-        }
-        together(&[&ana, &bea, &cleo])
+        all_go_on(&[&ana, &bea, &cleo]).await
     }
 
     /// Whoever is already paused for someone else is not waited for, even if their own data stops too.
@@ -101,11 +98,7 @@ scenarios! {
 
         room.step("Cleo's goes on");
         cleo.page.stall(false);
-        ana.posts(r#"{"type":"go",…"#).await?;
-        for person in [&ana, &bea, &cleo] {
-            person.page.is("playing", |s| !s.paused()).await?;
-        }
-        together(&[&ana, &bea, &cleo])
+        all_go_on(&[&ana, &bea, &cleo]).await
     }
 
     /// Stremio Web makes a reserve before it goes on: everyone sees how far it is, and all start from its place.
@@ -183,6 +176,22 @@ scenarios! {
         ana.posts(r#"{"type":"go","paused":false,…"#).await?;
         cleo.page.is("playing", |s| !s.paused()).await
     }
+}
+
+/// The host, who comes first, says `go`, and everyone is level again. Whoever was waited for never paused, so that their
+/// video plays says nothing: they are still behind until their page has heard the `go`.
+async fn all_go_on(everyone: &[&Arc<Person>]) -> super::Outcome {
+    let go = r#"{"type":"go",…"#;
+    everyone[0].posts(go).await?;
+    for person in everyone {
+        person.sees(go).await?;
+        person
+            .page
+            .is("playing", |s| s.is_playing_something() && !s.paused())
+            .await
+            .map_err(|e| format!("{}: {e}", person.name))?;
+    }
+    together(everyone)
 }
 
 async fn reserve(room: &super::Room, shell: Shell) -> super::Outcome {

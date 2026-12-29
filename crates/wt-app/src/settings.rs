@@ -9,11 +9,11 @@ use wt_direct::MeetingServer;
 use wt_protocol::{MAX_NAME, Msg, Value, json, text};
 
 /// A JSON object: `name`, `microphone`, `preview`, `cameraWindows`, `language`, `shortCodeServer`, `gifServer`, `invitePage`,
-/// `alwaysTunnel`, `meetingServers`, `openPort`. Keys we do not know are kept.
+/// `alwaysTunnel`, `meetingServers`, `openPort`, `shortCodes`. Keys we do not know are kept.
 ///
 /// The three addresses are for somebody who runs a server of their own. They are only there if the person wrote them,
-/// and what depends on a missing one is off and not offered. The last three are about direct connections, which are on
-/// without any of them.
+/// and what depends on a missing one is off and not offered. The next three are about direct connections, which are on
+/// without any of them, and so are the short codes that need no server of one's own.
 #[derive(Clone, Debug, Default)]
 pub struct Settings {
     file: Option<PathBuf>,
@@ -22,16 +22,9 @@ pub struct Settings {
 
 impl Settings {
     /// A file that cannot be read counts as empty, and is then left as it is. It may have said that friends must not
-    /// see the person's IP address, so there are no direct connections.
+    /// see the person's IP address, or that no server may hear of the room: no direct connections, no short codes.
     pub fn load(file: &Path) -> Settings {
-        let read = match fs::read_to_string(file) {
-            Ok(text) => json::parse_msg(&text)
-                .map_err(|e| e.to_string())
-                .and_then(|all| all.ok_or_else(|| "not a JSON object".to_owned())),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Msg::new()),
-            Err(e) => Err(e.to_string()),
-        };
-        match read {
+        match read(file) {
             Ok(all) => Settings {
                 file: Some(file.to_owned()),
                 all,
@@ -40,7 +33,9 @@ impl Settings {
                 tracing::warn!("the settings cannot be read, going on without them: {e}");
                 Settings {
                     file: None,
-                    all: Msg::new().with("alwaysTunnel", true),
+                    all: Msg::new()
+                        .with("alwaysTunnel", true)
+                        .with("shortCodes", false),
                 }
             }
         }
@@ -55,11 +50,8 @@ impl Settings {
     }
 
     pub(crate) fn set_microphone(&mut self, mic: Option<&Input>) {
-        self.all.set(
-            "microphone",
-            mic.map(|d| Msg::new().with("id", &d.id).with("name", &d.name)),
-        );
-        self.keep();
+        let mic = mic.map(|d| Msg::new().with("id", &d.id).with("name", &d.name));
+        self.keep("microphone", mic.into());
     }
 
     /// Whether we see ourselves in a call when our camera is on.
@@ -68,8 +60,7 @@ impl Settings {
     }
 
     pub(crate) fn set_preview(&mut self, on: bool) {
-        self.all.set("preview", on);
-        self.keep();
+        self.keep("preview", on.into());
     }
 
     /// The cameras in windows of their own instead of on Stremio's page: the way back if that does not work for somebody.
@@ -83,6 +74,15 @@ impl Settings {
 
     pub fn short_code_server(&self) -> Option<&str> {
         self.address("shortCodeServer")
+    }
+
+    /// Whether iroh's lookup may keep the invite of a room, and be asked for one.
+    pub fn short_codes(&self) -> bool {
+        // Someone who wrote "no" did not want them.
+        matches!(
+            self.all.get("shortCodes"),
+            None | Some(Value::Null | Value::Bool(true))
+        )
     }
 
     pub fn gif_server(&self) -> Option<&str> {
@@ -104,8 +104,7 @@ impl Settings {
 
     /// Kept for the next time.
     pub fn set_always_tunnel(&mut self, on: bool) {
-        self.all.set("alwaysTunnel", on);
-        self.keep();
+        self.keep("alwaysTunnel", on.into());
     }
 
     /// How to connect directly, or `None` if the person does not want that.
@@ -150,12 +149,13 @@ impl Settings {
         if name.is_empty() || self.name() == Some(name) {
             return;
         }
-        self.all.set("name", name);
-        self.keep();
+        let name = name.to_owned();
+        self.keep("name", name.into());
     }
 
-    fn keep(&self) {
-        if let Err(e) = self.save() {
+    fn keep(&mut self, key: &str, value: Value) {
+        self.all.set(key, value.clone());
+        if let Err(e) = self.save(key, value) {
             tracing::warn!("the settings cannot be saved: {e}");
         }
     }
@@ -175,13 +175,16 @@ impl Settings {
         is_one.then_some(address)
     }
 
-    /// One key per line, because people edit this by hand.
-    fn save(&self) -> io::Result<()> {
+    /// One key per line, because people edit this by hand. Maybe they have since we started, so the rest is what is
+    /// there now.
+    fn save(&self, key: &str, value: Value) -> io::Result<()> {
         let Some(file) = &self.file else {
             return Ok(());
         };
+        let mut all = read(file).map_err(io::Error::other)?;
+        all.set(key, value);
         let mut lines = Vec::new();
-        for (key, value) in self.all.iter() {
+        for (key, value) in all.iter() {
             let pair = json::write_msg(&Msg::new().with(key, value.clone()))
                 .map_err(|e| io::Error::other(e.to_string()))?;
             lines.push(format!("  {}", &pair[1..pair.len() - 1]));
@@ -193,6 +196,16 @@ impl Settings {
         let part = file.with_extension("part");
         write!(new_file(&part)?, "{{\n{}\n}}\n", lines.join(",\n"))?;
         fs::rename(part, file)
+    }
+}
+
+fn read(file: &Path) -> Result<Msg, String> {
+    match fs::read_to_string(file) {
+        Ok(text) => json::parse_msg(&text)
+            .map_err(|e| e.to_string())
+            .and_then(|all| all.ok_or_else(|| "not a JSON object".to_owned())),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Msg::new()),
+        Err(e) => Err(e.to_string()),
     }
 }
 
@@ -269,6 +282,7 @@ mod tests {
             assert_eq!(settings.short_code_server(), None);
             assert_eq!(settings.gif_server(), None);
             assert_eq!(settings.invite_page(), None);
+            assert!(settings.short_codes(), "they need no server of ours");
             // Nor is any of them written down along with the name.
             settings.set_name("Ana");
         }
@@ -287,9 +301,13 @@ mod tests {
             id: "input-1".into(),
             name: "Desk Mic".into(),
         };
+        // By hand, while we run.
+        fs::write(&file, r#"{"name":"Ana","shortCodes":false}"#).unwrap();
         settings.set_microphone(Some(&input));
+        settings.set_always_tunnel(true);
         let mut settings = Settings::load(&file);
         assert_eq!(settings.microphone(), Some(input));
+        assert!(!settings.short_codes() && settings.always_tunnel());
         settings.set_microphone(None);
         assert!(settings.preview());
         settings.set_preview(false);
@@ -297,6 +315,7 @@ mod tests {
         assert_eq!(settings.microphone(), None);
         assert!(!settings.preview());
         assert_eq!(settings.name(), Some("Ana"));
+        assert!(!settings.short_codes() && settings.always_tunnel());
     }
 
     #[test]
@@ -319,6 +338,15 @@ mod tests {
         assert_eq!(settings.language(), Some("es"));
         assert_eq!(settings.all.arr("mine").unwrap().len(), 2);
         assert_eq!(fs::read_to_string(&file).unwrap().lines().count(), 6);
+
+        // By hand, while we run.
+        let mut old = settings;
+        fs::write(&file, r#"{"name":"Zoé","shortCodes":false}"#).unwrap();
+        old.set_name("Ana");
+        let settings = Settings::load(&file);
+        assert_eq!(settings.name(), Some("Ana"));
+        assert!(!settings.short_codes());
+        assert_eq!(settings.language(), None);
     }
 
     #[test]
@@ -337,7 +365,7 @@ mod tests {
     fn a_file_behind_a_link_stays_as_it_is() {
         let dir = tempfile::tempdir().unwrap();
         let theirs = dir.path().join("theirs");
-        fs::write(&theirs, "theirs").unwrap();
+        fs::write(&theirs, "{}").unwrap();
         let file = dir.path().join("settings.json");
         for link in [&file, &file.with_extension("part")] {
             std::os::unix::fs::symlink(&theirs, link).unwrap();
@@ -346,7 +374,7 @@ mod tests {
                 ..Settings::default()
             }
             .set_name("Ana");
-            assert_eq!(fs::read_to_string(&theirs).unwrap(), "theirs");
+            assert_eq!(fs::read_to_string(&theirs).unwrap(), "{}");
             assert_eq!(Settings::load(&file).name(), Some("Ana"));
             fs::remove_file(&file).unwrap();
         }
@@ -415,6 +443,7 @@ mod tests {
             settings.set_name("Bea");
             assert_eq!(settings.name(), Some("Bea"));
             assert!(settings.always_tunnel() && settings.direct().is_none());
+            assert!(!settings.short_codes());
             settings.set_always_tunnel(false);
             assert!(settings.direct().is_some());
             assert_eq!(fs::read_to_string(&file).unwrap(), broken);

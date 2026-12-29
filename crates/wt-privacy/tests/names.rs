@@ -75,6 +75,12 @@ fn is_the_browsers_setting(file: &Path, text: &str) -> bool {
         && text == r"SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments"
 }
 
+/// Where Windows keeps what opens a link, for every program. Only the one of ours.
+fn is_our_link(file: &Path, text: &str) -> bool {
+    file == Path::new("crates/wt-install/src/windows.rs")
+        && text == r"Software\Classes\stremiowt-rs"
+}
+
 fn shipped_files() -> Vec<PathBuf> {
     let files = files();
     let ours: Vec<_> = files
@@ -125,6 +131,7 @@ fn ours_uses_no_name_and_no_port_of_the_originals() {
                 && !is_the_refusal(&file, &text)
                 && !is_the_copy_of_the_settings(&file, &text)
                 && !is_the_browsers_setting(&file, &text)
+                && !is_our_link(&file, &text)
             {
                 found.push(format!("{}:{line}: {name}", file.display()));
             }

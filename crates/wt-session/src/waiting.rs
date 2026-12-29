@@ -21,6 +21,9 @@ pub(crate) struct Waiting {
     progress: BTreeMap<String, i32>,
     /// Between `wait` and `go`.
     pub now: bool,
+    /// As the host: how many `wait` and `go` we have begun to tell the room. Our page has heard them too once the
+    /// [`WaitTurn`] is free again.
+    pub turns: u64,
     /// Our player was paused already when that began. Only known where the host is, and at home.
     paused_before: bool,
     /// An [`Core::update_wait`] has not begun yet, because another is at work.
@@ -215,6 +218,7 @@ impl Core {
             }
             let shown = (names, progress);
             if turn.shown.as_ref() != Some(&shown) {
+                self.state().waiting.turns += 1;
                 let (names, progress) = &shown;
                 let of_all: Msg = progress
                     .iter()
@@ -231,6 +235,7 @@ impl Core {
             let (from, paused_before) = {
                 let mut st = self.state();
                 st.waiting.now = false;
+                st.waiting.turns += 1;
                 (st.waiting.resume_at.take(), st.waiting.paused_before)
             };
             let state = self.page_state().await;

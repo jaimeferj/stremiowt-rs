@@ -36,7 +36,7 @@ check(!/stremiowt-rs \d/.test((await run('host', '--lan', '--name').ended).text)
 await findPage();
 if (!(await panel())) await press('#wt-fab');
 await says('Host a room');
-check(await app.ask(`[...document.querySelectorAll('#wt-panel input')].at(-1).placeholder`) === 'Paste or type the code you received (WT-…)', 'the field for the invite speaks of WT-… alone');
+check(await app.ask(`[...document.querySelectorAll('#wt-panel input')].at(-1).placeholder`) === 'Paste the link or type the code you received', 'the field for the invite takes a link or a code');
 console.log(`      ${await command('status')}`.replace(/\n/g, '\n      '));
 await screenshot('app-start');
 
@@ -81,7 +81,7 @@ await until('the panel follows', async () => !await inPanel());
 check((await panel()).includes('Off: everyone can'), 'off, with the command, and the panel follows');
 
 console.log('\n--- the invite');
-await press('#wt-panel button', 'Copy code');
+await press('#wt-panel button', 'Copy long code');
 await sleep(500);
 now = await status();
 check((await clipboard()).includes(now.invite) && now.invite.startsWith('WT-'), 'the code is in the clipboard, and it is the invite of "status"');

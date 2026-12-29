@@ -8081,7 +8081,7 @@ dependencies = [
 
 [[package]]
 name = "wt-call"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64 0.22.1",
  "eframe",
@@ -8106,7 +8106,7 @@ dependencies = [
 
 [[package]]
 name = "wt-direct"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64 0.22.1",
  "iroh",
@@ -8122,7 +8122,7 @@ dependencies = [
 
 [[package]]
 name = "wt-ports"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "thiserror 2.0.27",
@@ -8132,7 +8132,7 @@ dependencies = [
 
 [[package]]
 name = "wt-protocol"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "icu_collator",
 ]
