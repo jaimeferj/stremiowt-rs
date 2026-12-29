@@ -123,7 +123,7 @@ async fn the_host_chooses_whom_to_wait_for() {
     ana.types("status").await.unwrap();
     assert!(not_waited(&ana).is_empty());
 
-    ana.remote.tell(wait(false));
+    ana.clicks(r#""action":"wait-for","who":"Bea","on":false"#);
     ana.view("Bea is not waited for", |_| not_waited(&ana) == ["Bea"])
         .await;
     ana.remote.tell(wait(true));

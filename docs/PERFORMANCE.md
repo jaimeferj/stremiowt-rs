@@ -29,8 +29,8 @@ is started by its commands, as anybody would, and hosts with `host --lan`. What 
 - **Stremio.** A stand-in for `flatpak` says that the app is there and writes down how it was started. The measuring program then
   opens the page: it loads our script's address, connects to the link and answers like the model of the page that the other tests
   use (`crates/wt-interop/src/native.rs`).
-- **The network.** It has one made-up address and leads nowhere, so nothing leaves the computer and no port of it is used. `unshare`
-  makes it and not `bwrap` as in the other scripts, because `bwrap` cannot add an address, and `host --lan` needs one.
+- **The network.** It has one made-up address and leads nowhere, so nothing leaves the computer and no port of it is used.
+  `interop/home-network.sh` makes it, because `host --lan` needs an address, and `bwrap` in the other scripts cannot add one.
 - **The desktop.** A session bus with nothing on it: no tray, no notifications, nobody to keep the screen on.
 
 One run is an evening: the host's program alone, then a room with four guests, then a film that everybody plays, then pauses from the

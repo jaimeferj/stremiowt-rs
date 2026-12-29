@@ -4,8 +4,6 @@
 #[cfg(target_os = "linux")]
 mod measure;
 #[cfg(target_os = "linux")]
-mod people;
-#[cfg(target_os = "linux")]
 mod runs;
 
 #[cfg(target_os = "linux")]

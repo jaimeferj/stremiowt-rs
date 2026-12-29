@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-29
 - **Decided by:** user and agent
-- **Built:** partly: the rooms on a made-up clock, `./check` and the small films on Linux, not yet the smoke test
+- **Built:** partly: everything but the small films of the Windows scripts
 
 ## What the user asked
 
