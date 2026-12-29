@@ -43,8 +43,9 @@ over it: each person has one `id`, and as long as it is theirs nobody else can s
 one or leave the room without a word, the server says `rs-call-gone` for them. It passes on `rs-call-relay` only from whoever opened the room. Somebody who has not said
 `rs-call-here` for 70 s is not in the call any more.
 
-Whoever leaves the room says so, but their program waits only a second for that to get through. If it does not, as when a computer is switched off,
-the others still see them in the room and in the call until the server notices, after 45 to 75 s. They are not heard any more from the start.
+Whoever leaves the room hangs up first, so the call shows it at once. But their program waits only a second for that to get through. If it does not, as
+when a computer is switched off, the others still see them in the call until the server notices that they are gone, after 45 to 75 s. They are not heard
+any more from the start. In the list of people in the room they stay that long either way, as with the original.
 
 Once somebody has left the call or the room, the server forgets their `id`, and anybody in the room may say it as their own. So a person in the room can
 let somebody back in who left, under their own name. That takes both of them, because only the one who left has the key. It helps nobody: a person in
