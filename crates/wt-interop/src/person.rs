@@ -498,6 +498,10 @@ fn told_by_ours(event: SessionEvent, session: &Session, me: &str) -> Msg {
             .with("kind", "full")
             .with("host", Value::Null)
             .with("text", ""),
+        SessionEvent::Fatal(Fatal::Unreachable) => ev("fatal")
+            .with("kind", "unreachable")
+            .with("host", Value::Null)
+            .with("text", ""),
     }
 }
 

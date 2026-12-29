@@ -23,6 +23,7 @@ use Role::*;
 const CRATES: &[(&str, Role)] = &[
     ("wt-app", Recorded),
     ("wt-bench", NotShipped),
+    ("wt-direct", Recorded),
     ("wt-fast", Recorded),
     ("wt-i18n", Quiet),
     ("wt-install", Quiet),

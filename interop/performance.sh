@@ -10,7 +10,7 @@
 # Everybody gets a home of their own and a Stremio that is not real. The network is one that leads nowhere: `unshare` and not
 # `bwrap` as in the other scripts, because `bwrap` cannot add the address that a room in the home network needs.
 set -euo pipefail
-limit=15000000
+limit=25000000
 program=
 if [ $# -gt 0 ] && [ "${1#--}" = "$1" ]; then
   program=$(realpath "$1")

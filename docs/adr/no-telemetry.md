@@ -45,6 +45,8 @@ And later, about the error reports of `cloudflared`:
 
 - The program is recorded without a session bus and without Stremio's window. Its tray icon, its notifications and the clipboard
   talk to the desktop of this computer.
+- Without a network the program finds no address for a direct connection, so it never gets to asking iroh's servers there. The
+  test of a host and a guest gives it an address and sees it ask.
 - The recording of the page has no film that plays and no subtitle of an add-on. Our script gets a subtitle only from the address
   that Stremio's own list has for it.
 - Nothing answers in the recordings, so they do not see where an answer sends us next. `cinemeta-catalogs.strem.io` was missing

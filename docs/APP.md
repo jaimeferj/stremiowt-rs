@@ -42,8 +42,8 @@ the black window, and says in a small window what it would print. More in [the p
 
 ## Tray menu
 
-Host a room / Copy the invite / Host controls (a tick, for the host) / Participants (untick someone to stop waiting for them) /
-Open Stremio again (when it is closed) / Leave the room / Quit. Only what makes sense at that moment.
+Host a room / Always use the tunnel (a tick, while in no room: it counts for the next one) / Copy the invite / Host controls (a tick, for the host) /
+Participants (untick someone to stop waiting for them) / Open Stremio again (when it is closed) / Leave the room / Quit. Only what makes sense at that moment.
 
 ## Stremio
 
@@ -67,6 +67,8 @@ Open Stremio again (when it is closed) / Leave the room / Quit. Only what makes 
 - Hosting: `wt_invite::host`, then a session on `local_server` with the relay as its `RelayControl`. The relay closes when its last `Arc` is dropped.
   The invite is told, shown and copied from the moment the host has joined the room, which needs Stremio's page to be there. Before that the
   relay keeps nothing for the host, who would not hear what a quick friend does.
+- Over the Internet, a door for [direct connections](DIRECT.md) opens at the same time (`opened.rs`), unless the settings say "always use the tunnel". If the
+  tunnel fails and there is a door, the room opens anyway, and says that its invite is only for friends with this program.
 - **"Host controls" start off**, in every room, and the host can switch them in the panel, in the tray and with the command. All three always
   show the same thing. Nothing sends `adminLocked` or calls `set_admin(true)` by itself.
 - Whether we are the host comes from `RoomState::is_host`, whether the room's relay runs here from holding the `HostedRoom`. They are the same people
@@ -85,7 +87,7 @@ Open Stremio again (when it is closed) / Leave the room / Quit. Only what makes 
 | `code` | host only: the short code if there is one, otherwise the long one |
 | `link` | only if an invite page is configured. Without it the page offers the code alone |
 | `shortCodes`, `gifs` | only sent, as `true`, when the settings name a server for them. Without them the page has no GIF button and does not speak of 8 characters |
-| `notice` | in a room, a line under its status: "friends cannot get in yet, the address is still being set up", and so on |
+| `notice` | in a room, lines under its status: "friends cannot get in yet, the address is still being set up", who can see whose IP address, and so on |
 | `adminLocked`, `adminHint` | never sent |
 
 `copy-link` and `copy-code`: the page copies by itself, because it has the click that browsers ask for, and says `"done": true`. The program only
@@ -97,6 +99,8 @@ A JSON file in the data folder: `name`, `language`, and three addresses that are
 `shortCodeServer`, `gifServer`, `invitePage`. They are for somebody who runs a server of their own. The original's author has such a
 server, and it is [never to be used](adr/short-codes-and-gifs-off.md). With none set, nothing is sent and the panel does not offer
 what depends on them.
+
+Three more are about [direct connections](DIRECT.md#design): `alwaysTunnel`, which the tray menu also changes, `meetingServers` and `openPort`.
 
 Without a `name`, the room sees [the first name in the computer's account](adr/default-name.md), else the login, else "Guest". A name typed in
 the panel or given with `--name` is written to `name`.

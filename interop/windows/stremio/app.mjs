@@ -111,16 +111,22 @@ screenshot('app-3-icon');
 // Without a taskbar, Wine puts the icons in a small window. Ours came first, before Stremio's.
 const visible = () => xdotool('search', '--onlyvisible', '--name', '.*').split('\n')
   .map(id => Object.fromEntries(xdotool('getwindowgeometry', '--shell', id).split('\n').map(line => line.split('='))));
-async function last_but_quit(picture) {
+// The last line before "Quit", or `above` lines higher.
+async function before_quit(picture, above = 0) {
   xdotool('mousemove', 13, 39, 'click', 3);
   const menu = await until('the menu', () => visible().find(w => w.X === '13' && w.Y === '39'), 10000);
   await sleep(500);
   screenshot(picture);
-  xdotool('mousemove', 60, 39 + Number(menu.HEIGHT) - 36, 'click', 1);
+  xdotool('mousemove', 60, 39 + Number(menu.HEIGHT) - 36 - 18 * above, 'click', 1);
 }
-await last_but_quit('app-3-menu');
+const always_tunnel = () => { try { return JSON.parse(readFileSync(DATA + '/settings.json', 'utf8')).alwaysTunnel; } catch { return undefined; } };
+await before_quit('app-3-menu-tick');
+check(await until('the tick', () => always_tunnel() === true), 'its menu turns "always use the tunnel" on');
+await before_quit('app-3-menu-ticked');
+check(await until('no tick', () => always_tunnel() === false), 'and off again');
+await before_quit('app-3-menu', 1);
 check(await until('a room from the menu', () => status().people?.length === 1), 'its menu opens a room');
-await last_but_quit('app-3-menu-room');
+await before_quit('app-3-menu-room');
 check(await until('the start', () => status().place === 'start'), 'and leaves it');
 
 console.log('--- a newer version, while the old one runs');

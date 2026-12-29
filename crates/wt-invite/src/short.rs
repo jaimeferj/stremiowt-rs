@@ -61,15 +61,19 @@ impl ShortCodes {
         code.bytes().all(|b| ALPHABET.contains(&b)).then_some(code)
     }
 
-    /// Reserves a code for this room.
+    /// Reserves a code for this room. The server only keeps its address, so whoever comes with the code does not learn
+    /// how to connect directly, and a room without an address gets no code.
     pub async fn register(&self, invite: &Invite) -> Result<String, InviteError> {
+        let Some(server) = &invite.server else {
+            return Err(io::Error::other("a room without an address has no short code").into());
+        };
         let client = Client::new();
         let mut attempts = 1;
         loop {
             let code = new_code();
             let body = Msg::new()
                 .with("code", code.as_str())
-                .with("s", invite.server.as_str())
+                .with("s", server.as_str())
                 .with("r", invite.room.as_str());
             let answer = client
                 .post(self.url())
@@ -167,8 +171,9 @@ mod tests {
 
     fn invite() -> Invite {
         Invite {
-            server: "https://abc-def.trycloudflare.com".into(),
+            server: Some("https://abc-def.trycloudflare.com".into()),
             room: "A1B2C3".into(),
+            direct: None,
         }
     }
 
@@ -221,7 +226,11 @@ mod tests {
         let codes = ShortCodes {
             server: format!("{}/", server.url),
         };
-        let code = codes.register(&invite()).await.unwrap();
+        let with_a_ticket = Invite {
+            direct: Some(Msg::new().with("i", "abc")),
+            ..invite()
+        };
+        let code = codes.register(&with_a_ticket).await.unwrap();
         assert_eq!(ShortCodes::find(&code, true).as_ref(), Some(&code));
         assert_eq!(codes.resolve(&code).await.unwrap(), invite());
         let typed = format!(" wt-{}-{} ", &code[..4], &code[4..]).to_lowercase();
@@ -239,6 +248,19 @@ mod tests {
         );
         assert_eq!(requests[1].path, format!("/room/{code}"));
         assert_eq!(requests[2].path, format!("/room/{code}"));
+    }
+
+    #[tokio::test]
+    async fn a_room_without_an_address_gets_no_code() {
+        let server = worker().await;
+        let room = Invite {
+            server: None,
+            direct: Some(Msg::new().with("i", "abc")),
+            ..invite()
+        };
+        let result = codes(&server).register(&room).await;
+        assert!(matches!(result, Err(InviteError::Io(_))));
+        assert!(server.requests().is_empty());
     }
 
     #[tokio::test]

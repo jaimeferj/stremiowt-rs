@@ -26,7 +26,7 @@ written so that the others go on. An error that somebody's strange message can c
 This is not so everywhere: after a panic inside our own part of the room (`wt-session`), that part does not work any more.
 
 **The limit for the size stays at 15 MB.** The library for direct connections will go over it: the branch that brings it has to raise the limit
-openly, in a record and with its number.
+openly, in a record and with its number. It did: the limit is 25 MB since then, see [the aims](performance.md).
 
 It is `release` and not a profile with another name, because the README, the scripts and the tests with the real Stremio all build
 `--release`. What is tested last is what people get. Whoever runs those scripts many times can switch the slow part off with
