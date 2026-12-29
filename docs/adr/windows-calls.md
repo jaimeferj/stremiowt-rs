@@ -24,4 +24,5 @@ call. Windows N needs the Media Feature Pack. A software fallback using a verifi
 
 ## See also
 
+- [Manual camera tuning and optional H.265](camera-tuning.md)
 - [Calls](../CALLS.md), [Windows](../WINDOWS.md), [issue 1](https://github.com/jaimeferj/stremiowt-rs/issues/1)
