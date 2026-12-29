@@ -2,7 +2,7 @@
 import { execFile } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { app, check, closeWindow, done, sleep, until } from '../stremio.mjs';
-import { FILM, HERE, Program, T, asked, closeAll, forget, play, service, viewer } from './lib.mjs';
+import { FILM, HERE, Program, T, asked, closeAll, forget, play, portIn, service, viewer } from './lib.mjs';
 
 const DATA = `${T}/app-data`, FOLDER = `${DATA}/stremiowt-rs`, ORIGINAL = `${T}/original`;
 for (const folder of [DATA, `${T}/original-data`]) rmSync(folder, { recursive: true, force: true });
@@ -15,7 +15,7 @@ chmodSync(`${FOLDER}/cloudflared`, 0o700);
 // Ours. Through a pipe, as from a shell: see ../app.mjs.
 const PIPE = ['-c', 'exec "$0" "$@" > >(cat) 2>&1 63>&-', `${T}/stremiowt-rs`];
 const env = { LANG: 'en_US.UTF-8', LC_ALL: '', LANGUAGE: 'en', XDG_DATA_HOME: DATA, PATH: `${HERE}/stand-in:${process.env.PATH}`, WHO: 'ours',
-  NODE_OPTIONS: `--require=${HERE}/spy.cjs --require=${HERE}/beside/preload.cjs` };
+  RUST_LOG: 'debug', NODE_OPTIONS: `--require=${HERE}/spy.cjs --require=${HERE}/beside/preload.cjs` }; // debug: Stremio prints its server's port
 const command = (...args) => new Promise(end => execFile('bash', [...PIPE, ...args], { env: { ...process.env, ...env } }, (_, said) => end(said.trim())));
 const status = async () => JSON.parse(await command('status', '--json'));
 
@@ -68,7 +68,7 @@ async function ourRoom() {
   await until('our room', async () => !host.gone && (await status()).place === 'room', 60000);
   await until('our Stremio', async () => (await status()).stremio === 'open' && await app.ask(`!!document.querySelector('#wt-fab')`), 60000);
   const port = +/:(\d+)/.exec(await until('the tunnel', () => existsSync(`${FOLDER}/tunnel`) && readFileSync(`${FOLDER}/tunnel`, 'utf8')))[1];
-  const streaming = /EngineFS server started at http:\/\/127\.0\.0\.1:(\d+)/.exec(readFileSync(`${T}/stremio.log`, 'utf8'))?.[1];
+  const streaming = await until('its streaming server', () => portIn(readFileSync(`${T}/stremio.log`, 'utf8')));
   await app.ask(`location.hash = ${JSON.stringify(play(FILM))}`);
   check(await until('the film', async () => await seconds() > 0).catch(() => false), 'a film plays in ours');
   const guests = [];
@@ -100,7 +100,7 @@ console.log('\n--- the original has a room and a film, and then ours comes');
   forget();
   const mine = await ourRoom();
   check(mine.port !== 8787, 'ours has another port for its room', mine.port);
-  check(mine.streaming && mine.streaming !== '11470', 'and another one for its films', mine.streaming);
+  check(mine.streaming !== '11470', 'and another one for its films', mine.streaming);
   await mine.somebodyJoins('somebody with the original joins ours');
   await theirs.somebodyJoins('somebody else joins the original');
   await goesOn('the film in ours goes on');

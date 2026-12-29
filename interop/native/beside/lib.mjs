@@ -99,7 +99,7 @@ class Page {
   }
 }
 
-const portIn = text => /EngineFS server started at http:\/\/127\.0\.0\.1:(\d+)/.exec(text)?.[1];
+export const portIn = text => /EngineFS server started at http:\/\/127\.0\.0\.1:(\d+)/.exec(text)?.[1];
 
 const running = new Set();
 export class Program {
