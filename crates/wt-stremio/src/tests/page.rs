@@ -194,9 +194,13 @@ async fn every_action_goes_one_way_once() {
                 "{type: 'seek', time: 60000, paused: true}",
                 r#"[["mpv-set-prop","time-pos",60]]"#,
             ),
-            ("{type: 'sync', time: 60500, paused: true}", "[]"),
+            // Asked for, so it counts however short the person's own action is ago.
             (
-                "{type: 'sync', time: 90000, paused: true}",
+                "{type: 'sync', time: 60040, paused: true, force: true}",
+                "[]",
+            ),
+            (
+                "{type: 'sync', time: 90000, paused: true, force: true}",
                 r#"[["mpv-set-prop","time-pos",90]]"#,
             ),
         ] {
