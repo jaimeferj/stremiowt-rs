@@ -137,10 +137,9 @@ async fn listen_once(
                         error: Some("no-decoder".into()),
                     });
                 }
-                why = failed(&mut copying) => {
+                _ = failed(&mut copying) => {
                     copying = None;
                     pictures.set(id, None);
-                    tracing::error!(why, "can't copy the pictures from the graphics card");
                     say(&Is::Pictures {
                         shown: pictures.all_shown(),
                         error: Some("no-copy".into()),

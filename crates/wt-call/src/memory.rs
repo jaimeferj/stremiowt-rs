@@ -30,7 +30,10 @@ pub fn in_memory(mut frames: VideoFrames) -> (VideoFrames, Copying) {
                     slot.send(frame);
                 }
                 Err(_) if failures + 1 < TRIES => failures += 1,
-                Err(why) => return why,
+                Err(why) => {
+                    tracing::error!(why, "can't copy the pictures from the graphics card");
+                    return why;
+                }
             }
         }
         // The window keeps the last one.
