@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-29
 - **Decided by:** user and agent
-- **Built:** no
+- **Built:** yes, tried with simulated players only; not yet with the real Stremio app
 
 ## What the user asked
 
@@ -22,6 +22,8 @@ And on what comes first:
 ## What the agent chose
 
 The delay did not come from the network. The original corrects nobody who is less than 1 second away when somebody plays, pauses or jumps, and less than 2.5 seconds later on. So whoever ends up 0.7 seconds away stays there for the rest of the film.
+
+**The first film of a room is where it happens.** With the real Stremio, before this change, two people were 1.0 seconds apart from the first film on, and in another room 0.8, until somebody jumped. Whoever the others wait for is not paused, so that their film can load. If it loads fast, it already plays while the host stands at the beginning, and when the host lets everybody go, it is ahead by as much. That was too little for a jump. In a test with those loading times (`first_film.rs` in `wt-stremio`), the page script as it was stays 0.8 to 1.0 seconds apart. Now they are within a tenth of a second after 15 to 19 seconds, without a jump.
 
 - **A film that stands still is lined up exactly**, from 50 ms on (about one picture). Nobody sees a jump in a pause.
 - **A film that stands and is told to play** jumps first from 0.3 seconds on, the original's limit after a wait. Below that the speed does it: a player that jumps right before it plays is late by up to half a second, so the jump would make a small gap larger.
@@ -44,6 +46,11 @@ The delay did not come from the network. The original corrects nobody who is les
 - **Smaller limits for the jumps.** Each jump is a hole in the sound and lands late, by 50 to 500 ms on a busy computer: it cannot reach a tenth of a second, and would try again and again.
 - **More than 5 %.** It would be over sooner, but be heard sooner too, and a film with 60 pictures per second would lose more of them on a screen that shows 60.
 - **Matching the host's speed** when the host watches at another one. Today everybody chooses for themselves, and it is another question.
+
+## Not built or not tested
+
+- **No version of this has run with the real Stremio app.** Only its player was tried, with the same commands and no room: it plays at exactly the speed it is told between 0.95 and 1.05, loses no more pictures than at its own speed in most tries (once 10 and once 11 of 240, on a busy computer), says where it is with every picture, and is right to a few milliseconds. Before the first release, real players have to show the first film, a pause, two guests next to each other, and that the player's answers are as exact as `isOurs` in `inject.js` needs.
+- **The sound was only looked at in a file**, not listened to: the pitch stays, and there is no hole when the speed changes. When it goes back to exactly 1, the sound skips by one or two samples, about 0.04 thousandths of a second.
 
 ## See also
 
