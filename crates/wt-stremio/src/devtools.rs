@@ -10,7 +10,7 @@ use std::time::Duration;
 use futures_util::{SinkExt, StreamExt};
 use tokio::net::TcpStream;
 use tokio::sync::mpsc;
-use tokio::time::{MissedTickBehavior, interval, sleep, timeout};
+use tokio::time::{Instant, MissedTickBehavior, interval, sleep, timeout};
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use tokio_tungstenite::tungstenite::{self, Message};
 use tokio_tungstenite::{WebSocketStream, client_async_with_config};
@@ -32,8 +32,10 @@ pub const PORT_FILE: &str = "DevToolsActivePort";
 const KNOCK_WITHIN: Duration = Duration::from_secs(2);
 const ANSWER_WITHIN: Duration = Duration::from_secs(30);
 const RETRY: Duration = Duration::from_millis(500);
-/// How many seconds a page that was asked for has to come. A slow one is not to be asked for twice: that would end the first try.
-const COMES_WITHIN: u32 = 60;
+/// How long a page that was asked for has to come. A slow one is not to be asked for twice: that would end the first try.
+const COMES_WITHIN: Duration = Duration::from_secs(60);
+/// The page is looked at once a second, so a pause of whole seconds may end this much too early, but not a second too late.
+const NEARLY: Duration = Duration::from_millis(500);
 const MAX_MESSAGE: usize = 64 << 20;
 
 type Socket = WebSocketStream<TcpStream>;
@@ -116,31 +118,46 @@ struct Session<'a> {
     talk: Option<Talk>,
 }
 
-/// How Stremio's page has come so far, for as long as Stremio is open. The connection to its browser may break in between.
+/// How Stremio's page has come so far, for as long as Stremio is open. The connection to its browser may break in between, and every new
+/// one looks at the page at once. So this counts time, and not how often somebody looked.
 #[derive(Default)]
 pub struct Coming {
     /// It has told its app once that it is up. Until then the app asks for it again by itself, and ends with a message, one more
     /// for every time that we would ask as well.
     pub was_up: bool,
-    /// How often in a row it did not come, and the seconds until we ask for it again. None are left after the last time.
+    /// How often in a row it did not come.
     pub missed: u32,
-    pub pause: Option<u32>,
-    /// It was asked for: the document that was there then, and for how many seconds that one has been there since.
-    pub asked: Option<(String, u32)>,
+    /// Since when we wait before we ask for it again, and for how long. No time at all after the last try: then we don't.
+    pub pause: Option<(Instant, Duration)>,
+    /// It was asked for: the document that was there then, and when.
+    pub asked: Option<(String, Instant)>,
 }
 
 impl Coming {
-    /// Whether this document is only there until the next one comes. To be asked once a second.
+    /// Whether this document is only there until the next one comes.
     pub fn is_leaving(&mut self, document: &str) -> bool {
-        if let Some((old, seconds)) = &mut self.asked
+        if let Some((old, at)) = &self.asked
             && old == document
-            && *seconds < COMES_WITHIN
+            && at.elapsed() < COMES_WITHIN
         {
-            *seconds += 1;
             return true;
         }
         self.asked = None;
         false
+    }
+
+    /// Whether the pause is over.
+    pub fn is_due(&self) -> bool {
+        self.pause
+            .is_some_and(|(since, pause)| !pause.is_zero() && since.elapsed() + NEARLY >= pause)
+    }
+
+    /// Stremio's page is there. If it is away again later, that has nothing to do with the times before.
+    pub fn came(&mut self) {
+        *self = Coming {
+            was_up: self.was_up,
+            ..Coming::default()
+        };
     }
 }
 
@@ -282,6 +299,7 @@ impl Session<'_> {
                 self.missed(document, whole(seen, "status")).await
             }
             Some(is @ ("up" | "new")) => {
+                self.coming.came();
                 self.coming.was_up |= is == "up";
                 // A film can be open in a Stremio that was there before us.
                 let again = format!("({STOPPED})().finally(() => location.reload())");
@@ -294,27 +312,22 @@ impl Session<'_> {
 
     /// Every second while Stremio's page is not there: nobody can load a page again in the app.
     async fn missed(&mut self, document: &str, status: Option<i64>) -> Result<(), Ended> {
-        match &mut self.coming.pause {
-            None => {
-                let pause = pause_after(self.coming.missed);
-                self.coming.missed += 1;
-                self.coming.pause = Some(pause);
-                let what = match pause {
-                    0 => "not asked for again".to_owned(),
-                    _ => format!("asked for again in {pause} s"),
-                };
-                let status = match status {
-                    None | Some(0) => "no answer".to_owned(),
-                    Some(status) => status.to_string(),
-                };
-                warn!("Stremio's page did not come ({status}, {what})");
-            }
-            Some(0) => {}
-            Some(1) => {
-                self.coming.pause = None;
-                self.ask_again("Page.reload", Msg::new(), document).await?;
-            }
-            Some(pause) => *pause -= 1,
+        if self.coming.pause.is_none() {
+            let pause = pause_after(self.coming.missed);
+            self.coming.missed += 1;
+            self.coming.pause = Some((Instant::now(), Duration::from_secs(pause)));
+            let what = match pause {
+                0 => "not asked for again".to_owned(),
+                _ => format!("asked for again in {pause} s"),
+            };
+            let status = match status {
+                None | Some(0) => "no answer".to_owned(),
+                Some(status) => status.to_string(),
+            };
+            warn!("Stremio's page did not come ({status}, {what})");
+        } else if self.coming.is_due() {
+            self.coming.pause = None;
+            self.ask_again("Page.reload", Msg::new(), document).await?;
         }
         Ok(())
     }
@@ -322,7 +335,7 @@ impl Session<'_> {
     /// Has the page loaded again in the place of this document.
     async fn ask_again(&mut self, how: &str, what: Msg, document: &str) -> Result<(), Ended> {
         // Written down first: if the connection breaks now, the browser may have heard it.
-        self.coming.asked = Some((document.to_owned(), 0));
+        self.coming.asked = Some((document.to_owned(), Instant::now()));
         if self.call(how, what).await?.is_none() {
             self.coming.asked = None;
         }
@@ -427,10 +440,7 @@ impl Session<'_> {
     async fn said(&mut self, context: i64, text: &str) -> Result<(), Ended> {
         match text {
             "hello" | "hello again" => {
-                *self.coming = Coming {
-                    was_up: self.coming.was_up,
-                    ..Coming::default()
-                };
+                self.coming.came();
                 if let Some((number, orders)) = self.shared.attach(text != "hello") {
                     self.talk = Some(Talk {
                         number,
@@ -459,7 +469,7 @@ impl Session<'_> {
 }
 
 /// The seconds to wait after the page did not come, as in `hook.mjs`: for about four minutes in all, then 0 for no more.
-pub fn pause_after(missed: u32) -> u32 {
+pub fn pause_after(missed: u32) -> u64 {
     match missed {
         0..5 => 1 << missed,
         5..12 => 30,

@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use tempfile::TempDir;
+use tokio::time::{Instant, advance};
 use wt_i18n::LANGUAGES;
 use wt_ports::{Page, PageError};
 
@@ -337,16 +338,46 @@ async fn nobody_asks_after_the_release() {
     assert_eq!(room.asked().await, "0");
 }
 
-#[test]
-fn a_page_that_never_comes_is_not_waited_for_for_ever() {
-    let asked = || Coming {
-        asked: Some(("the old one".to_owned(), 0)),
+/// It came while our connection to the browser was broken, so without our script. Then it has to be loaded again, and that fails.
+#[tokio::test]
+async fn a_page_that_came_meanwhile_starts_the_pauses_again() {
+    let (log, _guard) = Log::start();
+    let mut room = Room::on_windows().await;
+    room.page.run("browser.mood = 'wait'").await;
+    room.loads(0).await;
+    room.page.until("browser.asked === 1").await;
+    // Our program is back after half a second.
+    let came = "browser.status = 200; browser.come(); browser.status = 0";
+    let meanwhile = format!("drop(); setTimeout(() => {{ {came} }}, 50); 0");
+    room.page.run(&meanwhile).await;
+    room.page.until("browser.asked === 2").await;
+    let first = "asked for again in 1 s";
+    assert_eq!(log.text().matches(first).count(), 2, "{}", log.text());
+}
+
+/// Every new connection to the browser looks at the page at once.
+#[tokio::test(start_paused = true)]
+async fn only_time_ends_a_pause_or_a_slow_load() {
+    let now = Instant::now();
+    let mut coming = Coming {
+        pause: Some((now, Duration::from_secs(4))),
+        asked: Some(("the old one".to_owned(), now)),
         ..Coming::default()
     };
-    let mut coming = asked();
-    let seconds = (0..100).take_while(|_| coming.is_leaving("the old one"));
-    assert_eq!(seconds.count(), 60);
-    assert!(!asked().is_leaving("a new one"));
+    for (seconds, is_due, is_leaving) in [(0, false, true), (3, false, true), (1, true, true)] {
+        advance(Duration::from_secs(seconds)).await;
+        for _ in 0..100 {
+            assert_eq!(coming.is_due(), is_due);
+            assert_eq!(coming.is_leaving("the old one"), is_leaving);
+        }
+    }
+    advance(Duration::from_secs(56)).await;
+    assert!(!coming.is_leaving("the old one"));
+
+    coming.asked = Some(("the old one".to_owned(), Instant::now()));
+    assert!(!coming.is_leaving("a new one"));
+    coming.pause = Some((now, Duration::ZERO));
+    assert!(!coming.is_due(), "it was the last time");
 }
 
 #[test]
