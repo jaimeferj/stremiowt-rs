@@ -1,6 +1,6 @@
 # Speed and memory are measured first, and improved against numbers
 
-- **Status:** accepted
+- **Status:** replaced by [Measure typical messages in seconds instead of timing a whole film](message-costs.md)
 - **Date:** 2026-12-28
 - **Decided by:** user and agent
 - **Built:** partly: the measuring and the limit for the size; some targets have no final number yet
