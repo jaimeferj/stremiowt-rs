@@ -4,18 +4,40 @@
 clock, one smoke test runs the whole program, and the real Stremio is only tested for a release.
 
 ```
-./check edit      while you work: the crates you changed
-./check           everything that needs neither Windows nor the original
+./check edit      while you work: does it compile, and the quick tests of the crates you changed
+./check edit NAME only the tests with NAME in their name, in any crate
+./check commit    before a commit: clippy, and every test of the crates you changed
+./check           it is ready: everything that needs neither Windows nor the original
 ./check pr        also what the change can break there: GitHub runs this one
 ./check plan      what `./check pr` would add for this change, and why
 ```
 
 [GitHub runs `./check pr`](adr/check-on-github.md) on the proposed merge for each pull request and again on `main` after each push.
-Run `./check edit` locally while you work. You can run the other checks locally too if you want the results before you push.
+Run `./check edit` and `./check commit` locally while you work. You can run the other checks locally too if you want the results before you push.
 If a stage fails on GitHub, open the last step of the Check job for its full log.
 
 It goes from cheap to dear and stops at the first failure. What passed is not run again for the same commit, so `./check pr` after
 `./check` only runs what is new. Everything the tests said is in `target/check/`.
+
+## While you work
+
+[The user's ten rules](adr/quick-checks-while-you-work.md), and what each one means here:
+
+| Rule | Here |
+|---|---|
+| Incremental builds, and `target` stays | Cargo does this by itself. Each checkout has its own `target`; `CARGO_TARGET_DIR` stays unset |
+| `cargo check` for what is affected | `./check edit`: your crates and the ones that use them, also the voice program |
+| Only the tests that matter | `./check edit`: the crates you changed. What passed is not run again while nothing that it uses has changed. `./check edit NAME`: one test |
+| No crates or test programs that have nothing to do with it | One crate at a time, and without [the few slow programs](../interop/edit.sh), unless you changed those |
+| No `cargo clean` | An error that looks like an old build is almost always a real one. `cargo clean -p CRATE` is enough if it isn't |
+| No release builds | The tests need none |
+| Several edits, then one expensive command | Finish what belongs together in all files, and then `./check edit` |
+| Stand-ins for services and hardware | [Which test goes where](#where-a-new-test-goes): a local server, a page in Node, a made-up clock, generated sound and pictures |
+| Everything once it is ready | `./check commit` before each commit, and the pull request or `./check` at the end |
+| No test skipped or made weaker to be faster | `./check edit` says what it left out. A test that is slow gets quicker by what it waits for, not by what it looks at |
+
+The first `./check edit` in a new checkout compiles the libraries, and waits for its turn like anything heavy. The next ones run beside whatever is
+heavy, one at a time.
 
 ## What runs when
 
@@ -55,3 +77,7 @@ A test waits for something to happen, never for a time that a busy computer can 
 The computer that runs the tests is somebody's own. `interop/slot.sh <command>` waits until nothing else heavy runs, for every checkout,
 and gives the command little of the processor while others want it too. `./check` does this by itself: one turn for what every commit goes
 through, and one for each of the others, so that somebody else gets theirs in between. Start anything heavier than the tests of one crate through it: `interop/slot.sh interop/rooms.sh cs,rs`.
+
+`interop/slot.sh --beside <command>` is for commands of seconds. They don't wait for the heavy ones, only for each other. `./check edit` uses it, and
+`./check commit` with one crate. A heavy command can't wait for its turn inside a quick one. One that measures how fast we are takes the lock of the
+quick ones too, `/tmp/stremiowt-rs-beside`, after its own turn has come and never before: `interop/performance.sh` shows how.

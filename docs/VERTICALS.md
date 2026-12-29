@@ -36,7 +36,7 @@ goes in a crate of its own; nothing in the table above may depend on it.
 - Files, folders, ports, links and locks get names of our own, never one of the original's: people have both programs. `SIDE-BY-SIDE.md`
   has the list, and a test in `wt-privacy` checks it.
 - Versions go in the root `Cargo.toml`. Prefer what is there to a new dependency.
-- `./check edit` before a commit. For a pull request, GitHub runs `./check pr`, which knows what else your change can break; see `TESTS.md`.
+- `./check edit` while you work and `./check commit` before a commit. For a pull request, GitHub runs `./check pr`, which knows what else your change can break; see `TESTS.md`.
 - Comments and commits in English, short; a comment says why, not what. User-facing texts go through `wt-i18n`, keyed by the
   original French.
 - Host controls are off by default. See section 4 of `PROTOCOL.md`.
