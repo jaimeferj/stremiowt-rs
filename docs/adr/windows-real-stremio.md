@@ -34,7 +34,8 @@ Asked whether Stremio 4 has to work too:
 
 - **How it looks and sounds.** The film can be seen in the window, but Wine draws without the graphics card and there is no sound card.
 - **Logging in, add-ons and a film from the Internet.** Nothing of that can be reached from there.
-- **A room**, with our program or the original's in front of this Stremio. It comes with our link to Stremio on Windows.
+- **The original's own Windows program** in front of this Stremio. In [the rooms](../INTEROP.md#the-whole-program) it is our program, and the original
+  is on Linux.
 
 ## See also
 

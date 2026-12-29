@@ -19,12 +19,15 @@ fn main() {
     fs::write(here.join("args"), args.collect::<Vec<_>>().join(" ")).unwrap();
 
     match fs::read_to_string(here.join("behave")).unwrap().as_str() {
-        "good" => {
+        behaviour @ ("good" | "all night") => {
             eprintln!(
                 "2026-01-01T00:00:00Z INF Requesting new quick Tunnel on trycloudflare.com..."
             );
             eprintln!("2026-01-01T00:00:00Z INF |  {ADDRESS}  |");
             eprintln!("2026-01-01T00:00:00Z INF Registered tunnel connection connIndex=0");
+            if behaviour == "all night" {
+                sleep(Duration::from_secs(24 * 60 * 60));
+            }
         }
         "talkative" => {
             println!("{ADDRESS}");
