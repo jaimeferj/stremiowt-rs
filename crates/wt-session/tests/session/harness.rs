@@ -295,6 +295,8 @@ pub struct FakePage {
     pub shell: Mutex<Option<String>>,
     pub state: Mutex<Option<String>>,
     pub duration: Mutex<f64>,
+    /// How long it takes to hear something.
+    pub trip: Mutex<Duration>,
 }
 
 #[async_trait]
@@ -303,6 +305,8 @@ impl Page for FakePage {
         if !*self.attached.lock().unwrap() {
             return Err(PageError::Detached);
         }
+        let trip = *self.trip.lock().unwrap();
+        tokio::time::sleep(trip).await;
         // As a real one: the answer takes a trip.
         tokio::task::yield_now().await;
         let told = js
@@ -392,6 +396,7 @@ impl Someone {
             shell: Mutex::new(Some("5".to_owned())),
             state: Mutex::new(None),
             duration: Mutex::new(0.0),
+            trip: Mutex::default(),
         });
         let relay = Arc::new(FakeRelay::default());
         let (link, link_out) = unbounded_channel();

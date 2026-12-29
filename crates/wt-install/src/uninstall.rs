@@ -209,12 +209,15 @@ impl Plan {
 /// A link into one of these folders of ours, where others have theirs, and that folder. Whoever made it, the original for
 /// instance, has files there. It can be in place of their whole folder, or of one file in it.
 fn link_into(places: &Places, folders: &[&Path]) -> Result<Option<(PathBuf, PathBuf)>, String> {
-    // Where one of ours is itself a link, nothing behind it goes.
-    let real = folders.iter().filter(|folder| !folder.is_symlink());
-    let real: Vec<PathBuf> = real
-        .filter_map(|folder| folder.canonicalize().ok())
-        .collect();
-    for dir in places.others() {
+    let mut real = Vec::new();
+    for folder in folders {
+        // Where one of ours is itself a link, nothing behind it goes.
+        if about(folder)?.is_some_and(|about| !about.is_symlink()) {
+            real.push(folder.canonicalize().map_err(at(folder))?);
+        }
+    }
+    let shared = places.shared();
+    for dir in shared.iter().chain(places.theirs()) {
         let files = match fs::read_dir(dir) {
             Err(e) if is_nothing(&e) => continue,
             files => files.map_err(at(dir))?,
@@ -222,11 +225,14 @@ fn link_into(places: &Places, folders: &[&Path]) -> Result<Option<(PathBuf, Path
         for file in files {
             let path = file.map_err(at(dir))?.path();
             let is_ours = path == places.data() || Some(path.as_path()) == places.films();
-            if !path.is_symlink() || is_ours {
+            if !about(&path)?.is_some_and(|about| about.is_symlink()) || is_ours {
                 continue;
             }
-            let Ok(to) = path.canonicalize() else {
-                continue;
+            let to = match path.canonicalize() {
+                Ok(to) => to,
+                // It leads to nothing, or it is anything of the person's, to a disk of somebody else for instance.
+                Err(e) if is_nothing(&e) || shared.contains(dir) => continue,
+                Err(e) => return Err(failed(&path, e)),
             };
             if let Some(folder) = real.iter().find(|folder| to.starts_with(folder)) {
                 return Ok(Some((path, folder.clone())));

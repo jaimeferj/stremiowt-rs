@@ -1,5 +1,7 @@
 //! Stremio closing, coming back, or only reloading its page.
 
+use std::time::Duration;
+
 use wt_ports::SessionEvent;
 
 use crate::harness::*;
@@ -96,6 +98,26 @@ async fn what_the_room_opens_meanwhile_is_opened_when_the_page_is_back() {
         assert!(me.shown().await.starts_with(r#"{"type":"status""#));
         me.nothing_more().await;
     }
+}
+
+/// A page that hears an old `wait` after the `go` stays paused, and one that hears the `go` twice jumps back.
+#[tokio::test(start_paused = true)]
+async fn a_page_that_is_back_hears_only_what_it_has_not_heard() {
+    let shown = r#"{"type":"wait","names":["Bea"],"mine":false,"progress":{}}"#;
+    let go = r#"{"type":"go","paused":false,"time":5,"exact":true,"from":"Hote"}"#;
+    let mut me = Someone::guest().await;
+    *me.page.trip.lock().unwrap() = secs(1.0);
+    (me.server).say(&[r#"{"type":"wait","names":["Bea"],"progress":{}}"#, go]);
+    pass(secs(0.5)).await;
+    // While it is hearing the first of them.
+    me.detach(false);
+    me.attach();
+    pass(secs(5.0)).await;
+    assert_eq!(me.shown().await, shown);
+    assert_eq!(me.shown().await, go);
+    assert!(me.shown().await.starts_with(r#"{"type":"status""#));
+    *me.page.trip.lock().unwrap() = Duration::ZERO;
+    me.nothing_more().await;
 }
 
 /// The page would stay paused, or go on alone.

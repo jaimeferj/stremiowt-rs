@@ -31,8 +31,10 @@ pub struct Places {
     menu: PathBuf,
     /// Our entry in Windows' list of installed apps.
     entry: String,
-    /// The folders of the original and of Stremio, and where those folders are.
-    others: Vec<PathBuf>,
+    /// The folders of the original and of the streaming server.
+    theirs: BTreeSet<PathBuf>,
+    /// Where those are, and what else a person has.
+    shared: BTreeSet<PathBuf>,
 }
 
 impl Places {
@@ -53,15 +55,8 @@ impl Places {
     /// `installed` is the list of installed apps, below `HKEY_CURRENT_USER`.
     pub fn at(local: &Path, roaming: &Path, installed: &str) -> Places {
         let stremio = roaming.join("stremio");
-        let mut others = vec![
-            local.into(),
-            local.join(r"Programs\Stremio"),
-            roaming.into(),
-            stremio.join("stremio-server"),
-            stremio,
-        ];
-        // For Windows it is one name.
-        others.push(local.join(THEIRS[0]));
+        // The original's two names are one for Windows.
+        let theirs = [local.join(THEIRS[0]), stremio.join("stremio-server")];
         Places {
             program: local
                 .join("Programs")
@@ -72,7 +67,13 @@ impl Places {
                 .join(r"Microsoft\Windows\Start Menu\Programs")
                 .join(format!("{TITLE}.lnk")),
             entry: format!(r"{installed}\{NAME}"),
-            others,
+            theirs: BTreeSet::from(theirs),
+            shared: BTreeSet::from([
+                local.into(),
+                local.join(r"Programs\Stremio"),
+                roaming.into(),
+                stremio,
+            ]),
         }
     }
 
@@ -85,9 +86,14 @@ impl Places {
         None
     }
 
-    /// Folders where a link into one of ours is somebody else's.
-    pub(crate) fn others(&self) -> impl Iterator<Item = &PathBuf> {
-        self.others.iter()
+    /// The folders of others. A link there is one of their files.
+    pub(crate) fn theirs(&self) -> &BTreeSet<PathBuf> {
+        &self.theirs
+    }
+
+    /// Where the folders of others are. A link there can be one of them, or anything else.
+    pub(crate) fn shared(&self) -> &BTreeSet<PathBuf> {
+        &self.shared
     }
 
     /// Only ours: the others have been there before.

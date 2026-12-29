@@ -602,6 +602,52 @@ fn a_folder_that_cannot_be_read_is_not_empty() {
 }
 
 #[test]
+fn a_link_that_cannot_be_followed_stops_it_only_in_a_folder_of_the_others() {
+    // An administrator can follow anything.
+    if fs::metadata("/proc/self").unwrap().uid() == 0 {
+        return;
+    }
+    let mode = |path: &Path, mode| {
+        fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+    };
+    let home = Home::new();
+    home.install("the program").unwrap();
+    home.use_it();
+    let settings = home.path(&format!("{SERVER}/server-settings.json"));
+    let (disk, closed) = (home.path("big disk"), home.path("closed"));
+    for dir in [&disk, &closed] {
+        fs::create_dir(dir).unwrap();
+    }
+    symlink(&settings, disk.join("server-settings.json")).unwrap();
+    symlink(home.path(SERVER), closed.join("ours")).unwrap();
+    symlink(&disk, home.path(".stremio-server")).unwrap();
+    let refuses = || {
+        let why = home.uninstall(true, Consent::Given).0.unwrap_err();
+        assert!(settings.exists() && OURS.iter().all(|file| home.has(file)));
+        why
+    };
+
+    // The names in it can be read, and nothing else.
+    mode(&disk, 0o600);
+    let why = refuses();
+    mode(&disk, 0o700);
+    assert!(why.contains("server-settings.json: Permission denied"));
+
+    // It leads on through a folder that is closed.
+    fs::remove_file(disk.join("server-settings.json")).unwrap();
+    symlink(closed.join("ours/a"), disk.join("a")).unwrap();
+    mode(&closed, 0o000);
+    let why = refuses();
+    fs::remove_file(disk.join("a")).unwrap();
+    // This one is only the person's.
+    symlink(closed.join("photos"), home.path("photos")).unwrap();
+    let (result, _) = home.uninstall(false, Consent::Given);
+    mode(&closed, 0o700);
+    assert!(why.contains("/a: Permission denied"), "{why}");
+    result.unwrap();
+}
+
+#[test]
 fn what_could_not_be_removed_is_said() {
     // An administrator can remove anything.
     if fs::metadata("/proc/self").unwrap().uid() == 0 {
