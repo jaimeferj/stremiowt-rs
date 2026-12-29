@@ -131,12 +131,14 @@ if [ "$mode" = edit ]; then
   exit
 fi
 
+# The original's code, at the commit that we follow, if this check needs it.
+original_for() { [ "$mode" = parts ] || [ -z "${why[$1]-}" ] || interop/fetch-upstream.sh > /dev/null; }
 # What every commit goes through.
 core() {
   stage clippy cargo clippy --workspace --all-targets -- -D warnings
   stage build cargo test --workspace --no-run
   aside tests
-  if [ "$part" = evening ]; then aside heavy beside interop/side-by-side.sh; fi
+  if [ "$part" = evening ]; then original_for beside; aside heavy beside interop/side-by-side.sh; fi
   stage evening interop/evening.sh
   stage rooms interop/rooms.sh rs
   stage polling interop/rooms.sh rp
@@ -150,7 +152,10 @@ tests() {
 heavy() { [ -z "${why[${1%%-*}]-}" ] || stage "$1" interop/slot.sh "${@:2}"; }
 # All of these in one turn.
 waiting() {
-  if [ "$mode" != parts ] && [ -z "$part" ] && [ -n "${why[original]-}${why[beside]-}" ]; then interop/fetch-upstream.sh > /dev/null; fi
+  case $part in
+    '') original_for original; original_for beside ;;
+    rooms | original) original_for original ;;
+  esac
   aside heavy recorded cargo test -p wt-privacy --test rooms -- --ignored
   aside heavy original-relay interop/relay.sh
   if [ "$part" != evening ]; then aside heavy beside interop/side-by-side.sh; fi

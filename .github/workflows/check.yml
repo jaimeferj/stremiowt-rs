@@ -86,7 +86,8 @@ jobs:
               recorded) cargo test --quiet -p wt-privacy --test rooms --no-run ;;
             esac
           fi
-          flock "$RUNNER_TEMP/setup.lock" cat "$RUNNER_TEMP/setup.log"
+          flock -w 600 "$RUNNER_TEMP/setup.lock" true || echo 'Setup did not end within 10 minutes'
+          cat "$RUNNER_TEMP/setup.log"
           test -f "$RUNNER_TEMP/ready" || { echo 'Setup failed'; exit 1; }
           ./check part "$PART"
       # Building it for a test does not mean that we can hand it out. If this fails, nothing is kept.

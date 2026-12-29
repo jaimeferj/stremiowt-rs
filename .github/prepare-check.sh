@@ -16,10 +16,10 @@ case $PART in
     if grep -q '^with  original:' <<< "$plan"; then fetch=yes; fi
     ;;
   evening)
-    packages=()
+    packages=(bubblewrap)
     if grep -q '^with  beside:' <<< "$plan"; then
       fetch=yes
-      packages=(bubblewrap ffmpeg desktop-file-utils)
+      packages+=(ffmpeg desktop-file-utils)
       curl -fsSL -o "$RUNNER_TEMP/server.js" https://dl.strem.io/server/v4.20.12/desktop/server.js
     fi
     ;;
