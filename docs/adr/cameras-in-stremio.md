@@ -49,7 +49,9 @@ The user asked for the place. How it is done is the agents' choice.
   places as a part of its window, so they fit after the window changes size. The cross on somebody's picture stops receiving it. The cross on the
   sign, when it is alone, turns your camera off.
 - **The windows stay as a way back** until somebody has seen this on a real Windows computer: `"cameraWindows": true` in the
-  [settings](../APP.md#settings), without a switch in the panel. Then they can go, with `egui`, `wgpu` and `winit`: 167 of the 772 packages in the program for calls.
+  [settings](../APP.md#settings), without a switch in the panel. They are as they were, with
+  [the sign on every picture](camera-pictures.md). Then they can go, with `egui`, `wgpu` and `winit`: 167 of the 772 packages in the
+  program for calls.
 
 ## Set aside
 
@@ -93,10 +95,17 @@ windows and 6% with JPEGs. But the page and its network process went from 6% to 
 about 30% with windows and 36% inside Stremio, against 12% without a call. This excludes the other person's program and the test harness. Neither
 way lost a film frame or had a late one in about 290. **Inside Stremio is not cheaper.**
 
-Separately we sent `sync`, `wait` and `go` through the page link, one every 25 ms for six seconds twice. They ran the real handlers without
-pausing or seeking. With windows all 475 answers came back, typically in 1 ms; inside Stremio all 476 came back, typically in 7 ms. The slowest
-round trips for the three messages respectively were 6, 4 and 4 ms with windows and 26, 32 and 27 ms inside. This measures a trip to the page and
-back on one computer, not the delay between friends.
+Separately we sent `sync`, `wait` and `go` through the page link, one every 25 ms, in two runs of two rounds of six seconds. They ran the real
+handlers without pausing or seeking. Every answer came back: 948 with windows and 951 inside Stremio.
+
+| There and back | Typical | 99 of 100 within | Worst, first and second run |
+| --- | --- | --- | --- |
+| With windows | 1 to 2 ms | 8 ms | 6 and 25 ms |
+| Inside Stremio | 4 to 7 ms | 27 ms | 32 and 27 ms |
+
+**A known limit:** with pictures inside Stremio, a few answers take around 27 ms. That is mostly the way back. In the second run we also noted when the
+message reached the page: typically after 1 ms, at worst after 13 ms inside and 24 ms with windows. Between the runs we let the page read the
+pictures with the browser's own `fromBase64`, and saw no difference in the worst times. All of this is on one computer, not the delay between friends.
 
 ## Not known
 
