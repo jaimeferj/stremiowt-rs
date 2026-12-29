@@ -122,10 +122,7 @@ async fn follow(
     pictures: Pictures,
 ) -> Result<(), Box<dyn Error + Send + Sync>> {
     let mut leaving = wanted.clone();
-    let way = tokio::select! {
-        way = Way::open(&join, key) => way?,
-        () = async { while leaving.changed().await.is_ok() {} } => return Ok(()),
-    };
+    let way = Way::open(&join, key).await?;
     // Whoever is not in the call can neither connect nor hear.
     let known = Watchable::new(BTreeSet::<EndpointId>::new());
     let layout = LiveLayout::default();
@@ -158,7 +155,11 @@ async fn follow(
     let _camera = AbortOnDropHandle::new(tokio::spawn(own::follow(camera, cam_wanted)));
     let mut relay = None;
     let mut people = BTreeMap::new();
-    loop {
+    let mut here = tokio::select! {
+        () = way.learn_address() => true,
+        () = async { while leaving.changed().await.is_ok() {} } => false,
+    };
+    while here {
         let now = wanted.borrow_and_update().clone();
         if let Some((count, new)) = now.relay.filter(|(count, _)| relay != Some(*count)) {
             way.set_relay(&new).await?;
@@ -182,9 +183,7 @@ async fn follow(
             });
         }
         mic.send_if_modified(|on| std::mem::replace(on, now.mic.clone()) != now.mic);
-        if wanted.changed().await.is_err() {
-            break;
-        }
+        here = wanted.changed().await.is_ok();
     }
     ours.clear_audio();
     ours.clear_video();

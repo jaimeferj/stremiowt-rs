@@ -2,6 +2,7 @@
 //! `stremiowt-rs` does it. The sound and the picture are made up, so it needs no microphone, camera or loudspeaker.
 
 use std::io::{BufRead, BufReader, Write};
+use std::net::TcpListener;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, channel};
@@ -233,6 +234,26 @@ fn without_a_decoder_voice_still_works() {
     call.ana
         .says(json!({"is": "person", "id": call.bea_is, "talks": true}));
     call.ends();
+}
+
+/// The servers that say what we look like from outside may not answer. Our own picture has nothing to do with them.
+#[test]
+fn our_own_picture_waits_for_no_server() {
+    let silent = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = silent.local_addr().unwrap().port();
+    let ana = Program::start("Ana", "call");
+    ana.tell(json!({
+        "do": "join", "direct": true,
+        "finders": [{"url": format!("http://127.0.0.1:{port}"), "udp_port": port}],
+        "name": "Ana", "preview": true, "sound": "test:tone", "picture": "test:bounce",
+    }));
+    ana.says(json!({"is": "ready"}));
+    let asked = Instant::now();
+    ana.tell(json!({"do": "camera", "on": true}));
+    ana.says(json!({"is": "pictures", "shown": true}));
+    let took = asked.elapsed();
+    assert!(took < Duration::from_millis(4500), "{took:?}");
+    ana.ends();
 }
 
 #[test]
