@@ -122,12 +122,38 @@ cause it every time. Save extra real-time trials (calls between programs, repeat
 after approval or for a release. A test waits for something to happen, never for a time that a busy computer can miss. A limit is only
 there for a test that fails, so make it long.
 
-## One heavy job at a time
+## Local checks
 
-The computer that runs the tests is somebody's own. `interop/slot.sh <command>` waits until nothing else heavy runs, for every checkout,
-and gives the command little of the processor while others want it too. `./check` does this by itself: one turn for what every commit goes
-through, one for `recorded`, `beside` and `original` together, and one for each of the others, so that somebody else gets theirs in between. Start anything heavier than the tests of one crate through it: `interop/slot.sh interop/rooms.sh cs,rs`.
+`./check` [shares the computer between checkouts](adr/two-local-builds.md). Formatting, `plan` and `parts` do not queue.
+Only one check can write each results folder (`target/check/`, `target/check-edit/` or `target/check-commit/`) in a checkout.
+A second writer stops before it can erase the first one's logs.
 
-`interop/slot.sh --beside <command>` is for commands of seconds. They don't wait for the heavy ones, only for each other. A warm `./check edit` uses it.
-`./check commit` takes a heavy turn. A heavy command can't wait for its turn inside a quick one. One that measures how fast we are takes the lock of the
-quick ones too, `/tmp/stremiowt-rs-beside`, after its own turn has come and never before: `interop/performance.sh` shows how.
+- **Two at a time:** cold edits, ordinary crate tests in `./check commit`, workspace lint and compilation,
+  and lint and compilation for calls. Each shared turn gets at most two Cargo workers and two Rust test threads by default.
+  `interop/tests.sh` spends that test budget on up to two programs, one thread each. A limit of one stays one.
+- **One heavy job at a time:** calls, rooms, performance measurements and the workspace test runner that starts eight programs at once.
+  Windows checks also run alone because all checkouts use the same Docker image tag.
+  In a full check, the workspace tests run beside our rooms in one exclusive turn. The recorded and original rooms and `beside`
+  share another exclusive turn. Once an exclusive turn is next, new builds wait even if one build place is free.
+  For the full `wt-session` and `wt-app` suites, `./check commit` shares the build, then runs the test programs in one
+  exclusive turn. These suites spend much of their time waiting. Limiting them to two test threads tripled the wait.
+- **One quick command alongside heavy work:** a warm `./check edit` uses `interop/slot.sh --beside` for checks that take
+  seconds. To exclude even those, a measurement takes `/tmp/stremiowt-rs-beside` after it gets its heavy turn, never before.
+
+For a custom release script, **queue the steps, not the script**. For example:
+
+```sh
+interop/slot.sh --shared cargo build --release --package wt-app
+interop/slot.sh interop/rooms.sh cs,rs
+interop/slot.sh flock /tmp/stremiowt-rs-beside ./measure-calls target/release/stremiowt-rs
+```
+
+Here `./measure-calls` stands for your measurement command. Omit the `flock` if it already takes the quick lock.
+`interop/performance.sh target/release/stremiowt-rs` already takes both locks and reuses the built program.
+Use `--shared` only for an ordinary build, lint or crate test that respects the worker limits. Leave it out for each group of
+measurements, including call tests, or if unsure. All three modes run at low priority. Older checkouts still get the same heavy lock
+exclusively. A nested command uses its current turn: it cannot turn a shared build into an exclusive measurement. Finish the
+build first. Don't start an older queue helper inside a shared turn: it cannot recognize that turn.
+
+`./check commit` runs `interop/test-slot.sh` when the queue or its test changes. It uses stand-ins in a temporary
+directory, without joining the laptop's queue.

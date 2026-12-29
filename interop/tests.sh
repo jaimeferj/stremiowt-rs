@@ -6,7 +6,7 @@ set -euo pipefail
 if [ "${1-}" = --later ]; then
   # Cargo starts each test program with this. It writes down what to run, with the folder and the variables that cargo gives it.
   shift
-  if [[ ${1##*/} = wt_stremio-* ]]; then export RUST_TEST_THREADS=8; fi
+  if [[ -z ${STREMIOWT_SHARED-} && ${1##*/} = wt_stremio-* ]]; then export RUST_TEST_THREADS=8; fi
   case ${1##*/} in
     program-* | network-* | wt_stremio-*) first=1 ;;
     *) first=0 ;;
@@ -16,7 +16,14 @@ if [ "${1-}" = --later ]; then
 fi
 cd "$(dirname "$0")/.."
 TESTS=$(mktemp -d)
-export TESTS RUST_TEST_THREADS=16
+export TESTS
+if [ -n "${STREMIOWT_SHARED-}" ]; then
+  programs=$RUST_TEST_THREADS
+  export RUST_TEST_THREADS=1
+else
+  programs=8
+  export RUST_TEST_THREADS=16
+fi
 trap 'rm -rf "$TESTS"' EXIT
 cargo --config "target.'cfg(all())'.runner = ['$PWD/interop/tests.sh', '--later']" test --offline "${@:---workspace}" --lib --bins --tests
 
@@ -28,6 +35,6 @@ run() {
 }
 export -f run
 bad=0
-ls "$TESTS" | sort -t- -k1,1nr -k2,2nr | xargs -P 8 -I{} bash -c 'run "$1"' run {} || bad=1
+ls "$TESTS" | sort -t- -k1,1nr -k2,2nr | xargs -P "$programs" -I{} bash -c 'run "$1"' run {} || bad=1
 cat "$TESTS"/*.said
 exit $bad
