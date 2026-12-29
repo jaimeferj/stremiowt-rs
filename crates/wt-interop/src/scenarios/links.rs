@@ -296,7 +296,7 @@ scenarios! {
         bea.page.is("back in the film", |s| s.location() == FILM && s.is_playing_something() && s.time() > 1_700_000.0).await?;
         room.wait(3000).await;
         for person in [&ana, &bea] {
-            person.page.is("playing", |s| !s.paused()).await?;
+            person.page.is("playing", |s| !s.paused()).await.map_err(|e| format!("{}: {e}", person.name))?;
         }
         together(&[&ana, &bea])
     }
