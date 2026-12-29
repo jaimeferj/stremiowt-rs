@@ -16,6 +16,11 @@ if [ ! "$FILM" -nt "$HERE/subtitles.sh" ]; then
     -metadata:s:s:1 language=spa -metadata:s:s:1 title=Two "$made/film.mkv"
   mv "$made/film.mkv" "$FILM"
 fi
-cd "$HERE/../.." && nice cargo build -q -p wt-stremio --example drive && cp target/debug/examples/drive "$WT_NATIVE_DIR/drive"
-[ -z "${1:-}" ] || { nice cargo build -q --release -p wt-app && cp target/release/stremiowt-rs "$WT_NATIVE_DIR/stremiowt-rs"; }
+cd "$HERE/../.."
+nice cargo build -q -p wt-stremio --example drive
+cp target/debug/examples/drive "$WT_NATIVE_DIR/drive"
+if [ -n "${1:-}" ]; then
+  nice cargo build -q --release -p wt-app
+  cp target/release/stremiowt-rs "$WT_NATIVE_DIR/stremiowt-rs"
+fi
 LIMIT=${LIMIT:-900} "$HERE/run.sh" node "$HERE/subtitles.mjs" "$@"

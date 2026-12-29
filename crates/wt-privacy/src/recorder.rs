@@ -124,7 +124,54 @@ pub fn record(test: &str, scenario: impl FnOnce()) -> Option<BTreeSet<String>> {
         "{test} did not work in the sandbox (needs bwrap and strace), {}:\n{said}",
         output.status
     );
-    Some(read_traces(&traces, dir.path()))
+    let config = fs::read_to_string("/etc/resolv.conf").unwrap_or_default();
+    Some(read_traces(&traces, |line| {
+        contacts(line, dir.path(), &config)
+    }))
+}
+
+/// What connecting to does not leave the computer.
+const ON_WINDOWS: [&str; 5] = [
+    // `netdev` asks the system which address it would send from, with a UDP socket that sends nothing.
+    "10.254.254.254:1",
+    "fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff:1",
+    // Wine itself: its own server, the screen, and the disks that are plugged in.
+    "socket socket",
+    "socket /tmp/.X11-unix/X7",
+    "socket /run/dbus/system_bus_socket",
+];
+
+/// The same for the Windows build of that test, under Wine: `interop/windows/record.sh`. Wine turns what a Windows program
+/// sends into calls of Linux, so `strace` sees it too.
+pub fn record_windows(test: &str) -> BTreeSet<String> {
+    let traces = tempfile::tempdir().unwrap();
+    let output = Command::new(crate::root().join("interop/windows/record.sh"))
+        .arg(test)
+        .arg(traces.path())
+        .output()
+        .unwrap();
+    let said = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        output.status.success() && said.contains("1 passed"),
+        "{test} did not work under Wine (needs Docker), {}:\n{said}",
+        output.status
+    );
+    read_traces(traces.path(), |line| {
+        contacts_on_windows(line, traces.path())
+    })
+}
+
+fn contacts_on_windows(line: &str, ours: &Path) -> Vec<String> {
+    // Its only resolver is on the computer itself.
+    let mut found = contacts(line, ours, "");
+    if line.starts_with("connect(") {
+        found.retain(|to| !ON_WINDOWS.contains(&to.as_str()));
+    }
+    found
 }
 
 /// `strace` waits for every process that was started, so one that is left behind would keep it for ever.
@@ -135,20 +182,20 @@ fn limited(program: &str) -> Command {
     command
 }
 
-fn read_traces(traces: &Path, ours: &Path) -> BTreeSet<String> {
+fn read_traces(traces: &Path, contacts: impl Fn(&str) -> Vec<String>) -> BTreeSet<String> {
     let mut seen = BTreeSet::new();
     let mut calls = 0;
     for file in fs::read_dir(traces).unwrap() {
         let trace = fs::read_to_string(file.unwrap().path()).unwrap();
         calls += trace.lines().count();
-        seen.extend(trace.lines().flat_map(|line| contacts(line, ours)));
+        seen.extend(trace.lines().flat_map(&contacts));
     }
     assert!(calls > 0, "strace saw nothing at all");
     seen
 }
 
-/// What one line of `strace` tried to reach.
-fn contacts(line: &str, ours: &Path) -> Vec<String> {
+/// What one line of `strace` tried to reach. `resolvers` is the `resolv.conf` it ran with.
+fn contacts(line: &str, ours: &Path, resolvers: &str) -> Vec<String> {
     static V4: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r#"sin_port=htons\((\d+)\), sin_addr=inet_addr\("([^"]*)"\)"#).unwrap()
     });
@@ -164,7 +211,7 @@ fn contacts(line: &str, ours: &Path) -> Vec<String> {
         let address = String::from_utf8(bytes(&to[2])).unwrap();
         let ip: IpAddr = address.parse().unwrap();
         let local = ip.to_canonical().is_loopback() || ip.is_unspecified();
-        if !local && !(&to[1] == "53" && is_resolver(&address)) {
+        if !local && !(&to[1] == "53" && is_resolver(&address, resolvers)) {
             found.push(format!("{address}:{}", &to[1]));
         }
     }
@@ -186,8 +233,7 @@ fn contacts(line: &str, ours: &Path) -> Vec<String> {
     found
 }
 
-fn is_resolver(address: &str) -> bool {
-    let config = fs::read_to_string("/etc/resolv.conf").unwrap_or_default();
+fn is_resolver(address: &str, config: &str) -> bool {
     config
         .lines()
         .filter_map(|line| line.trim().strip_prefix("nameserver"))
@@ -249,6 +295,29 @@ mod tests {
         }
     }
 
+    #[test]
+    fn only_what_stays_on_the_computer_is_left_out() {
+        let line = |call: &str, ip: &str, port: u16| {
+            let hex: String = ip.bytes().map(|b| format!("\\x{b:02x}")).collect();
+            format!(
+                r#"{call}(9, {{sa_family=AF_INET, sin_port=htons({port}), sin_addr=inet_addr("{hex}")}}, 16) = 0"#
+            )
+        };
+        let ours = Path::new("/tmp/ours");
+        let probe = "10.254.254.254";
+        assert!(contacts_on_windows(&line("connect", probe, 1), ours).is_empty());
+        for (call, ip, port) in [
+            ("sendto", probe, 1),
+            ("connect", probe, 2),
+            ("connect", "192.0.2.53", 53),
+        ] {
+            let seen = contacts_on_windows(&line(call, ip, port), ours);
+            assert_eq!(seen, [format!("{ip}:{port}")]);
+        }
+        let resolver = line("connect", "192.0.2.53", 53);
+        assert!(contacts(&resolver, ours, "nameserver 192.0.2.53\n").is_empty());
+    }
+
     /// Fedora asks systemd-resolved before DNS, Ubuntu does not.
     #[test]
     fn a_name_service_only_counts_when_it_is_there() {
@@ -256,7 +325,7 @@ mod tests {
             let hex: String = path.bytes().map(|b| format!("\\x{b:02x}")).collect();
             format!(r#"connect(9, {{sa_family=AF_UNIX, sun_path="{hex}"}}, 45) = {result}"#)
         };
-        let seen = |path, result| contacts(&line(path, result), Path::new("/tmp/ours"));
+        let seen = |path, result| contacts(&line(path, result), Path::new("/tmp/ours"), "");
         let missing = "-1 ENOENT (No such file or directory)";
         for path in [RESOLVED, "/var/run/nscd/socket"] {
             assert!(seen(path, missing).is_empty());

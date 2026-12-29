@@ -10,5 +10,7 @@ clip() { [ "$WT_NATIVE_DIR/clips/$1.mp4" -nt "$HERE/film.sh" ] || nice ffmpeg -v
   -vf "drawtext=text='$1  %{pts\:hms}':fontsize=24:fontcolor=white:box=1:boxcolor=black:x=20:y=20" \
   -c:v libx264 -preset veryfast -pix_fmt yuv420p -g 25 -b:v 100k -maxrate 150k -bufsize 200k -movflags +faststart "$WT_NATIVE_DIR/clips/$1.mp4"; }
 clip a testsrc2 25; clip b smptehdbars 24000/1001
-cd "$HERE/../.." && nice cargo build -q -p wt-stremio --example drive && cp target/debug/examples/drive "$WT_NATIVE_DIR/drive"
+cd "$HERE/../.."
+nice cargo build -q -p wt-stremio --example drive
+cp target/debug/examples/drive "$WT_NATIVE_DIR/drive"
 LIMIT=${LIMIT:-420} exec "$HERE/run.sh" node "$HERE/film.mjs"
