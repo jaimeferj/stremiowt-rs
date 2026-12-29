@@ -21,7 +21,10 @@
   const PLAYING_EPS = 40; // two guests, one on each side of the host, are twice as far from each other
   const CLOSE_MS = 10000;
   const CLOSE_MOST = 0.05;
-  const HEARD_MS = 1500; // what the host says up to so long after an action of ours may be from before it heard of it
+  // What the host says up to so long after an action of ours may be from before it heard of it: sending one takes up to 10 s. Until then
+  // only the original's limits count.
+  const HEARD_MS = 11500;
+  const CROSSING_MS = 1500; // at first it does nothing at all: most likely the two crossed on their way (docs/adr/own-action-counts.md)
   const PICTURE_MS = 100; // the longest that a picture stays, in a film that plays
 
   let applying = false;
@@ -87,8 +90,8 @@
   const now = () => Date.now();
   // stremiowt-rs: nobody sets this clock, so it tells how long something takes. The program tells the time of day at which something was said.
   const steady = () => performance.now(), saidAt = msg => steady() - (now() - msg.receivedAt);
-  // stremiowt-rs: said by the host before it can have heard of what the person did here last.
-  const early = msg => msg.type === 'sync' && saidAt(msg) < acted + HEARD_MS;
+  // stremiowt-rs: said by the host less than so long after what the person did here last.
+  const early = (msg, ms) => msg.type === 'sync' && saidAt(msg) < acted + ms;
   const toNode = m => { if (gone) return; try { window.__wtSend(JSON.stringify(m)); } catch (e) {} };
   const debug = text => toNode({ type: 'debug', text: String(text).slice(0, 500) });
   // "#/player/series/tt0121955/tt0121955:18:1/<source>" → "#/player/series/tt0121955/tt0121955:18:1" :
@@ -210,7 +213,7 @@
   }
   // stremiowt-rs: what the person did just before may already have been refused, and nobody tells this page.
   function lock(on) {
-    if (on && !adminLock && steady() < acted + HEARD_MS) { acted = -Infinity; askWhere(); }
+    if (on && !adminLock && steady() < acted + CROSSING_MS) { acted = -Infinity; askWhere(); }
     adminLock = on;
   }
 
@@ -403,7 +406,7 @@
     // Départ après une attente : tout le monde est en pause sur ce qu'il a chargé, on se cale au plus près.
     // stremiowt-rs: nobody sees a jump in a pause. Only once to one place: not every film has a picture there. One that is about to play
     // is late after a jump, by up to half a second. So a gap below that is for the speed.
-    const near = V5 && !WEB && !early(msg);
+    const near = V5 && !WEB && !early(msg, HEARD_MS);
     const eps = near && paused && target !== stood ? STANDING_EPS
       : msg.exact || (near && msg.timed && d.paused && !paused) ? SEEK_EPS_EXACT : msg.type === 'sync' && !msg.force ? SEEK_EPS_SYNC : SEEK_EPS_FORCED;
     // En retard sur l'hôte sans avoir chargé la suite : sauter en avant viderait notre réserve et couperait aussitôt.
@@ -690,7 +693,7 @@
     }
     if (!['play', 'pause', 'seek', 'sync'].includes(msg.type)) return;
     // stremiowt-rs: this would undo it until the next one (docs/adr/own-action-counts.md).
-    if (!msg.force && early(msg)) return;
+    if (!msg.force && early(msg, CROSSING_MS)) return;
     // Pendant qu'on nous attend, la synchro régulière de l'hôte (en pause, plus loin) nous mettait en pause en pleine
     // coupure, puis nous faisait sauter hors de ce qui était chargé. On la reprend au signal de départ.
     if (msg.type === 'sync' && (waitedFor || fill) && (!msg.hash || sameVideo(msg.hash, location.hash))) return;
@@ -968,6 +971,7 @@
   function setStatus(s) {
     ensureUi();
     lock(!!s.admin && !s.host);
+    if (s.host) mpv.quiet(); // stremiowt-rs: the others follow this film now
     roomSize = s.connected ? (s.members || []).length : 0;
     const dot = s.connected ? '#3ddc84' : '#ff5c5c';
     const text = T('Watch Together · salon {0} · ', s.room) +

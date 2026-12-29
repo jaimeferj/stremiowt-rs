@@ -19,6 +19,7 @@ This is also new in a room with the original. There, our program did the same as
 ## Set aside
 
 - **Less than 1.5 seconds.** It has to be longer than the way to the host and back, also through a tunnel on a slow connection. Waiting too long costs little: one message of the host's is passed over, and what it would have corrected is corrected 5 seconds later.
+- **More than 1.5 seconds.** On a bad network, sending an action can take up to 10 seconds, and one that takes longer than 1.5 is still undone, as in the original. Waiting that long every time would mean that for as long nothing brings back a guest who ended up somewhere else. What the host says in that time only does what it does in the original, see [the record on staying close](stay-close.md).
 - **The same for what another guest does.** Only the host's own page can be late there, and it hears of the action from the relay in the same program: a few thousandths of a second in every five seconds.
 
 ## See also

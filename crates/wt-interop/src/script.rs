@@ -20,7 +20,8 @@ const STANDING_EPS: f64 = 50.0;
 const PLAYING_EPS: f64 = 40.0;
 const CLOSE_MS: f64 = 10_000.0;
 const CLOSE_MOST: f64 = 0.05;
-const HEARD_MS: i64 = 1500;
+const HEARD_MS: i64 = 11_500;
+const CROSSING_MS: i64 = 1500;
 /// Long before anything.
 const NEVER: i64 = i64::MIN / 2;
 const REOPEN_GUARD_MS: i64 = 10_000;
@@ -717,7 +718,7 @@ impl Script {
 
     /// Ours asks where everyone is: what the person did just before may already have been refused.
     fn lock(&mut self, on: bool) {
-        if self.ours && on && !self.admin_lock && self.now < self.acted + HEARD_MS {
+        if self.ours && on && !self.admin_lock && self.now < self.acted + CROSSING_MS {
             self.acted = NEVER;
             self.blocked();
         }
@@ -738,9 +739,9 @@ impl Script {
         self.device.set(self.now, |d| d.paused = paused);
     }
 
-    /// The host said it before it can have heard of what the person did here last.
-    fn early(&self, order: &Order) -> bool {
-        order.kind == "sync" && order.received_at < (self.acted + HEARD_MS) as f64
+    /// The host said it less than so long after what the person did here last.
+    fn early(&self, order: &Order, ms: i64) -> bool {
+        order.kind == "sync" && order.received_at < (self.acted + ms) as f64
     }
 
     fn apply_state(&mut self, order: &Order) {
@@ -756,7 +757,7 @@ impl Script {
             0.0
         };
         let target = order.time.map(|t| t + late);
-        let near = self.ours && self.shell == Shell::Five && !self.early(order);
+        let near = self.ours && self.shell == Shell::Five && !self.early(order, HEARD_MS);
         let eps = match order {
             _ if near && paused && target != self.stood => STANDING_EPS,
             o if o.exact => SEEK_EPS_EXACT,
@@ -895,6 +896,9 @@ impl Script {
         match kind {
             "status" => {
                 self.lock(truthy(msg.get("admin")) && !truthy(msg.get("host")));
+                if truthy(msg.get("host")) {
+                    self.own_speed();
+                }
                 self.room_size = if truthy(msg.get("connected")) {
                     msg.arr("members").unwrap_or_default().len() as i64
                 } else {
@@ -957,7 +961,7 @@ impl Script {
             return;
         }
         let order = Order::of(msg);
-        if self.ours && !order.force && self.early(&order) {
+        if self.ours && !order.force && self.early(&order, CROSSING_MS) {
             return;
         }
         if kind == "sync" && (self.waited_for || self.fill.is_some()) && same(self) {
