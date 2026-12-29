@@ -174,6 +174,7 @@ pub async fn guest_is_ignored(
     }
     // Something the relay does let through, after them.
     guest.page.chat("ça ne marche pas");
+    guest.posts(r#"{"type":"chat",…"#).await?;
     host.hears(r#"{"type":"chat",…"#).await?;
     room.wait(300).await;
     for kind in ACTIONS {

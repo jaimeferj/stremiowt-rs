@@ -60,7 +60,7 @@ async function load(hash) {
     href: ORIGIN + PATH, origin: ORIGIN,
     get hash() { return hash; },
     set hash(to) { hash = to; setTimeout(() => window.tell('hashchange')); },
-    reload() { leave(); load(hash); },
+    reload() { leave(); if (windows) browser.whenFree(() => load(hash)); else load(hash); },
     replace(to) { leave(); page.clean = to; },
   };
   page.context = vm.createContext({

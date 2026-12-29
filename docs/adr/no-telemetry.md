@@ -18,7 +18,7 @@ And later, about the error reports of `cloudflared`:
 ## What the agent chose
 
 - **Wider than the request: no telemetry to anybody.** Also no install id, no bug reports, no updater, and not even the "opt out" message that the original sends.
-- **The author's addresses are not in the code.** Short codes and GIF search need a server and have none: see [that decision](short-codes-and-gifs-off.md).
+- **The author's addresses are not in the code.** Short codes and GIF search need a server and have none: see [that decision](gif-search-and-invite-page-off.md), and [what short codes use since then](short-codes-in-irohs-lookup.md).
 - **Every outside service is listed**, with its reason, in the README and in the checks. A new one has to be added there first.
 - **Tests watch over it.** They read the code, and run a host and a guest without a network to record whom they try to reach.
   The program itself is recorded too: installed, started, used from other terminals, and removed.
@@ -34,7 +34,7 @@ And later, about the error reports of `cloudflared`:
   writes down every address the page asks for and lets none through. Each part of the script that shows a picture or asks for
   something has a step with the exact hosts it may contact, and none may open the browser. It needs the app from Flathub, so it has its own command too:
   `cargo test -p wt-privacy --test page -- --ignored`.
-- **The program for Windows is recorded under Wine**, from Linux, on the same evening as the one for Linux and with the same four
+- **The program for Windows is recorded under Wine**, from Linux, on the same evening as the one for Linux and with the same five
   hosts expected. Wine turns what a Windows program sends into calls of Linux, so the same `strace` sees it. It runs in a
   container without a network, with a screen that nobody sees, so its icon, its notifications and the clipboard are in it too.
   What stays on the computer is left out, by its exact address: Wine's own sockets, and the two addresses that `netdev`

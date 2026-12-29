@@ -601,6 +601,25 @@ async fn a_pause_just_before_a_start_is_not_undone_by_it() {
 }
 
 #[tokio::test]
+async fn a_guest_waits_for_the_host_without_lining_up_by_its_paused_sync() {
+    let mut room = Room::new().await;
+    room.at_one_minute().await;
+    room.guest_does("{type:'status', connected:true, members:['A','B'], me:'B', rsClock:'A'}")
+        .await;
+    room.guest_does("{type:'wait', names:['A'], mine:false}")
+        .await;
+    assert_eq!(room.told().await, r#"[["mpv-set-prop","pause",true]]"#);
+    // The host ran out of data two seconds behind us. Only the line-up may take us back there.
+    for force in [false, true] {
+        let sync = format!("timed:true, paused:true, force:{force}, rsClock:{{heard:{{}}}}");
+        assert_eq!(room.host_says(-2000, &sync).await, NOTHING);
+    }
+    room.guest_does("{type:'rs-clock', what:'prepare', id:1, time:58000}")
+        .await;
+    assert_eq!(room.told().await, r#"[["mpv-set-prop","time-pos",58]]"#);
+}
+
+#[tokio::test]
 async fn a_wait_that_ended_while_nobody_could_tell_is_over() {
     let mut room = Room::new().await;
     room.at_one_minute().await;

@@ -19,7 +19,7 @@ The original's names were read in its source, version 4.2.1 at `c29683a`. The na
 | Data: settings, log, `cloudflared`, roulette | `~/.local/share/StremioWT/` | `~/.local/share/stremiowt-rs/` |
 | Exports | `StremioWT/` in the documents folder | none |
 | Libraries it unpacks | `~/.net/stremiowt/` | none |
-| Links | `stremiowt://` | none |
+| Links | `stremiowt://` | `stremiowt-rs://`, in the menu entry. `install` and `uninstall` have the desktop make its own list of links again, `mimeinfo.cache` |
 | Service | `stremiowt-server.service` of the user, unless Stremio 4 is installed | none |
 | Only one copy | `instance.lock` in its data folder | `stremiowt-rs.lock` and `stremiowt-rs.sock` in `$XDG_RUNTIME_DIR` |
 | Stremio | Stremio Web in a Chromium browser with a profile of its own: `browser/` in its data folder, or `~/snap/<browser>/common/stremiowt-profile`. If Stremio 4 is installed, that one | [a second copy of the Flathub app](STREMIO.md#the-route-next-to-another-stremio), with the person's own profile |
@@ -35,7 +35,7 @@ The original's names were read in its source, version 4.2.1 at `c29683a`. The na
 | Windows' list of installed apps | none | `stremiowt-rs`, in `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall` |
 | Data | `%LOCALAPPDATA%\StremioWT\` | `%LOCALAPPDATA%\stremiowt-rs\` |
 | Exports | `StremioWT\` in the documents folder | none |
-| Links | `HKCU\Software\Classes\stremiowt`, written again at each start | none |
+| Links | `HKCU\Software\Classes\stremiowt`, written again at each start | `HKCU\Software\Classes\stremiowt-rs`, written by `install` |
 | Only one copy | the mutex `Local\StremioWatchTogether` | `stremiowt-rs.lock` and `stremiowt-rs.pipe` in its data folder, and a pipe with `stremiowt-rs-` and a random number in its name |
 | Stremio | the installed Stremio 5 or 4, closed and started again with port 9333 | the installed Stremio 5, with [any free port](adr/windows-debugging-port.md). It is never closed for the person |
 | For the whole computer | as administrator only, and only while Stremio starts: the value `stremio-shell-ng.exe` in `HKLM\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments` | the same value, in the same case only, and never over one that is there |
@@ -53,7 +53,7 @@ The original's names were read in its source, version 4.2.1 at `c29683a`. The na
 | **Stremio's profile**: login, library, add-ons, settings | The original has a profile of its own. A normal Stremio shares ours, and [the last one to save wins](adr/own-stremio-next-to-others.md) | says so once |
 | **The streaming server's folder** | Two servers with one folder delete each other's films | has its own. The first time, it copies the settings from the folder of the person's own Stremio, once, and never writes there. That app calls it `~/.stremio-server` too, but outside Flatpak it is `~/.var/app/com.stremio.Stremio/.stremio-server`, so the original's is not even read |
 | **The invite in the clipboard** | At its start, the original reads the clipboard and joins the invite it finds there, unless it made that invite. So an invite copied in ours, and then opening the original, takes the person into the same room twice | nothing: it is how the original works. Ours never reads the clipboard by itself |
-| **`stremiowt://` links** | They open the original | leaves them alone. The whole link can be pasted in our panel, or after `stremiowt-rs join` |
+| **`stremiowt://` links** | They open the original | leaves them alone: its own are `stremiowt-rs://`. The whole link can be pasted in our panel, or after `stremiowt-rs join` |
 | **Processes called `stremio`** | With Stremio 4, the original closes every process with that name before it starts its own. That should include ours | cannot avoid it. Our room goes on and offers to open Stremio again. Stremio 4 is not supported in ours |
 | **Names that begin the same** | The original's installer looks for running programs with `stremiowt` in the path, finds ours too, and says that StremioWT is open. It does nothing else about it | nothing |
 

@@ -3,13 +3,18 @@ name: Windows calls
 
 on:
   pull_request:
-    paths:
+    paths: &paths
       - "crates/wt-call/**"
       - "crates/wt-app/src/call.rs"
       - "crates/wt-app/src/windows/**"
       - "crates/wt-app/tests/app/call.rs"
       - "crates/wt-install/**"
+      - "vendor/**"
       - ".github/workflows/windows.yml"
+  # A pull request can only take what `main` has kept, see `rust-cache` below.
+  push:
+    branches: [main]
+    paths: *paths
   workflow_dispatch:
 
 permissions:
@@ -19,11 +24,10 @@ concurrency:
   group: windows-calls-${{ github.ref }}
   cancel-in-progress: true
 
+# As `cargo test` builds it: with optimizations the same tests need five to ten minutes more of building.
 env:
   CARGO_INCREMENTAL: 0
-  # Only for tests: trade some size for a faster build.
-  CARGO_PROFILE_RELEASE_LTO: "off"
-  CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 16
+  CARGO_PROFILE_DEV_DEBUG: 0
 
 defaults:
   run:
@@ -34,7 +38,7 @@ jobs:
     runs-on: windows-latest
     env:
       RUSTFLAGS: -C target-feature=+crt-static
-    timeout-minutes: 60
+    timeout-minutes: 30
     defaults:
       run:
         shell: bash
@@ -43,28 +47,29 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
-      - run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
-      # Cache downloaded crates only, never a program.
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      - run: rustup default stable
+      # What others wrote, already built, and never our program. The next step looks that there is no OpenH264 in it. `main` keeps it for
+      # everybody.
+      - &built
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-          key: windows-call-crates-${{ hashFiles('crates/wt-call/Cargo.lock') }}
+          workspaces: crates/wt-call
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: No bundled OpenH264
         run: |
           cargo tree --locked --target x86_64-pc-windows-msvc --prefix none > tree.txt
           if grep -i '^openh264' tree.txt; then exit 1; fi
-      - run: cargo build --release --locked
-      - run: ls -l target/release/stremiowt-rs-call.exe
-      - run: cargo test --release --locked
-      - run: cargo test --release --locked --test two_people -- --ignored --test-threads 1 they_hear_each_other without_an_encoder
-      - run: cargo clippy --release --locked --all-targets -- -D warnings
+      - run: cargo test --locked --no-run
+      - run: cargo test --locked
+      - run: cargo test --locked --test two_people -- --ignored --test-threads 1 they_hear_each_other without_an_encoder
 
-  # The same two people, but with a software encoder and a virtual display. Never cache or upload this build.
+  # The same two people on Linux, with Cisco's codec and a virtual display.
+  # The Check workflow has clippy for it.
   pictures:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 30
+    env:
+      CODEC: libopenh264-2.7.0-linux64.8.so
     defaults:
       run:
         shell: bash
@@ -73,19 +78,34 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
-      - run: sudo apt-get update && sudo apt-get install -y libasound2-dev libxkbcommon-x11-0 nasm mesa-vulkan-drivers xvfb xauth
-      - run: cargo test --release --locked
-      - run: xvfb-run -a cargo test --release --locked --test two_people -- --ignored --test-threads 1 they_hear_each_other both_cameras_start
-      - run: cargo clippy --release --locked --all-targets -- -D warnings
-      # The program in our download for Linux, which has no codec, in a call with the one above, which has.
-      - run: cp target/release/stremiowt-rs-call "$RUNNER_TEMP"
-      - run: bash downloads/check-codec.sh --no-default-features
+      - run: |
+          # Nobody reads manuals here, and their index takes longer than some of the packages.
+          sudo rm -f /var/lib/man-db/auto-update
+          sudo apt-get update -qq
+          sudo apt-get install -qq --no-install-recommends libasound2-dev libxkbcommon-x11-0 mesa-vulkan-drivers xvfb xauth
+      - run: rustup default stable
+      - run: bash downloads/check-codec.sh
         working-directory: .
-      - run: cargo clippy --release --locked --no-default-features --all-targets -- -D warnings
-      - run: cargo test --release --locked --no-default-features
-      - run: xvfb-run -a cargo test --release --locked --no-default-features --test two_people -- --ignored --test-threads 1 they_hear_each_other without_an_encoder without_a_decoder
-        env:
-          STREMIOWT_CALL_WITH_PICTURES: ${{ runner.temp }}/stremiowt-rs-call
+      - *built
+      # Kept, so that not every run asks Cisco for it. Only for these tests: never put it in an artifact or a download.
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/codec
+          key: ${{ env.CODEC }}
+      - name: Cisco's codec
+        run: |
+          mkdir -p ~/codec && cd ~/codec
+          test -f $CODEC.bz2 || curl -sSfO https://ciscobinary.openh264.org/$CODEC.bz2
+          bunzip2 -c $CODEC.bz2 > "$RUNNER_TEMP/$CODEC"
+          grep "$CODEC" "$GITHUB_WORKSPACE/vendor/openh264-sys2/src/blobs/hashes-2.7.0.txt" | (cd "$RUNNER_TEMP" && sha256sum --check)
+          echo "STREMIOWT_CODEC=$RUNNER_TEMP/$CODEC" >> "$GITHUB_ENV"
+      - run: cargo test --locked --no-run
+      - run: cargo test --locked
+      - run: xvfb-run -a cargo test --locked --test two_people -- --ignored --test-threads 1
+      # Neither a build of OpenH264 nor Cisco's file may be in what `main` keeps of `target`. If this fails, nothing is kept.
+      # In pull requests too, so that it does not fail for the first time on `main`.
+      - name: Keep nothing of OpenH264
+        run: ../../.github/without-openh264.sh
 
   app:
     runs-on: windows-latest
@@ -96,14 +116,25 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
-      - run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      - run: rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-          key: windows-app-crates-${{ hashFiles('Cargo.lock') }}
-      - run: cargo clippy --locked -p wt-install -p wt-app --all-targets -- -D warnings
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo test --locked -p wt-install -p wt-app --no-run
       - run: cargo test --locked -p wt-app --lib
       - run: cargo test --locked -p wt-app --test app -- 'call::' --test-threads 1
       - run: cargo test --locked -p wt-install
+
+  # The Check workflow has it for the crates that the app is made of.
+  clippy:
+    runs-on: windows-latest
+    env:
+      RUSTFLAGS: -C target-feature=+crt-static
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - run: rustup default stable
+      - *built
+      - run: cargo clippy --locked --manifest-path crates/wt-call/Cargo.toml --all-targets -- -D warnings

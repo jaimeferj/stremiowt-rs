@@ -15,6 +15,10 @@ pub enum Command {
         text: String,
         name: Option<String>,
     },
+    /// A link that was clicked, whoever made it. Asks before anything else happens.
+    Link(String),
+    /// "No" to that.
+    Dismiss,
     /// "Host controls".
     Controls(bool),
     /// Whether we are in the room's call.
@@ -26,8 +30,12 @@ pub enum Command {
     UseMic(Option<String>),
     /// Whether they can see us.
     Camera(bool),
-    /// Show the window with the cameras again.
+    /// Show the other pictures again.
     Cameras,
+    /// Whether we see ourselves. Never turns the camera on.
+    Preview(bool),
+    /// Only in the panel: download Cisco's codec for the cameras, or do without it.
+    Codec(bool),
     /// Asks someone to be the host instead of us, or takes the question back.
     PassHost(Option<String>),
     /// Yes or no, when we are asked.
@@ -53,7 +61,8 @@ stremiowt-rs call on|off               join or leave the room's voice call; micr
 stremiowt-rs mic on|off                whether the others in the call hear you
 stremiowt-rs mic list                  list the microphones in a call; * marks your choice
 stremiowt-rs mic use [name]            choose one for this and future calls; no name: system default
-stremiowt-rs camera on|off|show        whether they see you; show: open the window with the cameras again
+stremiowt-rs camera on|off|show        whether they see you; show: bring the other pictures back
+stremiowt-rs camera preview on|off     whether you see yourself
 ";
 
 /// Speaks of calls only where they can be made, like the panel and the menu.
@@ -65,7 +74,7 @@ Watch together with the Stremio app: rooms that work with StremioWT.
 
 stremiowt-rs                           start; if it is already running, open Stremio again
 stremiowt-rs host [--name N] [--lan]   open a room (--lan: for the local network, without a tunnel)
-stremiowt-rs join <invite> [--name N]  join a room; the invite may be anywhere in the text
+stremiowt-rs join <invite> [--name N]  join a room: a short code, or a text with a link or a long code in it
 stremiowt-rs controls on|off           \"Host controls\": only the host can play, pause and seek
 {calls}stremiowt-rs pass [name]               ask someone to be the host; without a name, take the question back
 stremiowt-rs accept|decline            the answer, when you are asked
@@ -132,6 +141,8 @@ impl Command {
                 name: name.take(),
                 lan: std::mem::take(&mut lan),
             }),
+            // Nothing goes with it: a link must not be able to bring options.
+            [link] if is_link(link) => Typed::Command(Command::Link((*link).to_owned())),
             ["join"] => return Err("join needs an invite".to_owned()),
             ["join", text @ ..] => Typed::Command(Command::Join {
                 text: text.join(" "),
@@ -152,7 +163,9 @@ impl Command {
             ["camera", "on"] => Typed::Command(Command::Camera(true)),
             ["camera", "off"] => Typed::Command(Command::Camera(false)),
             ["camera", "show"] => Typed::Command(Command::Cameras),
-            ["camera", ..] => return Err("camera needs on, off or show".to_owned()),
+            ["camera", "preview", "on"] => Typed::Command(Command::Preview(true)),
+            ["camera", "preview", "off"] => Typed::Command(Command::Preview(false)),
+            ["camera", ..] => return Err("camera needs on, off, show or preview on|off".to_owned()),
             ["pass"] => Typed::Command(Command::PassHost(None)),
             ["pass", name @ ..] => Typed::Command(Command::PassHost(Some(name.join(" ")))),
             ["accept"] => Typed::Command(Command::AnswerHost(true)),
@@ -183,9 +196,15 @@ impl Command {
     pub fn starts_the_program(&self) -> bool {
         matches!(
             self,
-            Command::Open | Command::Host { .. } | Command::Join { .. }
+            Command::Open | Command::Host { .. } | Command::Join { .. } | Command::Link(_)
         )
     }
+}
+
+/// What the system starts us with when a link is clicked.
+fn is_link(arg: &str) -> bool {
+    let scheme = arg.split(':').next().unwrap_or("");
+    scheme.len() < arg.len() && scheme.eq_ignore_ascii_case("stremiowt-rs")
 }
 
 /// One step of the answer to a command.
@@ -287,6 +306,14 @@ mod tests {
                 "join come and see: WT-abc",
                 join("come and see: WT-abc", None),
             ),
+            (
+                "stremiowt-rs://join/WT-abc",
+                Command::Link("stremiowt-rs://join/WT-abc".to_owned()),
+            ),
+            (
+                "Stremiowt-RS:quit",
+                Command::Link("Stremiowt-RS:quit".to_owned()),
+            ),
             ("controls on", Command::Controls(true)),
             ("controls off", Command::Controls(false)),
             ("call on", Command::Call(true)),
@@ -299,6 +326,8 @@ mod tests {
             ("camera on", Command::Camera(true)),
             ("camera off", Command::Camera(false)),
             ("camera show", Command::Cameras),
+            ("camera preview on", Command::Preview(true)),
+            ("camera preview off", Command::Preview(false)),
             ("pass", Command::PassHost(None)),
             ("pass Bea B", Command::PassHost(Some("Bea B".to_owned()))),
             ("accept", Command::AnswerHost(true)),
@@ -344,6 +373,11 @@ mod tests {
             "install --yes",
             "install here",
             "quit --everything",
+            // A link brings nothing else with it.
+            "stremiowt-rs:x quit",
+            "stremiowt-rs:x --name Zoe",
+            "stremiowt://join/WT-abc",
+            "stremiowt-rs",
         ] {
             assert!(parse(line).is_err(), "{line}");
         }

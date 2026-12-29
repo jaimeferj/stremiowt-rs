@@ -180,10 +180,10 @@ Times are milliseconds. `hash` is Stremio's address (`#/player/…`); `v5` is th
 
 ### 5.3 What a session does with them
 
-- `sync`, `go`, `open`, `play`, `pause`, `seek` and **unknown types** go to the page with `receivedAt` (Unix ms) added
-  last. A `time` that is not a number loses the message, except on an unforced `sync`. Not the original's: `timed: true` before
-  it if it came over a stream of our own relay, which says when it was said ([FAST.md](FAST.md#7-time)). A `sync` gets it only
-  while everyone in the room is on such a stream.
+- `sync`, `go`, `open`, `play`, `pause`, `seek` and **unknown types** go to the page with `receivedAt` (Unix ms) added.
+  A `time` that is not a number loses the message, except on an unforced `sync`. Our program adds `timed: true` if the relay
+  says when the message was sent ([FAST.md](FAST.md#7-time)). A `sync` gets it only while everyone has agreed on a clock,
+  together with `doubt`: how far the two clocks may be out, in ms.
 - `presence`: the page gets `status`, and a toast unless it is about our own arrival. If someone else joined, `info` is
   posted. Someone who left is no longer waited for. Ours ignores one that has a `from`; the original believes it.
 - `need-sync`, host: that person is no longer "opening" (5.4), though a `buffer on` of theirs still counts, and `sync`
@@ -207,9 +207,13 @@ Times are milliseconds. `hash` is Stremio's address (`#/player/…`); `v5` is th
 - After a stall Stremio Web, and in our program also mpv in Stremio 5, can [load a reserve](adr/reserve-after-a-stall.md)
   while waited for. This uses the same `progress` and `time` as the original. The host can stop waiting for a person
   or wait again in the panel. No timeout makes that choice.
-- The 5 s `sync` can read the host's page while a `go` is on its way there. It then says `paused: true`, and guests stop
-  until the next one.
-- It can also cross a guest's `pause`, `play` or `seek`. That guest then does as it says, against everyone else, until
+- The original can read the host's page for a `sync` while a `go` is on its way there. It then says `paused: true`, and
+  guests stop until the next one, or for good if they jump before it. With a `wait` it is the other way round: they play on.
+  Ours reads the page again once it has heard the `wait` or `go`.
+- When the room waits for the host's own video, nobody pauses that player, so the original's `sync` says `paused: false`.
+  Guests play on, and are taken back by the next one. Ours says `paused: true` while they wait for
+  it ([why](adr/paused-while-the-host-loads.md)).
+- A `sync` can also cross a guest's `pause`, `play` or `seek`. That guest then does as it says, against everyone else, until
   the next one. Ours does not: its page passes over a `sync` with `force: false` from less than 1.5 s after its own action
   ([why](adr/own-action-counts.md)). When everyone is on a stream of ours, it does not go by time:
   [the host says what it has heard](FAST.md#9-starting-together).
@@ -280,7 +284,7 @@ security check, not a convenience.
 A short code is 8 characters of `0123456789ABCDEFGHJKMNPQRSTVWXYZ`, with at least one digit and one letter; `O` is read as `0`, `I`
 and `L` as `1`. A server keeps them: `POST /room` with `{"code","s","r"}` answers `{"ok":true}`, or 409 when the code is taken;
 `GET /room/{code}` answers `{"s","r"}`, or 404. The only such server belongs to the original author, and stremiowt-rs
-[never uses it](adr/short-codes-and-gifs-off.md).
+[never uses it](adr/no-telemetry.md). Ours have 10 characters and [another way](adr/short-codes-in-irohs-lookup.md).
 
 ## 9. Not ported
 

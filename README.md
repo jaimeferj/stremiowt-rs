@@ -33,6 +33,8 @@ These are all the outside services. Each of them sees your IP address, as any se
 | `*.argotunnel.com` | while you host over the Internet; `cloudflared` contacts it | the same, from the host's side |
 | `sentry.io` | when `cloudflared` fails; it has no option against it | Cloudflare's own error report about `cloudflared` |
 | `*.relay.n0.iroh.link` | while you host over the Internet, or are in the room of someone who uses this program too, and once when you join a call. "Always use the tunnel" turns it off | that you and the others connect, when, and how much you send until there is a direct way; it cannot read it. They are [iroh](https://www.iroh.computer)'s free servers |
+| `dns.iroh.link` | while you host over the Internet, and when you join with a short code. `"shortCodes": false` in the [settings](docs/APP.md#settings) turns it off | the room's invite, encrypted with a key made from the short code, which it does not get. It learns that you and the others looked for the same thing, and when. It is one of iroh's free public servers, which are "for development and hobby use only" and may be down or refuse us. Then the long code still works |
+| `ciscobinary.openh264.org` | on Linux, when you press the button in the panel that downloads a video codec for the cameras | a request for Cisco's codec |
 | `v3-cinemeta.strem.io`, which redirects to `cinemeta-catalogs.strem.io` | when the roulette is used, or a film is looked up for the room's list; Stremio's page asks it too | which genres, years and films, and what you type in that search. It is Stremio's catalogue |
 | `*.metahub.space` | when the roulette or the room's list shows a film's poster; Stremio's page loads it | which film. It is where Stremio's catalogue keeps its posters |
 | `*.giphy.com`, `*.tenor.com` | when a GIF is shown in the chat; Stremio's page loads it | which GIF |
@@ -48,8 +50,10 @@ These are all the outside services. Each of them sees your IP address, as any se
   host's address from the guests. Cloudflare still tells the host's computer theirs: see [docs/DIRECT.md](docs/DIRECT.md).
 - **Calls** go directly between the people in them, or through the host's computer and its tunnel, and only those people can hear them. The people in
   a call see each other's IP address, unless "Always use the tunnel" is on.
-- **Short codes and GIF search are off.** Both need a server, none is built in, and without one they send nothing. If you set
-  one, short codes send it the room's address and code, and GIF search what you type.
+- **A short code is as good as the invite**: whoever has it can come in. Each room gets a new one, and it stops working when the room
+  closes. How it is kept, and what somebody without it can find out, is in
+  [the decision](docs/adr/short-codes-in-irohs-lookup.md).
+- **GIF search is off.** It needs a server, none is built in, and without one it sends nothing. If you set one, it gets what you type.
 - What Stremio and its add-ons contact is up to them.
 
 `crates/wt-privacy` checks this with `cargo test`: it reads the code we ship, and runs a host and a guest without a network
@@ -70,8 +74,8 @@ You can keep the original StremioWT installed. On Linux, here is [how to try bot
   `.\stremiowt-rs.exe install`, in a terminal, puts it in the Start menu.
 - **To talk to each other** choose **Voice call** in the panel. Both downloads include `stremiowt-rs-call`; keep it next to the main program. Everybody
   who wants to talk needs it, and so does whoever opens the room. Without it everything else works.
-- **To see each other** on Linux, build it [from the source](#from-the-source): [the Linux download has voice only](docs/adr/linux-download-without-pictures.md).
-  Those cameras are not ready: somebody who tried did not see their own picture.
+- **To see each other** on Linux, the panel offers [a video codec from Cisco](docs/adr/linux-cameras-with-ciscos-codec.md) the first time you want a camera.
+  Nobody has tried a real camera with the downloaded Linux program yet.
   The Windows download has cameras. They need hardware support for H.264, and nobody has tested the pictures there yet.
 - **A newer version:** the same steps with the new download.
 - **To remove it:** `~/.local/bin/stremiowt-rs uninstall`, or Windows' list of installed apps. It shows what goes and asks. Your settings stay, and so does the folder
@@ -79,7 +83,7 @@ You can keep the original StremioWT installed. On Linux, here is [how to try bot
 
 ### From the source
 
-On Linux, with [Rust](https://rustup.rs). The program for calls needs `sudo apt install pkg-config libasound2-dev nasm` on Ubuntu; other systems are in
+On Linux, with [Rust](https://rustup.rs). The program for calls needs `sudo apt install pkg-config libasound2-dev` on Ubuntu; other systems are in
 [docs/CALLS.md](docs/CALLS.md#building-it). Without its line everything but calls works.
 
 ```
@@ -104,13 +108,15 @@ Put `crates\wt-call\target\release\stremiowt-rs-call.exe` next to `stremiowt-rs.
 ## Use
 
 ```
-stremiowt-rs                  open Stremio with the Watch Together panel
-stremiowt-rs host             open a room and show its invite
-stremiowt-rs join WT-…        join a friend's room
-stremiowt-rs call on          talk to the others in it
+stremiowt-rs                   open Stremio with the Watch Together panel
+stremiowt-rs host              open a room and show its invite
+stremiowt-rs join K7MQ2-X9F01  join a friend's room
+stremiowt-rs call on           talk to the others in it
 ```
 
 - Everything is also in the panel inside Stremio, and in the icon near the clock if your desktop shows those.
+- **To invite somebody**, give them the short code or the link of your room. The link asks them first, and needs this program installed.
+  Friends with the original StremioWT need the long code, `WT-…`, which is in the panel too.
 - **The first room over the Internet** downloads Cloudflare's `cloudflared` once. The address of a room can take a few minutes to
   work; you are told when friends can get in. `host --lan` opens one for your own network only.
 - **Your name** in the room is your first name, as your computer knows it. Type another one in the panel, or use `--name`; it is kept.

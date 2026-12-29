@@ -650,31 +650,40 @@ impl Core {
         });
     }
 
+    /// Never what our page said before it had heard the last `wait` or `go`. The others have heard that already, and would
+    /// play on while they wait, or stay paused when everyone goes on.
     async fn send_sync(&self, force: bool) {
-        loop {
-            let before = self.state().clock.revision;
-            let Some(state) = self.page_state().await else {
+        let sent = loop {
+            let (turns, for_us, revision) = {
+                let told = self.wait_turn.lock().await;
+                let names = told.shown.as_ref().map(|(names, _)| names);
+                let for_us = names.is_some_and(|names| names.contains(&self.name));
+                let st = self.state();
+                (st.waiting.turns, for_us, st.clock.revision)
+            };
+            let Some(mut state) = self.page_state().await else {
                 return;
             };
-            let mut sync = room::sync(state, force);
-            let sent = {
-                let st = self.state();
-                if !st.is_host {
-                    return;
+            let st = self.state();
+            if !st.is_host {
+                return;
+            }
+            // Never attach a newer receipt to an older answer from the page.
+            if st.waiting.turns == turns && st.clock.revision == revision {
+                // Nobody pauses our player when it is our own video that they wait for. "Playing" would start them again.
+                // In any other wait it is paused, unless somebody has pressed play, and then everyone plays.
+                if for_us {
+                    state.set("paused", true);
                 }
-                // Never attach a newer receipt to an older answer from the page.
-                if st.clock.revision != before {
-                    continue;
-                }
+                let mut sync = room::sync(state, force);
                 if st.clock.host.is_some() {
                     sync.set("rsClock", st.clock.of_sync());
                 }
-                // Before anybody else can announce a start: whatever comes after one was asked for after it.
-                self.post(&sync)
-            };
-            let _ = sent.await;
-            return;
-        }
+                // Before anybody can announce a start or begin the next wait.
+                break self.post(&sync);
+            }
+        };
+        let _ = sent.await;
     }
 
     // ---- Stremio closing and coming back. Finding it again is the link's job. ----

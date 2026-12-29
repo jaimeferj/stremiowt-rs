@@ -26,7 +26,7 @@ namespace StremioWT
         internal static async Task<int> Bench(string[] args)
         {
             Config["telemetry"] = false;
-            report = TextWriter.Synchronized(new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true });
+            report = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true };
 
             string Arg(string key) { var i = Array.IndexOf(args, "--" + key); return i > 0 && i + 1 < args.Length ? args[i + 1] : null; }
             var data = Arg("data");
@@ -113,7 +113,10 @@ namespace StremioWT
         {
             var o = new Dictionary<string, object> { ["ev"] = ev };
             foreach (var (key, value) in fields) o[key] = value;
-            report.WriteLine(Json.Serialize(o));
+            var line = Json.Serialize(o);
+            // .NET locks Console.Out in every write to stdout, and the original's Console.WriteLine comes here with it locked.
+            // With a lock of its own, `report` stopped the program for good when two threads had something to tell at once.
+            lock (Console.Out) report.WriteLine(line);
         }
 
         static int Refuse(string why)

@@ -44,10 +44,15 @@ pub async fn run(pictures: Pictures) -> Result<(), Box<dyn Error + Send + Sync>>
     let Do::Join(join) = first else {
         return Err("nobody said which call this is".into());
     };
+    #[cfg(target_os = "linux")]
+    if let Some(codec) = &join.codec {
+        openh264_sys2::use_file(codec.clone());
+    }
     // A new name for each call: nobody can tell that two calls had the same person in them.
     let key = SecretKey::generate();
     let me = key.public();
-    pictures.start(join.title.clone(), me, join.name.clone());
+    let join = *join;
+    pictures.start(&join, me);
     say(&Is::Ready { id: me.to_string() });
     let wanted = Wanted {
         relay: join.relay.clone().map(|relay| (0, relay)),
@@ -84,7 +89,9 @@ pub async fn run(pictures: Pictures) -> Result<(), Box<dyn Error + Send + Sync>>
                 told += 1;
                 pictures.camera.send_replace(on.then_some((told, None)));
             }
+            Some(Do::Preview { shown }) => pictures.preview(shown),
             Some(Do::Pictures) => pictures.want(true),
+            Some(Do::Codec) => pictures.codec.send_replace(()),
             Some(Do::People { list, names }) => {
                 let mut people = BTreeSet::new();
                 for (i, id) in list.iter().enumerate() {

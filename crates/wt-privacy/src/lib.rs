@@ -68,6 +68,18 @@ pub const SERVICES: &[Service] = &[
         why: "iroh's free servers, where two of our programs find each other",
     },
     Service {
+        host: "dns.iroh.link",
+        path: "/pkarr",
+        by: By::App,
+        why: "iroh's free address lookup, where a room's invite is kept, encrypted, under its short code",
+    },
+    Service {
+        host: "ciscobinary.openh264.org",
+        path: "/libopenh264-2.7.0-linux64.8.so.bz2",
+        by: By::App,
+        why: "Cisco's video codec, downloaded once by whoever presses the button for it",
+    },
+    Service {
         host: "v3-cinemeta.strem.io",
         path: "",
         by: By::App,

@@ -15,10 +15,11 @@ use wt_interop::room::Room;
 use wt_interop::scenarios::{self, Scenario};
 
 const USAGE: &str = "\
-usage: rooms [--list] [--only TEXT]... [--jobs N] [--real-time] [MIX]...
+usage: rooms [--list] [--only TEXT]... [--jobs N] [--real-time] [MIX[/NAME]]...
 
 MIX   whose program each person runs, host first: cs (the original), rs (ours) or rp (ours, where
       no WebSocket gets through), as in `cs,rs`. The last one stands for everyone after. Default: cs
+/NAME  only this scenario of that mix
 --only TEXT   only scenarios with this in their name
 --jobs N      how many rooms at once, 4 if not said
 --real-time   Without an original in any mix, time is made up: the rooms go one after the other, and nobody
@@ -31,11 +32,45 @@ busy, so on one that somebody uses, one heavy job runs at a time.";
 const LIMIT: Duration = Duration::from_secs(240);
 
 struct Options {
-    mixes: Vec<Vec<Side>>,
+    mixes: Vec<Mix>,
     only: Vec<String>,
     jobs: usize,
     list: bool,
     real_time: bool,
+}
+
+struct Mix {
+    sides: Vec<Side>,
+    /// If not every scenario.
+    only: Option<String>,
+}
+
+impl Mix {
+    fn parse(text: &str) -> Result<Mix, String> {
+        let (sides, only) = match text.split_once('/') {
+            Some((sides, only)) => (sides, Some(only.to_owned())),
+            None => (text, None),
+        };
+        if let Some(only) = &only
+            && !scenarios::all().any(|s| s.name == only)
+        {
+            return Err(format!("{only}: not a scenario; --list says their names"));
+        }
+        let sides = sides.split(',').map(|side| match side {
+            "cs" => Ok(Side::Cs),
+            "rs" => Ok(Side::Rs),
+            "rp" => Ok(Side::Rp),
+            _ => Err(format!("{text}: not a mix")),
+        });
+        Ok(Mix {
+            sides: sides.collect::<Result<_, _>>()?,
+            only,
+        })
+    }
+
+    fn plays(&self, scenario: &Scenario) -> bool {
+        self.only.as_ref().is_none_or(|only| only == scenario.name)
+    }
 }
 
 fn main() -> ExitCode {
@@ -50,7 +85,13 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let chosen: Vec<&Scenario> = scenarios::all()
+    let every = if options.list {
+        scenarios::all().collect()
+    } else {
+        scenarios::longest_first()
+    };
+    let chosen: Vec<&Scenario> = every
+        .into_iter()
         .filter(|s| options.only.is_empty() || options.only.iter().any(|o| s.name.contains(o)))
         .collect();
     if chosen.is_empty() {
@@ -114,20 +155,11 @@ fn options() -> Result<Options, String> {
                     .filter(|n| *n > 0)
                     .ok_or("--jobs needs a number")?
             }
-            mix => options.mixes.push(
-                mix.split(',')
-                    .map(|side| match side {
-                        "cs" => Ok(Side::Cs),
-                        "rs" => Ok(Side::Rs),
-                        "rp" => Ok(Side::Rp),
-                        _ => Err(format!("{mix}: not a mix")),
-                    })
-                    .collect::<Result<_, _>>()?,
-            ),
+            mix => options.mixes.push(Mix::parse(mix)?),
         }
     }
     if options.mixes.is_empty() {
-        options.mixes.push(vec![Side::Cs]);
+        options.mixes.push(Mix::parse("cs")?);
     }
     Ok(options)
 }
@@ -143,27 +175,33 @@ fn run(options: &Options, chosen: &[&Scenario]) -> Result<bool, String> {
         .map_err(|e| format!("interop/out: {e}"))?;
     let bin = root.join("bin");
     Tools::xdg_open(&bin).map_err(|e| format!("{}: {e}", bin.display()))?;
-    let original = options.mixes.iter().flatten().any(|s| *s == Side::Cs);
+    let mut sides = options.mixes.iter().flat_map(|mix| &mix.sides);
+    let original = sides.any(|s| *s == Side::Cs);
     let dotnet = std::env::var_os("DOTNET").unwrap_or_default();
     if original && dotnet.is_empty() {
         return Err("DOTNET is not set".to_owned());
     }
     let mut rooms = Vec::new();
-    for mix in &options.mixes {
-        let name = mix_name(mix);
-        rooms.extend(chosen.iter().map(|&&scenario| Planned {
-            tools: Tools {
-                dotnet: dotnet.clone().into(),
-                program: root.join("session/session.dll"),
-                bin: bin.clone(),
-                dir: root.join("people").join(&name),
-            },
-            mix: mix.clone(),
-            scenario,
-            notes: root.join("rooms").join(&name).join(scenario.name),
-        }));
+    for &&scenario in chosen {
+        for mix in options.mixes.iter().filter(|mix| mix.plays(&scenario)) {
+            let name = mix_name(&mix.sides);
+            rooms.push(Planned {
+                tools: Tools {
+                    dotnet: dotnet.clone().into(),
+                    program: root.join("session/session.dll"),
+                    bin: bin.clone(),
+                    dir: root.join("people").join(&name),
+                },
+                mix: mix.sides.clone(),
+                scenario,
+                notes: root.join("rooms").join(&name).join(scenario.name),
+            });
+        }
     }
     let count = rooms.len();
+    if count == 0 {
+        return Err("none of these mixes plays a scenario called that".to_owned());
+    }
     let real_time = original || options.real_time;
     if real_time && count > 1 && std::env::var_os("STREMIOWT_SLOT").is_none() {
         return Err(format!(

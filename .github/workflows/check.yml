@@ -1,4 +1,4 @@
-# What a change can break, on GitHub's computer instead of the one that somebody is using. See docs/TESTS.md.
+# What a change can break, on GitHub's computers instead of the one that somebody is using. See docs/TESTS.md.
 # Pull requests from strangers run here too: no secrets in this file, and never `pull_request_target`.
 name: Check
 
@@ -16,11 +16,26 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
+  # A computer for each part of `./check pr`. All of them start at once, and those with nothing to do end in seconds: asking first
+  # and starting the others later would wait twice for a free computer.
+  part:
+    name: ${{ matrix.part }}
+    strategy:
+      # Say everything that is wrong at once.
+      fail-fast: false
+      matrix:
+        part: [lint, tests, rooms, recorded, windows, original, call]
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 20
     env:
+      PART: ${{ matrix.part }}
       CARGO_INCREMENTAL: 0
+      # Nobody opens a debugger here, and it builds faster without.
+      CARGO_PROFILE_DEV_DEBUG: 0
+      # Most tests and rooms wait for something, so there can be many more than processors.
+      CHECK_ROOMS: 32
+      RUST_TEST_THREADS: 16
+      CHECK_CALL_TARGET: crates/wt-call/target
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -32,29 +47,66 @@ jobs:
         env:
           BEFORE: ${{ github.event.before }}
         run: git update-ref refs/remotes/origin/main "$BEFORE"
-      - name: Install what the tests need
+      - id: plan
+        name: Whether the change can break something here
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -qq --no-install-recommends bubblewrap strace pkg-config libasound2-dev
+          parts=$(./check parts)
+          for part in $parts; do
+            grep -qE "^ +part: \[(.*, )?$part(, .*)?\]$" .github/workflows/check.yml || { echo "nobody runs the part $part"; exit 1; }
+          done
+          if grep -qxF -- "$PART" <<< "$parts"; then echo needed=yes >> "$GITHUB_OUTPUT"; fi
+      - name: Install what this part needs
+        if: steps.plan.outputs.needed
+        run: |
+          packages=(bubblewrap strace)
+          case $PART in
+            # Makes the image with MinGW and Wine.
+            windows) packages=() && windows/cargo.sh --version ;;
+            lint) packages=(pkg-config libasound2-dev) ;;
+            call) packages+=(pkg-config libasound2-dev) ;;
+            # The original's installer cannot download anything or install packages inside its sandbox.
+            original)
+              packages+=(ffmpeg desktop-file-utils)
+              curl -fsSL -o "$RUNNER_TEMP/server.js" https://dl.strem.io/server/v4.20.12/desktop/server.js
+              echo "SERVER_JS=$RUNNER_TEMP/server.js" >> "$GITHUB_ENV"
+              ;;
+          esac
+          if [ ${#packages[@]} -gt 0 ]; then
+            # Nobody reads manuals here, and their index takes longer than the packages.
+            sudo rm -f /var/lib/man-db/auto-update
+            sudo apt-get update -qq
+            sudo apt-get install -qq --no-install-recommends "${packages[@]}"
+          fi
           # Ubuntu lets no program make a sandbox without this.
           sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0
-          rustup toolchain install stable --profile minimal --component clippy,rustfmt
+          # The one this computer comes with. Another one takes longer to download than some parts take to run.
           rustup default stable
           rustc --version
-      # Cache downloaded crates only. Never upload our call program or the codecs it builds.
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      # What others wrote, already built. `main` keeps it for everybody.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: steps.plan.outputs.needed
         with:
-          path: ~/.cargo/registry/cache
-          key: check-crates-${{ hashFiles('Cargo.lock', 'crates/wt-call/Cargo.lock') }}
-      - name: Prepare the original's installer if it will run
-        run: |
-          if ./check plan | grep '^with  beside'; then
-            # The installer cannot download anything or install packages inside its sandbox.
-            sudo apt-get install -qq --no-install-recommends ffmpeg desktop-file-utils
-            curl -fsSL -o "$RUNNER_TEMP/server.js" https://dl.strem.io/server/v4.20.12/desktop/server.js
-            echo "SERVER_JS=$RUNNER_TEMP/server.js" >> "$GITHUB_ENV"
-          fi
-      - run: ./check pr
+          key: ${{ matrix.part }}
+          workspaces: |
+            ${{ matrix.part != 'call' && (matrix.part == 'windows' && '. -> target/windows' || '.') || '' }}
+            ${{ (matrix.part == 'lint' || matrix.part == 'call') && 'crates/wt-call' || '' }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: ./check part "$PART"
+        if: steps.plan.outputs.needed
+      # Building it for a test does not mean that we can hand it out. If this fails, nothing is kept.
+      - name: Keep nothing of OpenH264
+        if: steps.plan.outputs.needed && github.ref == 'refs/heads/main' && (matrix.part == 'lint' || matrix.part == 'call')
+        run: .github/without-openh264.sh
       - name: All that the failed stage said
+        id: failed
         if: failure()
-        run: cat target/check/*.failed
+        run: |
+          cat target/check/*.failed || true
+          # What each person of the failed rooms saw and did.
+          rooms=$(grep -rlE --include transcript.txt '^ *[0-9.]+  FAILED: ' interop/out/rooms 2> /dev/null | xargs -r dirname)
+          { echo 'rooms<<END'; echo "$rooms"; echo END; } >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure() && steps.failed.outputs.rooms
+        with:
+          name: failed-rooms-${{ matrix.part }}
+          path: ${{ steps.failed.outputs.rooms }}

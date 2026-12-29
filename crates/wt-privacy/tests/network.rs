@@ -18,6 +18,7 @@ use wt_app::{Answer, App, Command, Desktop, Line, Options, Settings, Talk};
 use wt_direct::{DirectError, Door, MeetingServer};
 use wt_fast::websocket;
 use wt_i18n::Texts;
+use wt_invite::lookup::LOOKUP;
 use wt_invite::{HostOptions, Invite, InviteError, ShortCodes};
 use wt_ports::{Page, PageError, PageEvent, RelayControl};
 use wt_privacy::{By, SERVICES, record};
@@ -28,6 +29,7 @@ use wt_session::{Session, SessionConfig};
 use wt_stremio::Link;
 
 const TUNNEL: &str = "https://quiet-fake-name.trycloudflare.com";
+const FAKE_CLOUDFLARED: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fake-cloudflared.sh");
 const ROOM: &str = "A1B2C3";
 const FILM: &str = "tt0133093";
 /// Nobody listens there. The real one is the one of our own Stremio, see [`the_program`].
@@ -54,13 +56,35 @@ fn a_host_and_a_guest_reach_only_known_services() {
         "not in SERVICES (crates/wt-privacy/src/lib.rs): {strangers:?}"
     );
     // Otherwise the scenario does too little to prove anything.
+    let no_codec = wt_app::Codec::in_folder(Path::new("")).is_none();
     for service in expected() {
+        if no_codec && service.host == "ciscobinary.openh264.org" {
+            continue;
+        }
         assert!(
             reached.iter().any(|name| service.covers_host(name)),
             "the scenario never contacted {}",
             service.host
         );
     }
+}
+
+#[test]
+fn without_short_codes_the_lookup_is_never_asked() {
+    let test = "without_short_codes_the_lookup_is_never_asked";
+    let evening = async {
+        let data = tempfile::tempdir().unwrap();
+        let settings = data.path().join("settings.json");
+        std::fs::write(settings, r#"{"shortCodes":false}"#).unwrap();
+        symlink(FAKE_CLOUDFLARED, data.path().join("cloudflared")).unwrap();
+        the_program(data.path()).await;
+    };
+    let Some(reached) = record(test, || run(evening)) else {
+        return;
+    };
+    // There was a room, and with the usual settings its code is seen to be kept, in the test above.
+    assert!(reached.contains("quiet-fake-name.trycloudflare.com"));
+    assert!(!reached.contains("dns.iroh.link"));
 }
 
 /// The recorder sees each way out, so an empty list means that nobody tried.
@@ -173,7 +197,7 @@ async fn directly(meeting: Option<&str>) {
     sleep(Duration::from_secs(15)).await;
 }
 
-/// As the app would set them up: direct connections on, GIF search and short codes off.
+/// As the app would set them up: direct connections and short codes on, GIF search off.
 async fn an_evening() {
     let data = tempfile::tempdir().unwrap();
     // It looks for a meeting server the whole evening. Without a network there is no other address to listen on.
@@ -199,8 +223,7 @@ async fn an_evening() {
     // The next room finds it there. The address never answers, and waiting for it adds nothing.
     let next = data.path().join("next");
     std::fs::create_dir(&next).unwrap();
-    let fake = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fake-cloudflared.sh");
-    symlink(fake, next.join("cloudflared")).unwrap();
+    symlink(FAKE_CLOUDFLARED, next.join("cloudflared")).unwrap();
     let hosting = timeout(
         Duration::from_secs(3),
         wt_invite::host(options("next", false)),
@@ -208,7 +231,12 @@ async fn an_evening() {
     .await;
     assert!(hosting.is_err(), "the tunnel cannot work here");
 
-    // Without a server there are no short codes.
+    // Somebody presses the button for the codec.
+    if let Some(codec) = wt_app::Codec::in_folder(data.path()) {
+        assert!(codec.get().await.is_err());
+    }
+
+    // The original's short codes need a server, and none is set.
     let invite = Invite {
         server: Some(TUNNEL.to_owned()),
         room: ROOM.to_owned(),
@@ -372,6 +400,7 @@ async fn the_program(data: &Path) {
                 ..direct
             })
         }),
+        lookup: LOOKUP.to_owned(),
         reach: str::to_owned,
         call_program: Ok(Arc::new(|_| panic!("nobody calls"))),
         patience: Duration::from_secs(1),
@@ -413,6 +442,7 @@ async fn the_program(data: &Path) {
     types(Command::Leave).await.unwrap();
     types(host(true)).await.unwrap_err();
     types(join("WT-K7MQ-2X9F")).await.unwrap_err();
+    types(join("K7MQ2-X9F01")).await.unwrap_err();
     let invite = Invite {
         server: Some(TUNNEL.to_owned()),
         room: ROOM.to_owned(),
