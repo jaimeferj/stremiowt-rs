@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-28
 - **Decided by:** user and agent
-- **Built:** no
+- **Built:** partly: the role can be passed, tried with two real Stremio apps in a sandbox on Linux; the room cannot move
 
 The original cannot do this: whoever opens the room is the host until it ends.
 
@@ -48,7 +48,10 @@ Agent, 2026-12-29. The messages are in [section 8 of FAST.md](../FAST.md#8-passi
 
 ## Not built or not tested
 
-- All of it, and nobody is on it yet. It comes after the link to Stremio and the fast protocol.
+- Step 2, moving the room.
+- With the real Stremio on Windows, alone or together with Linux.
+- Through a real Cloudflare tunnel, and by two people with a film.
+- After a tie in a vote, the button that opens the film anyway does not move with the role: the old host's does nothing then, and the new host has none.
 
 ## See also
 
