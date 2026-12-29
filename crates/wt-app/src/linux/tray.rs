@@ -367,6 +367,7 @@ mod tests {
         };
         let in_call = |joined, mic, talks| {
             let call = Some(view::Call {
+                id: None,
                 joined,
                 mic,
                 camera: false,

@@ -19,7 +19,7 @@ use wt_protocol::{DEFAULT_NAME, Msg, PROTOCOL_VERSION, page};
 use wt_roulette::{Roulette, RouletteConfig};
 use wt_session::{Session, SessionConfig};
 
-use crate::call::{self, CallNews, CallProgram, Order};
+use crate::call::{self, CallNews, CallProgram, Order, Own};
 use crate::command::{Command, Talk};
 use crate::desktop::{Answer, Desktop};
 use crate::opened::{self, Opened};
@@ -211,7 +211,6 @@ impl Drop for Room {
 const GOODBYE: Duration = Duration::from_secs(1);
 
 const NO_ROOM: &str = "Aucun salon en cours.";
-const NOT_IN_CALL: &str = "Tu n'es pas dans l'appel.";
 const NO_CALL: &str =
     "Pas d'appel dans ce salon : son invitation ne marche que par une connexion directe.";
 const LEFT: &str = "Tu as quitté le salon.";
@@ -704,27 +703,15 @@ impl App {
                         }
                         (true, true) => talk.say(self.t("Tu es déjà dans l'appel.")),
                         (false, true) => talk.say(self.t("Tu as quitté l'appel.")),
-                        (false, false) => talk.say(self.t(NOT_IN_CALL)),
+                        (false, false) => talk.say(self.t(call::NOT_IN_CALL)),
                     }
                     Ok(())
                 }
                 Err(why) => Err(why),
             }),
-            Command::Mic(on) => {
-                let answer = match on {
-                    true => self.t("Micro activé."),
-                    false => self.t("Micro coupé."),
-                };
-                talk.done(self.in_call(Order::Mic(on)).map(|()| talk.say(answer)));
-            }
-            Command::Camera(on) => {
-                let answer = match on {
-                    true => self.t("Caméra activée."),
-                    false => self.t("Caméra coupée."),
-                };
-                talk.done(self.in_call(Order::Camera(on)).map(|()| talk.say(answer)));
-            }
-            Command::Cameras => talk.done(self.in_call(Order::Cameras)),
+            Command::Mic(on) => self.in_call(talk, |talk| Order::Turn(Own::Mic, on, talk)),
+            Command::Camera(on) => self.in_call(talk, |talk| Order::Turn(Own::Camera, on, talk)),
+            Command::Cameras => self.in_call(talk, Order::Cameras),
             Command::Status { json } => {
                 self.publish();
                 let view = self.remote.view.borrow().clone();
@@ -794,13 +781,12 @@ impl App {
     }
 
     /// For somebody who is in the call.
-    fn in_call(&self, order: Order) -> Result<(), String> {
-        let call = self.call()?;
-        if call.now.joined == Joined::No {
-            return Err(self.t(NOT_IN_CALL));
+    /// The call answers it.
+    fn in_call(&self, talk: Talk, order: impl FnOnce(Talk) -> Order) {
+        match self.call() {
+            Ok(call) => drop(call.orders.send(order(talk))),
+            Err(why) => talk.done(Err(why)),
         }
-        let _ = call.orders.send(order);
-        Ok(())
     }
 
     fn call(&self) -> Result<&Call, String> {
@@ -1392,10 +1378,9 @@ impl App {
 
 impl Room {
     async fn leave(self) {
-        let call = self.call.as_ref();
-        if call.is_some_and(|call| call.now.joined != Joined::No) {
+        if let Some(id) = self.call.as_ref().and_then(|call| call.now.id.as_ref()) {
             // The room itself only notices after a while who is gone.
-            let _ = timeout(GOODBYE, self.session.post_call(&call::goodbye())).await;
+            let _ = timeout(GOODBYE, self.session.post_call(&call::goodbye(id))).await;
         }
     }
 

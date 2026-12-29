@@ -58,6 +58,8 @@ pub struct Room {
 pub struct Call {
     /// Whether we are in it.
     pub joined: Joined,
+    /// Our name there, once the others may know it.
+    pub id: Option<String>,
     /// Whether the others can hear us.
     pub mic: bool,
     /// Whether the others can see us.

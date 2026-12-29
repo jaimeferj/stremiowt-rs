@@ -60,14 +60,20 @@ into your home, without `sudo`, and can be there together with the original Stre
 ```
 cargo build --release -p wt-app
 install -D target/release/stremiowt-rs ~/.local/bin/stremiowt-rs
-(cd crates/wt-call && cargo build --release)   # only for calls; it needs a few packages, see docs/CALLS.md
-install -D crates/wt-call/target/release/stremiowt-rs-call ~/.local/bin/stremiowt-rs-call
 install -Dm644 crates/wt-app/linux/stremiowt-rs.svg ~/.local/share/icons/hicolor/scalable/apps/stremiowt-rs.svg
 install -Dm644 crates/wt-app/linux/stremiowt-rs.desktop ~/.local/share/applications/stremiowt-rs.desktop
 ```
 
+For calls there is a second program. On Ubuntu, building it needs `sudo apt install libasound2-dev clang cmake`; other systems are in
+[docs/CALLS.md](docs/CALLS.md#building-it). Without it everything else works.
+
+```
+(cd crates/wt-call && cargo build --release)
+install -D crates/wt-call/target/release/stremiowt-rs-call ~/.local/bin/stremiowt-rs-call
+```
+
 It is then in the menu of your desktop as "Watch Together (stremiowt-rs)". If it is not there, or the command is not found, log out and
-in again: some systems only look into `~/.local/bin` if it was there at login. To remove it, delete those four files, and
+in again: some systems only look into `~/.local/bin` if it was there at login. To remove it, delete those files, and
 `~/.local/share/stremiowt-rs` for its settings and log.
 
 ## Use

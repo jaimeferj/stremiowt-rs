@@ -59,9 +59,9 @@ Before that, and still valid:
 
 - **Our program, voice only,** with two people in one container, a made-up microphone each and speech from a file. Directly, through the relay, and with
   PipeWire and PulseAudio: each heard the other 0.16 to 0.24 s later and never themselves. About 55 MB of memory and 10% of a processor core for
-  each, 11 MB for the relay. A third person who knew the room's code but was not named in the room heard nothing.
-- When the direct connection was cut in the middle of a sentence, nobody was silent for longer than 0.8 s. Until it came back the voices had small holes,
-  up to 0.7 s.
+  each, 11 MB for the relay. A third person who knew the room's code but was not in the call heard nothing, and
+  the relay did not let them in.
+- When the direct connection was cut in the middle of a sentence, nobody was silent for longer than 1.3 s. Until it came back the voices had small holes.
 - If both talk without a pause from the first second, the echo canceller cuts holes into both for about ten seconds. When they take turns, it does not.
 - With the ready-made app: through a real Cloudflare tunnel with two and four people, and between Linux and its Windows version under Wine, with a
   test picture and a test tone.
