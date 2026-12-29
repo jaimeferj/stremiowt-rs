@@ -64,7 +64,19 @@ pub const SERVICES: &[Service] = &[
         host: "v3-cinemeta.strem.io",
         path: "",
         by: By::App,
-        why: "Stremio's film catalogue, for the roulette",
+        why: "Stremio's film catalogue, for the roulette. The page asks it too, for the room's list",
+    },
+    Service {
+        host: "cinemeta-catalogs.strem.io",
+        path: "",
+        by: By::Redirect,
+        why: "where that catalogue keeps its lists of films",
+    },
+    Service {
+        host: "*.metahub.space",
+        path: "",
+        by: By::Page,
+        why: "film posters, in the roulette and the room's list",
     },
     Service {
         host: "*.argotunnel.com",

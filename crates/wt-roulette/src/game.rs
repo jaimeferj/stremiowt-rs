@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use jiff::Zoned;
 use rand::RngCore;
+use tokio::sync::Semaphore;
 use tokio::time::Instant;
 use wt_i18n::Texts;
 use wt_ports::{PageError, RoomPort};
@@ -25,6 +26,8 @@ const VOTE: Duration = Duration::from_millis(VOTE_SECONDS as u64 * 1000 + 500);
 const VOTE_SEEN: Duration = Duration::from_millis(800);
 const RESULT_SEEN: Duration = Duration::from_millis(1500);
 const TASTE_KEPT: Duration = Duration::from_secs(600);
+/// Answers to the host under way at once. One turn of the wheel needs two.
+pub const ANSWERS: usize = 8;
 const REACTIONS: [&str; 8] = ["🔥", "😂", "😱", "🤞", "😍", "💀", "👏", "🍿"];
 
 pub struct Game {
@@ -36,6 +39,8 @@ pub struct Game {
     pub list: ListFile,
     /// Everything random. Held for a whole turn, so that there is only one at a time.
     pub chance: tokio::sync::Mutex<Box<dyn RngCore + Send>>,
+    /// [`ANSWERS`] places. Each may wait for a question to our page, and the page may hang.
+    pub answering: Arc<Semaphore>,
     pub state: Mutex<State>,
 }
 
@@ -390,10 +395,16 @@ impl Game {
         Ok(())
     }
 
-    /// Answers the host once we know our own tastes. If the page does not tell, the host waits in vain.
+    /// Answers the host once we know our own tastes. If the page does not tell, or too many answers wait for it
+    /// already, the host waits in vain.
     fn answer(self: &Arc<Self>, say: impl FnOnce(&Game, Profile) -> Msg + Send + 'static) {
+        let Ok(place) = self.answering.clone().try_acquire_owned() else {
+            tracing::warn!("roulette: no answer to the host: too many wait for the page");
+            return;
+        };
         let game = self.clone();
         tokio::spawn(async move {
+            let _place = place;
             match game.my_taste().await {
                 Ok(taste) => game.room.post(say(&game, taste)),
                 Err(e) => tracing::warn!("roulette: no answer to the host: {e}"),

@@ -61,9 +61,9 @@ function programs() {
 }
 const does = {
   // The network first: only a guest needs the proxy.
-  async start({ args = [], address, file }) {
+  async start({ args = [], address, file, streams }) {
     if (address) {
-      env.http_proxy = 'http://127.0.0.1:' + await proxy(address, file, (way, text) => tell({ at: Date.now(), log: `${name} relay ${way}`, text }));
+      env.http_proxy = 'http://127.0.0.1:' + await proxy(address, file, streams, (way, text) => tell({ at: Date.now(), log: `${name} relay ${way}`, text }));
       // On Windows Stremio's player inherits it, and the film is on this computer.
       env.no_proxy = 'localhost,127.0.0.1';
     }

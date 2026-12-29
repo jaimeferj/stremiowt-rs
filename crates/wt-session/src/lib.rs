@@ -2,13 +2,14 @@
 //!
 //! One loop ([`core`]) takes what comes from the room and from our page, one message at a time, and hands it to
 //! [`inbox`]. Everything that leaves goes through one of two queues, one for the room and one for the page, so
-//! order is kept. The other modules are what the messages are about.
+//! order is kept. [`line`] is how the first one gets to the relay. The other modules are what the messages are about.
 
 mod chat;
 mod core;
 mod health;
 mod http;
 mod inbox;
+mod line;
 mod ratings;
 mod shells;
 mod subtitles;
@@ -18,11 +19,19 @@ use std::sync::Arc;
 
 use tokio::sync::mpsc;
 use wt_i18n::Texts;
-use wt_ports::{Page, PageEvent, RelayControl, RoomState, RouletteFactory, SessionEvent};
+use wt_ports::{
+    BoxStream, Page, PageEvent, RelayControl, RoomState, RouletteFactory, SessionEvent,
+};
+
+#[doc(hidden)]
+pub use core::MADE_UP_DATE;
 
 pub struct SessionConfig {
-    /// The relay's address, without a trailing `/`.
-    pub server: String,
+    /// The relay's address, without a trailing `/`. `None` when it can only be reached through `streams`.
+    pub server: Option<String>,
+    /// Open connections to the relay, for whoever has another way there than the address. Each one takes over from
+    /// the one before. When it ends, the session goes on through `server`, or waits for the next one.
+    pub streams: Option<mpsc::UnboundedReceiver<BoxStream>>,
     pub room: String,
     pub name: String,
     /// The relay in this process, for a host. `None` makes this session a guest.
@@ -36,7 +45,8 @@ pub struct SessionConfig {
     pub streaming_server: String,
 }
 
-/// A session at work. Dropping it leaves the room: the relay notices once nobody has polled for 45 s. Its methods can be called from any thread.
+/// A session at work. Dropping it leaves the room: the relay notices once nobody has polled for 45 s.
+/// Its methods can be called from any thread.
 pub struct Session {
     core: Arc<core::Core>,
 }
@@ -44,12 +54,20 @@ pub struct Session {
 impl Session {
     /// Waits for the first [`PageEvent::Attached`], then joins and keeps trying until dropped or
     /// [`SessionEvent::Fatal`]. Must be called inside a tokio runtime.
+    ///
+    /// # Panics
+    ///
+    /// When there is no way to the relay: neither `server` nor `streams`.
     pub fn start(
         config: SessionConfig,
         page: Arc<dyn Page>,
         page_events: mpsc::UnboundedReceiver<PageEvent>,
         roulette: RouletteFactory,
     ) -> (Session, mpsc::UnboundedReceiver<SessionEvent>) {
+        assert!(
+            config.server.is_some() || config.streams.is_some(),
+            "a session needs an address or streams, or it would wait for ever"
+        );
         let (core, events) = core::Core::start(config, page, page_events, roulette);
         (Session { core }, events)
     }

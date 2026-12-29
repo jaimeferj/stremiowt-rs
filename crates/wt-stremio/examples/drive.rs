@@ -38,7 +38,8 @@ async fn main() {
             open_url: Arc::new(|_| {}),
         });
         let config = SessionConfig {
-            server: format!("http://127.0.0.1:{port}"),
+            server: Some(format!("http://127.0.0.1:{port}")),
+            streams: None,
             room: "TEST12".to_owned(),
             name: name.to_owned(),
             relay: relay.map(|relay| relay as Arc<dyn RelayControl>),

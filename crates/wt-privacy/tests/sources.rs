@@ -5,6 +5,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+use regex::Regex;
 use wt_privacy::source::{files, is_rust, read, read_rust, shipped, strangers, texts};
 use wt_privacy::{AUTHOR, By, SERVICES};
 
@@ -21,6 +22,8 @@ use Role::*;
 
 const CRATES: &[(&str, Role)] = &[
     ("wt-app", Recorded),
+    ("wt-bench", NotShipped),
+    ("wt-fast", Recorded),
     ("wt-i18n", Quiet),
     ("wt-install", Quiet),
     ("wt-interop", NotShipped),
@@ -294,6 +297,97 @@ fn the_readme_names_every_service() {
         .collect();
     none("services the README does not mention", missing);
     assert!(SERVICES.iter().any(|service| service.by == By::App));
+}
+
+#[test]
+fn pictures_only_come_from_the_list() {
+    let script = read(Path::new("crates/wt-stremio/page/inject.js"));
+    let rule = |name: &str| {
+        let start = format!("const {name} = /");
+        let line = script.lines().find_map(|l| l.trim().strip_prefix(&start));
+        let rule = line.unwrap().strip_suffix("/i;").unwrap();
+        Regex::new(&format!("(?i){rule}")).unwrap()
+    };
+    let (gif, poster) = (rule("ALLOWED_GIF"), rule("ALLOWED_POSTER"));
+    assert!(gif.is_match("https://media1.giphy.com/media/a/giphy.gif"));
+    assert!(gif.is_match("https://media.tenor.com/a/b.gif"));
+    assert!(poster.is_match("https://images.metahub.space/poster/small/tt0133093/img"));
+    assert!(poster.is_match("https://live.metahub.space/poster/small/tt0133093/img"));
+    for host in ["media.giphy.com", "images.metahub.space"] {
+        for address in [
+            format!("http://{host}/x"),
+            format!("https://{host}.example.net/x"),
+            format!("https://{host}@example.net/x"),
+            format!("https://{host}:x@example.net/x"),
+            format!("https://example.net/{host}/x"),
+            format!("https://example.net#{host}/x"),
+            format!("https://example.net\\.{host}/x"),
+            format!("https://{host}/x\"), url(\"https://example.net/x"),
+            format!(" https://{host}/x"),
+            "https://example.net/x".to_owned(),
+        ] {
+            assert!(!gif.is_match(&address), "{address}");
+            assert!(!poster.is_match(&address), "{address}");
+        }
+    }
+}
+
+#[test]
+fn the_page_has_no_other_way_out() {
+    // How a script contacts somebody, and the places we know. A new one needs a step in `interop/native/page.mjs`.
+    let ways = [
+        r#"fetch\(|XMLHttpRequest|sendBeacon|EventSource|new (Image|Audio|WebSocket|Worker)\b|import\("#,
+        r#"\.(src|href)\s*=([^=]|$)|setAttribute|\b(src|href)=|srcset|srcdoc|url\(|image-set|@import"#,
+        r#"(innerHTML|outerHTML)\s*\+?=|insertAdjacentHTML|document\.write"#,
+        r#"window\.open|location\s*=[^=]|location\.(assign|replace)\(|(make|createElement)\(['"](a|iframe|embed|object|video|audio|link|script|form)['"]"#,
+    ];
+    let ways = Regex::new(&ways.join("|")).unwrap();
+    let known = [
+        "fetch(CINEMETA + path)",
+        "img.src = gif;",
+        "img.src = g.preview;",
+        "= 'url(\"' + posterUrl(",
+        "img.src = posterUrl(w);",
+        // The own list of subtitles, our own program, and Stremio's server asking our program for this script.
+        "await fetch(url, { signal: AbortSignal.timeout(FETCH_MS) })",
+        "new WebSocket(address + (again ? '?again' : ''))",
+        "fetch(SCRIPT, { headers: hello",
+        "<script crossorigin src=\"${SCRIPT}\">",
+        // Other sites, which Stremio opens: ours opens none.
+        "const open = window.open;",
+        "window.open = function (address)",
+        // The same page again.
+        "location.replace(location.pathname + location.hash)",
+        // Our own drawings.
+        "url(#${p}",
+        ".innerHTML = icon(",
+        "fab.innerHTML = '<span class=\"wt-fab-ic\">' + icon(",
+        "e.innerHTML = '<svg width=\"' + size + '\" height=\"' + size + '\" viewBox=\"0 0 64 64\">' + ART[name](",
+        "b.innerHTML = old;",
+        // Not an address.
+        "t.dataset.src = id;",
+    ];
+    let mut found = Vec::new();
+    let mut seen = BTreeSet::new();
+    for file in shipped(&files(), "wt-stremio") {
+        if !file.starts_with("crates/wt-stremio/page") {
+            continue;
+        }
+        for (i, line) in read(&file).lines().enumerate() {
+            let mut rest = line.to_owned();
+            for place in known {
+                if rest.contains(place) {
+                    seen.insert(place);
+                    rest = rest.replace(place, "");
+                }
+            }
+            if ways.is_match(&rest) {
+                found.push(format!("{}:{}: {}", file.display(), i + 1, line.trim()));
+            }
+        }
+    }
+    none("ways out of the page that no recording knows", found);
+    assert_eq!(seen.len(), known.len(), "gone from the page: {seen:?}");
 }
 
 #[test]

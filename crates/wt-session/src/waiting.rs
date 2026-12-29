@@ -20,6 +20,8 @@ pub(crate) struct Waiting {
     progress: BTreeMap<String, i32>,
     /// Between `wait` and `go`.
     now: bool,
+    /// An [`Core::update_wait`] has not begun yet, because another is at work.
+    due: bool,
     /// Where the last person waited for ended up, paused on what they loaded: everyone starts again from there.
     resume_at: Option<f64>,
 }
@@ -76,7 +78,7 @@ impl Core {
                 not_waited.insert(who.to_owned());
             }
         }
-        self.begin(self.clone().update_wait());
+        self.look_who_loads();
         self.changed();
     }
 
@@ -108,7 +110,7 @@ impl Core {
             }
         }
         if self.is_host {
-            self.begin(self.clone().update_wait());
+            self.look_who_loads();
         }
         self.changed();
         Ok(())
@@ -131,7 +133,7 @@ impl Core {
                 st.waiting.opened_key = Some(key);
             }
         }
-        self.begin(self.clone().update_wait());
+        self.look_who_loads();
         self.changed();
     }
 
@@ -140,15 +142,23 @@ impl Core {
         if !self.state().waiting.opening.remove(who) {
             return;
         }
-        self.begin(self.clone().update_wait());
+        self.look_who_loads();
         self.changed();
+    }
+
+    /// One that waits for its turn is enough: it looks when it begins.
+    fn look_who_loads(self: &Arc<Self>) {
+        if !std::mem::replace(&mut self.state().waiting.due, true) {
+            self.begin(self.clone().update_wait());
+        }
     }
 
     /// Host: pauses everyone while someone waited for is loading, then starts everyone again together.
     async fn update_wait(self: Arc<Self>) {
         let mut turn = self.wait_turn.lock().await;
         let ((names, progress), waiting) = {
-            let st = self.state();
+            let mut st = self.state();
+            st.waiting.due = false;
             (st.waiting.waited_for(), st.waiting.now)
         };
         if !names.is_empty() {

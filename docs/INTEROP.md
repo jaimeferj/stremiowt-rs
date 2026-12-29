@@ -58,6 +58,7 @@ interop/native/proof.sh               # all three rooms, about four minutes each
 interop/native/proof.sh host          # ours hosts, the original is the guest
 interop/native/proof.sh guest         # the original hosts, ours is the guest
 interop/native/proof.sh both          # two of ours, each with a real Stremio
+interop/native/proof.sh requests      # the same two, where no WebSocket gets through; only when asked for
 interop/native/proof.sh numbers       # what we cost, and how far apart a film is: half an hour
 interop/windows/proof.sh              # four rooms with ours on Windows: with the original and with ours on Linux, each as the host once
 ```
@@ -66,6 +67,8 @@ interop/windows/proof.sh              # four rooms with ours on Windows: with th
   `interop/sandbox.sh`. File sockets stand in for the tunnel (`proof/net.mjs`), so neither the tunnel nor TLS is shown here.
 - **A Windows PC** is the container of `interop/windows/stremio.sh`, with the real Stremio 5 under Wine. The original in those rooms is the same as
   in the others, on Linux: see "On Windows" for its own Windows program.
+- **The way they talk is judged too**: two of ours over one stream of the [fast protocol](FAST.md) all the time, or in its
+  numbered requests where no stream gets through; and in the room of an original, our guest tries no stream and numbers nothing.
 - **Our person has a mouse and a keyboard**, and nothing else: "Host a room", the invite typed letter by letter, space, the
   arrow, a click on the seek bar, `T` and a line of chat, the switch for "Host controls". Only a film that is not the next
   episode is opened by its address.
@@ -85,6 +88,7 @@ window, and checks what every other page and window is told.
 ```
 interop/rooms.sh                      # the original on every side: the reference
 interop/rooms.sh cs,rs rs,cs rs       # host first; the last one stands for everyone after
+interop/rooms.sh rp                   # ours, where no WebSocket gets through
 interop/rooms.sh --list               # the scenarios
 interop/rooms.sh --only host_controls cs,rs
 interop/rooms.sh rs,cs,rs             # an original between two of ours, for what only ours have
@@ -93,6 +97,15 @@ interop/rooms.sh rs,cs,rs             # an original between two of ours, for wha
 It ends with a count, and with 1 if something failed. `interop/out/rooms/<mix>/<scenario>/transcript.txt` has every message
 between everyone, with times. `--jobs N` runs N scenarios at once (6); most of the time goes in waiting.
 
+Which way messages go is decided as in real rooms, so the mix says what is tested:
+
+| Mix | |
+|---|---|
+| `cs`, `cs,rs`, `rs,cs` | everything over 3.6 |
+| `rs` | everyone on a stream of the [fast protocol](FAST.md) |
+| `rp` | everyone on its other way: polls with numbers |
+| `rs,rs,cs` | both protocols in one room |
+
 Each person has:
 
 - **A page** (`script.rs`, `page.rs`): what `inject.js` does as far as a session can tell, written from reading it. It
@@ -100,7 +113,8 @@ Each person has:
   (`devtools.rs`), ours as a `wt_ports::Page` (`direct.rs`).
 - **A program**: the original's `Session` and `Relay` in `interop/dotnet/session`, which takes orders on stdin and tells on
   stdout what its window would show, or our crates, in the runner itself.
-- **A tap** (`tap.rs`) between them and the relay. It writes down both directions and can break the line.
+- **A tap** (`tap.rs`) between them and the relay. It writes down both directions, over a stream too, and can break the
+  line, make it longer, or break a stream after any number of bytes.
 
 `mocks.rs` plays the film catalogue, the GIF search, short codes and Stremio's streaming server. `scenarios/` is what
 people do; an expectation is JSON text in which `*` is any value and `…` any rest.
@@ -109,6 +123,11 @@ people do; an expectation is JSON text in which `*` is any value and `…` any r
 program replaces the handler inside that with its own, which sends 9333 to its person's page, 11470, the catalogue and
 the author's server to the mocks, and refuses the rest. The page's answer gives the address of its WebSocket, so that
 needs nothing. A refused address fails the scenario.
+
+`scenarios/fast.rs` has what only the fast protocol needs: an original relay answers the same with our header as
+without it, a guest on a stream gets round neither the flood limit nor the host-only types, and nothing is lost, doubled
+or out of order when streams break. The rules themselves are one function for both ways (`flood` and `host_only` in
+`scenarios/relay.rs`). Where a scenario expects something else of two programs of ours (`Person::fast`), it says why.
 
 Things that look like a failure and are not:
 
