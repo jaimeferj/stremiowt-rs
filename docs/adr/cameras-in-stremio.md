@@ -77,7 +77,7 @@ On 2026-12-29, with the real Stremio in a sandbox (GNOME, 1920x1200) and two peo
 
 ## What it costs
 
-Measured on 2026-12-29 on one laptop (Galaxy Book6), with the real Stremio 1920x1200 in a sandbox, for only two rounds of six seconds with each film.
+Measured on 2026-12-29 on one laptop (Intel Core Ultra 7 355), with the real Stremio 1920x1200 in a sandbox, for only two rounds of six seconds with each film.
 Two invented pictures of 426x240 ran above the film, 15 a second each, of about 19 KB. All shares are of one processor core.
 
 | Film | Dropped film frames, without and with pictures | Page and its network process, without and with | Our link, without and with |
