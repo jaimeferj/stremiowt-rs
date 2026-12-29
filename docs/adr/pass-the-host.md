@@ -44,6 +44,7 @@ Agent, 2026-12-29. The messages are in [section 8 of FAST.md](../FAST.md#8-passi
 - **Whoever opened the room cannot take the role back by force.** They get it when the host gives it back, leaves or is lost.
 - **A wheel that still turns when the role moves is called off.** Only the old host knows its films. The role is not passed while it turns, so this is for a host who vanished.
 - **The server always answers when the host passes the role**, also when it stays. The host's program stops nothing before it hears that.
+- **An original relay gets a 2 where it got a 1**, in the one header that asks who answers, until its first answer. That header has always said the highest version we know, and the original does not read it. Everything else it gets stays the same byte for byte. Asking as version 1 first and changing in the middle of a visit would be one more way for two of our programs to disagree, for nothing anyone would notice.
 - **The host who leaves gives the role back first**, and waits at most a second for that to be sent. Otherwise the room would have no host for 45 seconds.
 
 ## Not built or not tested
