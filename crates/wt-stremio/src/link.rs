@@ -104,8 +104,8 @@ impl Link {
     /// Loads Stremio's page again, with our script: for leaving a room. Nothing of the room stays in the page.
     /// `Detached { closed: false }` and `Attached` follow.
     ///
-    /// A page can have lost the connection a moment ago and be on its way back. It is then told as soon as it is here, and
-    /// nothing else is heard of it: `Attached` comes when it has been loaded again.
+    /// A page can lose the connection before it hears this, and be on its way back. It is then told as soon as it is here,
+    /// and nothing else is heard of it: `Attached` comes when it has been loaded again.
     ///
     /// If a film is open, it is stopped first, so `Detached` comes about half a second later. Stremio then opens it again by
     /// itself, about where it was, and the page says so with an `open`.
@@ -178,7 +178,7 @@ struct Current {
     proxy: Option<u16>,
     /// Its page has been here. The page comes from its server, so that one answers from then on.
     is_up: bool,
-    /// `reload` was called when no page was attached.
+    /// `reload` was called, and no page has been loaded since.
     reload_due: bool,
 }
 
@@ -213,11 +213,9 @@ impl Shared {
 
     fn reload(&self) {
         let mut page = self.page();
-        match &page.connection {
-            Some(connection) => {
-                let _ = connection.orders.send("reload".to_owned());
-            }
-            None => page.reload_due = page.is_up,
+        page.reload_due = page.is_up;
+        if let Some(connection) = &page.connection {
+            let _ = connection.orders.send("reload".to_owned());
         }
     }
 
@@ -238,10 +236,10 @@ impl Shared {
         }
     }
 
-    /// Talks with a page until it goes away or another one takes its place.
-    pub async fn talk(&self, socket: WebSocketStream<TcpStream>) {
+    /// Talks with a page until it goes away or another one takes its place. `again`: the page was connected before.
+    pub async fn talk(&self, socket: WebSocketStream<TcpStream>, again: bool) {
         let (mut to_page, mut from_page) = socket.split();
-        let Some((number, mut orders)) = self.attach() else {
+        let Some((number, mut orders)) = self.attach(again) else {
             return;
         };
         let write = async {
@@ -268,12 +266,13 @@ impl Shared {
         self.detach(number);
     }
 
-    fn attach(&self) -> Option<(u64, mpsc::UnboundedReceiver<String>)> {
+    fn attach(&self, again: bool) -> Option<(u64, mpsc::UnboundedReceiver<String>)> {
         let mut page = self.page();
         if page.released {
             return None;
         }
-        let leaving = std::mem::take(&mut page.reload_due);
+        page.reload_due &= again;
+        let leaving = page.reload_due;
         // After a reload the new page can be here before the old one's end has been noticed.
         if page.connection.take().is_some_and(|old| !old.leaving) {
             self.emit(PageEvent::Detached { closed: false });

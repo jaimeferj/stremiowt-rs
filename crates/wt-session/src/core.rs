@@ -63,6 +63,8 @@ pub(crate) struct State {
     pub slow_shown: HashMap<String, Instant>,
     pub torrent: Torrent,
     pub waiting: Waiting,
+    /// What the room opened last, until our page has heard it.
+    pub to_open: Option<Msg>,
 }
 
 struct Post {
@@ -217,6 +219,24 @@ impl Core {
         }
     }
 
+    /// The page can be away for a moment, or Stremio be closed. What the room says meanwhile about the film is made good by
+    /// the next `sync`, but nothing says again which one it is. So this is said until it is heard.
+    pub fn open_on_page(self: &Arc<Self>) {
+        let Some(msg) = self.state().to_open.clone() else {
+            return;
+        };
+        let Ok(js) = page::deliver(&msg) else { return };
+        let answer = self.eval(js);
+        let core = self.clone();
+        self.begin(async move {
+            if matches!(answer.await, Ok(Err(PageError::Detached))) {
+                return;
+            }
+            // Unless the room has opened something else by now.
+            core.state().to_open.take_if(|last| *last == msg);
+        });
+    }
+
     pub async fn page_state(&self) -> Option<Msg> {
         let state = self.eval("window.__wt && window.__wt.state()".to_owned());
         match state.await {
@@ -294,6 +314,7 @@ impl Core {
                     }
                     PageEvent::Attached => {
                         self.push_status();
+                        self.open_on_page();
                         self.stremio_back();
                     }
                     PageEvent::Detached { closed } => {

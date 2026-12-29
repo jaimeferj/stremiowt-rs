@@ -4,12 +4,14 @@
 //   from the program   eval <number> <expression> | reload | leave
 //   from the page      value <number> <JSON> | error <number> <text> | send <what the script gave to __wtSend>
 //                      playing <1 or 0> | open <address>: what the app cannot ask the desktop for (see `desktop.rs`)
+//
+// A page that lost the connection says so when it connects again (`?again`): what it shows can be of a room that was left meanwhile.
 (() => {
   const tag = document.currentScript;
   const address = tag.src.replace(/^http/, 'ws').replace(/page\.js$/, 'link');
   tag.remove(); // the address is a secret between the program and this function
 
-  let socket = null, before = [], tries = 0; // `before`: what is said while there is no connection
+  let socket = null, before = [], tries = 0, again = ''; // `before`: what is said while there is no connection
   const linked = () => !!socket && socket.readyState === WebSocket.OPEN;
   const say = text => {
     if (linked()) socket.send(text);
@@ -74,8 +76,9 @@
   });
 
   function connect() {
-    socket = new WebSocket(address);
+    socket = new WebSocket(address + again);
     socket.onopen = () => {
+      again = '?again';
       tries = 0;
       told = null;
       before.forEach(text => socket.send(text));
