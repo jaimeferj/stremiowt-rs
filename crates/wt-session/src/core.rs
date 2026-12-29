@@ -32,7 +32,7 @@ const SYNC_EVERY: Duration = Duration::from_secs(5);
 /// Bytes of messages that may wait for the page. Someone in the room may say more than it can take, and the rest of the
 /// evening it would only fall further behind.
 const PAGE_SPACE: usize = 16 * 1024 * 1024;
-/// Answers to `need-sync` that may wait for the page. Everyone hears each of them, so more would tell nobody anything new.
+/// Answers to `need-sync` that may wait for the page. Everyone hears each of them, so whoever asks beyond that shares one.
 const SYNCS_ASKED: usize = MAX_CLIENTS_PER_ROOM;
 
 /// Why a message was dropped. The original drops one when reading it throws.
@@ -64,6 +64,9 @@ pub(crate) struct State {
     pub subtitle: Option<Shared>,
     /// What the room opened last, until our page has heard it.
     pub to_open: Option<Msg>,
+    syncs_asked: usize,
+    /// Someone asked when there were [`SYNCS_ASKED`] already.
+    sync_again: bool,
 }
 
 struct PageCall {
@@ -88,7 +91,6 @@ pub(crate) struct Core {
     long_posts: mpsc::UnboundedSender<Post>,
     calls: mpsc::UnboundedSender<PageCall>,
     page_space: Arc<Semaphore>,
-    syncs_asked: Arc<Semaphore>,
     roulette: OnceLock<Arc<dyn RoulettePort>>,
     pub runtime: Handle,
     /// `None` once the session is over.
@@ -137,7 +139,6 @@ impl Core {
             long_posts,
             calls,
             page_space: Arc::new(Semaphore::new(PAGE_SPACE)),
-            syncs_asked: Arc::new(Semaphore::new(SYNCS_ASKED)),
             roulette: OnceLock::new(),
             runtime: Handle::current(),
             tasks: Mutex::new(Some(JoinSet::new())),
@@ -427,13 +428,25 @@ impl Core {
 
     /// Someone asked where we are.
     pub fn answer_need_sync(self: &Arc<Self>) {
-        let Ok(place) = self.syncs_asked.clone().try_acquire_owned() else {
-            return;
-        };
+        {
+            let mut st = self.state();
+            if st.syncs_asked == SYNCS_ASKED {
+                st.sync_again = true;
+                return;
+            }
+            st.syncs_asked += 1;
+        }
         let core = self.clone();
         self.begin(async move {
-            core.send_sync(true).await;
-            drop(place);
+            loop {
+                core.send_sync(true).await;
+                let mut st = core.state();
+                // What the room did before they asked is ahead of a new question to the page, but not of the old ones.
+                if !std::mem::take(&mut st.sync_again) {
+                    st.syncs_asked -= 1;
+                    return;
+                }
+            }
         });
     }
 

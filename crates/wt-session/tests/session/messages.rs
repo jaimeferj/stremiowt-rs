@@ -326,6 +326,9 @@ async fn a_page_that_does_not_keep_up_is_not_asked_without_end() {
         assert_eq!(me.posted().await, sync);
     }
     assert!(me.shown().await.contains(r#""chat""#));
+    // The last ones may have asked because of what the room did meanwhile.
+    assert_eq!(me.shown().await, "?state");
+    assert_eq!(me.posted().await, sync);
     me.nothing_more().await;
 
     // And once it answers again, so does the host.
