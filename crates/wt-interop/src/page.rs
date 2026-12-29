@@ -3,7 +3,7 @@
 //! It has three fronts: [`crate::devtools`] for the original, [`crate::direct`] for our session and [`crate::native`] for our whole
 //! program.
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use tokio::sync::watch;
@@ -13,7 +13,13 @@ use wt_protocol::{Msg, Value};
 use crate::log::{Book, Log, Outcome};
 use crate::script::{Answer, Script, Shell, message_in};
 
+/// For tests whose time is made up, like the session's.
+pub static MADE_UP_DATE: OnceLock<fn() -> i64> = OnceLock::new();
+
 pub fn unix_ms() -> i64 {
+    if let Some(date) = MADE_UP_DATE.get() {
+        return date();
+    }
     let now = SystemTime::now().duration_since(UNIX_EPOCH);
     now.map_or(0, |d| d.as_millis() as i64)
 }
