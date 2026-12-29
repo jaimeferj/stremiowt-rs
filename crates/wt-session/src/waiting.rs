@@ -179,7 +179,7 @@ impl Core {
             let state = self.page_state().await;
             let go = room::go(turn.paused_before, state.as_ref(), from);
             let _ = self.post(&go).await;
-            self.surely_to_page(page::received_at(go, unix_ms()));
+            self.surely_to_page(&page::received_at(go, unix_ms()));
         }
     }
 
@@ -210,6 +210,6 @@ impl Core {
             .iter()
             .map(|(n, p)| (shown(n), Value::from(*p)))
             .collect();
-        self.surely_to_page(page::wait(&names, mine, progress));
+        self.surely_to_page(&page::wait(&names, mine, progress));
     }
 }
