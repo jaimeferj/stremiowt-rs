@@ -23,7 +23,7 @@ None at the moment.
 | [A new program in Rust, in its own repository, that uses the Stremio app and not Chromium](rust-version.md) | user and agent | yes, on Linux: the program itself, tried with the real Stremio app in a sandbox, not yet with a film and friends |
 | [First the original's protocol, then the Stremio app, then everything new](order-of-work.md) | user and agent | partly: the first stage passes its comparison with the original; of the second, the link to Stremio and the program are there on Linux, and nobody has watched a film with friends in it yet |
 | [The repository is private, the code is MIT, and GPL code stays apart](private-and-mit.md) | agent | yes |
-| [Speed and memory are measured first, and improved against numbers](performance.md) | user and agent | partly: the measuring and the limit for the size; some targets have no final number yet |
+| [Speed and memory are measured first, and improved against numbers](performance.md) | user and agent | yes: the size has a limit, and one quick command shows what each message costs |
 | [The released program is optimized as a whole, and an error in one connection does not end the room](optimized-as-a-whole.md) | agent | yes |
 
 ### Rooms
