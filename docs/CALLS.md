@@ -37,13 +37,13 @@ The room says who is in the call, with messages that only our own programs know.
 
 `id` is a public key in 64 hexadecimal digits, made for that one call. An `id` counts only if whoever sent it is in the room, and nobody else there has it.
 Two people in a room may have the same name, so people in the call are told apart by their `id`. The room's server, which knows who sent what, watches
-over it: each person has one `id`, and as long as they are in the room nobody else can say `rs-call-here` or `rs-call-gone` for it. When they take another
+over it: each person has one `id`, and as long as it is theirs nobody else can say `rs-call-here` or `rs-call-gone` for it. When they take another
 one or leave the room without a word, the server says `rs-call-gone` for them. It passes on `rs-call-relay` only from the host. Somebody who has not said
 `rs-call-here` for 70 s is not in the call any more.
 
-Once they have left, the server forgets their `id`. The one thing that this leaves open: if somebody in the room has the same name and says that `id` as their own,
-a person whose computer missed `rs-call-gone`, because 200 messages were already waiting for it, keeps the one who left in the call. That helps nobody who could not
-simply pass on what they hear.
+Once somebody has left the call or the room, the server forgets their `id`, and anybody in the room may say it as their own. So a person in the room can
+let somebody back in who left, under their own name. That takes both of them, because only the one who left has the key. It helps nobody: a person in
+the room can just as well pass on what they hear.
 
 What is said is encrypted between those keys, so neither the tunnel nor the relay can listen. But the keys come through the room, so **whoever hosts the
 room could hand out keys of their own and listen in**. You trust the host with that, as with the rest of the room.

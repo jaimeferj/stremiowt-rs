@@ -53,16 +53,21 @@ fn report(places: &Places, update: bool, with_calls: bool, in_path: bool) -> Str
         )
     };
     text += "These are its files:\n";
-    let call = with_calls.then(|| places.call());
+    let call = places.call();
     for file in [&program, &places.menu, &places.icon]
         .into_iter()
-        .chain(&call)
+        .chain(with_calls.then_some(&call))
     {
         text += &format!("  {}\n", file.display());
     }
     if !with_calls {
+        let what = if call.symlink_metadata().is_ok() {
+            "Still the old"
+        } else {
+            "Not"
+        };
         text += &format!(
-            "Not {CALL}, the program for calls: it was not next to this one. The README says how to build it.\n"
+            "{what} {CALL}, the program for calls: it was not next to this one. The README says how to build it.\n"
         );
     }
     let command = if in_path {

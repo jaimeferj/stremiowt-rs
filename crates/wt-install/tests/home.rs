@@ -203,7 +203,8 @@ fn it_can_be_installed_without_calls() {
     assert_eq!(home.files(), sorted(OURS[..3].iter().copied()));
     // One that is there goes with the rest.
     home.install("new").unwrap();
-    home.install_with("newer", None).unwrap();
+    let said = home.install_with("newer", None).unwrap();
+    assert!(said.contains("Still the old stremiowt-rs-call"), "{said}");
     assert_eq!(home.read(OURS[3]), "for calls");
     home.uninstall(false, Consent::Given).0.unwrap();
     assert!(home.files().is_empty());
