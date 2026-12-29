@@ -57,9 +57,9 @@ pub fn record(test: &str, scenario: impl FnOnce()) -> Option<BTreeSet<String>> {
 
     let mut command = if is_sealed() {
         // Someone already runs all the tests in the sandbox, and one does not start inside another.
-        Command::new("strace")
+        limited("strace")
     } else {
-        let mut bwrap = Command::new("bwrap");
+        let mut bwrap = limited("bwrap");
         bwrap
             .args(["--dev-bind", "/", "/", "--unshare-net", "--unshare-pid"])
             .args(["--proc", "/proc", "--die-with-parent"])
@@ -109,6 +109,14 @@ pub fn record(test: &str, scenario: impl FnOnce()) -> Option<BTreeSet<String>> {
         "{test} did not work in the sandbox (needs bwrap and strace):\n{said}"
     );
     Some(read_traces(&traces, dir.path()))
+}
+
+/// `strace` waits for every process that was started, so one that is left behind would keep it for ever.
+fn limited(program: &str) -> Command {
+    let mut command = Command::new("timeout");
+    // The rooms need three minutes on a computer with nothing else to do.
+    command.args(["--signal=KILL", "15m", program]);
+    command
 }
 
 fn read_traces(traces: &Path, ours: &Path) -> BTreeSet<String> {
