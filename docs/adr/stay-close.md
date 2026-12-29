@@ -50,7 +50,9 @@ The delay did not come from the network. The original corrects nobody who is les
 ## Not built or not tested
 
 - **No version of this has run with the real Stremio app.** Only its player was tried, with the same commands and no room: it plays at exactly the speed it is told between 0.95 and 1.05, loses no more pictures than at its own speed in most tries (once 10 and once 11 of 240, on a busy computer), says where it is with every picture, and is right to a few milliseconds. Before the first release, real players have to show the first film, a pause, two guests next to each other, and that the player's answers are as exact as `isOurs` in `inject.js` needs.
+- **The proof still lets two paused films be 1.1 s apart** (`interop/native/proof/proof.mjs`), the limit of the time before this. Where ours follows, about 0.15 s should be enough: 50 ms that are left alone, and what the player itself is off by when it pauses and when it jumps. Only the real Stremio can show that, so the limit comes down with the first run for a release. Where the original follows, it stays.
 - **The sound was only looked at in a file**, not listened to: the pitch stays, and there is no hole when the speed changes. When it goes back to exactly 1, the sound skips by one or two samples, about 0.04 thousandths of a second.
+- **The role of the host moving while a gap is being closed.** As the code reads, whoever becomes the host finishes that correction, within about 10 s, and then follows nobody. The old host follows the new one like any guest.
 
 ## See also
 

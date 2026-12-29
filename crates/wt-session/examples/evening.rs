@@ -129,6 +129,10 @@ impl RoulettePort for NoRoulette {
     fn on_room(&self, _: &str, _: Msg) {}
     fn on_page(&self, _: &str, _: Msg) {}
     fn on_watched(&self, _: &str) {}
+    fn hand_over(&self) -> Option<Vec<String>> {
+        Some(Vec::new())
+    }
+    fn take_over(&self, _: &[String]) {}
 }
 
 /// Our program, with a page that only listens.

@@ -13,7 +13,7 @@ use crate::person::{Person, Who};
 use crate::text::{js, plain};
 
 /// The host's click on "Lancer la roulette".
-fn launch(source: &str, mode: &str) -> Msg {
+pub fn launch(source: &str, mode: &str) -> Msg {
     Msg::typed("roulette")
         .with("mode", mode)
         .with("battle", false)
@@ -22,7 +22,7 @@ fn launch(source: &str, mode: &str) -> Msg {
         .with("genres", Vec::<Value>::new())
 }
 
-fn vote(yes: bool) -> Msg {
+pub fn vote(yes: bool) -> Msg {
     Msg::typed("roulette-vote").with("yes", yes)
 }
 
@@ -66,7 +66,7 @@ fn check(what: &str, right: bool, spin: &Msg) -> Outcome {
 }
 
 /// The host posts a draw, and every page gets the same with its own share of it.
-async fn drawn(host: &Person, guests: &[&Person], round: u32) -> Outcome<Msg> {
+pub async fn drawn(host: &Person, guests: &[&Person], round: u32) -> Outcome<Msg> {
     // Eight seconds for the tastes and five for the films seen, at worst.
     let patience = Duration::from_secs(16);
     let pattern = format!(r#"{{"type":"roulette-spin","round":{round},…"#);
@@ -145,12 +145,12 @@ fn veto_left(person: &Person) -> Outcome<bool> {
     Ok(last.contains(r#""vetoLeft":true"#))
 }
 
-async fn vote_opens(host: &Person, guests: &[&Person], round: u32) -> Outcome {
+pub async fn vote_opens(host: &Person, guests: &[&Person], round: u32) -> Outcome {
     let open = format!(r#"{{"type":"roulette-vote-open","round":{round},"seconds":12"#);
     everywhere(host, guests, &open).await
 }
 
-async fn votes(
+pub async fn votes(
     host: &Person,
     guests: &[&Person],
     round: u32,
@@ -177,7 +177,7 @@ async fn everywhere(host: &Person, guests: &[&Person], start: &str) -> Outcome {
 }
 
 /// The film opens on everyone's page.
-async fn opens(host: &Person, guests: &[&Person], id: &str, name: &str, picks: u32) -> Outcome {
+pub async fn opens(host: &Person, guests: &[&Person], id: &str, name: &str, picks: u32) -> Outcome {
     host.posts(&format!(
         r#"{{"type":"roulette-open","id":"{id}","name":{name}}}"#
     ))
