@@ -25,6 +25,7 @@ futures-util.workspace = true
 tokio-tungstenite.workspace = true
 
 [dev-dependencies]
+wt-fast.workspace = true
 wt-i18n.workspace = true
 wt-interop.workspace = true
 wt-invite.workspace = true

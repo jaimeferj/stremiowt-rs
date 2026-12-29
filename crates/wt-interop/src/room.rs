@@ -9,6 +9,7 @@ use crate::http::exchange;
 use crate::log::{Book, Outcome};
 use crate::mocks::Mocks;
 use crate::person::{Person, Place, Side, Tools, Who};
+use crate::raw::RawStream;
 
 /// A .NET program starting while others do the same.
 const PATIENCE: Duration = Duration::from_secs(40);
@@ -88,13 +89,11 @@ impl Room {
     /// Someone with their program open, who has not entered the room.
     pub async fn prepare(&self, who: impl Into<Who>) -> Outcome<Arc<Person>> {
         let who = who.into();
-        let (n, relay) = {
-            let people = self.people.lock().unwrap();
-            (people.len(), people.first().map(|host| host.relay))
-        };
-        let side = self.mix.get(n).or(self.mix.last()).copied();
+        let people = self.people();
+        let side = self.mix.get(people.len()).or(self.mix.last()).copied();
         self.step(&format!("{} comes", who.name));
-        let person = Person::start(&self.place, who, side.unwrap_or(Side::Cs), relay).await?;
+        let host = people.first().map(|host| (host.side, host.relay));
+        let person = Person::start(&self.place, who, side.unwrap_or(Side::Cs), host).await?;
         self.people.lock().unwrap().push(person.clone());
         Ok(person)
     }
@@ -141,6 +140,14 @@ impl Room {
             body.len()
         ))
         .await
+    }
+
+    /// Someone who speaks the fast protocol by their own means, new in the room.
+    pub async fn raw_stream(&self, id: &str, name: &str) -> Outcome<RawStream> {
+        let relay = self.people().first().map_or(0, |host| host.relay);
+        self.place.book.write(&format!("raw stream of {name}"));
+        let stream = RawStream::open(relay, &self.place.room, id, name).await;
+        stream.map_err(|e| format!("{name}'s stream: {e}"))
     }
 
     /// Everyone goes, whatever happened.

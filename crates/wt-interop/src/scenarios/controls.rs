@@ -1,11 +1,13 @@
 //! Host controls: off, everyone's actions reach everyone; on, only the host's do.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use super::{FILM, OTHER_FILM, scenarios, watch};
 use crate::log::Outcome;
 use crate::person::Person;
 use crate::room::Room;
+use crate::script::Script;
 
 const ACTIONS: [&str; 4] = ["pause", "seek", "play", "open"];
 
@@ -59,13 +61,13 @@ async fn guest_is_followed(
         }
         host.sees(&format!(r#"{{{msg},"from":"{name}","receivedAt":*}}"#))
             .await?;
-        let (what, to) = (format!("following {name}'s {kind}"), to.to_owned());
+        let (what, there) = (format!("following {name}'s {kind}"), to.to_owned());
         host.page
             .is(&what, move |s| match kind {
                 "pause" => s.paused(),
                 "seek" => s.paused() && s.time() == 1_200_000.0,
                 "play" => !s.paused(),
-                _ => s.location() == to,
+                _ => s.location() == there,
             })
             .await?;
         if kind == "open" {
@@ -85,8 +87,35 @@ async fn guest_is_followed(
         }
         room.wait(1000).await;
         no_echo(&[host])?;
+        stays(guest, kind, |s| match kind {
+            "pause" => s.paused(),
+            "seek" => s.paused() && s.time() == 1_200_000.0,
+            "play" => !s.paused() && s.time() >= 1_200_000.0,
+            _ => !s.paused() && s.location() == to,
+        })
+        .await?;
     }
     Ok(())
+}
+
+/// What they did holds in their own player. The host's `sync` of every 5 s may have crossed it: then they go back to
+/// where the host was, but only until the next one.
+async fn stays(guest: &Person, kind: &str, right: impl Fn(&Script) -> bool) -> Outcome {
+    let syncs = r#"{"hash":*,"paused":*,"time":*,"length":*,"type":"sync",…"#;
+    for _ in 0..400 {
+        let heard = guest.page.heard().all(syncs).len();
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        if guest.page.script(|s| right(s)) {
+            return Ok(());
+        }
+        if heard > 1 {
+            break;
+        }
+    }
+    Err(format!(
+        "{}'s own {kind} did not hold, not even after the host's next sync",
+        guest.name
+    ))
 }
 
 fn msg_hash(msg: &str) -> &str {

@@ -1,0 +1,23 @@
+[package]
+name = "wt-fast"
+description = "What two of our apps say to each other instead of protocol 3.6"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+wt-protocol.workspace = true
+futures-util.workspace = true
+miniz_oxide.workspace = true
+tokio.workspace = true
+tokio-tungstenite.workspace = true
+
+[dev-dependencies]
+rand.workspace = true
+tokio = { workspace = true, features = ["test-util"] }

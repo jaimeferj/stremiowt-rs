@@ -2789,6 +2789,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "wt-bench"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "tokio",
+ "wt-i18n",
+ "wt-interop",
+ "wt-ports",
+ "wt-protocol",
+ "wt-relay",
+ "wt-session",
+]
+
+[[package]]
+name = "wt-fast"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "miniz_oxide",
+ "rand 0.9.5",
+ "tokio",
+ "tokio-tungstenite",
+ "wt-protocol",
+]
+
+[[package]]
 name = "wt-i18n"
 version = "0.1.0"
 
@@ -2813,6 +2839,7 @@ dependencies = [
  "nix",
  "tokio",
  "tokio-tungstenite",
+ "wt-fast",
  "wt-i18n",
  "wt-invite",
  "wt-ports",
@@ -2865,6 +2892,7 @@ dependencies = [
  "tokio",
  "tokio-tungstenite",
  "wt-app",
+ "wt-fast",
  "wt-i18n",
  "wt-interop",
  "wt-invite",
@@ -2887,9 +2915,11 @@ dependencies = [
 name = "wt-relay"
 version = "0.1.0"
 dependencies = [
+ "rand 0.9.5",
  "socket2",
  "tokio",
  "tracing",
+ "wt-fast",
  "wt-ports",
  "wt-protocol",
 ]
@@ -2927,6 +2957,7 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "wt-fast",
  "wt-i18n",
  "wt-ports",
  "wt-protocol",
