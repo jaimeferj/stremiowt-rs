@@ -89,8 +89,13 @@ impl Friends {
 }
 
 impl Hosted {
+    /// The one to give to a friend.
     pub fn code(&self) -> &str {
-        self.short_code.as_deref().unwrap_or(&self.invite)
+        match &self.short_code {
+            // It stands for the address, which leads nowhere now.
+            Some(short) if self.friends != Friends::Lost => short,
+            _ => &self.invite,
+        }
     }
 }
 
@@ -109,13 +114,15 @@ impl Room {
         (self.direct).then(|| texts.f(ADDRESSES, &[&texts.t(ALWAYS_TUNNEL)]))
     }
 
-    /// The one thing about the room that the panel has a place for.
+    /// What the panel says about the room. That friends can get in needs no words there.
     fn notice(&self, texts: &Texts) -> Option<String> {
         let all_is_well = |hosted: &Hosted| hosted.friends == Friends::Welcome && !hosted.lan;
-        match &self.hosted {
+        let friends = match &self.hosted {
             Some(hosted) if !all_is_well(hosted) => self.friends(texts),
-            _ => self.addresses(texts),
-        }
+            _ => None,
+        };
+        let both: Vec<String> = friends.into_iter().chain(self.addresses(texts)).collect();
+        (!both.is_empty()).then(|| both.join(" "))
     }
 
     /// The invite, if it is ours to give, and what is to be known about the room.
@@ -428,6 +435,14 @@ mod tests {
         assert_eq!(told.str("code"), Some("K7MQ2X9F"));
         assert!(told.str("link").unwrap().ends_with("#WT-longlonglong"));
         assert_eq!(told.str("notice"), Some(NOT_YET));
+
+        // The short code is for the tunnel, and only the invite knows the other way.
+        room.direct = true;
+        room.hosted.as_mut().unwrap().friends = Friends::Lost;
+        let told = in_room(room).panel(&Texts::new("fr"));
+        assert_eq!(told.str("code"), Some("WT-longlonglong"));
+        let notice = told.str("notice").unwrap();
+        assert!(notice.starts_with(LOST_FOR_SOME) && notice.contains("adresse IP"));
     }
 
     /// Issue #7: the role can move to someone else while the relay stays.

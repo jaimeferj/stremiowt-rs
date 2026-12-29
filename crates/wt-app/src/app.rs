@@ -918,16 +918,17 @@ impl App {
         let relay = match ours {
             Some((opened, lan)) => {
                 let reachable = &opened.room.reachable;
-                let friends = match (&invite.server, *reachable.borrow()) {
-                    (None, _) => Friends::OnlyDirect,
-                    (_, true) => Friends::Welcome,
-                    (_, false) => Friends::NotYet,
-                };
                 // Without an address nothing changes, and a short code would stand for nothing.
                 if invite.server.is_some() {
                     jobs.push(self.watch_friends(reachable.clone()));
                     jobs.extend(self.register(&invite));
                 }
+                // After the job has begun to watch, which misses no change this way.
+                let friends = match (&invite.server, *reachable.borrow()) {
+                    (None, _) => Friends::OnlyDirect,
+                    (_, true) => Friends::Welcome,
+                    (_, false) => Friends::NotYet,
+                };
                 Some(Ours {
                     hosted: Hosted {
                         invite: code.clone(),
@@ -1094,8 +1095,8 @@ impl App {
                 self.answer(Err(why));
             }
             RoomNews::Found(_, Ok(invite)) => {
-                let direct = self.reach(&invite);
-                self.enter(invite, Relay::There(direct));
+                // A short code only knows the address.
+                self.enter(invite, Relay::There(None));
             }
             RoomNews::Found(code, Err(e)) => {
                 let why = match e {

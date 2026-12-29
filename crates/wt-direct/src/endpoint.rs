@@ -156,14 +156,15 @@ pub(crate) fn have_moved(old: &[IpAddr], now: &[IpAddr]) -> bool {
     let is_same = |a: &IpAddr, b: &IpAddr| match (a, b) {
         // The system takes a new IPv6 address every day and keeps the old one for a while.
         (IpAddr::V6(old), IpAddr::V6(new)) => {
-            old == new || (old.segments()[..4] == new.segments()[..4] && is_still_ours(*a))
+            old == new || (old.segments()[..4] == new.segments()[..4] && is_ours(*a))
         }
         _ => a == b,
     };
     old.len() != now.len() || !old.iter().all(|a| now.iter().any(|b| is_same(a, b)))
 }
 
-fn is_still_ours(ip: IpAddr) -> bool {
+/// Whether this computer has that address.
+pub(crate) fn is_ours(ip: IpAddr) -> bool {
     UdpSocket::bind((ip, 0)).is_ok()
 }
 

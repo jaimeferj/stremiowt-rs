@@ -532,10 +532,8 @@ impl Line {
             Refused::Version(host) => Fatal::Version { host },
             Refused::Busy | Refused::Late => return,
         };
-        // Otherwise a poll will say so.
-        if self.way.server.is_none() {
-            self.give_up(fatal).await;
-        }
+        // It is the same relay as at the address, which may be out of reach.
+        self.give_up(fatal).await;
     }
 }
 
