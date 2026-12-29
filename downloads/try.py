@@ -47,6 +47,7 @@ with tempfile.TemporaryDirectory() as work:
     licences = (folder / "LIBRARIES.txt").read_text(encoding="utf-8")
     for dependency in ["tokio-tungstenite", "cpal"]:
         assert f"\n  {dependency} " in licences, dependency
+    assert "openh264" not in licences.lower()
 
     assert not any((installed / name).exists() for name in [app, call])
     try_pair(folder)

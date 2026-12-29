@@ -6,7 +6,10 @@ use std::time::{Duration, Instant};
 
 use iroh::{EndpointId, TransportAddr};
 use iroh_live::layout::LiveLayout;
-use iroh_live::media::{AudioMode, Delay, Player, PlayerConfig, RenditionMode, SubscriptionExt};
+use iroh_live::media::{
+    AudioMode, Delay, Error as MediaError, Player, PlayerConfig, PlayerStatus, RenditionMode,
+    SlotState, SubscriptionExt, video,
+};
 use iroh_live::{Node, Reach};
 use n0_watcher::Watcher;
 
@@ -98,6 +101,7 @@ async fn listen_once(
             .with_rendition(RenditionMode::Off);
         let player = Arc::new(theirs.play(config)?);
         set(shared, Some(player.clone()));
+        let mut status = player.status();
         let mut had_camera = None;
         loop {
             let has_camera = (catalog.borrow_and_update().as_ref())
@@ -120,8 +124,33 @@ async fn listen_once(
                 Ok(()) = speaker.changed() => break,
                 Ok(()) = catalog.changed() => {}
                 Ok(_) = seen.wait_for(|seen| seen.are_wanted != are_wanted) => {}
+                // Better no picture than a black one that nobody explains. The voice goes on.
+                Ok(_) = status.wait_for(has_no_decoder), if are_wanted && pictures.has(id) => {
+                    pictures.set(id, None);
+                    say(&Is::Pictures {
+                        shown: pictures.has_window(),
+                        error: Some("no-decoder".into()),
+                    });
+                }
             }
         }
+    }
+}
+
+fn has_no_decoder(status: &PlayerStatus) -> bool {
+    let SlotState::Failed(error) = &status.video else {
+        return false;
+    };
+    match &**error {
+        MediaError::NoDecoder { .. } => true,
+        // This is how a program built without any decoder says it.
+        MediaError::Decoder { source, .. } => {
+            matches!(
+                source.downcast_ref::<video::Error>(),
+                Some(video::Error::UnsupportedConfig(_))
+            )
+        }
+        _ => false,
     }
 }
 

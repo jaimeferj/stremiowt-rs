@@ -20,7 +20,11 @@ struct Program {
 
 impl Program {
     fn start(who: &'static str, part: &str) -> Self {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_stremiowt-rs-call"))
+        Self::start_from(env!("CARGO_BIN_EXE_stremiowt-rs-call"), who, part)
+    }
+
+    fn start_from(program: &str, who: &'static str, part: &str) -> Self {
+        let mut child = Command::new(program)
             .arg(part)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -95,12 +99,20 @@ struct Call {
 }
 
 fn call() -> Call {
+    call_from(env!("CARGO_BIN_EXE_stremiowt-rs-call"))
+}
+
+/// Ana has this program. Bea always has the one we test.
+fn call_from(program: &str) -> Call {
     let mut relay = Program::start("relay", "relay");
     relay.tell(json!({"token": TOKEN}));
     let port = &relay.says(json!({"is": "relay"}))["port"];
     let url = format!("http://127.0.0.1:{port}");
     let [ana, bea] = ["Ana", "Bea"].map(|who| {
-        let mut person = Program::start(who, "call");
+        let mut person = match who {
+            "Ana" => Program::start_from(program, who, "call"),
+            _ => Program::start(who, "call"),
+        };
         person.tell(json!({
             "do": "join", "direct": false, "relay": {"url": url, "token": TOKEN},
             "title": "A call", "name": who, "sound": "test:tone", "picture": "test:bounce",
@@ -148,7 +160,7 @@ fn they_hear_each_other() {
     call.ends();
 }
 
-/// GitHub's Windows machines have no hardware H.264 encoder.
+/// GitHub's Windows machines have no hardware H.264 encoder, and our download for Linux has none at all.
 #[test]
 #[ignore = "needs a machine without an encoder"]
 fn without_an_encoder_voice_still_works() {
@@ -172,6 +184,32 @@ fn without_an_encoder_voice_still_works() {
     call.ends();
     assert!(started, "did not get past the preview: {off}");
     assert_eq!(off["error"], "no-encoder", "{off}");
+}
+
+/// Ana's program is another build, which has an encoder.
+#[test]
+#[ignore = "needs STREMIOWT_CALL_WITH_PICTURES, a build with an encoder, and a program without a decoder"]
+fn without_a_decoder_voice_still_works() {
+    let mut call = call_from(&std::env::var("STREMIOWT_CALL_WITH_PICTURES").unwrap());
+    call.ana.tell(json!({"do": "camera", "on": true}));
+    call.ana.says(json!({"is": "camera", "on": true}));
+    call.bea
+        .says(json!({"is": "person", "id": call.ana_is, "camera": true}));
+    // Nobody asked to see it yet, so nothing is wrong yet.
+    call.bea.tell(json!({"do": "pictures"}));
+    let sorry = call
+        .bea
+        .says(json!({"is": "pictures", "error": "no-decoder"}));
+    assert_eq!(sorry["shown"], false, "{sorry}");
+    call.bea
+        .says(json!({"is": "person", "id": call.ana_is, "camera": false}));
+    call.ana.tell(json!({"do": "mic", "on": true}));
+    call.bea
+        .says(json!({"is": "person", "id": call.ana_is, "talks": true}));
+    call.bea.tell(json!({"do": "mic", "on": true}));
+    call.ana
+        .says(json!({"is": "person", "id": call.bea_is, "talks": true}));
+    call.ends();
 }
 
 /// Only where a window can open: two of them do. It does not look at the pictures that arrive.

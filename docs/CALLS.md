@@ -4,8 +4,8 @@ The people in a room can talk to each other, and see each other. Why it is made 
 [Voice and camera run in our own program, without a browser](adr/voice-without-a-browser.md).
 
 **Built:** voice and cameras on Linux and Windows. **Not tested yet:** pictures on Windows.
-Both [downloads](https://github.com/jaimeferj/stremiowt-rs/releases) include the call program, but with voice only:
-[we do not publish our own build of the cameras' codec](adr/downloads-from-github.md#set-aside). For cameras, [build it](#building-it).
+Both [downloads](https://github.com/jaimeferj/stremiowt-rs/releases) include the call program. The Linux one has
+[voice only](adr/linux-download-without-pictures.md): for cameras there, [build it](#building-it).
 Everybody who wants to join a call needs that program, and so does whoever opens the room. Use the same version.
 
 ## For the people in the room
@@ -30,6 +30,8 @@ Everybody who wants to join a call needs that program, and so does whoever opens
   program: some of it stays audible to the others.
 - Friends with the original StremioWT stay in the room, and notice nothing. A room that one of them opened has no calls, because their computer has no relay
   for them.
+- **Without a video codec you can still talk**, as in our download for Linux. The panel says so when you turn your camera on or ask to see the others. The others
+  hear you as always.
 - If the call fails, the film goes on.
 - `stremiowt-rs-call` has to be in the same folder as `stremiowt-rs` when that starts. Without it the panel, the icon's menu and `--help` say nothing of calls, and the rest works.
 
@@ -134,6 +136,8 @@ cargo build --release --manifest-path crates/wt-call/Cargo.toml --target-dir tar
 That puts it next to our other programs, where `stremiowt-rs` looks for it and `install` takes it from. Without `--release` it is too slow for live
 sound. The Linux result is 50 MB. In a sandbox without a graphics card, each person's took 50 to 55 MB of memory and 10% of a processor core with voice only,
 and 183 to 206 MB and up to 54% of a core with two cameras on.
+
+The Linux program has OpenH264 inside, built from source. `--no-default-features` leaves it out, and the cameras with it: that is how our downloads are built.
 
 On 64-bit Windows, install Rust for `x86_64-pc-windows-msvc` and Visual Studio Build Tools with **Desktop development with C++**. In PowerShell:
 
