@@ -2,5 +2,7 @@
 # In place of the real one, which would open Stremio: its app is installed and never shows a page.
 case $1 in
     info) echo app/com.stremio.Stremio/x86_64/stable ;;
-    run) exec sleep 60 ;;
+    # Open until the test is over (see `OVER` in ../../src/recorder.rs), or for a minute. Without Stremio's command line,
+    # by which the program would know that it is still open, and would not let itself be removed.
+    run) exec sh -c 'for _ in $(seq 300); do [ ! -e "${WT_PRIVACY_OVER:-/nowhere}" ] || exit 0; sleep 0.2; done' ;;
 esac
