@@ -163,7 +163,8 @@ impl Pictures {
             self.camera.send_replace(None);
         }
         self.seen.send_modify(|seen| {
-            seen.wanted = wanted;
+            // With no camera on, the next one must not open by itself.
+            seen.wanted = wanted && !seen.frames.is_empty();
             seen.closed.clear();
         });
     }

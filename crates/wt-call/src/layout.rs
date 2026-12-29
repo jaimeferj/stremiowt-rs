@@ -59,7 +59,8 @@ impl Layout {
                         && rect.height() <= screen.height()
                 })
             {
-                return rect;
+                // It can carry the sign that our camera is on.
+                return whole(rect, rect.size(), screens);
             }
         }
         let screen = screens
@@ -145,6 +146,9 @@ mod tests {
         assert_eq!(layout.place(1, &[first]).size(), vec2(320., 180.));
         let sticks_out = Rect::from_min_size(pos2(-300., -20.), vec2(640., 360.));
         assert_eq!(whole(sticks_out, BADGE, &[first]).min, Pos2::ZERO);
+        layout.remember(2, sticks_out);
+        let back = Rect::from_min_size(Pos2::ZERO, sticks_out.size());
+        assert_eq!(layout.place(2, &[first]), back);
         assert_eq!(
             resized(
                 Rect::from_min_size(pos2(-620., 65.), vec2(320., 180.)),

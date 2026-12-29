@@ -243,6 +243,13 @@ impl eframe::App for Window {
                     surface.video = Some(FrameView::new(ctx, "camera", self.graphics.as_ref()));
                     surface.painted = None;
                 }
+                // Our camera is about to start, and its sign can be on a picture that was moved half off the screen.
+                if seen.previewed.is_some() {
+                    let place = layout::whole(surface.place, surface.place.size(), &self.screens);
+                    if place != surface.place {
+                        ctx.send_viewport_cmd_to(target, ViewportCommand::OuterPosition(place.min));
+                    }
+                }
                 surface.frames = Some(frames.clone());
                 let ctx = ctx.clone();
                 picture.wake = Some(AbortOnDropHandle::new(spawn(async move {
