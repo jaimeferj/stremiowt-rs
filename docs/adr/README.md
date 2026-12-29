@@ -95,7 +95,7 @@ None at the moment.
 | [Tests run sealed off from the Stremio and the room somebody may be using](tests-in-a-sandbox.md) | user and agent | yes |
 | [Most tests are small, whole rooms run on a made-up clock, and the real Stremio is tested only for a release](real-stremio-only-for-a-release.md) | user and agent | partly: everything but the small films of the Windows scripts |
 | [Every change is measured on the network, and one that costs more than its limit does not pass](network-limits.md) | user and agent | yes, and it has run on GitHub |
-| [Start the longest checks first and share the builds they use](start-the-longest-checks-first.md) | user and agent | yes, not yet timed on GitHub |
+| [Start the longest checks first and share the builds they use](start-the-longest-checks-first.md) | user and agent | yes, 118 seconds for the median full Check with warm caches |
 
 ## Proposed
 

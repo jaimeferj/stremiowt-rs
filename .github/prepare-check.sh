@@ -25,10 +25,20 @@ case $PART in
     ;;
 esac
 
-if [ -n "$fetch" ]; then interop/fetch-upstream.sh & upstream=$!; fi
+prepare_original() {
+  interop/fetch-upstream.sh
+  case $PART in
+    rooms) peer=session ;;
+    original) peer=relay ;;
+    *) return 0 ;;
+  esac
+  cd interop
+  DOTNET_CLI_TELEMETRY_OPTOUT=1 dotnet build "dotnet/$peer" -c Release --nologo -v q -o "out/$peer"
+}
+if [ -n "$fetch" ]; then prepare_original & upstream=$!; fi
 if [ ${#packages[@]} -gt 0 ]; then
   sudo rm -f /var/lib/man-db/auto-update
-  if ! sudo apt-get install -qq --no-install-recommends "${packages[@]}"; then
+  if [[ $PART =~ ^(lint|call|evening)$ ]] || ! sudo apt-get install -qq --no-install-recommends "${packages[@]}"; then
     sudo apt-get update -qq
     sudo apt-get install -qq --no-install-recommends "${packages[@]}"
   fi

@@ -33,7 +33,7 @@ jobs:
       # Nobody opens a debugger here, and it builds faster without.
       CARGO_PROFILE_DEV_DEBUG: 0
       # Most tests and rooms wait for something, so there can be many more than processors.
-      CHECK_ROOMS: 32
+      CHECK_ROOMS: 40
       RUST_TEST_THREADS: 16
       CHECK_CALL_TARGET: crates/wt-call/target
     steps:
@@ -68,16 +68,24 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: steps.plan.outputs.needed
         with:
-          key: ${{ matrix.part == 'evening' && 'rooms' || matrix.part }}
+          key: ${{ matrix.part == 'evening' && 'rooms' || matrix.part == 'windows' && 'windows-clippy' || matrix.part }}
           workspaces: |
             ${{ matrix.part != 'call' && (startsWith(matrix.part, 'windows') && '. -> target/windows' || '.') || '' }}
-            ${{ (matrix.part == 'lint' || matrix.part == 'call') && steps.plan.outputs.calls && 'crates/wt-call' || '' }}
-          save-if: ${{ github.ref == 'refs/heads/main' && matrix.part != 'rooms' }}
+            ${{ (matrix.part == 'lint' || matrix.part == 'call') && 'crates/wt-call' || '' }}
+          save-if: ${{ github.ref == 'refs/heads/main' && matrix.part != 'rooms' && (matrix.part != 'lint' || steps.plan.outputs.calls == 'yes') }}
       - name: Finish installing and run the checks
         if: steps.plan.outputs.needed
         env:
           SERVER_JS: ${{ runner.temp }}/server.js
         run: |
+          if [ ! -f "$RUNNER_TEMP/ready" ]; then
+            case $PART in
+              tests) cargo test --quiet --workspace --no-run ;;
+              rooms) cargo build --quiet -p wt-interop --bin rooms ;;
+              original) cargo build --quiet -p wt-relay --examples ;;
+              recorded) cargo test --quiet -p wt-privacy --test rooms --no-run ;;
+            esac
+          fi
           flock "$RUNNER_TEMP/setup.lock" cat "$RUNNER_TEMP/setup.log"
           test -f "$RUNNER_TEMP/ready" || { echo 'Setup failed'; exit 1; }
           ./check part "$PART"

@@ -43,14 +43,18 @@ Number 9 does not wait for the pull request: `./check` runs it too when its sour
 
 All the parts start at once, so the longest one decides how long it takes. To keep it that way:
 
-- **A test that waits is cheap, one that computes is not.** `interop/tests.sh` runs eight test programs at a time, each with up to 16 tests, on
-  four processors. So all the waiting together costs as much as the longest wait. Split a test that waits twice for different things.
+- **A test that waits is cheap, one that computes is not.** `interop/tests.sh` runs eight test programs at a time. `program`, `network` and
+  `wt_stremio` start first, then the biggest remaining programs. Each runs up to 16 tests, except `wt_stremio`: eight are enough when
+  each needs a browser made with Node. The test waits for the page to answer, not just for its port file to appear.
 - **Starting a program is not free.** Some computers look at all of it each time, which takes up to a second. A test that can use what already runs
   is better than one that starts something of its own.
 - **The longest scenarios start first.** `LONG` in `wt-interop/src/scenarios/mod.rs` has their names. Give out places in that order,
   before starting the tasks. The `rooms` job plays `rs` first: its log says which scenarios need a third person in `original-rooms`.
-  `polling` (`rp`) runs with `evening` instead. When needed, `beside` runs alongside them and the relay comparison runs on its own.
-- **Setup and cache restore overlap.** The check waits for both. `evening` builds the app and `wt-interop`, so it saves the libraries
+  GitHub plays up to 40 mixed rooms at once, a local run 16. `polling` (`rp`) runs with `evening` instead. When needed, `beside` runs
+  alongside them and the relay comparison runs on its own.
+- **Setup and cache restore overlap.** The original can build while the libraries arrive. Once they are back, Rust can start building
+  while the tools are still being installed. No test starts until setup succeeds. The normal commands in `./check` still check that
+  each build is up to date. `evening` builds the app and `wt-interop`, so it saves the libraries
   for `rooms` too. The Linux camera tests use the same `call-part` cache as the Linux call tests, including the same Rust environment
   for the cache key. The codec check runs after restore but before building. The two Wine jobs keep different builds: Clippy's
   metadata is not the compiled code that the tests of the changed crates need.
