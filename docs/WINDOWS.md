@@ -30,7 +30,7 @@ its page changes. The daily tests don't need it.
 - Then two minutes, half of them for Stremio to start. A test reaches the page through the debugging port, opens a film made on the spot, and reads
   the clock, pauses, jumps to another place and plays. `interop/out/windows/stremio/film.png` shows it.
 - The container has no network. One address leads outside, `web.stremio.com`, where the app gets its page. Everything else fails to connect, so
-  there are no add-ons, no film posters, no login and nothing for the original author's servers.
+  there are no add-ons, no film posters, no login and nothing for the original author's servers. That one way runs in Node.js on the host.
 - The profile is new each time, and the host's ports are not used.
 - `interop/windows/stremio.sh COMMAND…` runs a command there instead, with the way to `web.stremio.com` and the film ready.
 - To remove it: `docker image rm stremiowt-stremio-windows`.

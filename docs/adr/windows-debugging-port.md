@@ -14,7 +14,7 @@ The user asked for Windows, with Stremio 5 ([quotes](windows.md)). How our scrip
 - **The page script is the same one as on Linux.** Only how it talks to our program differs.
 - **An open Stremio is never closed.** Windows allows one Stremio for each person, and one that is already open has no port. The person is told to close it and try again. If it is one that an earlier run of our program left open, we use it as it is.
 - **When our program leaves**, the page loads again without our script, and Stremio stays open. If our program dies, [the film goes on](film-goes-on-if-we-die.md), as on Linux.
-- **As administrator, a setting for the whole computer is needed**, because the browser ignores the usual one then. It is there only while Stremio starts, and never replaces one that somebody else has put there.
+- **As administrator, a setting for the whole computer is needed**, because the browser ignores the usual one then. It is there only while Stremio starts, and never replaces one that somebody else has put there. If another person on that computer opens Stremio in those seconds, theirs gets a port too, until they close it. If our program is killed in those seconds, the setting stays until it starts Stremio again.
 
 ## What others can do with the port
 
@@ -22,7 +22,7 @@ It is open until Stremio is closed, also after our program has ended. Whoever fi
 
 - **Programs of the same person** can find it. They could already read Stremio's files, where the login is.
 - **Programs of another person on the same computer** could find it by trying every port. This is new, and the price of this way. The original has it too, always with the same number.
-- **Websites cannot use it**: the browser refuses connections that come from a page, and the address has a secret part.
+- **Websites cannot use it**: a page cannot read what the port answers, and the browser refuses a debugger's connection that comes from a page. Both are the browser's defaults, and we don't loosen them.
 - **Other computers cannot**: it only listens to this one.
 
 ## Set aside
@@ -35,7 +35,7 @@ It is open until Stremio is closed, also after our program has ended. Whoever fi
 
 ## Not built or not tested
 
-- Nothing is built yet. That the port works, that a film runs behind the page and that it stays there after we leave was tried [with the real Stremio 5 under Wine](windows-real-stremio.md), as an administrator only.
+- Nothing is built yet. The test [with the real Stremio 5 under Wine](windows-real-stremio.md) uses the port. That a film stays visible behind the page, also after we leave, was only tried by hand. Both as an administrator.
 - **Two people logged in to the same Windows at once**, both with Stremio open: the second one's streaming server gets another port than the one we ask.
 
 ## See also

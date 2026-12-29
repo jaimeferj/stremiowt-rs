@@ -9,6 +9,7 @@ cd "$(dirname "$0")"
 root=$(cd ../.. && pwd)
 out=$root/interop/out/windows/stremio
 image=stremiowt-stremio-windows
+command -v node >/dev/null || { echo "needs Node.js outside the container too" >&2; exit 1; }
 
 docker image inspect "$image" >/dev/null 2>&1 || echo "First time: making the image takes a quarter of an hour." >&2
 if ! log=$(docker build --tag "$image" --build-arg USER_ID="$(id -u)" --build-arg GROUP_ID="$(id -g)" stremio 2>&1); then
