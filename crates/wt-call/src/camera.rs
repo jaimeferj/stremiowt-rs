@@ -94,7 +94,7 @@ impl Own for Camera {
         self.pictures.want(true);
         let mut seen = self.pictures.follow();
         tokio::select! {
-            error = own::failed(&self.broadcast, |status| &status.video) => Some(error),
+            error = own::failed(&self.broadcast, |status| &status.video, || {}) => Some(error),
             // Nobody should be filmed without seeing it: closing the window turns the camera off.
             _ = seen.wait_for(|seen| !seen.are_wanted) => None,
         }

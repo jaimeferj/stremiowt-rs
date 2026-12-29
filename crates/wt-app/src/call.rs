@@ -32,6 +32,7 @@ const MISSING: &str = "L'appel ne peut pas démarrer : « {0} » ne se lance pas
 const NO_RELAY: &str = "L'appel ne marche pas dans ce salon : l'ordinateur qui l'a ouvert n'a pas stremiowt-rs, ou pas sa partie pour les appels.";
 const STOPPED: &str = "L'appel s'est arrêté ({0}). Le film continue.";
 const NO_MICROPHONE: &str = "Micro indisponible ({0}).";
+const CANCELLED: &str = "Changement de micro annulé.";
 const NO_CAMERA: &str = "Caméra indisponible ({0}).";
 const BUSY: &str = "un autre programme l'utilise";
 const NOT_FOUND: &str = "introuvable";
@@ -293,6 +294,7 @@ struct Mine {
     /// The people it knows about: their name in the call, and in the room.
     told: Vec<(String, String)>,
     mic: Switch,
+    switching_mic: bool,
     microphones: Microphones,
     listed: bool,
     camera: Switch,
@@ -372,11 +374,12 @@ impl State {
                 let Some(mine) = &mut self.mine else {
                     return talk.done(Err(self.setup.texts.t(NOT_IN_CALL)));
                 };
-                if *mine.switch(own)
-                    == (Switch {
-                        is_on: on,
-                        wanted: on,
-                    })
+                if !(own == Own::Mic && mine.switching_mic)
+                    && *mine.switch(own)
+                        == (Switch {
+                            is_on: on,
+                            wanted: on,
+                        })
                 {
                     return confirm(&talk, self.setup.texts.t(own.is(on)));
                 }
@@ -443,11 +446,16 @@ impl State {
         mine.microphones.chosen.clone_from(&choice);
         self.setup.microphone.clone_from(&choice);
         (self.report)(CallNews::Keep(choice));
+        if changed {
+            for old in mine.asked.extract_if(.., |a| a.own == Own::Mic && a.on) {
+                old.talk.done(Err(texts.t(CANCELLED)));
+            }
+        }
         if !mine.mic.wanted || !changed {
             return confirm(&talk, label);
         }
-        // A change has its own answer. Neither the old input nor a late reply from it counts as success.
-        mine.mic.is_on = false;
+        // The previous input may still be live. Keep the mute button until the program answers.
+        mine.switching_mic = true;
         mine.turn(Own::Mic, true);
         mine.asked.push(Asked {
             own: Own::Mic,
@@ -492,6 +500,7 @@ impl State {
             id: None,
             told: Vec::new(),
             mic: Switch::default(),
+            switching_mic: false,
             microphones: Microphones {
                 chosen: self.setup.microphone.clone(),
                 list: Vec::new(),
@@ -625,6 +634,7 @@ impl State {
                 if (on || error.is_some()) && msg.str("id") != chosen {
                     return;
                 }
+                mine.switching_mic = false;
                 self.on_turned(Own::Mic, on, error);
             }
             Some("camera") => self.on_turned(Own::Camera, msg.flag("on"), error),
@@ -739,6 +749,10 @@ impl State {
         if let Some(mine) = &mut self.mine {
             let is_late = |asked: &mut Asked| asked.until <= now;
             for asked in mine.asked.extract_if(.., is_late).collect::<Vec<_>>() {
+                if asked.own == Own::Mic && asked.on && mine.switching_mic {
+                    asked.talk.done(Err(self.setup.texts.t(CANCELLED)));
+                    continue;
+                }
                 let on = mine.switch(asked.own).is_on;
                 let so = self.setup.texts.t(asked.own.is(on));
                 match on == asked.on {
@@ -749,11 +763,9 @@ impl State {
             // They were told that it is off, so it must not open after all.
             for own in [Own::Mic, Own::Camera] {
                 let is_asked = mine.asked.iter().any(|asked| asked.own == own);
-                let late = Switch {
-                    is_on: false,
-                    wanted: true,
-                };
-                if *mine.switch(own) == late && !is_asked {
+                let changing = own == Own::Mic && mine.switching_mic;
+                let switch = mine.switch(own);
+                if switch.wanted && (!switch.is_on || changing) && !is_asked {
                     mine.turn(own, false);
                 }
             }
@@ -1249,9 +1261,20 @@ mod tests {
         call.says(r#"{"is":"mic","on":true,"id":"desk"}"#);
         assert_eq!(on.await.unwrap(), "Microphone on.");
 
+        let first = bea.asks(|t| Order::UseMic(None, t));
+        call.is_told(r#"{"do":"mic","on":true}"#).await;
         let switch = bea.asks(|t| Order::UseMic(Some("Headset".into()), t));
         call.is_told(r#"{"do":"use","what":"mic","id":"usb"}"#)
             .await;
+        assert_eq!(first.await.unwrap_err(), "Microphone change cancelled.");
+        let pending = bea
+            .sees(|c| {
+                c.microphones
+                    .as_ref()
+                    .is_some_and(|m| m.selected() == Some(2))
+            })
+            .await;
+        assert!(pending.mic);
         call.says(r#"{"is":"mic","on":false,"id":"desk","error":"missing"}"#);
         call.says(r#"{"is":"mic","on":true,"id":"usb"}"#);
         assert_eq!(switch.await.unwrap(), "Microphone on.");

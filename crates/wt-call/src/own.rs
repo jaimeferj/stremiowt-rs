@@ -19,7 +19,7 @@ pub async fn follow<T: Own>(mut own: T, mut on: watch::Receiver<Option<(u64, Opt
         };
         let ended = tokio::select! {
             biased;
-            _ = on.wait_for(|now| now.as_ref().is_none_or(|(_, next)| *next != id)) => None,
+            _ = on.changed() => None,
             error = own.run(id.as_deref()) => Some(error),
         };
         own.close();
@@ -39,10 +39,20 @@ pub async fn follow<T: Own>(mut own: T, mut on: watch::Receiver<Option<(u64, Opt
 }
 
 /// Waits until one of the two fails, and says why.
-pub async fn failed(broadcast: &LocalBroadcast, slot: fn(&PublishStatus) -> &SlotState) -> String {
+pub async fn failed(
+    broadcast: &LocalBroadcast,
+    slot: fn(&PublishStatus) -> &SlotState,
+    running: impl FnOnce(),
+) -> String {
     let mut status = broadcast.status();
+    let mut started = Some(running);
     loop {
         match slot(&status.borrow_and_update()) {
+            SlotState::Running => {
+                if let Some(report) = started.take() {
+                    report();
+                }
+            }
             SlotState::Failed(error) => return why(error),
             SlotState::Ended => return "it is gone".into(),
             _ => {}

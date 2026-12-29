@@ -102,6 +102,8 @@ Keep `stremiowt-rs-call.exe` next to `stremiowt-rs.exe`. Start only `stremiowt-r
 ### The microphone on Linux
 
 [Choosing by name](adr/choose-the-microphone.md) needs PipeWire with `pipewire-pulse` for names and `pipewire-alsa` for recording. No `pactl` is needed.
+If PipeWire groups several inputs under one source, such as a headset jack and a built-in microphone, they are not listed separately or as a group:
+unplugging the headset could otherwise turn on the built-in microphone. The system default still follows your computer's choice.
 The call uses a private ALSA configuration, not the computer's settings. Plain PulseAudio can move a stream to another microphone on unplug, so on
 plain PulseAudio and plain ALSA there is only the system default.
 

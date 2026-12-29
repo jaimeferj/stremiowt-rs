@@ -124,16 +124,20 @@ impl Own for Microphone {
         if let Err(error) = self.broadcast.set_media(spec).await {
             return Some(own::why(&error));
         }
-        Self::say(true, id, None);
-        let failed = own::failed(&self.broadcast, |status| &status.audio);
+        let failed = own::failed(
+            &self.broadcast,
+            |status| &status.audio,
+            || Self::say(true, id, None),
+        );
         let Some(device) = device else {
             return Some(failed.await);
         };
         tokio::select! {
-            error = failed => Some(error),
+            biased;
             _ = list.wait_for(|now| now.as_ref().is_some_and(|all| {
                 !all.iter().any(|d| d.same_input(&device))
             })) => Some("missing".into()),
+            error = failed => Some(error),
         }
     }
 

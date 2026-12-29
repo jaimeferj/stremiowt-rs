@@ -107,15 +107,20 @@ impl Server {
             sources
                 .into_iter()
                 .filter_map(|source| {
-                    if source.monitor_of_sink_index.is_some()
-                        || source
-                            .ports
-                            .get(source.active_port)
-                            .is_some_and(|p| p.available == PortAvailable::No)
-                    {
+                    if source.monitor_of_sink_index.is_some() {
                         return None;
                     }
-                    let id = source.name.into_string().ok()?;
+                    // PipeWire pins a source, not a jack. With several ports it can switch to the internal
+                    // microphone before we even hear of an unplug.
+                    let mut id = source.name.into_string().ok()?;
+                    match source.ports.as_slice() {
+                        [] => {}
+                        [port] if port.available != PortAvailable::No => {
+                            id.push('/');
+                            id.push_str(port.name.to_str().ok()?);
+                        }
+                        _ => return None,
+                    }
                     let name = source.description?.to_string_lossy().into_owned();
                     let serial = std::str::from_utf8(source.props.get_bytes(c"object.serial")?)
                         .ok()?
