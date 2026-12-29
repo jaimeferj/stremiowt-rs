@@ -9,7 +9,8 @@ use wt_protocol::{MAX_BODY, Msg, Value, json};
 
 use crate::notes::{Place, read_visit};
 use crate::squeeze::{Squeezer, Unsqueezer, broken};
-use crate::{VERSION, in_common};
+/// Only streams carry the clock agreements. Polls keep the previous version, including the first probe to 3.6.
+pub const VERSION: u32 = 3;
 
 const HELLO: u8 = 0;
 const MESSAGE: u8 = 1;
@@ -246,7 +247,8 @@ fn read_json(contents: &[u8]) -> Option<Msg> {
 }
 
 fn version(msg: &Msg) -> Option<u32> {
-    in_common(number(msg.get("fast"))?)
+    let theirs = number(msg.get("fast"))?;
+    (theirs >= 1).then(|| theirs.min(VERSION))
 }
 
 fn of_version(version: u32) -> Msg {
@@ -486,7 +488,7 @@ mod tests {
                 r#"{{"fast":{fast},"v":"3.6","room":"R","id":"i","name":"n","turn":1,"hat":[1]}}"#
             )
         };
-        for (theirs, both) in [(1, 1), (VERSION, VERSION), (VERSION + 1, VERSION)] {
+        for (theirs, both) in [(1, 1), (2, 2), (VERSION, VERSION), (VERSION + 1, VERSION)] {
             let hello = read_hello(hello(theirs).as_bytes()).unwrap();
             assert_eq!(hello.place.version, both);
         }

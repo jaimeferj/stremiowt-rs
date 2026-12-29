@@ -6,8 +6,10 @@
 #   both    two of ours, each with a real Stremio of its own
 #   requests  the same two where no WebSocket gets through, so that they talk in numbered requests
 #   pass    the same two pass the role of the host to each other in the middle of a film
-# Or, by itself, `numbers`: a film from its start to its end, with and without us (proof/numbers.mjs). About half an hour, and only on
-# a computer that does nothing else.
+# Or, by itself, one that measures, on a computer that does nothing else:
+#   numbers a film from its start to its end, with and without us (proof/numbers.mjs). About half an hour
+#   apart   three of ours, how far apart their players are after what a person does, and that nobody keeps a speed of ours
+#           (proof/apart.mjs). Six minutes, with the small film
 # Everybody has a computer of their own, without a network: ours in the sandbox of run.sh, the original in ../sandbox.sh. Between them
 # are file sockets in the place of the tunnel, so the tunnel itself is not proven here. Ends with 0 only if everything was as
 # expected. Takes about four minutes for each part. Needs the .NET 9 SDK and, the first time, ffmpeg.
@@ -24,6 +26,7 @@ if [ "${1:-}" = numbers ]; then
   CLIPS=$BASE/film-$LENGTH
   picture=1920x1080:rate=24 over=noise=alls=12:allf=t, letters=48 quality=(-g 48 -b:v 6M -maxrate 9M -bufsize 12M)
 fi
+[ "${1:-}" != apart ] || export DIRECTOR=apart.mjs WT_POLITE=
 export DOTNET=${DOTNET:-$(command -v dotnet || echo "$HOME/.dotnet/dotnet")} DOTNET_CLI_TELEMETRY_OPTOUT=1
 mkdir -p "$CLIPS"
 clip() {
@@ -35,12 +38,13 @@ clip() {
   mv "$CLIPS/$1.part.mp4" "$CLIPS/$1.mp4"
 }
 clip a testsrc2; clip b smptehdbars
-cd "$HERE/.."
-[ -e upstream/.git ] || ./fetch-upstream.sh
-built=$(nice "$DOTNET" build dotnet/session -c Release --nologo -v q -o out/session 2>&1) || { echo "$built"; exit 1; }
-cd ..
+cd "$HERE/../.."
 nice cargo build -q --release -p wt-app
-nice cargo build -q -p wt-interop --bin original
+if [ "$DIRECTOR" != apart.mjs ]; then # nobody there has the original
+  [ -e interop/upstream/.git ] || interop/fetch-upstream.sh
+  built=$(cd interop && nice "$DOTNET" build dotnet/session -c Release --nologo -v q -o out/session 2>&1) || { echo "$built"; exit 1; }
+  nice cargo build -q -p wt-interop --bin original
+fi
 target=$(cargo metadata --format-version 1 --no-deps | sed 's/.*"target_directory":"\([^"]*\)".*/\1/')
 export ORIGINAL=$target/debug/original OURS=$target/release/stremiowt-rs
 exec node "$HERE/proof/$DIRECTOR" "$@"

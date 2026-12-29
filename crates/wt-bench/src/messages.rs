@@ -472,10 +472,11 @@ mod tests {
             }
             // A person's own messages are not compressed. The rest is a frame, a beat and what the relay answers.
             let around = row.ours.sent - row.contents;
-            let most = if kind.name.starts_with("host-") {
-                200.0
-            } else {
-                60.0
+            let most = match kind.name {
+                "host-ask" | "host-answer" | "host-pass" => 200.0,
+                // And whose actions it knows (`docs/FAST.md`, section 9).
+                "sync" => 80.0,
+                _ => 60.0,
             };
             assert!((1.0..most).contains(&around), "{}: {row:?}", kind.name);
         }

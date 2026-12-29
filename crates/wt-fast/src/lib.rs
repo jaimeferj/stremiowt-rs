@@ -11,7 +11,7 @@ pub mod notes;
 mod squeeze;
 pub mod websocket;
 
-/// The highest one we know. Each side says its own, and both use the lower one.
+/// The highest version for requests. Streams negotiate separately in `frames`.
 pub const VERSION: u32 = 2;
 
 /// The one to use with someone whose highest is `theirs`. The first is 1.

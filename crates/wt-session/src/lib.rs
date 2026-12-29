@@ -10,6 +10,7 @@ mod health;
 mod http;
 mod inbox;
 mod line;
+mod meeting;
 mod ratings;
 mod role;
 mod shells;

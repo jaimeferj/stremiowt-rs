@@ -45,13 +45,27 @@ Without ports it stops with "everyone watches: not for …", and other programs 
 | Requests | How many times a guest connected to the relay. A stream is one. |
 | Reaction | From someone's action until everyone sees it: the mean. When a video stops it counts twice: until the others wait, and until everyone goes on. What someone missed without a connection counts from the moment they have one again: the time without one is ours, not the protocol's. |
 | Apart | How far the guests' players were from the host's once everyone had reacted, looked at once per second: the mean. While they react, one may still be in another film, and the reaction says how long that lasts. |
+| Widest | The same between the two in the room who are the furthest from each other, the host included: two guests may be on both sides of the host. |
 
 The host's own session is on the same computer as the relay, so its traffic does not count.
 
-**Apart says little about a protocol.** The page corrects nobody who is less than 1 s away when the film starts or goes
-on, and nobody who is less than 2.5 s away later. So whoever starts 0.9 s away stays there, and whoever starts 1.1 s away
-ends up in place. That is why it is 710 ms in one case and 120 ms in the next, and why 3.6 has its 880 ms in the room of
-20. Staying closer is [issue 10](https://github.com/jaimeferj/stremiowt-rs/issues/10).
+**What makes people drift apart.** The original's rule corrects nobody who is less than 1 s away when the film starts or goes
+on, and nobody who is less than 2.5 s away later. So whoever starts 0.9 s away stays there, and whoever starts 1.1 s away ends
+up in place: chance, and not the protocol, made it 40 ms in one situation and 880 ms in another. Between our own programs
+everybody [starts together](adr/stay-close.md), whoever is ahead waits, and a small gap is closed with the speed. With 3.6 the
+guest does not know when a message was said, so only a film that stands is lined up:
+
+| Situation, 29 December 2026 | People | Apart, before | Apart, ours | Widest, before | Widest, ours | Apart, with 3.6 |
+|---|---:|---:|---:|---:|---:|---:|
+| Everyone joins while the host watches | 4 | 710 | 0 | 710 | 0 | 120 |
+| 10 minutes in which nobody does anything | 4 | 710 | 0 | 710 | 0 | 120 |
+| 10 minutes in which nobody does anything | 20 | 784 | 0 | 1030 | 0 | 880 |
+| One guest's video stops for 5 s, the others wait | 4 | 570 | 0 | 1000 | 0 | 93 |
+| One guest loses the connection for 10 s and misses a pause | 4 | 500 | 22 | 790 | 67 | 53 |
+| One guest's player falls 1.5 s behind | 4 | 737 | 116 | 1500 | 348 | 620 |
+
+These are means over a minute, or ten, in which a gap may still be closing. The player of the model does at once what it is
+told, so a 0 only says that the plan was right; how close real ones get is measured by `interop/native/proof.sh apart` ([INTEROP.md](INTEROP.md#the-whole-program)).
 
 "A film of two hours" adds up the situations in a room of 4, each as many times as it happens in an evening (`times` in
 `situations.rs`), and divides by the 3 guests. How often each one happens is a guess.
@@ -60,8 +74,8 @@ What it said on 29 December 2026, for each guest in a room of 4 during a film of
 
 | | 3.6 | Fast |
 |---|---:|---:|
-| Bytes | 1 016 347 | 80 131 |
-| Bursts | 3 204 | 2 562 |
+| Bytes | 1 016 443 | 83 595 |
+| Bursts | 3 204 | 2 593 |
 | Requests | 1 610 | 9 |
 
 ## The limits
@@ -89,13 +103,14 @@ target/release/wt-bench messages
 ```
 
 On Linux, about a second after the build. No Stremio, internet connection or quiet computer needed. Here is one run on
-29 December 2026 on an Intel Core Ultra 7 355. Three runs gave the same bytes and 32 to 33 ms for the film.
+29 December 2026 on an Intel Core Ultra 7 355. The computer had other work too, which changes the times and not the bytes. Three
+runs before people started together took 32 to 33 ms for the film.
 
 Bytes per message and estimated number of messages in a two-hour film:
 
 | Message | Contents | 3.6: sent | 3.6: received | Ours: sent | Ours: received | In a film |
 |---|---:|---:|---:|---:|---:|---:|
-| `sync`: where the film is, every 5 s | 364 | 683 | 647 | 407 | 34 | 1 440 |
+| `sync`: where the film is, every 5 s | 364 | 683 | 647 | 430 | 35 | 1 440 |
 | `beat`: still there, every 15 s | 8 | – | – | 34 | – | 480 |
 | `pause` | 319 | 638 | 606 | 362 | 44 | 12 |
 | `play` | 318 | 637 | 605 | 361 | 44 | 12 |
@@ -104,42 +119,42 @@ Bytes per message and estimated number of messages in a two-hour film:
 | `buffer on`: loading, and how far | 325 | 644 | 612 | 368 | 35 | 9 |
 | `buffer off`: loaded | 331 | 650 | 618 | 374 | 43 | 3 |
 | `wait`: everyone waits | 61 | 379 | 343 | 102 | 31 | 9 |
-| `go`: everyone goes on | 104 | 423 | 387 | 145 | 40 | 3 |
+| `go`: everyone goes on | 104 | 423 | 387 | 145 | 41 | 3 |
 | `chat` | 76 | 394 | 362 | 117 | 67 | 30 |
 | `info`: which Stremio it is | 27 | 345 | 313 | 68 | 15 | 2 |
 | `need-sync`: where is the film? | 20 | 338 | 306 | 61 | 14 | 2 |
 | `rs-subtitle`: a subtitle for everyone | 299 | 618 | 586 | 342 | 102 | 1 |
-| `rs-subtitle-part`: a piece of its text | 7 995 | 8 315 | 8 283 | 8 038 | 6 051 | 10 |
-| `roulette-spin`: a draw, 12 films | 2 628 | 2 948 | 2 912 | 2 672 | 216 | 1 |
-| `host-ask`: will you be the host? | 33 | – | – | 96 | 26 | 1 |
-| `host-answer`: yes | 33 | – | – | 98 | 25 | 1 |
-| `host-pass`: give the role back | 67 | – | – | 131 | 26 | 1 |
+| `rs-subtitle-part`: a piece of its text | 7 995 | 8 315 | 8 283 | 8 038 | 6 052 | 10 |
+| `roulette-spin`: a draw, 12 films | 2 628 | 2 948 | 2 912 | 2 672 | 217 | 1 |
+| `host-ask`: will you be the host? | 33 | – | – | 97 | 26 | 1 |
+| `host-answer`: yes | 33 | – | – | 98 | 26 | 1 |
+| `host-pass`: give the role back | 67 | – | – | 132 | 26 | 1 |
 
 Processor time per message on our streams (µs):
 
 | Message | Sender | Relay, 2 people | Relay, 4 people | Receiver |
 |---|---:|---:|---:|---:|
-| `sync` | 5 | 7 | 13 | 6 |
-| `beat` | 2 | 1 | 1 | – |
-| `pause` | 4 | 8 | 16 | 6 |
-| `play` | 3 | 7 | 15 | 6 |
-| `seek` | 3 | 7 | 15 | 6 |
-| `open` | 4 | 10 | 23 | 8 |
-| `buffer on` | 4 | 7 | 14 | 4 |
-| `buffer off` | 4 | 8 | 15 | 5 |
-| `wait` | 3 | 6 | 11 | 6 |
-| `go` | 3 | 6 | 12 | 6 |
-| `chat` | 8 | 8 | 18 | 6 |
-| `info` | 2 | 4 | 9 | 4 |
-| `need-sync` | 2 | 4 | 8 | 3 |
-| `rs-subtitle` | 4 | 12 | 29 | 15 |
-| `rs-subtitle-part` | 36 | 215 | 621 | 31 |
-| `roulette-spin` | 15 | 45 | 81 | 23 |
-| `host-ask` | 7 | 10 | 11 | 4 |
-| `host-answer` | 6 | 9 | 10 | 8 |
-| `host-pass` | 9 | 9 | 14 | 8 |
+| `sync` | 6 | 8 | 14 | 6 |
+| `beat` | 3 | 1 | 1 | – |
+| `pause` | 5 | 9 | 18 | 7 |
+| `play` | 4 | 8 | 16 | 6 |
+| `seek` | 4 | 8 | 17 | 6 |
+| `open` | 5 | 11 | 26 | 9 |
+| `buffer on` | 4 | 8 | 15 | 5 |
+| `buffer off` | 4 | 9 | 17 | 5 |
+| `wait` | 3 | 7 | 12 | 7 |
+| `go` | 3 | 7 | 15 | 7 |
+| `chat` | 9 | 9 | 21 | 7 |
+| `info` | 3 | 5 | 10 | 4 |
+| `need-sync` | 3 | 5 | 9 | 3 |
+| `rs-subtitle` | 4 | 14 | 32 | 16 |
+| `rs-subtitle-part` | 41 | 244 | 759 | 33 |
+| `roulette-spin` | 17 | 48 | 91 | 25 |
+| `host-ask` | 9 | 12 | 13 | 5 |
+| `host-answer` | 7 | 10 | 11 | 9 |
+| `host-pass` | 12 | 10 | 17 | 11 |
 
-Estimate for two hours and two people: 33 ms of processor time, and 157 KB on the network (1 082 KB in 3.6).
+Estimate for two hours and two people: 37 ms of processor time, and 159 KB on the network (1 082 KB in 3.6).
 
 ### How to read the tables
 

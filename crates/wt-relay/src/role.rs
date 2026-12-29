@@ -140,6 +140,10 @@ impl Role {
             Some((client.id.clone(), client.name.clone(), asked.yes))
         });
 
+        // The guest's name identifies whose action the host has applied.
+        let together = clients.len() > 1
+            && clients.iter().all(Client::knows_clock)
+            && can.len() + 1 == clients.len();
         for client in clients.iter_mut().filter(|c| c.knows_of_host()) {
             let you = self.is_host(&client.id);
             let asks = asked.as_ref().is_some_and(|(id, ..)| *id == client.id);
@@ -158,16 +162,25 @@ impl Role {
             }
             // The limit is against people who say too much. Whoever misses this would act on what was before, so there is
             // room for it.
-            if client.told.as_ref() == Some(&is) || client.queue.len() >= 2 * MAX_QUEUE {
+            if client
+                .told
+                .as_ref()
+                .is_some_and(|(last, clock)| last == &is && *clock == together)
+                || client.queue.len() >= 2 * MAX_QUEUE
+            {
                 continue;
             }
-            client.told = Some(is.clone());
+            client.told = Some((is.clone(), together));
             // Not a reason to tell them, but as it is now.
             is.admin = admin;
             if you {
                 is.kept = self.kept.take();
             }
-            let text = json::write_msg(&is.into_msg()).expect("strings can always be written");
+            let mut msg = is.into_msg();
+            if together {
+                msg.set("rsClock", true);
+            }
+            let text = json::write_msg(&msg).expect("strings can always be written");
             client.queue.push_back(Queued {
                 text: text.into(),
                 said: now.clock,

@@ -14,12 +14,13 @@ pub const EVENING_PEOPLE: usize = 4;
 const EVENING: &str = "evening";
 
 /// What the table shows: its key, and its title there.
-const SHOWN: [(&str, &str); 5] = [
+const SHOWN: [(&str, &str); 6] = [
     ("bytes", "Bytes"),
     ("bursts", "Bursts"),
     ("connections", "Requests"),
     ("reaction", "Reaction, ms"),
     ("apart", "Apart, ms"),
+    ("widest", "Widest, ms"),
 ];
 
 /// What has a limit. Times are only shown.
@@ -128,6 +129,8 @@ fn row(id: String, cost: &Cost) -> Msg {
     }
     row.with("apart", tenths(cost.apart.0))
         .with("apartWorst", tenths(cost.apart.1))
+        .with("widest", tenths(cost.widest.0))
+        .with("widestWorst", tenths(cost.widest.1))
 }
 
 /// What a film of two hours costs each guest.
@@ -279,6 +282,7 @@ mod tests {
             connections: 4,
             reaction: Some((90.0, 120.0)),
             apart: (45.04, 80.0),
+            widest: (50.0, 90.0),
         }
     }
 

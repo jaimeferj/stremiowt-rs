@@ -64,9 +64,43 @@ pub(crate) struct Post {
     pub _done: oneshot::Sender<()>,
 }
 
+impl Post {
+    /// A replay on another connection can still be a pause, but not a clock agreement.
+    fn without_clock(&mut self) -> bool {
+        if self.kind == "rs-clock" {
+            return false;
+        }
+        if self.body.contains(r#""rsClock":"#)
+            && let Ok(Some(mut msg)) = json::parse_msg(&self.body)
+            && msg.contains("rsClock")
+        {
+            msg.remove("rsClock");
+            self.body = json::write_msg(&msg).expect("already written");
+        }
+        true
+    }
+}
+
+/// When a message was said, by the time of day here.
+#[derive(Clone, Copy)]
+pub(crate) struct When {
+    pub at: i64,
+    /// False if that is not all: nobody told us how long it was on its way.
+    pub known: bool,
+}
+
+impl When {
+    /// So many milliseconds ago.
+    fn ago(ms: u32) -> Self {
+        let at = unix_ms() - i64::from(ms);
+        Self { at, known: true }
+    }
+}
+
 pub(crate) enum News {
-    /// We are in the room, and this was said there. Each has the time of day that the page wants as `receivedAt`.
-    Messages(Vec<(Msg, i64)>),
+    Clock(Option<crate::meeting::Trip>),
+    /// We are in the room, and this was said there.
+    Messages(Vec<(Msg, When)>),
     Failed(String),
     /// We were in the room, there has been no way back for a while, and we go on trying. Once for each time.
     Lost,
@@ -198,11 +232,24 @@ impl Line {
     pub async fn run(mut self) {
         let mut stream = self.over_http().await;
         loop {
-            stream = match self.over_stream(stream).await {
+            let next = self.over_stream(stream).await;
+            self.tell(News::Clock(None));
+            stream = match next {
                 Some(newer) => newer,
                 None => self.over_http().await,
             };
         }
+    }
+
+    fn answered(&self, relay: &mut RelayClock, sent: u32, there: u32) {
+        let now = self.clock.now();
+        relay.answered(sent, there, now);
+        self.tell(News::Clock(relay.best_rtt().map(|best| {
+            crate::meeting::Trip {
+                best,
+                latest: since(now, sent),
+            }
+        })));
     }
 
     fn tell(&self, news: News) {
@@ -274,6 +321,13 @@ impl Line {
                 if numbered {
                     self.drop_too_long();
                 }
+                // Until resuming, keep the numbers of posts already sent on the dead stream.
+                while self.outbox.front_mut().is_some_and(|p| !p.without_clock()) {
+                    self.outbox.pop_front();
+                    if numbered {
+                        self.got += 1;
+                    }
+                }
                 posting = self
                     .outbox
                     .front()
@@ -303,7 +357,10 @@ impl Line {
                     match polled {
                         Polled::Answer(messages) => {
                             self.speaks = Speaks::Original;
-                            let now = unix_ms();
+                            let now = When {
+                                at: unix_ms(),
+                                known: false,
+                            };
                             let messages = messages.into_iter().map(|msg| (msg, now)).collect();
                             self.tell(News::Messages(messages));
                         }
@@ -313,8 +370,8 @@ impl Line {
                                 (posting, post_after) = (None, Duration::ZERO);
                             }
                             self.place.seen = last;
-                            let now = unix_ms();
-                            let said = |(msg, ago)| (msg, now - i64::from(ago));
+                            // As old as it was when the relay wrote the answer. Nobody knows how long that was on its way.
+                            let said = |(msg, ago)| (msg, When { known: false, ..When::ago(ago) });
                             self.tell(News::Messages(messages.into_iter().map(said).collect()));
                         }
                         Polled::Failed(why) => {
@@ -452,7 +509,10 @@ impl Line {
             room: self.way.room.clone(),
             id: self.way.client_id.clone(),
             name: cut_utf16(&self.way.name, MAX_NAME),
-            place: self.place,
+            place: Place {
+                version: wt_fast::frames::VERSION,
+                ..self.place
+            },
         });
         let greeted = self.clock.now();
         let greeting = timeout(WELCOME_TIMEOUT, async {
@@ -477,10 +537,12 @@ impl Line {
         info!("the stream is open");
         self.was_in = true;
         let mut relay = RelayClock::default();
-        relay.answered(greeted, time, self.clock.now());
+        self.answered(&mut relay, greeted, time);
         self.speaks = Speaks::Fast;
         self.stay(visit);
         self.got(got);
+        self.outbox.retain_mut(Post::without_clock);
+        let mut together = false;
         self.tell(News::Messages(Vec::new()));
 
         let start = Instant::now();
@@ -509,8 +571,8 @@ impl Line {
                     Ok(()) => continue,
                     Err(e) => break e,
                 },
-                Some(post) = self.posts.recv() => {
-                    self.outbox.push_back(post);
+                Some(mut post) = self.posts.recv() => {
+                    if together || post.without_clock() { self.outbox.push_back(post); }
                     continue;
                 }
                 Some(post) = self.long.recv() => {
@@ -532,7 +594,7 @@ impl Line {
             match next {
                 FromRelay::Beat { got, clock, time } => {
                     asked = asked.saturating_sub(1);
-                    relay.answered(clock, time, self.clock.now());
+                    self.answered(&mut relay, clock, time);
                     told = told.saturating_sub(self.got(got));
                 }
                 FromRelay::Message { said, text } => {
@@ -540,8 +602,10 @@ impl Line {
                     heard += 1;
                     let ago = since(relay.there(self.clock.now()), said);
                     if let Some(msg) = readable(&text) {
-                        let said = unix_ms() - i64::from(ago);
-                        self.tell(News::Messages(vec![(msg, said)]));
+                        if wt_fast::host::HostIs::read(&msg).is_some() {
+                            together = msg.flag("rsClock");
+                        }
+                        self.tell(News::Messages(vec![(msg, When::ago(ago))]));
                     }
                 }
             }

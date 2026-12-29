@@ -110,6 +110,22 @@ pub fn fits(pattern: &str, text: &str) -> bool {
     }
 }
 
+/// What a room in which everyone has a clock adds to the messages of before (`docs/FAST.md`, section 9).
+const OF_THE_CLOCK: [&str; 5] = ["rsClock", "exact", "doubt", "me", "waits"];
+
+/// [`fits`], for such a room: those count only where the pattern names them.
+pub fn fits_with_clock(pattern: &str, text: &str) -> bool {
+    let Ok(Some(mut msg)) = json::parse_msg(text) else {
+        return false;
+    };
+    for name in OF_THE_CLOCK {
+        if !pattern.contains(&format!("\"{name}\":")) {
+            msg.remove(name);
+        }
+    }
+    fits(pattern, &js(&msg.into()))
+}
+
 fn fits_in_string(pattern: &str, text: &str) -> bool {
     // A quote that both sides close brings `fits` back outside, so it only has to start inside.
     fits(&format!("\"{pattern}"), &format!("\"{text}"))
@@ -168,6 +184,19 @@ mod tests {
         assert!(!fits(r#"{"type":"seek","time":*,"from":"Léo"}"#, text));
         assert!(fits(r#"{"a":*,"b":1}"#, r#"{"a":[1,{"c":"},"}],"b":1}"#));
         assert!(!fits(r#"{"a":1}"#, r#"{"a":1.0}"#));
+    }
+
+    #[test]
+    fn what_the_clock_adds_counts_where_it_is_asked_for() {
+        let text = r#"{"type":"go","paused":false,"time":5,"exact":true,"rsClock":{"id":1}}"#;
+        let plain = r#"{"type":"go","paused":false,"time":5}"#;
+        let named = r#"{"type":"go","paused":false,"time":5,"rsClock":{"id":2}}"#;
+        assert!(fits_with_clock(plain, text) && !fits(plain, text));
+        assert!(!fits_with_clock(named, text));
+        assert!(fits_with_clock(&named.replace('2', "*"), text));
+        // Nothing else is forgiven.
+        assert!(!fits_with_clock(plain, &text.replace("exact", "other")));
+        assert!(!fits_with_clock(plain, &text.replace("false", "true")));
     }
 
     #[test]

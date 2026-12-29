@@ -1,13 +1,14 @@
 //! What everyone saw, in order, and waiting for something to be seen.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use tokio::time::Instant;
 use wt_protocol::{Msg, json};
 
-use crate::text::{fits, plain};
+use crate::person::Side;
+use crate::text::{fits, fits_with_clock, plain};
 
 /// Why a scenario failed.
 pub type Outcome<T = ()> = Result<T, String>;
@@ -22,6 +23,8 @@ pub struct Book {
     lines: Mutex<Vec<String>>,
     step: AtomicUsize,
     live: Option<Live>,
+    /// Everyone who came so far has a clock, see [`fits_with_clock`].
+    clock: AtomicBool,
 }
 
 /// Told at once of everything in a [`Log`]: the log's name, and the text.
@@ -35,6 +38,7 @@ impl Book {
             lines: Mutex::default(),
             step: AtomicUsize::new(0),
             live: None,
+            clock: AtomicBool::new(false),
         }
     }
 
@@ -43,6 +47,21 @@ impl Book {
         Self {
             live: Some(tell),
             ..Self::new()
+        }
+    }
+
+    /// For a room, where nobody is yet.
+    pub(crate) fn of_a_room() -> Self {
+        Self {
+            clock: AtomicBool::new(true),
+            ..Self::new()
+        }
+    }
+
+    /// Someone comes. After one whose program has no clock, nothing of it is forgiven any more.
+    pub(crate) fn comes(&self, side: Side) {
+        if side != Side::Rs {
+            self.clock.store(false, Ordering::SeqCst);
         }
     }
 
@@ -119,12 +138,17 @@ impl Log {
         }
     }
 
+    fn fits(&self, pattern: &str, text: &str) -> bool {
+        fits(pattern, text)
+            || self.book.clock.load(Ordering::SeqCst) && fits_with_clock(pattern, text)
+    }
+
     fn take(&self, pattern: &str) -> Option<Msg> {
         let step = self.book.step.load(Ordering::SeqCst);
         let mut entries = self.entries.lock().unwrap();
         let entry = entries
             .iter_mut()
-            .find(|e| e.step >= step && !e.used && fits(pattern, &e.text))?;
+            .find(|e| e.step >= step && !e.used && self.fits(pattern, &e.text))?;
         entry.used = true;
         Some(
             json::parse_msg(&entry.text)
@@ -148,7 +172,7 @@ impl Log {
         let entries = self.entries.lock().unwrap();
         entries
             .iter()
-            .filter(|e| e.step >= step && fits(pattern, &e.text))
+            .filter(|e| e.step >= step && self.fits(pattern, &e.text))
             .map(|e| e.text.clone())
             .collect()
     }
@@ -157,7 +181,7 @@ impl Log {
     pub fn ever(&self, pattern: &str) -> Vec<String> {
         let entries = self.entries.lock().unwrap();
         let texts = entries.iter().map(|e| &e.text);
-        texts.filter(|t| fits(pattern, t)).cloned().collect()
+        texts.filter(|t| self.fits(pattern, t)).cloned().collect()
     }
 
     fn recent(&self) -> String {
@@ -172,5 +196,32 @@ impl Log {
             .map(|t| format!("      {}", t.chars().take(400).collect::<String>()))
             .collect::<Vec<_>>()
             .join("\n")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_clock_counts_until_someone_without_it_comes() {
+        let book = Arc::new(Book::of_a_room());
+        let log = Log::new(&book, "Bea page".to_owned());
+        log.add(r#"{"type":"status","host":false,"rsClock":"Ana","me":"Bea","waits":false}"#);
+        let status = r#"{"type":"status","host":false}"#;
+        for side in [Side::Rs, Side::Rs] {
+            book.comes(side);
+            assert_eq!(log.all(status).len(), 1);
+            assert!(log.never(status).is_err());
+        }
+        // The last one doesn't bring it back: the one before is still there.
+        for side in [Side::Cs, Side::Rs] {
+            book.comes(side);
+            assert!(log.all(status).is_empty() && log.ever(status).is_empty());
+        }
+
+        let book = Book::of_a_room();
+        book.comes(Side::Rp);
+        assert!(!book.clock.load(Ordering::SeqCst));
     }
 }

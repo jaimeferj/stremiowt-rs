@@ -49,11 +49,23 @@ impl RelayClock {
         self.answers.push_back((trip, ahead));
     }
 
+    fn best(&self) -> Option<(u32, u32)> {
+        // Among equals the last one, because the two clocks may not run equally fast.
+        self.answers
+            .iter()
+            .rev()
+            .min_by_key(|(trip, _)| *trip)
+            .copied()
+    }
+
+    /// Round trip of the sample used by `there`, not an estimate of the next trip.
+    pub fn best_rtt(&self) -> Option<u32> {
+        self.best().map(|(trip, _)| trip)
+    }
+
     /// What it says there when ours says `here`.
     pub fn there(&self, here: u32) -> u32 {
-        // Among equals the last one, because the two clocks may not run equally fast.
-        let best = self.answers.iter().rev().min_by_key(|(trip, _)| *trip);
-        here.wrapping_add(best.map_or(0, |(_, ahead)| *ahead))
+        here.wrapping_add(self.best().map_or(0, |(_, ahead)| ahead))
     }
 }
 
@@ -70,16 +82,20 @@ mod tests {
         // Held up for 300 ms on the way back.
         relay.answered(200, 5220, 540);
         assert_eq!(relay.there(1000), 6000);
+        assert_eq!(relay.best_rtt(), Some(40));
         for n in 0..ANSWERS as u32 {
             relay.answered(1000 + n, 7000 + n, 1000 + n + 50);
         }
         assert_eq!(relay.there(1000), 6975);
+        assert_eq!(relay.best_rtt(), Some(50));
     }
 
     #[test]
     fn clocks_may_start_again() {
         let mut relay = RelayClock::default();
+        assert_eq!(relay.best_rtt(), None);
         relay.answered(10, u32::MAX - 5, 10);
+        assert_eq!(relay.best_rtt(), Some(0));
         assert_eq!(relay.there(30), 14);
         assert_eq!(since(14, u32::MAX - 5), 20);
         assert_eq!(since(5, 14), 0, "still to come");
