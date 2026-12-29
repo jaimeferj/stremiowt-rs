@@ -57,14 +57,8 @@ impl Place {
 
     /// Its page, outside of a link.
     async fn page(&self) -> Node {
-        let page = Node::start("page.mjs", self.profile().to_str().unwrap(), "");
-        let port = self.profile().join("DevToolsActivePort");
-        let open = async {
-            while !port.exists() {
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
-        };
-        timeout(SOON, open).await.unwrap();
+        let mut page = Node::start("page.mjs", self.profile().to_str().unwrap(), "");
+        assert_eq!(page.run("page.loads").await, "1");
         page
     }
 }

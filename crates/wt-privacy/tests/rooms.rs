@@ -38,9 +38,9 @@ async fn every_room() {
     let seats = Arc::new(Semaphore::new(ROOMS));
     for &scenario in scenarios::longest_first() {
         let dir = dir.path().to_owned();
-        let seats = seats.clone();
+        let seat = seats.clone().acquire_owned().await.unwrap();
         rooms.spawn(async move {
-            let _seat = seats.acquire().await;
+            let _seat = seat;
             (scenario.name, play(scenario, &dir).await)
         });
     }
