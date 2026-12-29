@@ -66,6 +66,8 @@ Pictures of each step are in `interop/out/windows/stremio/app-*.png`. The tunnel
 - **Shown for the program, with a stand-in for Stremio:** it tries to reach the same four hosts as on Linux, and nobody else.
   `cargo test -p wt-privacy --test program -- --ignored` records it from Linux, with `interop/windows/record.sh`. See
   [what that does not cover](adr/no-telemetry.md).
+- **Shown with both whole programs on one computer:** each can be installed, opened and removed without changing the other, with a stand-in for
+  Stremio. What they do to each other is in [SIDE-BY-SIDE.md](SIDE-BY-SIDE.md#on-windows).
 - **Not run there:** the comparison of the relay with the original (`wt-relay/tests/conformance.rs`), which is for Linux only.
 - **Cannot be shown:** how the icon near the clock, its notifications and the black window of a program for the terminal look, links between folders,
   the firewall's question, SmartScreen, an antivirus, the installer on a clean PC, smooth playback, sound and camera. Those

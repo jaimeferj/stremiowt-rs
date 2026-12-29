@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-28
 - **Decided by:** user and agent
-- **Built:** partly: on Linux, both can be installed and removed next to each other, and have a room each at the same time, tried in a sandbox; not on Windows
+- **Built:** partly: on Linux, both can be installed and removed next to each other, and have a room each at the same time, tried in a sandbox; on Windows, both can be installed and removed next to each other, but only one of them can have Stremio at a time, tried under Wine
 
 ## What the user asked
 
@@ -21,7 +21,9 @@
 
 - On Linux, both have been [installed on one made-up computer](../SIDE-BY-SIDE.md#tried), in both orders, and both have had a room at the same
   time. A real login, the Internet and a film in the original's own window [have not been tried](../SIDE-BY-SIDE.md#not-tried-yet).
-- On Windows nothing has been tried.
+- On Windows, both have been [installed on one made-up computer](../SIDE-BY-SIDE.md#on-windows) too, under Wine and with a stand-in for Stremio.
+  There is only one Stremio per person there: ours opens no room while the original has it, and the original closes ours for its own. Our room
+  goes on then, but its person has no Stremio in it. Nobody has tried it on a real Windows.
 - An invite cannot be opened in our program with a click: [it is pasted](uninstall-keeps-films-and-settings.md).
 
 ## See also

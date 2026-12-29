@@ -42,5 +42,6 @@ if [ "$1" = ours ]; then
 else
   wine "$original" "$@" 2>&1 | stdbuf -oL tr -d '\r' || result=$?
 fi
-sed 's/^/log: /' "$user/StremioWT/log.txt" | tr -d '\r'
+# beside.sh ends without the original.
+if [ -e "$user/StremioWT/log.txt" ]; then sed 's/^/log: /' "$user/StremioWT/log.txt" | tr -d '\r'; fi
 exit $result
