@@ -1,7 +1,7 @@
 //! Opening, playing, pausing and seeking together.
 
 use super::{FILM, FILM_KEY, FILM_V5, OTHER_FILM, scenarios, together, watch};
-use crate::person::Who;
+use crate::person::{Side, Who};
 use crate::script::Shell;
 
 scenarios! {
@@ -44,6 +44,28 @@ scenarios! {
         // Bea followed, so it was not Bea who opened it.
         bea.tap.posts().never(r#"{"type":"open",…"#)?;
         ana.tap.told().never(r#"{"type":"open",…"#)
+    }
+
+    /// A guest far away pauses, and later plays, while the host's regular `sync` is on its way to them. With our program that
+    /// holds. The original's goes back to what the host said, until the next one.
+    async fn a_guests_action_crosses_the_sync(room) {
+        let [ana, bea] = room.gather(["Ana", "Bea"]).await?;
+        watch(&room, &[&ana, &bea], FILM).await?;
+        bea.tap.far(300);
+        let sync = |paused: bool| format!(r#""hash":"{FILM}","paused":{paused},"time":*,"length":7200000,"type":"sync","force":false"#);
+        for paused in [true, false] {
+            room.step(&format!("Bea's paused: {paused}, a moment after Ana's sync"));
+            ana.posts(&format!("{{{}}}", sync(!paused))).await?;
+            if paused { bea.page.pause() } else { bea.page.play() }
+            bea.sees(&format!(r#"{{{},"from":"Ana","receivedAt":*}}"#, sync(!paused))).await?;
+            let now = if bea.side == Side::Cs { !paused } else { paused };
+            bea.page.is(&format!("at paused: {now} after the sync"), |s| s.paused() == now).await?;
+            bea.sees(&format!(r#"{{{},"from":"Ana","receivedAt":*}}"#, sync(paused))).await?;
+            for person in [&ana, &bea] {
+                person.page.is(&format!("at paused: {paused}"), |s| s.paused() == paused).await?;
+            }
+        }
+        together(&[&ana, &bea])
     }
 
     /// A guest opens a film: the host and the others follow, and the host waits for all but that guest.

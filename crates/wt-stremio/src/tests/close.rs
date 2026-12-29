@@ -5,7 +5,7 @@ use super::page::{FILM, Room};
 impl Room {
     /// A film plays and is at one minute. From now on the clocks of the page stand, and `skip` moves them. `set_clock` moves only the
     /// time of day, as somebody would who sets it.
-    async fn at_one_minute(&mut self) {
+    pub async fn at_one_minute(&mut self) {
         self.play_film().await;
         self.goes_there().await;
     }

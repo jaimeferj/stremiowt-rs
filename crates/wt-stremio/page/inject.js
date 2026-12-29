@@ -84,6 +84,8 @@
   const now = () => Date.now();
   // stremiowt-rs: nobody sets this clock, so it tells how long something takes. The program tells the time of day at which something was said.
   const steady = () => performance.now(), saidAt = msg => steady() - (now() - msg.receivedAt);
+  // stremiowt-rs: said by the host before it can have heard of what the person did here last.
+  const early = msg => msg.type === 'sync' && saidAt(msg) < acted + HEARD_MS;
   const toNode = m => { if (gone) return; try { window.__wtSend(JSON.stringify(m)); } catch (e) {} };
   const debug = text => toNode({ type: 'debug', text: String(text).slice(0, 500) });
   // "#/player/series/tt0121955/tt0121955:18:1/<source>" → "#/player/series/tt0121955/tt0121955:18:1" :
@@ -390,8 +392,7 @@
     // Départ après une attente : tout le monde est en pause sur ce qu'il a chargé, on se cale au plus près.
     // stremiowt-rs: nobody sees a jump in a pause. Only once to one place: not every film has a picture there. One that is about to play
     // is late after a jump, by up to half a second. So a gap below that is for the speed.
-    const early = msg.type === 'sync' && saidAt(msg) < acted + HEARD_MS;
-    const near = V5 && !WEB && !early;
+    const near = V5 && !WEB && !early(msg);
     const eps = near && paused && target !== stood ? STANDING_EPS
       : msg.exact || (near && msg.timed && d.paused && !paused) ? SEEK_EPS_EXACT : msg.type === 'sync' && !msg.force ? SEEK_EPS_SYNC : SEEK_EPS_FORCED;
     // En retard sur l'hôte sans avoir chargé la suite : sauter en avant viderait notre réserve et couperait aussitôt.
@@ -677,6 +678,8 @@
       return;
     }
     if (!['play', 'pause', 'seek', 'sync'].includes(msg.type)) return;
+    // stremiowt-rs: this would undo it until the next one (docs/adr/own-action-counts.md).
+    if (!msg.force && early(msg)) return;
     // Pendant qu'on nous attend, la synchro régulière de l'hôte (en pause, plus loin) nous mettait en pause en pleine
     // coupure, puis nous faisait sauter hors de ce qui était chargé. On la reprend au signal de départ.
     if (msg.type === 'sync' && (waitedFor || fill) && (!msg.hash || sameVideo(msg.hash, location.hash))) return;

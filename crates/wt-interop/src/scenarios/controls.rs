@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use super::{FILM, OTHER_FILM, scenarios, watch};
 use crate::log::Outcome;
-use crate::person::Person;
+use crate::person::{Person, Side};
 use crate::room::Room;
 use crate::script::Script;
 
@@ -98,17 +98,19 @@ async fn guest_is_followed(
     Ok(())
 }
 
-/// What they did holds in their own player. The host's `sync` of every 5 s may have crossed it: then they go back to
-/// where the host was, but only until the next one.
+/// What they did holds in their own player. The host's `sync` of every 5 s may have crossed it: then the original's guest goes
+/// back to where the host was, but only until the next one. Ours does not. A new film is different: the `sync` can also be from
+/// while the host waited for it.
 async fn stays(guest: &Person, kind: &str, right: impl Fn(&Script) -> bool) -> Outcome {
     let syncs = r#"{"hash":*,"paused":*,"time":*,"length":*,"type":"sync",…"#;
+    let undone = usize::from(guest.side == Side::Cs || kind == "open");
     for _ in 0..400 {
         let heard = guest.page.heard().all(syncs).len();
         tokio::time::sleep(Duration::from_millis(20)).await;
         if guest.page.script(|s| right(s)) {
             return Ok(());
         }
-        if heard > 1 {
+        if heard > undone {
             break;
         }
     }

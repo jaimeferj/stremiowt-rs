@@ -52,7 +52,7 @@ impl DirectPage {
     fn attach(&self, events: &mpsc::UnboundedSender<PageEvent>) {
         self.page.script(|s| {
             s.install_plain("wt-interop");
-            s.stays_close = true;
+            s.ours = true;
         });
         let _ = events.send(PageEvent::Attached);
         let events = events.clone();

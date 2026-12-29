@@ -186,7 +186,7 @@ fn our_own_script_closes_a_small_gap() {
     // The original's script does not, nor does ours without knowing when it was said.
     hears(&mut page, 400.0, false, r#""timed":true,"#);
     assert_eq!(advances(&mut page, 5000), 5000.0);
-    page.script.stays_close = true;
+    page.script.ours = true;
     hears(&mut page, 400.0, false, "");
     assert_eq!(advances(&mut page, 5000), 5000.0);
 
@@ -269,6 +269,28 @@ fn our_own_script_closes_a_small_gap() {
         page.later(3000);
         page.hears(r#"{"type":"pause","time":700}"#);
         assert_eq!(page.script.time(), 700.0);
+    }
+}
+
+/// So does the original's, whose pages undo it for up to five seconds.
+#[test]
+fn a_regular_message_on_its_way_undoes_nothing_with_our_own_script() {
+    for ours in [false, true] {
+        let mut page = Page::playing(Shell::Four, FILM);
+        page.script.ours = ours;
+        page.script.pause(page.now, true);
+        for (said, late, paused) in [(100, 200, ours), (100, 3000, ours), (1600, 1700, false)] {
+            page.now = 3000 + late;
+            page.hears(&format!(
+                r#"{{"type":"sync","hash":"{FILM}","paused":false,"time":0,"force":false,"receivedAt":{}}}"#,
+                3000 + said
+            ));
+            assert_eq!(
+                page.script.paused(),
+                paused,
+                "ours: {ours}, said after {said}"
+            );
+        }
     }
 }
 

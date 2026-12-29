@@ -15,7 +15,7 @@ const LOAD_QUIET_MS: i64 = 1500;
 const SEEK_EPS_FORCED: f64 = 1000.0;
 const SEEK_EPS_SYNC: f64 = 2500.0;
 const SEEK_EPS_EXACT: f64 = 300.0;
-// Ours, see [`Script::stays_close`].
+// Ours, see [`Script::ours`].
 const STANDING_EPS: f64 = 50.0;
 const PLAYING_EPS: f64 = 40.0;
 const CLOSE_MS: f64 = 10_000.0;
@@ -165,8 +165,9 @@ pub struct Script {
     pub load_ms: i64,
     /// Whether a source that is no torrent is a file on this computer: for a room with a real Stremio, which plays such files.
     pub local_files: bool,
-    /// Our own script, and not the original's: it closes small gaps too, as in `docs/adr/stay-close.md`.
-    pub stays_close: bool,
+    /// Our own script, and not the original's: it closes small gaps too (`docs/adr/stay-close.md`), and what the person did
+    /// here is not undone by what the host said before (`docs/adr/own-action-counts.md`).
+    pub ours: bool,
     /// What Stremio remembers as watched: the JSON the original's history script would return.
     pub history: String,
     /// Expressions the page did not understand. A test should end with none.
@@ -233,7 +234,7 @@ impl Script {
             length: 7_200_000.0,
             load_ms: 200,
             local_files: false,
-            stays_close: false,
+            ours: false,
             history: "[]".to_owned(),
             unknown: Vec::new(),
             version: None,
@@ -285,7 +286,7 @@ impl Script {
         self.length = old.length;
         self.load_ms = old.load_ms;
         self.local_files = old.local_files;
-        self.stays_close = old.stays_close;
+        self.ours = old.ours;
         self.history = old.history;
         self.unknown = old.unknown;
         self.said = old.said;
@@ -719,6 +720,11 @@ impl Script {
         self.device.set(self.now, |d| d.paused = paused);
     }
 
+    /// The host said it before it can have heard of what the person did here last.
+    fn early(&self, order: &Order) -> bool {
+        order.kind == "sync" && order.received_at < (self.acted + HEARD_MS) as f64
+    }
+
     fn apply_state(&mut self, order: &Order) {
         let paused = match order.kind.as_str() {
             "pause" => true,
@@ -732,8 +738,7 @@ impl Script {
             0.0
         };
         let target = order.time.map(|t| t + late);
-        let early = order.kind == "sync" && order.received_at < (self.acted + HEARD_MS) as f64;
-        let near = self.stays_close && self.shell == Shell::Five && !early;
+        let near = self.ours && self.shell == Shell::Five && !self.early(order);
         let eps = match order {
             _ if near && paused && target != self.stood => STANDING_EPS,
             o if o.exact => SEEK_EPS_EXACT,
@@ -933,10 +938,13 @@ impl Script {
         if !["play", "pause", "seek", "sync"].contains(&kind) {
             return;
         }
+        let order = Order::of(msg);
+        if self.ours && !order.force && self.early(&order) {
+            return;
+        }
         if kind == "sync" && (self.waited_for || self.fill.is_some()) && same(self) {
             return;
         }
-        let order = Order::of(msg);
         if !same(self) {
             if kind == "sync" && !order.force && !self.admin_lock {
                 return;
