@@ -197,11 +197,15 @@ async fn opens(host: &Person, guests: &[&Person], id: &str, name: &str, picks: u
     Ok(())
 }
 
-/// What someone's own roulette statistics are, on their disk.
-fn statistics(person: &Person, expected: &str) -> Outcome {
-    let kept = plain(&person.file("roulette.json"));
-    if kept == expected {
-        return Ok(());
+/// What someone's own roulette statistics are, on their disk, once they are written.
+async fn statistics(person: &Person, expected: &str) -> Outcome {
+    let mut kept = String::new();
+    for _ in 0..100 {
+        kept = plain(&person.file("roulette.json"));
+        if kept == expected {
+            return Ok(());
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
     }
     Err(format!("{}'s statistics are {kept}", person.name))
 }
@@ -302,8 +306,8 @@ scenarios! {
         // It leaves the list.
         listed(&ana, &[&bea], &[], None).await?;
         let drawn = r#"{"Picks":1,"Good":0,"Bad":0,"Last":"tt0111161","LastName":"Les Évadés","Asked":false}"#;
-        statistics(&ana, drawn)?;
-        statistics(&bea, drawn)?;
+        statistics(&ana, drawn).await?;
+        statistics(&bea, drawn).await?;
 
         watch(&room, &[&ana, &bea], FILM).await?;
         room.step("they watch it to the end");
@@ -316,8 +320,8 @@ scenarios! {
         ana.page.send(Msg::typed("roulette-feedback").with("good", false));
         bea.page.send(Msg::typed("roulette-feedback").with("good", false));
         room.wait(500).await;
-        statistics(&ana, r#"{"Picks":1,"Good":1,"Bad":0,"Last":"tt0111161","LastName":"Les Évadés","Asked":true}"#)?;
-        statistics(&bea, r#"{"Picks":1,"Good":0,"Bad":1,"Last":"tt0111161","LastName":"Les Évadés","Asked":true}"#)
+        statistics(&ana, r#"{"Picks":1,"Good":1,"Bad":0,"Last":"tt0111161","LastName":"Les Évadés","Asked":true}"#).await?;
+        statistics(&bea, r#"{"Picks":1,"Good":0,"Bad":1,"Last":"tt0111161","LastName":"Les Évadés","Asked":true}"#).await
     }
 
     /// A film refused by vote or veto does not come back while others are left, and each person has one veto.

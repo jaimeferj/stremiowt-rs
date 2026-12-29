@@ -8,10 +8,11 @@ use wt_ports::SessionEvent;
 use wt_protocol::{Msg, Value, page, room};
 
 use crate::chat::gif_from_link;
-use crate::core::{Core, Unreadable, unix_ms};
+use crate::core::{Core, Unreadable};
 
 impl Core {
-    pub fn on_room(self: &Arc<Self>, msg: Msg) -> Result<(), Unreadable> {
+    /// `said` is when, as the page wants it in `receivedAt`.
+    pub fn on_room(self: &Arc<Self>, msg: Msg, said: i64) -> Result<(), Unreadable> {
         let kind = msg.kind().unwrap_or("").to_owned();
         match kind.as_str() {
             "presence" => return self.on_presence(&msg),
@@ -26,8 +27,7 @@ impl Core {
                 let from = msg.get("from").ok_or(Unreadable)?;
                 if self.is_host {
                     self.on_ready(from.as_str().unwrap_or("?"));
-                    let core = self.clone();
-                    self.begin(async move { core.send_sync(true).await });
+                    self.answer_need_sync();
                 }
             }
             _ if kind.starts_with("roulette-") => self.roulette().on_room(&kind, msg),
@@ -44,7 +44,7 @@ impl Core {
                     check_time(&msg)?;
                     info!("received {kind} from {}", msg.from_name());
                 }
-                let msg = page::received_at(msg, unix_ms());
+                let msg = page::received_at(msg, said);
                 match kind.as_str() {
                     "open" | "go" => self.surely_to_page(&msg),
                     _ => self.to_page(&msg),

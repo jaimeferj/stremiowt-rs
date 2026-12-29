@@ -200,6 +200,8 @@ Times are milliseconds. `hash` is Stremio's address (`#/player/…`); `v5` is th
   with `exact: true`.
 - The 5 s `sync` can read the host's page while a `go` is on its way there. It then says `paused: true`, and guests stop
   until the next one.
+- It can also cross a guest's `pause`, `play` or `seek`. That guest then does as it says, against everyone else, until
+  the next one.
 - A page whose player is already paused by a `wait` does not report that it lacks data itself.
 - The page's copy of `wait` is `{type, names, mine, progress}`, with `toi` in place of our own name.
 

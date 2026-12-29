@@ -12,5 +12,8 @@ export DOTNET DOTNET_CLI_TELEMETRY_OPTOUT=1
 "$DOTNET" build dotnet/session -c Release --nologo -v q -o out/session
 cargo build --quiet --package wt-interop --bin rooms
 
-exec nice ./sandbox.sh \
+# What people keep during a room, in memory: a busy disk would hold the rooms up.
+mkdir -p out/people
+
+SANDBOX_MEMORY=$PWD/out/people exec nice ./sandbox.sh \
   "$(cargo metadata --format-version 1 --no-deps | sed 's/.*"target_directory":"\([^"]*\)".*/\1/')/debug/rooms" "$@"

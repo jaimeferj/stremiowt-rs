@@ -57,7 +57,8 @@ Four messages of our own. The original hands them to its page, whose script pass
   15 pieces.
 - **The receiver sets the pace.** The holder sends 16 pieces for each `rs-subtitle-get`, one after the other, and stops. The receiver asks again
   with the first one it lacks. So the 200 messages that the relay keeps for a person are never used up.
-- **The pieces travel beside the other messages**, not in their queue. A pause does not wait for any of them.
+- **The pieces travel beside the other messages**, not in their queue. A pause does not wait for any of them. On [the fast way](FAST.md)
+  everything is numbered and goes in order, so there it waits for one piece at most.
 - **Pieces go to everyone**, because the relay knows no other way. Two people who need the text at once share them.
 - **Without news for 5 s** the receiver asks the next person who has it, up to three times.
 - **Someone who joins** is told by whoever shared it, or by the first of those who have it if that person has left.

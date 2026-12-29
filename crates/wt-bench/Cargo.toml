@@ -1,0 +1,23 @@
+[package]
+name = "wt-bench"
+description = "What a room costs on the network, and how fast it reacts"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+wt-i18n.workspace = true
+wt-interop.workspace = true
+wt-ports.workspace = true
+wt-protocol.workspace = true
+wt-relay.workspace = true
+wt-session.workspace = true
+async-trait.workspace = true
+# The bench runs on a made-up clock. Build the app with `-p`, or it gets this feature too.
+tokio = { workspace = true, features = ["test-util"] }

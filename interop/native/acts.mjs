@@ -86,8 +86,11 @@ export async function acts(p) {
   check(!(await p.state()).paused, 'and the room puts it right');
   await p.deliver({ type: 'status', ...room });
 
-  console.log('\n--- leaving a room, with the film open');
-  await guest('seek', { ...film('b'), time: 60000, paused: false })();
+  console.log('\n--- leaving a room, with the film open, after a friend has gone back in it');
+  await guest('seek', { ...film('b'), time: 90000, paused: false })();
+  await sleep(3000);
+  // Not a whole number, as a friend's player often tells it: mpv's 24.560000000000002 s are 24560.000000000004 ms.
+  await guest('seek', { ...film('b'), time: 60000.00000000001, paused: false })();
   await sleep(3000);
   from = Date.now();
   p.say('reload');
@@ -95,7 +98,7 @@ export async function acts(p) {
   await until('Stremio opens the film again', () => p.state());
   await sleep(1000);
   r = await p.state();
-  check(r.hash === episode('b') && r.time > 55000 && r.time < 70000, 'the page is new, and Stremio itself goes on with the film', r.time);
+  check(r.hash === episode('b') && r.time > 55000 && r.time < 70000, 'the page is new, and Stremio itself goes on with the film, not from its furthest point', r.time);
   const after = p.since(from, ACTIONS).map(m => m.type);
   check(after.length && after.every(type => type === 'need-sync'), 'and nobody is told that somebody chose it', after);
   await screenshot('after-reload');
