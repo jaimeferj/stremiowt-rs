@@ -1832,10 +1832,12 @@ mod tests {
         call.says(r#"{"is":"no-picture","of":1}"#);
         assert_eq!(page.recv().await.unwrap(), "off(1)");
         bea.order(Order::Leave);
+        bea.posts("rs-call-gone").await;
         assert_eq!(page.recv().await.unwrap(), "off()");
 
-        // And when the room is left with the call in it.
-        let call = bea.joins().await;
+        // And when the room is left with the call in it. Ana is still there.
+        bea.order(Order::Join);
+        let call = bea.starts(Part::Call).await;
         call.says(r#"{"is":"picture","id":1,"of":1,"name":"Ana","jpeg":"/9j="}"#);
         assert!(page.recv().await.unwrap().starts_with("draw(1"));
         drop(bea);

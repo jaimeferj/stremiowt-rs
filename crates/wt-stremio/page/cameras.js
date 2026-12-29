@@ -16,6 +16,7 @@
   const CSS = `
 .wt-cam { position: fixed; z-index: 2147483000; overflow: hidden; border-radius: 10px; background: #000; color: #fff; cursor: grab; touch-action: none; user-select: none;
   box-shadow: 0 4px 18px rgba(0,0,0,.45); font: 13px/1.3 PlusJakartaSans, "Segoe UI", system-ui, sans-serif; }
+.wt-cam.own { z-index: 2147483001; }
 #wt-roulette ~ .wt-cam { z-index: 2147483647; }
 .wt-cam canvas { display: block; width: 100%; height: 100%; object-fit: contain; }
 .wt-cam.own canvas { transform: scaleX(-1); }
@@ -185,11 +186,17 @@
     signs();
   }
 
-  // Whether the browser has drawn what is new. While the window shows nothing it draws nothing.
-  const drawn = () => new Promise(done => {
+  // A paint alone does not mean that our sign is visible: a panel may cover it.
+  function visible(tile) {
+    if (gone() || document.hidden || !tile.box.isConnected) return false;
+    if (tile.n) return true;
+    const r = sign.getBoundingClientRect();
+    return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === sign;
+  }
+  const drawn = tile => new Promise(done => {
     if (document.hidden) return done(false);
-    setTimeout(() => done(false), UNSEEN);
-    requestAnimationFrame(() => setTimeout(() => done(true)));
+    const timer = setTimeout(() => done(false), UNSEEN);
+    requestAnimationFrame(() => setTimeout(() => { clearTimeout(timer); done(visible(tile)); }));
   });
 
   // Pictures come at least once a second. Without any, whoever sends them is gone, and an old one must not stay.
@@ -202,6 +209,7 @@
     arrange,
     // A picture of someone, or ours with 0. Gives how many pixels wide it is shown, or 0 if it cannot be seen.
     async draw(n, name, jpeg) {
+      if (gone() || document.hidden || closed.has(n)) return 0;
       const call = calls, end = ends.get(n), bytes = Uint8Array.from(atob(jpeg), c => c.charCodeAt(0));
       const picture = await createImageBitmap(new Blob([bytes], { type: 'image/jpeg' }));
       if (gone() || closed.has(n) || calls !== call || ends.get(n) !== end) { picture.close(); return 0; }
@@ -215,17 +223,19 @@
       if (!n) filming = true;
       signs();
       heard(n);
-      return await drawn() ? Math.ceil(tile.at.width * devicePixelRatio) : 0;
+      return await drawn(tile) ? Math.ceil(tile.at.width * devicePixelRatio) : 0;
     },
     // Our camera is on, but we do not want to see ourselves. Gives 0 if its sign cannot be seen.
     async hidden() {
       if (gone()) return 0;
+      // A picture that is still decoding must not bring the preview back.
+      ends.set(0, (ends.get(0) || 0) + 1);
       const own = tiles.get(0);
       if (own && !own.badge) { own.box.remove(); tiles.delete(0); }
       filming = true;
       signs();
       heard(0);
-      return await drawn() ? 1 : 0;
+      return await drawn(tiles.get(0)) ? 1 : 0;
     },
     // No picture of that one any more. With 0 our camera is off, without a number the call is over.
     off(n) {
