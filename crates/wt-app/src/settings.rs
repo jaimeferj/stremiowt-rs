@@ -127,8 +127,7 @@ impl Settings {
             limits.change(key, value)?;
             saved.set(key, value.clone());
         }
-        self.all.set("callQuality", saved);
-        self.keep();
+        self.keep("callQuality", saved.into());
         Some(limits)
     }
 
