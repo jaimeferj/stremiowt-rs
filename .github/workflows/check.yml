@@ -1,0 +1,61 @@
+# What a change can break, on GitHub's computer instead of the one that somebody is using. See docs/TESTS.md.
+# Pull requests from strangers run here too: no secrets in this file, and never `pull_request_target`.
+name: Check
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A new push to a pull request stops the run before it. On `main` each one ends, because each looks at its own changes.
+concurrency:
+  group: check-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          # `check` looks for the commit where the branch left `main`.
+          fetch-depth: 0
+      - name: On main, compare with main before this push
+        if: github.ref == 'refs/heads/main'
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: git update-ref refs/remotes/origin/main "$BEFORE"
+      - name: Install what the tests need
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -qq --no-install-recommends bubblewrap strace pkg-config libasound2-dev
+          # Ubuntu lets no program make a sandbox without this.
+          sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0
+          rustup toolchain install stable --profile minimal --component clippy,rustfmt
+          rustup default stable
+          mkdir -p target
+          rustc --version > target/rustc.txt
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+            !target/check
+          key: check-${{ hashFiles('target/rustc.txt', 'Cargo.lock', 'crates/wt-call/Cargo.lock') }}
+      - name: Get the streaming server that the original's installer downloads, if that installer will run
+        run: |
+          if ./check plan | grep '^with  beside'; then
+            curl -fsSL -o "$RUNNER_TEMP/server.js" https://dl.strem.io/server/v4.20.12/desktop/server.js
+            echo "SERVER_JS=$RUNNER_TEMP/server.js" >> "$GITHUB_ENV"
+          fi
+      - run: ./check pr
+      - name: All that the failed stage said
+        if: failure()
+        run: cat target/check/*.failed
