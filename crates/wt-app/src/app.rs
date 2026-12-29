@@ -211,7 +211,6 @@ impl Drop for Room {
 const GOODBYE: Duration = Duration::from_secs(1);
 
 const NO_ROOM: &str = "Aucun salon en cours.";
-const NOT_IN_CALL: &str = "Tu n'es pas dans l'appel.";
 const NO_CALL: &str =
     "Pas d'appel dans ce salon : son invitation ne marche que par une connexion directe.";
 const LEFT: &str = "Tu as quitté le salon.";
@@ -702,24 +701,16 @@ impl App {
                         }
                         (true, true) => talk.say(self.t("Tu es déjà dans l'appel.")),
                         (false, true) => talk.say(self.t("Tu as quitté l'appel.")),
-                        (false, false) => talk.say(self.t(NOT_IN_CALL)),
+                        (false, false) => talk.say(self.t(call::NOT_IN_CALL)),
                     }
                     Ok(())
                 }
                 Err(why) => Err(why),
             }),
-            Command::Mic(on) => talk.done(match self.call() {
-                Ok(call) if call.now.joined == Joined::No => Err(self.t(NOT_IN_CALL)),
-                Ok(call) => {
-                    let _ = call.orders.send(Order::Mic(on));
-                    talk.say(match on {
-                        true => self.t("Micro activé."),
-                        false => self.t("Micro coupé."),
-                    });
-                    Ok(())
-                }
-                Err(why) => Err(why),
-            }),
+            Command::Mic(on) => match self.call() {
+                Ok(call) => drop(call.orders.send(Order::Mic(on, talk))),
+                Err(why) => talk.done(Err(why)),
+            },
             Command::Status { json } => {
                 self.publish();
                 let view = self.remote.view.borrow().clone();
@@ -1376,10 +1367,9 @@ impl App {
 
 impl Room {
     async fn leave(self) {
-        let call = self.call.as_ref();
-        if call.is_some_and(|call| call.now.joined != Joined::No) {
+        if let Some(id) = self.call.as_ref().and_then(|call| call.now.id.as_ref()) {
             // The room itself only notices after a while who is gone.
-            let _ = timeout(GOODBYE, self.session.post_call(&call::goodbye())).await;
+            let _ = timeout(GOODBYE, self.session.post_call(&call::goodbye(id))).await;
         }
     }
 

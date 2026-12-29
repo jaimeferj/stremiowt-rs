@@ -3,15 +3,20 @@
 
 use std::io;
 use std::net::Ipv4Addr;
+use std::time::Duration;
 
-use tokio::io::{AsyncWriteExt, copy_bidirectional};
+use tokio::io::{AsyncWriteExt, copy};
 use tokio::net::TcpStream;
+use tokio::time::timeout;
 
 use crate::Shared;
 use crate::http::{Request, TEXT, read_head, respond};
 
 /// Everybody has one connection, and two for a moment after a new start.
 pub(crate) const MAX_CALLERS: usize = 64;
+
+/// How long the call's relay may take to answer. It is on this computer.
+const ANSWERS_WITHIN: Duration = Duration::from_secs(10);
 
 const PLACE: &str = "/call/";
 
@@ -40,21 +45,31 @@ pub(crate) async fn pass_on(
     let Ok(_seat) = shared.callers.try_acquire() else {
         return respond(stream, "503 Service Unavailable", TEXT, "").await;
     };
-    let Ok(mut relay) = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).await else {
-        return respond(stream, "502 Bad Gateway", TEXT, "").await;
-    };
-    let _ = relay.set_nodelay(true);
     let asked = request.head.replacen(PLACE, "/", 1);
-    relay.write_all(&bytes(&asked)).await?;
-    let Some(answer) = read_head(&mut relay).await? else {
+    let Ok(Ok((mut relay, answer))) = timeout(ANSWERS_WITHIN, ask(port, &asked)).await else {
         return respond(stream, "502 Bad Gateway", TEXT, "").await;
     };
     if !answer.starts_with("HTTP/1.1 101 ") {
         return respond(stream, "403 Forbidden", TEXT, "").await;
     }
     stream.write_all(&bytes(&answer)).await?;
-    copy_bidirectional(stream, &mut relay).await?;
+    let (mut from_caller, mut to_caller) = stream.split();
+    let (mut from_relay, mut to_relay) = relay.split();
+    // The first end is the end of both: the other side may have nothing more to say, and would keep its seat.
+    tokio::select! {
+        done = copy(&mut from_caller, &mut to_relay) => done?,
+        done = copy(&mut from_relay, &mut to_caller) => done?,
+    };
     Ok(())
+}
+
+/// A connection to the call's relay, and its answer.
+async fn ask(port: u16, head: &str) -> io::Result<(TcpStream, String)> {
+    let mut relay = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).await?;
+    let _ = relay.set_nodelay(true);
+    relay.write_all(&bytes(head)).await?;
+    let answer = read_head(&mut relay).await?;
+    Ok((relay, answer.ok_or(io::ErrorKind::UnexpectedEof)?))
 }
 
 /// [`read_head`] gives a character for each byte.

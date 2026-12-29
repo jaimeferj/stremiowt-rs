@@ -16,6 +16,8 @@ use wt_protocol::{
 };
 
 const NOTHING: &str = "[]";
+/// The host lends a relay to the call. The original has no calls, so its list of what only the host says is without it.
+const CALL_RELAY: &str = "rs-call-relay";
 /// A guest who says that something was said longer ago than this, in milliseconds, is not believed.
 const MAX_AGO: u32 = 60_000;
 
@@ -337,9 +339,8 @@ impl Rooms {
         };
         let kind = msg.kind().unwrap_or_default();
         let from_host = self.host_id.as_deref() == Some(id);
-        if !from_host
-            && (HOST_ONLY_TYPES.contains(&kind) || (self.admin && CONTROL_TYPES.contains(&kind)))
-        {
+        let is_the_hosts = HOST_ONLY_TYPES.contains(&kind) || kind == CALL_RELAY;
+        if !from_host && (is_the_hosts || (self.admin && CONTROL_TYPES.contains(&kind))) {
             tracing::debug!(room, name = sender.name, kind, "dropped: only the host may");
             return Ok(());
         }

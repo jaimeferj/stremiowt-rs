@@ -72,6 +72,14 @@ async fn a_connection_goes_on_to_the_relay_of_the_call() {
     assert_eq!(next(&mut caller, 13).await, "from the call");
     drop(caller);
     assert_eq!(all(&mut other).await, "");
+
+    // Whoever is quiet hears of the end too, and does not keep their seat.
+    let mut caller = ask(&relay, JOIN).await;
+    let (mut other, _) = listener.accept().await.unwrap();
+    other.write_all(WELCOME.as_bytes()).await.unwrap();
+    assert_eq!(next(&mut caller, WELCOME.len()).await, WELCOME);
+    drop(other);
+    assert_eq!(all(&mut caller).await, "");
 }
 
 #[tokio::test]

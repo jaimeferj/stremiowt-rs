@@ -30,13 +30,14 @@ The room says who is in the call, with messages that only our own programs know.
 
 | Type | From | Fields | |
 |---|---|---|---|
-| `rs-call-here` | anyone in the call | `id` | when they join, every 20 s, and after somebody new was heard |
-| `rs-call-gone` | the same | | when they leave |
-| `rs-call-relay` | host | | the relay for calls is there |
+| `rs-call-here` | anyone in the call | `id`, `asks` | when they join, every 20 s, and after somebody new was heard. With `asks`, every 5 s, until they have heard of the relay |
+| `rs-call-gone` | the same | `id` | when they leave |
+| `rs-call-relay` | host | | the relay for calls is there: when it starts, and when somebody new comes or asks |
 
 `id` is a public key in 64 hexadecimal digits, made for that one call. An `id` counts only if whoever sent it is in the room, and nobody else has it.
+Two people in a room may have the same name, so people in the call are told apart by their `id`; a name has at most as many as there are people with it.
 Somebody who has not said `rs-call-here` for 70 s is not in the call any more. Somebody who left the room is given 10 s: their connection to it may only
-have been lost for a moment.
+have been lost for a moment. The room's server passes on `rs-call-relay` only from the host.
 
 What is said is encrypted between those keys, so neither the tunnel nor the relay can listen. But the keys come through the room, so **whoever hosts the
 room could hand out keys of their own and listen in**. You trust the host with that, as with the rest of the room.
@@ -48,8 +49,9 @@ Everybody sends their voice to everybody else, over [iroh](https://github.com/n0
 1. **Directly**, if "Always use the tunnel" is off and both networks allow it. For that, a computer needs to know its own public address. It asks one of
    iroh's free servers, once, before it calls anybody, and then forgets that server. So no call goes through them.
 2. **Through the host's relay** otherwise. That is iroh's own relay, in `stremiowt-rs-call`. It listens only on the host's computer; the room's server passes on
-   to it whatever comes for `/call/`, so it goes the same way as the room: through the tunnel, or over the local network. The room's code is the
-   word that lets people in.
+   to it whatever comes for `/call/`, so it goes the same way as the room: through the tunnel, or over the local network. It lets in only
+   who knows the room's code and is in the call: `stremiowt-rs` tells it their `id`s, and it cuts off whoever is not there any more. It stops when the
+   call is over, and starts again after 5 s at the earliest.
 
 A direct connection that gives no answer for 1.5 s is given up, and the call goes on through the relay. If the direct one works again, the call
 goes back to it. But the public address is asked for only once: if yours changes during a call, because you go from Wi-Fi to the phone's network,

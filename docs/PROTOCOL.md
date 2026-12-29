@@ -171,7 +171,7 @@ unchanged.
 | `slow` | anyone | `speed, need, peers` | our torrent is too slow, once per video |
 | `rating` | anyone | `imdb, title, rating` | someone rates a film |
 | `roulette-*` | | | section 6 |
-| `rs-call-*` | anyone | | only ours: who is in the call, see [CALLS.md](CALLS.md#who-is-in-it) |
+| `rs-call-*` | anyone, `rs-call-relay` only the host | | only ours: who is in the call, see [CALLS.md](CALLS.md#who-is-in-it) |
 
 Times are milliseconds. `hash` is Stremio's address (`#/player/…`); `v5` is the same video for the other Stremio.
 

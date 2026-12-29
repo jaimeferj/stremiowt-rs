@@ -118,6 +118,11 @@ async fn two_people_call() {
         Some(&*invite.room)
     );
 
+    // It lets nobody else in.
+    let people = |msg: &Msg| json::write_msg(msg).unwrap();
+    let now = people(&relay.is_told("people").await);
+    assert_eq!(now, format!(r#"{{"do":"people","list":["{id_b}"]}}"#));
+
     // What comes for the relay goes through the room's own server.
     let behind = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = behind.local_addr().unwrap().port();
@@ -155,9 +160,10 @@ async fn two_people_call() {
     a.is_told("join").await;
     a.is_told("relay").await;
     a.says(&format!(r#"{{"is":"ready","id":"{id_a}"}}"#));
-    let people = |msg: &Msg| json::write_msg(msg).unwrap();
     assert!(people(&a.is_told("people").await).contains(&id_b));
     assert!(people(&b.is_told("people").await).contains(&id_a));
+    let now = people(&relay.is_told("people").await);
+    assert!(now.contains(&id_a) && now.contains(&id_b), "{now}");
 
     ana.clicks(r#""action":"mic","on":true"#);
     assert!(a.is_told("mic").await.flag("on"));
@@ -180,6 +186,8 @@ async fn two_people_call() {
     assert!(b.hears().await.is_none());
     let list = a.is_told("people").await;
     assert!(list.arr("list").unwrap().is_empty());
+    let now = people(&relay.is_told("people").await);
+    assert_eq!(now, format!(r#"{{"do":"people","list":["{id_a}"]}}"#));
     ana.types("call off").await.unwrap();
     assert!(a.hears().await.is_none());
     assert!(relay.hears().await.is_none());
@@ -197,7 +205,7 @@ async fn the_film_does_not_care() {
     let (ana, mut anas) = person("Ana", "host").await;
     ana.is_with(1).await;
     ana.clicks(r#""action":"call","on":true"#);
-    // The relay ends. It is started again, as long as somebody is in the call.
+    // The program that carries it ends by itself.
     drop(next(&mut anas, Part::Call).await);
     ana.terminal_says("The call stopped").await;
     ana.is_with(1).await;
