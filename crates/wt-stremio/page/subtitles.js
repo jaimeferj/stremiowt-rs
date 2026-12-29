@@ -103,9 +103,10 @@
       const there = () => key && inUse() === key && (taken = true) && (loaded || key[0] === 'i');
       // Stremio had it in use, and now another: they chose that meanwhile. Not at the first sight, as below.
       const left = () => taken && loaded !== false && inUse() !== key && !!video() && video().state.stream === v.state.stream;
-      await until(() => loaded === false || there() || (away = left() ? away + 1 : 0) > 10, LOAD_MS);
+      const known = () => loaded === false || there() || (away = left() ? away + 1 : 0) > 10;
+      if (!await until(known, LOAD_MS) && away) await until(known, 1000);
       if (there()) return key;
-      if (left() && my === job) back();
+      if (away > 10 && my === job) back();
       return null;
     } finally {
       listen.forEach(([name, f]) => v.events.off(name, f));

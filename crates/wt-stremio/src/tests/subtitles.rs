@@ -454,6 +454,18 @@ async fn what_they_choose_while_it_loads() {
 }
 
 #[tokio::test]
+async fn gone_for_a_moment_when_the_time_is_up() {
+    let mut room = Room::watching("", &listed("7", VTT)).await;
+    // Stremio changes in steps: for a moment none is chosen, just when we give up. Nobody chose that.
+    room.run("stremio.hangs = true; { const pick = stremio.pick; stremio.pick = track => { stremio.pick = pick; stremio.pick(track); setTimeout(() => stremio.pick(null), 4900); setTimeout(() => stremio.pick(track), 5150); }; } 0")
+        .await;
+    room.gets(&shared("7", VTT).await).await;
+    room.says("subtitle-need").await;
+    room.gets_text(VTT).await;
+    assert_eq!(room.done().await, "file");
+}
+
+#[tokio::test]
 async fn whoever_shares_hears_how_it_went() {
     let mut room = Room::watching("", &listed("7", VTT)).await;
     room.run("stremio.pick(stremio.lists[0])").await;
