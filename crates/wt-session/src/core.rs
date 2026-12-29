@@ -65,8 +65,6 @@ pub(crate) struct State {
     /// The last `open` of the room, and its last `wait` or `go`, until our page has heard them.
     unheard: Vec<Said>,
     said: i64,
-    /// The last [`PageCall::SayAgain`] in the queue, unless a [`PageCall::Say`] is behind it.
-    turn: Option<i64>,
     syncs_asked: usize,
     /// Someone asked when there were [`SYNCS_ASKED`] already.
     sync_again: bool,
@@ -93,6 +91,28 @@ enum PageCall {
     SayAgain(i64),
 }
 
+/// The queue to the page.
+struct Calls {
+    queue: mpsc::UnboundedSender<PageCall>,
+    /// The [`PageCall::SayAgain`] at its end. What joins it is said in its place, so nothing may be behind it.
+    turn: Option<i64>,
+}
+
+impl Calls {
+    fn send(&mut self, call: PageCall) {
+        self.turn = None;
+        let _ = self.queue.send(call);
+    }
+
+    /// One turn is enough for all, or whoever says a lot to a page that hangs would fill the queue with them.
+    fn turn(&mut self, number: i64) -> i64 {
+        *self.turn.get_or_insert_with(|| {
+            let _ = self.queue.send(PageCall::SayAgain(number));
+            number
+        })
+    }
+}
+
 pub(crate) struct Core {
     pub room: String,
     pub name: String,
@@ -107,7 +127,8 @@ pub(crate) struct Core {
     events: mpsc::UnboundedSender<SessionEvent>,
     posts: mpsc::UnboundedSender<Post>,
     long_posts: mpsc::UnboundedSender<Post>,
-    calls: mpsc::UnboundedSender<PageCall>,
+    /// After `state`, for whoever needs both.
+    calls: Mutex<Calls>,
     page_space: Arc<Semaphore>,
     roulette: OnceLock<Arc<dyn RoulettePort>>,
     pub runtime: Handle,
@@ -165,7 +186,10 @@ impl Core {
             events,
             posts,
             long_posts,
-            calls,
+            calls: Mutex::new(Calls {
+                queue: calls,
+                turn: None,
+            }),
             page_space: Arc::new(Semaphore::new(PAGE_SPACE)),
             roulette: OnceLock::new(),
             runtime: Handle::current(),
@@ -187,6 +211,10 @@ impl Core {
     /// Never held while calling anything else here: [`Core::begin`] may need it.
     pub fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap()
+    }
+
+    fn calls(&self) -> MutexGuard<'_, Calls> {
+        self.calls.lock().unwrap()
     }
 
     /// Runs `work` at once up to its first wait and the rest in a task, like a C# async method nobody awaits.
@@ -254,7 +282,7 @@ impl Core {
         _space: Option<OwnedSemaphorePermit>,
     ) -> oneshot::Receiver<Result<Value, PageError>> {
         let (reply, answer) = oneshot::channel();
-        let _ = self.calls.send(PageCall::Eval { js, reply, _space });
+        self.calls().send(PageCall::Eval { js, reply, _space });
         answer
     }
 
@@ -298,31 +326,24 @@ impl Core {
         st.unheard.push(said.clone());
         // Before anybody else can say something newer, so that the page hears that one last.
         match self.space_for(&said.js) {
-            Some(space) => {
-                st.turn = None;
-                let _ = self.calls.send(PageCall::Say(said, space));
-            }
+            Some(space) => self.calls().send(PageCall::Say(said, space)),
             None => self.say_again(&mut st, number),
         }
     }
 
-    /// Once in the queue is enough, however often the page comes back before its turn. And one turn is enough for all, or
-    /// whoever says a lot to a page that hangs would fill the queue with them.
+    /// Once in the queue is enough, however often the page comes back before its turn.
     fn say_again(&self, st: &mut State, number: i64) {
         let mut unheard = st.unheard.iter_mut();
         if let Some(last) = unheard.find(|last| last.number == number)
             && last.again.is_none()
         {
-            last.again = Some(*st.turn.get_or_insert_with(|| {
-                let _ = self.calls.send(PageCall::SayAgain(number));
-                number
-            }));
+            last.again = Some(self.calls().turn(number));
         }
     }
 
     fn whose_turn(&self, turn: i64) -> Vec<Said> {
         let mut st = self.state();
-        st.turn.take_if(|last| *last == turn);
+        self.calls().turn.take_if(|last| *last == turn);
         let mut newest = None;
         for last in st.unheard.iter_mut() {
             if last.again.take_if(|its| *its == turn).is_some() {
