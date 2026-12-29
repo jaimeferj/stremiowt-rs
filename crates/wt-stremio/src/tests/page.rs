@@ -251,10 +251,17 @@ async fn what_is_said_twice_is_done_once() {
     for (said, does) in [(7, true), (7, false), (8, true)] {
         room.eval("window.__wt.onNode({type: 'play'})").await;
         paused(&mut room).await;
-        room.guest_does(&format!("{{type: 'pause', time: 1, said: {said}}}"))
-            .await;
+        room.guest_does(&format!(
+            "{{type: 'go', paused: true, time: 1, said: {said}}}"
+        ))
+        .await;
         assert_eq!(paused(&mut room).await, does, "{said}");
     }
+    // The program puts no number on this one, so it is from somebody in the room.
+    room.eval("window.__wt.onNode({type: 'play'})").await;
+    paused(&mut room).await;
+    room.guest_does("{type: 'pause', time: 1, said: 8}").await;
+    assert!(paused(&mut room).await);
 }
 
 #[tokio::test]
