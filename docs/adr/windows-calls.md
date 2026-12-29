@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-29
 - **Decided by:** user and agent
-- **Built:** no
+- **Built:** yes, tested with made-up sound in both directions and without a video encoder; pictures not yet seen on Windows
 
 ## What the user asked
 

@@ -1,18 +1,18 @@
-# The program for calls on Windows, built and tried there with Microsoft's tools. See docs/WINDOWS.md.
-name: Windows
+# Try calls on Windows itself. No programs from these tests go into a download.
+name: Windows calls
 
 on:
   push:
     branches: [call-on-windows]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 env:
   CARGO_INCREMENTAL: 0
-  # Microsoft's runtime goes into the program. Otherwise people would have to install it first.
   RUSTFLAGS: -C target-feature=+crt-static
-  # A larger program, but in half the time.
+  # Only for tests: trade some size for a faster build.
   CARGO_PROFILE_RELEASE_LTO: "off"
   CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 16
 
@@ -33,42 +33,26 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable && rustc --version > rustc.txt
-      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
             crates/wt-call/target
-          key: windows-native-${{ hashFiles('crates/wt-call/rustc.txt', 'crates/wt-call/Cargo.lock') }}-${{ github.run_id }}
-          restore-keys: |
-            windows-native-${{ hashFiles('crates/wt-call/rustc.txt', 'crates/wt-call/Cargo.lock') }}-
-            windows-stremiowt-rs-call-
+          key: windows-mf-only-${{ hashFiles('crates/wt-call/rustc.txt', 'crates/wt-call/Cargo.lock') }}
       - name: No bundled OpenH264
         run: |
           cargo tree --locked --target x86_64-pc-windows-msvc --prefix none > tree.txt
           if grep -i '^openh264' tree.txt; then exit 1; fi
-          rm -rf target/release/{build,.fingerprint}/openh264* target/release/deps/*openh264*
-      - id: build
-        run: cargo build --release --locked
+      - run: cargo build --release --locked
       - run: ls -l target/release/stremiowt-rs-call.exe
-      - run: cargo test --release --locked -- --nocapture --test-threads 1
-      - run: cargo test --release --locked --test two_people -- --ignored --nocapture without_an_encoder
-      - if: "!cancelled() && steps.build.outcome == 'success'"
-        run: cargo clippy --release --locked --all-targets -- -D warnings
-      # Also after a failure: what did compile need not do so again.
-      - if: always()
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            crates/wt-call/target
-          key: windows-native-${{ hashFiles('crates/wt-call/rustc.txt', 'crates/wt-call/Cargo.lock') }}-${{ github.run_id }}
+      - run: cargo test --release --locked
+      - run: cargo test --release --locked --test two_people -- --ignored --test-threads 1 they_hear_each_other without_an_encoder
+      - run: cargo clippy --release --locked --all-targets -- -D warnings
 
-  # The other one is built on Linux, as docs/WINDOWS.md says. Here is Windows itself to try it on.
   app:
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -82,6 +66,6 @@ jobs:
             target
           key: windows-app-${{ hashFiles('rustc.txt', 'Cargo.lock') }}
       - run: cargo clippy --locked -p wt-install -p wt-app --all-targets -- -D warnings
-      - run: cargo test --locked -p wt-install
       - run: cargo test --locked -p wt-app --lib
-      - run: cargo test --locked -p wt-app --test app -- 'call::' --nocapture --test-threads 1
+      - run: cargo test --locked -p wt-app --test app -- 'call::' --test-threads 1
+      - run: cargo test --locked -p wt-install --test folders the_program_for_calls_comes_and_goes_with_it

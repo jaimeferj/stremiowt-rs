@@ -11,10 +11,10 @@ image=stremiowt-windows
 "$root/windows/image.sh" "$image" "$root/windows" \
   --build-arg USER_ID="$(id -u)" --build-arg GROUP_ID="$(id -g)"
 
-# Someone may be watching a film on this machine.
-light=()
+# What the caller has set for cargo. Someone may be watching a film on this machine.
+light=(--env CARGO_BUILD_JOBS --env RUST_TEST_THREADS)
 if pgrep -x stremiowt >/dev/null; then
-  light=(--cpus 2 --env CARGO_BUILD_JOBS=2)
+  light+=(--cpus 2 --env CARGO_BUILD_JOBS=2)
 fi
 terminal=()
 [ ! -t 1 ] || terminal=(--tty)

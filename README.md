@@ -53,8 +53,9 @@ These are all the outside services. Each of them sees your IP address, as any se
 - What Stremio and its add-ons contact is up to them.
 
 `crates/wt-privacy` checks this with `cargo test`: it reads the code we ship, and runs a host and a guest without a network
-to see whom they try to reach. That part needs Linux, `bwrap` and `strace`. What our script contacts inside Stremio's page is
-recorded in the real app, with a command of its own: see [the decision](docs/adr/no-telemetry.md).
+to see whom they try to reach. That part needs Linux, `bwrap` and `strace`. Two more recordings
+have commands of their own: our script inside the page of the real Stremio, and the program for Windows, under Wine. See
+[the decision](docs/adr/no-telemetry.md).
 
 ## Install
 
@@ -84,10 +85,9 @@ in again: some systems only look into `~/.local/bin` if it was there at login.
 - **To remove it:** `stremiowt-rs uninstall`. It shows what goes and asks. Your settings stay, and so does the folder where our Stremio kept
   films to play them, which can be 2 GB. `--everything` removes those too.
 
-**On Windows** there is no file to download yet, and nobody has tried it on a real Windows PC, only under Wine. It needs
-[Stremio 5](https://www.stremio.com/downloads). `windows/cargo.sh build --release -p wt-app` builds `stremiowt-rs.exe` from Linux, with Docker;
-`stremiowt-rs.exe install`, in a terminal, puts it in the Start menu. To remove it, use Windows' list of installed apps.
-There are no calls on Windows yet, nor in a room that was opened there.
+**On Windows** you need [Stremio 5](https://www.stremio.com/downloads). `windows/cargo.sh build --release -p wt-app` builds `stremiowt-rs.exe`
+from Linux, with Docker. For calls, put [stremiowt-rs-call.exe](docs/CALLS.md#on-windows) beside it before installing. The camera needs hardware
+support for H.264. In a terminal, `stremiowt-rs.exe install` puts the program in the Start menu. To remove it, use Windows' list of installed apps.
 
 ## Use
 
