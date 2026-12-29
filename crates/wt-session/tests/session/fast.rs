@@ -144,10 +144,10 @@ async fn a_relay_of_ours_is_asked_for_a_websocket() {
         ("3.6", "ABC123", GUEST_ID, "Zoé")
     );
     let place = Place {
+        version: 3,
         visit: Some(VISIT),
         turn: 3,
         seen: 1,
-        ..Place::default()
     };
     assert_eq!(hello.place, place);
 
@@ -319,6 +319,7 @@ async fn a_stream_handed_over_takes_over() {
     assert_eq!(me.note().await, "2; turn=1");
     let mut first = me.hand_over().await;
     let place = Place {
+        version: 3,
         turn: 2,
         ..Place::default()
     };
@@ -337,10 +338,10 @@ async fn a_stream_handed_over_takes_over() {
     while now(first.next(false)).await != Some(Some(seek(1))) {}
     let mut second = me.hand_over().await;
     let place = Place {
+        version: 3,
         visit: Some(VISIT),
         turn: 3,
         seen: 2,
-        ..Place::default()
     };
     assert_eq!(second.hello.place, place);
     while now(first.next(false)).await.is_some() {}
@@ -384,6 +385,7 @@ async fn a_session_on_streams_alone() {
     assert_eq!(me.shown().await, "?shell");
     let mut stream = me.hand_over().await;
     let place = Place {
+        version: 3,
         turn: 1,
         ..Place::default()
     };
@@ -617,7 +619,7 @@ async fn a_relay_that_knows_a_newer_version() {
     while !hello.ends_with(b"}") {
         now(there.read_buf(&mut hello)).await.unwrap();
     }
-    assert!(hello[3..].starts_with(br#"{"fast":2,"#), "{hello:?}");
+    assert!(hello[3..].starts_with(br#"{"fast":3,"#), "{hello:?}");
     let welcome = br#"{"fast":3,"visit":"a","got":9,"time":5,"hat":true}"#;
     there.write_all(&[0, 0, welcome.len() as u8]).await.unwrap();
     there.write_all(welcome).await.unwrap();

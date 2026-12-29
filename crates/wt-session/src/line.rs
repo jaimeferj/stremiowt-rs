@@ -471,7 +471,10 @@ impl Line {
             room: self.way.room.clone(),
             id: self.way.client_id.clone(),
             name: cut_utf16(&self.way.name, MAX_NAME),
-            place: self.place,
+            place: Place {
+                version: wt_fast::frames::VERSION,
+                ..self.place
+            },
         });
         let greeted = self.clock.now();
         let greeting = timeout(WELCOME_TIMEOUT, async {
