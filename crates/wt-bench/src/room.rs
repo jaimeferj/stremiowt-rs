@@ -8,7 +8,7 @@ use tokio::sync::mpsc;
 use tokio::time::Instant;
 use wt_i18n::Texts;
 use wt_interop::script::{Script, Shell, message_in};
-use wt_ports::{Page, PageError, PageEvent, RelayControl, RoomPort, RoulettePort};
+use wt_ports::{BoxStream, Page, PageError, PageEvent, RelayControl, RoomPort, RoulettePort};
 use wt_protocol::{Msg, Value, json};
 use wt_relay::{Relay, RelayConfig, Timings};
 use wt_session::{Session, SessionConfig};
@@ -23,7 +23,7 @@ pub const DELAY: Duration = Duration::from_millis(40);
 pub const FILM: &str = "#/player/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/https%3A%2F%2Ftorrentio.strem.fun%2Fsort%3Dqualitysize%7Cqualityfilter%3D480p%2Cscr%2Ccam%2Fmanifest.json/https%3A%2F%2Fv3-cinemeta.strem.io%2Fmanifest.json/movie/tt0111161/tt0111161";
 pub const NEXT_FILM: &str = "#/player/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/https%3A%2F%2Ftorrentio.strem.fun%2Fsort%3Dqualitysize%7Cqualityfilter%3D480p%2Cscr%2Ccam%2Fmanifest.json/https%3A%2F%2Fv3-cinemeta.strem.io%2Fmanifest.json/movie/tt0068646/tt0068646";
 
-const NAMES: [&str; 20] = [
+pub const NAMES: [&str; 20] = [
     "Ana", "Beatriz", "Carlos", "Diego", "Elena", "Fernando", "Gloria", "Hugo", "Irene", "Javi",
     "Karla", "Luis", "Marta", "Nico", "Olga", "Pablo", "Quim", "Rosa", "Sergio", "Teresa",
 ];
@@ -132,6 +132,53 @@ impl RoulettePort for NoRoulette {
     fn take_over(&self, _: &[String]) {}
 }
 
+/// How a session reaches the relay.
+pub enum Way {
+    Address(String),
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    Stream(BoxStream),
+}
+
+/// One person's session, and the way by which the roulette posts. `relay` makes them the host.
+pub fn sit_down(
+    index: usize,
+    way: Way,
+    relay: Option<Arc<dyn RelayControl>>,
+    page: Arc<dyn Page>,
+    events: mpsc::UnboundedReceiver<PageEvent>,
+) -> (Session, Arc<dyn RoomPort>) {
+    let (server, streams) = match way {
+        Way::Address(url) => (Some(url), None),
+        Way::Stream(stream) => {
+            let (streams, received) = mpsc::unbounded_channel();
+            let _ = streams.send(stream);
+            (None, Some(received))
+        }
+    };
+    let config = SessionConfig {
+        server,
+        streams,
+        room: "K7QX2M".to_owned(),
+        name: NAMES[index].to_owned(),
+        relay,
+        client_id: Some(format!("{index:012x}4000")),
+        texts: Texts::new("fr"),
+        gif_server: None,
+        // Nothing listens there: the bench must not ask the real one.
+        streaming_server: "http://127.0.0.1:9".to_owned(),
+    };
+    let (port_out, port_in) = std::sync::mpsc::channel();
+    let roulette = Box::new(move |port| {
+        let _ = port_out.send(port);
+        Arc::new(NoRoulette) as Arc<dyn RoulettePort>
+    });
+    let (session, _) = Session::start(config, page, events, roulette);
+    let port = port_in
+        .recv()
+        .expect("the session makes the roulette when it starts");
+    (session, port)
+}
+
 pub struct Person {
     pub name: &'static str,
     pub page: Arc<FakePage>,
@@ -210,27 +257,9 @@ impl Room {
         )
         .await?;
         let (page, events) = FakePage::new();
-        let config = SessionConfig {
-            server: Some(link.url.clone()),
-            streams: None,
-            room: "K7QX2M".to_owned(),
-            name: name.to_owned(),
-            relay: (index == 0).then(|| self.relay.clone() as Arc<dyn RelayControl>),
-            client_id: Some(format!("{index:012x}4000")),
-            texts: Texts::new("fr"),
-            gif_server: None,
-            // Nothing listens there: the bench must not ask the real one.
-            streaming_server: "http://127.0.0.1:9".to_owned(),
-        };
-        let (port_out, port_in) = std::sync::mpsc::channel();
-        let roulette = Box::new(move |port| {
-            let _ = port_out.send(port);
-            Arc::new(NoRoulette) as Arc<dyn RoulettePort>
-        });
-        let (session, _) = Session::start(config, page.clone(), events, roulette);
-        let port = port_in
-            .recv()
-            .expect("the session makes the roulette when it starts");
+        let relay = (index == 0).then(|| self.relay.clone() as Arc<dyn RelayControl>);
+        let way = Way::Address(link.url.clone());
+        let (session, port) = sit_down(index, way, relay, page.clone(), events);
         self.people.push(Person {
             name,
             page,

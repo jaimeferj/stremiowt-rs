@@ -19,13 +19,13 @@
 
 ## What it costs
 
-The repository is private, so each run uses up some of the account's minutes on GitHub. It runs on every push to `main` that touches the code, and on pull requests. The first took 2 minutes, most of them to build.
+It runs on every push to `main` that touches the code, and on pull requests. The first took 2 minutes, most of them to build.
 
 ## Set aside
 
 - **Running every test on GitHub too.** It would cost many more minutes, and the tests already run before each merge. That can be another decision.
 - **A comment on each pull request**, as T3 Code does. The table is on the page of the run, one click away, and a comment would need the right to write to the repository.
-- **Limits for processor and memory.** They change from one computer to another, so they are [measured apart](performance.md).
+- **Limits for processor and memory.** They change from one computer to another, so they are [measured apart](message-costs.md).
 
 ## Not built or not tested
 
