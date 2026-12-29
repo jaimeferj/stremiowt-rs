@@ -1,11 +1,11 @@
 //! `stremiowt-rs` as `wt-app` ships it, for `tests/program.rs`. Only what Stremio's page says does not come from Stremio,
 //! which cannot be there: each line on the standard input is a message of it.
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 fn main() -> std::process::ExitCode {
     use tokio::io::{AsyncBufReadExt, BufReader, stdin};
     use tokio::sync::mpsc::unbounded_channel;
-    use wt_app::{connect, run};
+    use wt_app::{connect, ours_is_open, run};
     use wt_ports::PageEvent;
     use wt_protocol::json;
 
@@ -36,8 +36,8 @@ fn main() -> std::process::ExitCode {
         });
         Ok(connected)
     };
-    run(connect, wt_stremio::ours_is_open, |_| {})
+    run(connect, ours_is_open, |_| {})
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", windows)))]
 fn main() {}
