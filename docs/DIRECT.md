@@ -60,7 +60,9 @@ after 4 s, the session goes on through the tunnel as soon as anything gets throu
 
 - **It connects.** A guest was in the room through the tunnel 0.6 s after the program started, and on a direct connection 0.3 s later. Another with `alwaysTunnel` stayed on the
   tunnel. The relay saw each of them come in once.
-- **The tunnel was the slow part.** Its address came after 8 s and only worked 59 s later. Direct guests don't wait for that.
+- **The tunnel was the slow part.** Its address came after 8 s and only worked 59 s later. Direct guests don't wait for that: in another run
+  one was in the room before the address worked.
+- **The room outlives its tunnel.** When the host's `cloudflared` was ended, the direct guest stayed in the room, and the host was told who can still get in.
 - **Opening the door takes 3.3 s**, at the same time as the tunnel. iroh compares the servers for 3 s when one doesn't answer. From this network the European and
   the Asian server answered over HTTPS in 0.05 s, but not when asked over UDP for our public address, so the door chose the one on the east coast of the United States. We don't know
   why. It costs little: the room's messages never go through it. We wait up to 6 s for the choice, then go on without a door.
