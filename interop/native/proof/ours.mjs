@@ -82,7 +82,13 @@ const does = {
   status,
   ask: ({ js }) => app.ask(js),
   async open_panel() { if (!await panel()) await press('#wt-fab'); await until('the panel', panel); },
-  async close_panel() { if (await panel()) await press('#wt-fab'); await until('no panel', async () => !await panel()); },
+  // On a busy laptop a click can get lost.
+  async close_panel() {
+    for (let left = 3; await panel(); ) {
+      await press('#wt-fab');
+      try { await until('no panel', async () => !await panel(), 5000); } catch (e) { if (!--left) throw e; tell({ rows: [[Date.now(), 'the panel is still open, once more', left]] }); }
+    }
+  },
   press: ({ selector, text }) => press(selector, text),
   // The film goes on somewhere else, and our script does not see it: it only looks at what sets a property.
   shift: ({ by }) => mpv('seek', String(by / 1000), 'relative+exact'),
