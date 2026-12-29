@@ -77,12 +77,13 @@ class Person {
     return last ? last.value + (this.paused ? 0 : Math.min(Date.now() - last.at, 1000)) : null;
   }
   async ends() {
+    if (!this.process) return;
     this.process.stdin.end();
     await Promise.race([this.gone, sleep(60000)]);
     if (this.code === undefined) { this.faults.push('did not end by itself'); this.kill(); }
   }
   // `timeout` in run.sh has a process group of its own and takes everything of the sandbox with it.
-  kill() { if (this.code === undefined) { spawnSync('pkill', ['-TERM', '-P', String(this.process.pid)]); this.process.kill(); } }
+  kill() { if (this.process && this.code === undefined) { spawnSync('pkill', ['-TERM', '-P', String(this.process.pid)]); this.process.kill(); } }
 }
 
 // Our program. What this person does, they do with a mouse and a keyboard.

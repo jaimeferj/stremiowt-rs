@@ -11,8 +11,9 @@ const tell = msg => console.log(JSON.stringify(msg));
 // What the player does, from mpv itself, and not from our script in the page.
 const WATCH = `(() => {
   const rows = [], note = (what, value) => rows.push([Date.now(), what, value]);
-  const at = () => note('hash', location.hash);
-  addEventListener('hashchange', at); at();
+  // The player's own key for the next episode changes the address without an event.
+  let hash;
+  setInterval(() => location.hash === hash || note('hash', hash = location.hash), 20);
   const hook = setInterval(() => {
     const link = window.chrome?.webview;
     if (!link) return;

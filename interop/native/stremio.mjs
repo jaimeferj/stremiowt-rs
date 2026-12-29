@@ -54,13 +54,16 @@ export async function click(x, y) {
   await sleep(200);
   for (const state of ['PRESSED', 'RELEASED']) await shell(`global.wtMouse.notify_button(imports.gi.GLib.get_monotonic_time(), imports.gi.Clutter.BUTTON_PRIMARY, imports.gi.Clutter.ButtonState.${state}); 1`);
 }
+const KEYS = `const keys = global.wtKeys ??= imports.gi.Clutter.get_default_backend().get_default_seat().create_virtual_device(imports.gi.Clutter.InputDeviceType.KEYBOARD_DEVICE);`;
+let awake = false;
 // Real keys, one after the other: names of Clutter's constants without KEY_, or single letters. `held` is down for all of them.
-export function keys(names, held) {
+export async function keys(names, held) {
   const value = name => name.length === 1 ? name.codePointAt(0) : `imports.gi.Clutter.KEY_${name}`;
   const key = (name, state) => `keys.notify_keyval(imports.gi.GLib.get_monotonic_time(), ${value(name)}, imports.gi.Clutter.KeyState.${state});`;
+  // The first key of a new keyboard does not arrive.
+  if (!awake) { await shell(`${KEYS} ${key('Shift_L', 'PRESSED')} ${key('Shift_L', 'RELEASED')} 1`); await sleep(500); awake = true; }
   const all = names.map(name => key(name, 'PRESSED') + key(name, 'RELEASED')).join('');
-  return shell(`const keys = global.wtKeys ??= imports.gi.Clutter.get_default_backend().get_default_seat().create_virtual_device(imports.gi.Clutter.InputDeviceType.KEYBOARD_DEVICE);
-    ${held ? key(held, 'PRESSED') + all + key(held, 'RELEASED') : all} 1`);
+  return shell(`${KEYS} ${held ? key(held, 'PRESSED') + all + key(held, 'RELEASED') : all} 1`);
 }
 export async function clipboard() {
   await shell(`const St = imports.gi.St; global.wtText = null; St.Clipboard.get_default().get_text(St.ClipboardType.CLIPBOARD, (c, text) => (global.wtText = text)); 1`);

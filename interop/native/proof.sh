@@ -19,7 +19,7 @@ clip() { [ -s "$CLIPS/$1.mp4" ] || { nice ffmpeg -v error -y -f lavfi -i "$2=siz
 clip a testsrc2; clip b smptehdbars
 cd "$HERE/.."
 [ -e upstream/.git ] || ./fetch-upstream.sh
-nice "$DOTNET" build dotnet/session -c Release --nologo -v q -o out/session
+built=$(nice "$DOTNET" build dotnet/session -c Release --nologo -v q -o out/session 2>&1) || { echo "$built"; exit 1; }
 cd .. && nice cargo build -q --release -p wt-app && nice cargo build -q -p wt-interop --bin original
 target=$(cargo metadata --format-version 1 --no-deps | sed 's/.*"target_directory":"\([^"]*\)".*/\1/')
 export ORIGINAL=$target/debug/original OURS=$target/release/stremiowt-rs

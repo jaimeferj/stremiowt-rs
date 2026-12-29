@@ -29,7 +29,8 @@ export const status = async () => JSON.parse(await command('status', '--json'));
 export const memory = (pid, what) => +new RegExp(`^${what}:\\s+(\\d+)`, 'm').exec(readFileSync(`/proc/${pid}/smaps_rollup`, 'utf8'))[1] / 1024;
 
 export const attached = () => until('our button is in the page', () => app.ask(`!!document.querySelector('#wt-fab') && document.querySelectorAll('#app a').length > 5`), 60000);
-export const panel = () => app.ask(`document.querySelector('#wt-panel')?.innerText ?? ''`);
+// Empty while it is closed: it is still in the page then, hidden.
+export const panel = () => app.ask(`(it => it?.offsetWidth ? it.innerText : '')(document.querySelector('#wt-panel'))`);
 export const says = text => until(`the panel says "${text}"`, async () => (await panel()).includes(text));
 let left = 0, top = 0;
 // Where the page is on the screen. The first click only wakes the mouse of the shell up.

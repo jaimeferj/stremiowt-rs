@@ -36,6 +36,8 @@ async function step(what, actor, other, act, { type, pauses = [], jumps = 0, fil
   await act();
   await sleep(film ? 9000 : 6500);
   const both = [actor, other], first = p => p.events.find(e => e.at >= since && (film ? e.what === 'film' : jumps ? e.jump : e.what === 'pause'))?.at;
+  // The original's player is looked at ten times a second, but what it tells the room is noted at once.
+  const begun = Math.min(first(actor), ...actor.posted.filter(m => m.at >= since && m.msg.type === type).map(m => m.at));
   for (const p of both) {
     const did = { pauses: p.changes('pause', since), jumps: p.jumps(since).map(j => [seconds(j.from), seconds(j.to)]), films: p.changes('film', since).filter(Boolean) }; // the script leaves the player before it opens another film
     // Everybody waits until all have the film: pauses are part of it, but at the end both play.
@@ -49,7 +51,7 @@ async function step(what, actor, other, act, { type, pauses = [], jumps = 0, fil
   const apart = Math.abs(actor.position() - other.position());
   // The original corrects a player that plays only from 2.5 s on.
   if (!(apart < (actor.paused ? 1000 : 2500))) wrong.apart = seconds(apart);
-  const ok = check(!Object.keys(wrong).length, `${what}: ${other.name} follows after ${first(other) - first(actor)} ms; ${seconds(apart)} apart`, wrong);
+  const ok = check(!Object.keys(wrong).length, `${what}: ${other.name} follows after ${first(other) - begun} ms; ${seconds(apart)} apart`, wrong);
   if (!ok) evidence(since);
 }
 // `guest` tries what only `host` may do: the film of the host goes on as if nothing were, and the guest is brought back.
