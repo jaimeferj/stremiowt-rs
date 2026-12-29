@@ -391,8 +391,27 @@ fn settings_next_to_the_films_stay() {
     let why = home.uninstall(false, Consent::Given).0.unwrap_err();
     assert!(why.contains("--everything"), "{why}");
     assert_eq!(home.files(), before);
+    // Also from a terminal that knows nothing of that any more.
+    fs::remove_file(home.path(".local/share")).unwrap();
+    let why = home.uninstall(false, Consent::Given).0.unwrap_err();
+    assert!(why.contains("--everything"), "{why}");
+    assert!(home.has(&format!("{SERVER}/settings.json")));
     home.uninstall(true, Consent::Given).0.unwrap();
     assert!(!home.has(SERVER) && !home.has(OURS[0]));
+}
+
+#[test]
+fn a_link_of_the_original_to_our_data_stops_it() {
+    let home = Home::new();
+    home.install("the program").unwrap();
+    home.use_it();
+    symlink(home.path(DATA), home.path(".local/share/StremioWT")).unwrap();
+    let before = home.files();
+    for everything in [false, true] {
+        let why = home.uninstall(everything, Consent::Given).0.unwrap_err();
+        assert!(why.contains("share/StremioWT is a link"), "{why}");
+        assert_eq!(home.files(), before);
+    }
 }
 
 /// Somebody who does something else before they answer yes.
@@ -420,6 +439,15 @@ fn what_changes_while_it_asks_stays() {
     assert!(result.unwrap_err().contains("changed meanwhile"));
     assert_eq!(home.not_ours(), before);
     assert!(home.has(OURS[0]));
+
+    // The same name, and another folder.
+    let mut answer = BufReader::new(Meanwhile(|| {
+        fs::remove_file(home.path(DATA)).unwrap();
+        fs::rename(home.path("moved"), home.path(DATA)).unwrap();
+    }));
+    let (result, _) = home.uninstall(true, Consent::Ask(&mut answer));
+    assert!(result.unwrap_err().contains("changed meanwhile"));
+    assert!(home.has(&format!("{DATA}/settings.json")));
 }
 
 #[test]

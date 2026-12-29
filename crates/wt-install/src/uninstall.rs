@@ -13,6 +13,8 @@ const MADE_AGAIN: [&str; 4] = [
     "cloudflared.part",
     "genres.json",
 ];
+/// Also there, and the person's.
+const SETTINGS: [&str; 3] = ["settings.json", "roulette.json", "roulette-list.json"];
 
 /// Whether the person agrees to what goes.
 pub enum Consent<'a> {
@@ -33,7 +35,7 @@ pub fn uninstall(
     out: &mut dyn Write,
 ) -> Result<(), String> {
     let plan = Plan::of(places, everything)?;
-    let Plan { goes, stays } = &plan;
+    let Plan { goes, stays, .. } = &plan;
     if !goes.is_empty() {
         say(out, "This goes:\n")?;
         for path in goes {
@@ -88,21 +90,25 @@ pub fn uninstall(
 #[derive(PartialEq)]
 struct Plan {
     goes: Vec<PathBuf>,
+    /// Device, number and kind of each one that goes: another file can take its name.
+    which: Vec<Option<(u64, u64, u32)>>,
     stays: Vec<PathBuf>,
 }
 
 impl Plan {
     /// Only what is there.
     fn of(places: &Places, everything: bool) -> Result<Plan, String> {
-        // With an unusual `XDG_DATA_HOME`: the settings would go with the films.
-        if !everything
-            && let (Ok(data), Ok(server)) =
-                (places.data.canonicalize(), places.server.canonicalize())
-            && data.starts_with(&server)
-        {
+        if !everything && has_settings(places) {
             return Err(format!(
                 "Nothing was removed: your settings are in the folder with the films, {}. --everything removes both.",
                 places.server.display()
+            ));
+        }
+        if let Some(link) = link_into(&places.data)? {
+            return Err(format!(
+                "Nothing was removed: {} is a link into {}, so what is there may not be ours. Remove that link first.",
+                link.display(),
+                places.data.display()
             ));
         }
         // The menu entry first: if something fails later, no entry leads to nothing.
@@ -138,8 +144,42 @@ impl Plan {
         }
         folders.retain(|path| path.symlink_metadata().is_ok());
         goes.extend(folders);
-        Ok(Plan { goes, stays })
+        let which = goes.iter().map(|path| {
+            let about = path.symlink_metadata().ok()?;
+            Some((about.dev(), about.ino(), about.mode()))
+        });
+        Ok(Plan {
+            which: which.collect(),
+            goes,
+            stays,
+        })
     }
+}
+
+/// Whether the settings would go with the films: `XDG_DATA_HOME` leads there, or did when the program ran.
+fn has_settings(places: &Places) -> bool {
+    let Ok(server) = places.server.canonicalize() else {
+        return false;
+    };
+    let data = places.data.canonicalize();
+    data.is_ok_and(|data| data.starts_with(&server))
+        || SETTINGS.iter().any(|name| is_file(&server.join(name)))
+}
+
+/// A link next to our data folder that leads into it. Whoever made it, the original for instance, has files there.
+fn link_into(data: &Path) -> Result<Option<PathBuf>, String> {
+    let (false, Ok(ours), Some(dir)) = (data.is_symlink(), data.canonicalize(), data.parent())
+    else {
+        // Nothing in there goes.
+        return Ok(None);
+    };
+    for file in fs::read_dir(dir).map_err(at(dir))? {
+        let path = file.map_err(at(dir))?.path();
+        if path.is_symlink() && path.canonicalize().is_ok_and(|to| to.starts_with(&ours)) {
+            return Ok(Some(path));
+        }
+    }
+    Ok(None)
 }
 
 /// We only put files at these places: a folder there is somebody else's.
