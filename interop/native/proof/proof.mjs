@@ -1,6 +1,6 @@
 // The rooms of ../proof.sh. Every person has a computer of their own (computers.mjs); here they act, one after the other, and
 // after every act both players must have done exactly what was meant, once, and nothing may have gone back to the room.
-import { LENGTH, Original, Ours, sleep, until } from './computers.mjs';
+import { LENGTH, Original, Ours, Windows, sleep, until } from './computers.mjs';
 import { check, clear, evidence, goHome, say, seconds, verdict } from './judge.mjs';
 
 const ACTIONS = ['play', 'pause', 'seek', 'open'];
@@ -18,10 +18,11 @@ const unmeant = since => people.flatMap(p => [...['pause', 'film', 'clip'].flatM
 
 // `actor` does something and `other` has to follow. `wanted`: what the person tells the room (`type`), the changes of `pause`, how
 // many jumps and how far (`by`), and where both are at the end (`near`). A film of its own, from its start: `film`.
+// A key that was taken for `held` counts from its first press too: only how far the film has come meanwhile is let pass.
 async function step(what, actor, other, act, { type, pauses = [], jumps = 0, by, film, near = film ? 0 : undefined }) {
-  const since = Date.now(), wrong = {};
-  await act();
-  await sleep(film ? 9000 : 6500);
+  const since = Date.now(), wrong = {}, held = await act() === 'held';
+  // Windows can take seven seconds to open a film, and only then everybody starts.
+  await sleep(!film ? 6500 : people.some(p => p instanceof Windows) ? 12000 : 9000);
   const both = [actor, other], first = p => p.events.find(e => e.at >= since && (film ? e.what === 'film' : jumps ? e.jump : e.what === 'pause'))?.at;
   // The original's player is looked at ten times a second, but what it tells the room is noted at once.
   const begun = Math.min(first(actor), ...actor.posted.filter(m => m.at >= since && m.msg.type === type).map(m => m.at));
@@ -31,7 +32,8 @@ async function step(what, actor, other, act, { type, pauses = [], jumps = 0, by,
     [did.films, did.clips] = ['film', 'clip'].map(what => p.changes(what, since).filter(Boolean));
     // Everybody waits until all have the film: pauses are part of it, but at the end both play.
     if (film ? p.paused !== false : !same(did.pauses, pauses)) wrong[p.name + ' pauses'] = did.pauses;
-    if (!film && did.jumps.length !== jumps) wrong[p.name + ' jumps'] = did.jumps;
+    const brought = held && p === other && jumped.length === 1 && jumped[0].to > jumped[0].from && jumped[0].to - jumped[0].from < 3000;
+    if (!film && did.jumps.length !== jumps && !brought) wrong[p.name + ' jumps'] = did.jumps;
     if (by && p === actor && !jumped.every(j => Math.abs(j.to - j.from - by) < 1500)) wrong[p.name + ' jumps far'] = did.jumps;
     if (!same([did.films, did.clips], film ? [[film], [film]] : [[], []])) wrong[p.name + ' films'] = [did.films, did.clips];
     if (near !== undefined && !(p.position() > near - 1000 && p.position() < near + 12000)) wrong[p.name + ' is at'] = seconds(p.position());
@@ -40,8 +42,9 @@ async function step(what, actor, other, act, { type, pauses = [], jumps = 0, by,
   if (!same(told(actor, since), [type])) wrong[actor.name + ' tells'] = told(actor, since);
   if (told(other, since).length) wrong[other.name + ' tells'] = told(other, since);
   const apart = Math.abs(actor.position() - other.position());
-  // The original corrects a player that plays only from 2.5 s on.
-  if (!(apart < (actor.paused ? 1000 : 2500))) wrong.apart = seconds(apart);
+  // As in the original, the host's regular `sync` corrects a player only from 2.5 s on, and what somebody does from 1 s on. That goes by the
+  // time that was told, and the player of the person who paused still shows a picture or two after it.
+  if (!(apart < (actor.paused && !held ? 1100 : 2500))) wrong.apart = seconds(apart);
   const ok = check(!Object.keys(wrong).length, `${what}: ${other.name} follows after ${first(other) - begun} ms; ${seconds(apart)} apart`, wrong);
   if (!ok) evidence(people, since);
 }
@@ -194,6 +197,13 @@ const parts = {
   both: ['ours hosts, and ours is the guest', Ours, 'Eva', Ours, 'Fran'],
   requests: ['ours hosts, and ours is the guest, where no stream gets through', Ours, 'Ida', Ours, 'Jon', false],
   pass: ['two of ours, and the role of the host goes from one to the other', Ours, 'Kim', Ours, 'Lou', true, passing],
+  // For ../../windows/proof.sh.
+  'windows-host': ['ours on Windows hosts, the original is the guest', Windows, 'Ines', Original, 'Jan'],
+  'windows-guest': ['the original hosts, ours on Windows is the guest', Original, 'Kim', Windows, 'Leo'],
+  'windows-linux': ['ours on Windows hosts, ours on Linux is the guest', Windows, 'Mara', Ours, 'Nils'],
+  'linux-windows': ['ours on Linux hosts, ours on Windows is the guest', Ours, 'Olga', Windows, 'Pau'],
+  'windows-linux-pass': ['the same, and the role of the host goes from Windows to Linux and back', Windows, 'Quim', Ours, 'Rita', true, passing],
+  'linux-windows-pass': ['the same, and the role of the host goes from Linux to Windows and back', Ours, 'Sam', Windows, 'Tere', true, passing],
   original: ['the original with itself', Original, 'Gil', Original, 'Hana'],
 };
 const wanted = process.argv.slice(2);

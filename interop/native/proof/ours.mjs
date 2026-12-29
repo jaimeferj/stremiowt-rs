@@ -1,11 +1,11 @@
 // A computer of ../proof.sh with our program and the real Stremio, in the sandbox of ../run.sh. Takes orders on stdin and answers on
 // stdout, one JSON object per line. Whatever a person does, it does with a real mouse and real keys.
 import { spawn } from 'node:child_process';
-import { existsSync, readFileSync, readdirSync, readlinkSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, readFileSync, readdirSync, readlinkSync, rmSync, writeFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import readline from 'node:readline';
-import { FOLDER, attached, command, env, findPage, memory, panel, prepare, press, run, status } from '../program.mjs';
-import { app, closeWindow, keys, player, screenshot, until } from '../stremio.mjs';
+import { FOLDER, TUNNEL, attached, command, env, findPage, memory, panel, prepare, press, run, status } from '../program.mjs';
+import { WINDOWS, app, closeWindow, keys, player, screenshot, sleep, until } from '../stremio.mjs';
 import { proxy, serve } from './net.mjs';
 
 const [name] = process.argv.slice(2);
@@ -26,19 +26,24 @@ const WATCH = `(() => {
       if (event === 'mpv-event-ended') note('ended', about);
     } catch {} });
   }, 10);
-  window.__watch = /^(time-pos|pause|path|duration|paused-for-cache|seeking)$/;
-  setInterval(() => rows.length && fetch('http://127.0.0.1:8798/tell', { method: 'POST', body: JSON.stringify(rows.splice(0)) }), 200);
+  window.__watch = /^(time-pos|pause|path|duration|paused-for-cache|seeking|speed)$/;
+  setInterval(() => rows.length && (${app.tell})(JSON.stringify(rows.splice(0))), 200);
 })();`;
 app.told = text => tell({ rows: JSON.parse(text) });
 // The tunnel only notes where the relay is.
 prepare('#!/bin/sh\necho "$@" >"${0%/*}/tunnel"\necho "|  https://quiet-fake-name.trycloudflare.com  |" >&2\nexec sleep 100000\n', app.spy + ';' + WATCH);
-Object.assign(env, { USER: name, LOGNAME: name });
+// The name for the room: the one of the account, and on Windows, where that is always the same, the one in the settings.
+if (WINDOWS) writeFileSync(FOLDER + '/settings.json', JSON.stringify({ name }));
+else Object.assign(env, { USER: name, LOGNAME: name });
+
+// The container takes the program's log with it.
+if (WINDOWS) process.on('exit', () => { try { copyFileSync(FOLDER + '/stremiowt-rs.log', '/out/stremiowt-rs.log'); } catch {} });
 
 let ours = null, alone = null;
 // An order for mpv, as the page gives them.
 const mpv = (...order) => app.ask(`window.chrome.webview.postMessage(${JSON.stringify(JSON.stringify({ id: 9000, type: 6, object: 'transport', method: 'onEvent', args: ['mpv-command', order] }))}) ?? 1`);
 // This computer has no sound, and without it mpv ends every film with an error, and Stremio stays there. This output only keeps the time.
-const silent = () => mpv('set', 'ao', 'null');
+const silent = () => WINDOWS || mpv('set', 'ao', 'null');
 // The programs of this computer that belong to a film, each with the time of a processor it has used, in ms, and its memory, in MB.
 function programs() {
   const all = [];
@@ -57,7 +62,11 @@ function programs() {
 const does = {
   // The network first: only a guest needs the proxy.
   async start({ args = [], address, file, streams }) {
-    if (address) env.http_proxy = 'http://127.0.0.1:' + await proxy(address, file, streams, (way, text) => tell({ at: Date.now(), log: `${name} relay ${way}`, text }));
+    if (address) {
+      env.http_proxy = 'http://127.0.0.1:' + await proxy(address, file, streams, (way, text) => tell({ at: Date.now(), log: `${name} relay ${way}`, text }));
+      // On Windows Stremio's player inherits it, and the film is on this computer.
+      env.no_proxy = 'localhost,127.0.0.1';
+    }
     ours = run(...args);
     ours.ended.then(() => tell({ ended: ours.code, text: ours.text }));
     await until('the program answers', async () => ours.code !== undefined || (await status()).running);
@@ -75,7 +84,7 @@ const does = {
   },
   // Our relay, for the others.
   async serve({ file }) {
-    const [, port] = await until('the tunnel', () => existsSync(FOLDER + '/tunnel') && /:(\d+)/.exec(readFileSync(FOLDER + '/tunnel', 'utf8')));
+    const [, port] = await until('the tunnel', () => existsSync(TUNNEL) && /:(\d+)/.exec(readFileSync(TUNNEL, 'utf8')));
     await serve(+port, file);
     return +port;
   },

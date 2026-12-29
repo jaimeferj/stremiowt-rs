@@ -1,6 +1,6 @@
 // Runs the real crate (crates/wt-stremio/examples/drive.rs) against the real app, for the scripts in this folder.
 // Only inside the sandbox of run.sh.
-import { execFileSync, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { createReadStream, existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import readline from 'node:readline';
@@ -9,8 +9,9 @@ import { ADDON, CLIPS, EPISODES, SERIES, source } from './clips.mjs';
 export { episode, player } from './clips.mjs';
 
 const { T, HERE } = process.env;
-const WINDOWS = existsSync('/opt/webview2'); // the container of ../windows/stremio.sh
+export const WINDOWS = existsSync('/opt/webview2'); // the container of ../windows/stremio.sh
 if (!WINDOWS && (process.env.HOME !== T + '/home' || !existsSync('/.flatpak-info'))) throw new Error('only for interop/native/run.sh');
+const desk = WINDOWS && await import('../windows/stremio/desk.mjs');
 
 export const sleep = ms => new Promise(r => setTimeout(r, ms));
 export async function until(what, test, ms = 20000) {
@@ -26,7 +27,7 @@ export const check = (ok, what, seen) => { if (!ok) failed++; console.log((ok ? 
 export const done = () => { console.log(failed ? failed + ' WRONG' : 'all as expected'); process.exit(failed ? 1 : 0); };
 
 export async function screenshot(name) {
-  if (WINDOWS) return execFileSync('import', ['-window', 'root', `/out/${name}.png`]);
+  if (WINDOWS) return desk.screenshot(name);
   const file = `${T}/shots/${name}.png`;
   rmSync(file + '.done', { force: true });
   writeFileSync(T + '/shot.req', file);
@@ -44,7 +45,7 @@ export async function shell(js) {
   return answer;
 }
 // The person closes the window of the app.
-export const closeWindow = () => shell(`const windows = global.get_window_actors().map(a => a.meta_window); windows.forEach(w => w.delete(global.get_current_time())); windows.length`);
+export const closeWindow = () => WINDOWS ? desk.closeWindow() : shell(`const windows = global.get_window_actors().map(a => a.meta_window); windows.forEach(w => w.delete(global.get_current_time())); windows.length`);
 const lines = name => (existsSync(`${T}/${name}`) ? readFileSync(`${T}/${name}`, 'utf8').split('\n').filter(Boolean) : []);
 // What the desktop was asked: to keep the screen on (session-manager.js), and to open in the browser (stand-in/xdg-open).
 export const screen = () => lines('screen.log');
@@ -52,6 +53,7 @@ export const opened = () => lines('opened.log');
 const MOUSE = `global.wtMouse ??= imports.gi.Clutter.get_default_backend().get_default_seat().create_virtual_device(imports.gi.Clutter.InputDeviceType.POINTER_DEVICE);`;
 // A real click at a place on the screen.
 export async function click(x, y) {
+  if (WINDOWS) return desk.click(x, y);
   await shell(`${MOUSE} global.wtMouse.notify_absolute_motion(imports.gi.GLib.get_monotonic_time(), ${x}, ${y}); 1`);
   await sleep(200);
   for (const state of ['PRESSED', 'RELEASED']) await shell(`global.wtMouse.notify_button(imports.gi.GLib.get_monotonic_time(), imports.gi.Clutter.BUTTON_PRIMARY, imports.gi.Clutter.ButtonState.${state}); 1`);
@@ -60,6 +62,7 @@ const KEYS = `const keys = global.wtKeys ??= imports.gi.Clutter.get_default_back
 let awake = false;
 // Real keys, one after the other: names of Clutter's constants without KEY_, or single letters. `held` is down for all of them.
 export async function keys(names, held) {
+  if (WINDOWS) return desk.keys(names);
   const value = name => name.length === 1 ? name.codePointAt(0) : `imports.gi.Clutter.KEY_${name}`;
   const key = (name, state) => `keys.notify_keyval(imports.gi.GLib.get_monotonic_time(), ${value(name)}, imports.gi.Clutter.KeyState.${state});`;
   // The first key of a new keyboard does not arrive.
@@ -118,10 +121,11 @@ const addon = {
 };
 // A second way into the page, for when our program is gone: `app.spy`, put into it before, asks here for something to run.
 let question = null, answered = null, lastSeen = 0;
-export const app = {
+export const app = WINDOWS ? desk.app : {
   spy: `setInterval(() => fetch('http://127.0.0.1:${CLIPS}/ask').then(r => r.text()).then(js => { if (!js) return; let a; try { a = (0, eval)(js); } catch (e) { a = String(e); }
     fetch('http://127.0.0.1:${CLIPS}/answer', { method: 'POST', body: JSON.stringify(a ?? null) }); }), 100) && 1`,
-  // What the page tells by itself, with a POST to /tell.
+  // What the page tells by itself, with this function.
+  tell: `text => fetch('http://127.0.0.1:${CLIPS}/tell', { method: 'POST', body: text })`,
   told() {},
   async ask(js) { answered = null; question = js; const a = await until('the page answers', () => answered); return JSON.parse(a); },
   // The page was loaded again: nobody asks any more.

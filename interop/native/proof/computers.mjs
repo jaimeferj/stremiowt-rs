@@ -5,7 +5,7 @@ import { copyFileSync, createWriteStream, linkSync, mkdirSync, readFileSync } fr
 import readline from 'node:readline';
 import { film, player } from '../clips.mjs';
 
-export const { BASE, HERE, OURS, ORIGINAL, CLIPS } = process.env, LENGTH = +process.env.LENGTH;
+export const { BASE, HERE, OURS, OURS_WINDOWS, ORIGINAL, CLIPS } = process.env, LENGTH = +process.env.LENGTH;
 // An address on a local network, as an invite may have it. Only the proxy in ours.mjs knows it.
 const ADDRESS = '10.0.0.7:8787';
 export const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -107,11 +107,14 @@ export class Ours extends Person {
   #number = 0; #answers = {};
   constructor(name, part) {
     super(name, part);
-    copyFileSync(OURS, this.dir + '/stremiowt-rs');
     mkdirSync(this.dir + '/clips');
     for (const clip of ['a.mp4', 'b.mp4']) linkSync(`${CLIPS}/${clip}`, `${this.dir}/clips/${clip}`);
-    this.begin(HERE + '/run.sh', ['node', HERE + '/proof/ours.mjs', name], { WT_NATIVE_DIR: this.dir, WT_SHARE: `${BASE}/${part}`, LIMIT: process.env.LIMIT || '1500' });
+    this.on_a_computer(['node', HERE + '/proof/ours.mjs', name], { WT_NATIVE_DIR: this.dir, WT_SHARE: `${BASE}/${part}`, LIMIT: process.env.LIMIT || '1500' });
     this.gone.then(() => Object.values(this.#answers).forEach(([, no]) => no(new Error(`${name}'s computer is gone (${this.code}): ${this.log.at(-1)?.[2]}`))));
+  }
+  on_a_computer(command, env) {
+    copyFileSync(OURS, this.dir + '/stremiowt-rs');
+    this.begin(HERE + '/run.sh', command, env);
   }
   line({ id, answer, error, rows, at, log, text, ended, ready }) {
     if (id !== undefined) { const [yes, no] = this.#answers[id]; delete this.#answers[id]; return error === undefined ? yes(answer) : no(new Error(`${this.name}: ${error}`)); }
@@ -121,7 +124,7 @@ export class Ours extends Person {
     for (const [when, what, value] of rows ?? []) {
       if (what === 'hash') this.event(when, 'film', film(value));
       else if (what === 'path') { if (value) this.event(when, 'clip', /([ab])\.mp4$/.exec(value)?.[1] ?? value); }
-      else if (what === 'pause') this.event(when, 'pause', value);
+      else if (what === 'pause' || what === 'speed') this.event(when, what, value);
       else if (what === 'time-pos') { if (typeof value === 'number' && this.film) this.event(when, 'time', Math.round(value * 1000)); }
       else this.note(when, `${what} ${JSON.stringify(value)}`);
     }
@@ -191,6 +194,28 @@ export class Ours extends Person {
     let log = '';
     try { log = readFileSync(this.dir + '/app-data/stremiowt-rs/stremiowt-rs.log', 'utf8'); } catch {} // it has not even started
     for (const [, how] of log.matchAll(/Stremio has ended: (signal.*)/g)) this.faults.push('Stremio itself has ended: ' + how);
+  }
+}
+
+// The same program for Windows, with the real Stremio 5, on a PC of ../../windows/stremio.sh.
+export class Windows extends Ours {
+  on_a_computer([node, ...args], env) {
+    for (const file of ['stremiowt-rs.exe', 'fake-cloudflared.exe']) copyFileSync(`${OURS_WINDOWS}/${file}`, `${this.dir}/${file}`);
+    this.begin(HERE + '/../windows/stremio.sh', [node, '--experimental-websocket', '--no-warnings', ...args], env);
+  }
+  // Stremio plays at twice the speed while the space bar is held. Without a graphics card the page is sometimes late with a key, and takes a
+  // short press for that. Only then it is pressed once more, and the step is told, for the film has come too far by then.
+  async pause() {
+    const since = Date.now();
+    await super.pause();
+    await sleep(1500);
+    // A page that stood still tells of the key only after that: first it has to answer, and then to tell.
+    await this.do('ask', { js: '1' });
+    await sleep(500);
+    if (this.changes('pause', since).length || !this.changes('speed', since).includes(2)) return;
+    console.log(`      ${this.name}'s space bar was taken for held: once more`);
+    await super.pause();
+    return 'held';
   }
 }
 

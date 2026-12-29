@@ -14,9 +14,10 @@
 set -eu
 export HERE=$(cd "$(dirname "$0")" && pwd)
 export BASE=${WT_PROOF_DIR:-/tmp/stremiowt-rs-proof} LENGTH=600000 DIRECTOR=proof.mjs
-# Small films, because only where they are matters.
-export CLIPS=$BASE/clips-100k
-picture=320x180:rate=25 over= letters=24 quality=(-g 25 -b:v 100k -maxrate 150k -bufsize 200k)
+# Small films, because only where they are matters. The picture rate is that of most films, so that no length is a whole number of
+# milliseconds: Stremio's core is particular about that. Both are in the name of the folder, for films stay there and are used again.
+export CLIPS=$BASE/clips-100k-24000-1001
+picture=320x180:rate=24000/1001 over= letters=24 quality=(-g 25 -b:v 100k -maxrate 150k -bufsize 200k)
 if [ "${1:-}" = numbers ]; then
   # As a film is: full HD, 24 pictures a second, and noise, so that there is something to decode.
   export LENGTH=${LENGTH_OF_FILM:-240000} DIRECTOR=numbers.mjs WT_POLITE=
