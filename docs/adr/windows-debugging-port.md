@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-29
 - **Decided by:** agent
-- **Built:** no: being built on the branch `windows-stremio`
+- **Built:** yes, tried under Wine only
 
 The user asked for Windows, with Stremio 5 ([quotes](windows.md)). How our script gets into its page is the agent's choice. The way used [on Linux](script-in-stremio-page.md) needs a local server between the app and its page, and on Windows there is none.
 
@@ -12,7 +12,7 @@ The user asked for Windows, with Stremio 5 ([quotes](windows.md)). How our scrip
 - **Our program starts the normal Stremio and asks its browser for a debugging port.** The original does the same. Nothing is installed in Stremio or written to its profile, and the login and settings are the usual ones.
 - **Windows picks a free port each time**, and the browser writes its number in Stremio's own folder, where we read it. The original always uses 9333, so the two never meet there.
 - **The page script is the same one as on Linux.** Only how it talks to our program differs.
-- **An open Stremio is never closed.** Windows allows one Stremio for each person, and one that is already open has no port. The person is told to close it and try again. If it is one that an earlier run of our program left open, we use it as it is.
+- **An open Stremio is never closed.** Windows allows one Stremio for each person, and one that is already open has no port. The person is told to close it and try again. If it has one, we use it as it is: an earlier run of our program has left it open, or the person has asked for a port that is free. One that the original has opened is not used: its browser does not write the number down.
 - **When our program leaves**, the page loads again without our script, and Stremio stays open. If our program dies, [the film goes on](film-goes-on-if-we-die.md), as on Linux.
 - **As administrator, a setting for the whole computer is needed**, because the browser ignores the usual one then. It is there only while Stremio starts, and never replaces one that somebody else has put there. If another person on that computer opens Stremio in those seconds, theirs gets a port too, until they close it. If our program is killed in those seconds, the setting stays until it starts Stremio again.
 
@@ -35,7 +35,7 @@ It is open until Stremio is closed, also after our program has ended. Whoever fi
 
 ## Not built or not tested
 
-- Nothing is built yet. The test [with the real Stremio 5 under Wine](windows-real-stremio.md) uses the port. That a film stays visible behind the page, also after we leave, was only tried by hand. Both as an administrator.
+- **On a real Windows PC.** It works [with the real Stremio 5 under Wine](windows-real-stremio.md), and there only as an administrator: for Wine every program is one. For everybody else, which is the usual case, it was only tried with a stand-in for Stremio. The original does it in the same way.
 - **Two people logged in to the same Windows at once**, both with Stremio open: the second one's streaming server gets another port than the one we ask.
 
 ## See also
