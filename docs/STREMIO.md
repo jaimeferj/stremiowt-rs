@@ -101,7 +101,7 @@ does through Chromium's debugging port. Two files are ours: `page/host.js`, the 
 | Stremio 5 is recognised by the proxied address too | the original looks for the host name `stremio.com`, which is `127.0.0.1` here |
 | A film is ready once mpv gives a duration and a position | this app never sends `mpv-event-video-ready`, so a film that played counted as loading and the room waited for it |
 | "Next episode": what the player asked mpv a moment before the old film ended is asked again | Stremio's own fault, with or without us. The app forgets it when a film ends, and the next one showed nothing about every second time: 4 of 9 and 5 of 12 tries, and 0 of 20 with the change |
-| Stremio is told when somebody in the room goes back | its own note of where the film is follows the clock only forwards. After a friend's step back, leaving the room or coming back another day took the person to the furthest point again |
+| Stremio is told when somebody in the room goes back | its own note of where the film is follows the clock only forwards. After a friend's step back, leaving the room or coming back another day took the person to the furthest point again. Its core only takes whole milliseconds, for the place and the length, and drops any other note without a word |
 | No button for the original's window, no forced "host controls", a line for the program's notices | [the program has no window](APP.md) |
 | The page copies the code and the link by itself | it has the click that WebKit wants. `navigator.clipboard` works in the app, and so does the other way if that is refused |
 | The film the page was loaded with is not told as chosen | Stremio opens it again by itself after `reload`, below |
@@ -119,6 +119,12 @@ back after a lost connection says that it does (`?again`, or `hello again` on Wi
 film that is open is stopped first, or Stremio would show the new page without a picture, and then Stremio opens it again by itself. Nobody
 chose that film, so the page sends no `open` for it, only `need-sync`: else a room joined a moment later would be taken to the film of the one
 before.
+
+**If the page does not come**, because the server cannot reach Stremio's site, the server answers with an error, and nobody can load a page again
+in the app: Stremio stayed empty until it was started again. So the hook adds `Refresh` to that error, and the app asks again: after 1 second,
+then 2, 4, 8, 16, and then every 30, twelve times in about four minutes. Our log says "Stremio's page did not come". It is the same for the
+first page. The one without us that `release` asks for is asked for again too, but our program is leaving by then and logs nothing. On Windows
+the browser in the app asks for the page itself, without the hook, and what it does then has not been tried.
 
 **If the program dies**, [the film goes on](adr/film-goes-on-if-we-die.md). Within a few seconds the script hides, frees the controls and stops
 acting. The page loads itself again, without us, once no film is open.

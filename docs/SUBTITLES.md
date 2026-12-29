@@ -102,6 +102,7 @@ Stremio changes them, sharing says that Stremio did not accept it and nothing el
   mine" goes back to.
 - It keeps a subtitle selected that did not load, and passes over a second click on it. The script looks at its events, and puts the one before
   back. When the one in use is the room's already, `extraSubtitlesPreview` shows whether it loaded. If that is empty it is chosen again.
+- Whoever chooses another one in Stremio's menu while the room's is still loading keeps that one, as they do later.
 - ASS is shown when it comes from an add-on or from the room; Stremio does not take it from a file dropped on the film.
 
 ## The tests
