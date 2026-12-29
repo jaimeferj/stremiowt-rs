@@ -141,7 +141,7 @@ program at a time can use a camera. If another one has it, the panel says so, an
 
 ### How much the call sends
 
-The [slow connection settings](adr/call-quality.md) are targets, **not measured network traffic**. Each direction has its own total, in kbit/s.
+The [slow connection settings](adr/call-quality.md) are targets, **not limits on the network traffic**. Each direction has its own total, in kbit/s.
 Allow 64 per other person for voice and its overhead, plus a quarter extra on top of each video rate. Microphones send mono Opus at a target of
 20 kbit/s in 40 ms frames, with silence suppression. Camera decisions assume everyone is talking, even when they are not.
 
@@ -174,7 +174,7 @@ The targets do not limit retries, bursts, the film, or forwarding other people's
 In a call of two, the sender looks at its connection five times a second. It takes the bitrate down when 5% of the packets get lost, when they queue for
 100 ms more than usual, or when it sends more than the upload target or the connection's estimated capacity, for a second (half a second if it is
 much worse). It goes up again by a third after 8 calm seconds. A bitrate that failed within 30 seconds of going up to it is tried again after 16, then
-32, and at most 128 calm seconds, until it holds. This has been tried only with made-up numbers, not on a real full connection.
+32, and at most 128 calm seconds, until it holds. [Tried](adr/call-quality.md#what-we-measured) between two containers on one computer, not on a real slow connection.
 
 Whether a program can show H.265 is said on a track of its own in the call, `wt-hevc-v1`. Programs that do not say it get H.264.
 H.265 only comes from the graphics card or from Windows: VA-API (Intel, AMD) or NVIDIA on Linux, Media Foundation on Windows. There is no software

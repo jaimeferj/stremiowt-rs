@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-29
 - **Decided by:** user and agent
-- **Built:** partly, native hardware and network tests still needed
+- **Built:** yes; tried with made-up pictures on Linux and one Intel card, not with a real camera, nor pictures on a real Windows computer
 
 ## What the user asked
 
@@ -43,5 +43,5 @@ or restart the camera for each network sample. This is not a continuous in-place
 
 ## Not built or not tested
 
-Real call and film playback on the older laptop, driver-specific codec support and competing BitTorrent uploads
-need native tests. AV1, VP9, denoising and face tracking are not part of this change. See [Calls](../CALLS.md).
+Real calls and film playback on the older laptop, AMD and NVIDIA cards, H.265 between two real computers and competing BitTorrent
+uploads need tests there. AV1, VP9, denoising and face tracking are not part of this change. See [Calls](../CALLS.md).

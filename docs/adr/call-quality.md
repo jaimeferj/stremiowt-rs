@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-29
 - **Decided by:** user and agent
-- **Built:** partly, controls and media policy; real traffic not measured
+- **Built:** yes; tried in containers on one computer, not on a real slow connection or next to a film or a torrent
 
 ## What the user asked
 
@@ -59,11 +59,25 @@ allowing for voice and video overhead as above and 32 kbit/s of other uploads, 3
 180p/10/96 and none at either 180p/15/75 or 240p/15/75. With 160 kbit/s of other uploads even 144p/15/48 fell behind. That is a
 queue calculation, not measured BitTorrent, QUIC or playback. Do not change another application's upload settings.
 
+## What we measured
+
+On 2026-12-29, with two programs in a container on one laptop, direct, made-up pictures and synthetic speech, five or eight seconds each. Everything
+that both send is counted together, in kbit/s:
+
+| | Both voices | And one camera | And both cameras |
+|---|---:|---:|---:|
+| Both new, at the defaults | 105 | 184 | 261 |
+| One new and one v0.2.0, which sends 640 × 360 | 133 to 159 | 220 to 286 | 357 to 373 |
+
+The made-up picture is simple, so v0.2.0 sent far less than its 500. A real camera is harder to encode, and the difference would be larger.
+
+Then all of it had to share a line of 220 with 25 ms of delay. Within four seconds the new program went from 240p at 75 to 144p at 48, both people
+still heard each other, and no camera stopped. With 2000 again it was back at 240p after 28 seconds.
+
 ## Not built or not tested
 
-Settings are design choices, not measurements. Check speech after silence, picture quality, playback and actual traffic
-on slow links before claiming a saving. Hardware acceleration is secondary. Leave codec negotiation and continuous
-encoder rate changes to later stages. No fork or change to room protocol 3.6 in stage one.
+No real slow connection, no older laptop, no film or torrent at the same time, and no more than two people with cameras. No fork or change to
+room protocol 3.6. What changes the picture during a call is in [Camera tuning](camera-tuning.md).
 
 ## See also
 
