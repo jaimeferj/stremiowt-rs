@@ -215,6 +215,25 @@ async fn every_action_goes_one_way_once() {
     }
 }
 
+/// Stremio's core drops a note with any other number, and the film later goes on from its furthest point.
+#[tokio::test]
+async fn stremio_notes_a_step_back_in_whole_milliseconds() {
+    for mut room in Room::both().await {
+        room.play_film().await;
+        room.page
+            .run("page.notes = []; window.core = { dispatch: a => page.notes.push(a.args) }; player.tell('duration', 120.036583)")
+            .await;
+        for time in ["60000", "24560.000000000004"] {
+            room.guest_does(&format!("{{type: 'seek', time: {time}, paused: true}}"))
+                .await;
+        }
+        assert_eq!(
+            room.page.run("page.notes").await,
+            r#"[{"action":"Seek","args":{"time":24560,"duration":120037,"device":"ShellVideo"}}]"#
+        );
+    }
+}
+
 /// Else anybody in the room could open any page of Stremio, such as the one that installs an addon.
 #[tokio::test]
 async fn the_room_opens_nothing_but_films() {
