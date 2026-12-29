@@ -1,6 +1,7 @@
 //! The room server a host runs: long polling over HTTP/1.1, byte for byte what `Relay.cs` answers, and the fast
 //! protocol for whoever asks for it.
 
+mod call;
 mod fast;
 mod http;
 mod rooms;
@@ -8,6 +9,7 @@ mod rooms;
 use std::future::poll_fn;
 use std::io;
 use std::net::Ipv4Addr;
+use std::sync::atomic::{AtomicU16, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::task::Poll;
 use std::time::{Duration, SystemTime};
@@ -80,6 +82,10 @@ struct Shared {
     strangers: Semaphore,
     /// Streams that may be open after that.
     seats: Semaphore,
+    /// Where the relay of a call listens on this computer. 0 while there is none.
+    call: AtomicU16,
+    /// Connections to it that may be open.
+    callers: Semaphore,
 }
 
 impl Shared {
@@ -92,6 +98,10 @@ impl Shared {
             wall: SystemTime::now(),
             clock: self.clock.now(),
         }
+    }
+
+    fn call_relay(&self) -> Option<u16> {
+        Some(self.call.load(Ordering::Relaxed)).filter(|port| *port != 0)
     }
 }
 
@@ -139,6 +149,8 @@ impl Relay {
             clock: Clock::start(),
             strangers: Semaphore::new(fast::MAX_STRANGERS),
             seats: Semaphore::new(fast::MAX_STREAMS),
+            call: AtomicU16::new(0),
+            callers: Semaphore::new(call::MAX_CALLERS),
         });
         let mut tasks = JoinSet::new();
         tasks.spawn(accept(door.clone(), shared.clone()));
@@ -159,6 +171,12 @@ impl Relay {
         let mut streams = self.streams.lock().unwrap_or_else(PoisonError::into_inner);
         while streams.try_join_next().is_some() {}
         streams.spawn(async move { fast::serve(stream, &shared).await });
+    }
+
+    /// Passes everything under `/call/` on to the relay of a call, which listens on this port of this computer.
+    /// Without one, that is an address like any other that we don't know.
+    pub fn set_call_relay(&self, port: Option<u16>) {
+        self.shared.call.store(port.unwrap_or(0), Ordering::Relaxed);
     }
 
     /// The port really in use.

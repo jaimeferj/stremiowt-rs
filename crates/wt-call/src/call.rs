@@ -1,0 +1,148 @@
+//! The call itself. It follows what the program says: who is in it, where the relay is, and whether the microphone is
+//! on.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::error::Error;
+use std::time::Duration;
+
+use iroh::protocol::Router;
+use iroh::{EndpointId, SecretKey};
+use iroh_live::layout::LiveLayout;
+use iroh_live::media::LocalBroadcast;
+use iroh_live::node::policy::Policy;
+use iroh_live::{Audience, Node, NodeConfig};
+use n0_future::task::AbortOnDropHandle;
+use n0_watcher::Watchable;
+use tokio::sync::watch;
+
+use crate::person::{self, VOICE};
+use crate::sound::{self, Microphone};
+use crate::way::Way;
+use crate::wire::{self, Do, Is, Join, Relay, say};
+
+/// How long saying goodbye may take.
+const GOODBYE: Duration = Duration::from_secs(1);
+
+/// The latest of everything we were told.
+#[derive(Clone, Default)]
+struct Wanted {
+    /// Counted: the same one again means that it is there now, and iroh should look at once.
+    relay: Option<(u64, Relay)>,
+    people: BTreeSet<EndpointId>,
+    mic: bool,
+}
+
+pub async fn run() -> Result<(), Box<dyn Error + Send + Sync>> {
+    let mut lines = wire::lines();
+    let Some(first) = wire::next(&mut lines).await else {
+        return Ok(());
+    };
+    let Do::Join(join) = first else {
+        return Err("nobody said which call this is".into());
+    };
+    // A new name for each call: nobody can tell that two calls had the same person in them.
+    let key = SecretKey::generate();
+    let me = key.public();
+    say(&Is::Ready { id: me.to_string() });
+    let wanted = Wanted {
+        relay: join.relay.clone().map(|relay| (0, relay)),
+        ..Wanted::default()
+    };
+    let (orders, wanted) = watch::channel(wanted);
+    let mut call = AbortOnDropHandle::new(tokio::spawn(follow(join, key, wanted)));
+    let mut told = 0;
+    loop {
+        let what = tokio::select! {
+            what = wire::next(&mut lines) => what,
+            ended = &mut call => return ended?,
+        };
+        match what {
+            None => break,
+            Some(Do::Join(_) | Do::Leave) => {}
+            Some(Do::Relay(relay)) => {
+                told += 1;
+                orders.send_modify(|wanted| wanted.relay = Some((told, relay)));
+            }
+            Some(Do::Mic { on }) => orders.send_modify(|wanted| wanted.mic = on),
+            Some(Do::People { list }) => {
+                let mut people: BTreeSet<_> = list.iter().filter_map(|id| id.parse().ok()).collect();
+                people.remove(&me);
+                orders.send_modify(|wanted| wanted.people = people);
+            }
+        }
+    }
+    drop(orders);
+    let _ = tokio::time::timeout(GOODBYE, call).await;
+    Ok(())
+}
+
+/// Until the other end of `wanted` is gone.
+async fn follow(
+    join: Join,
+    key: SecretKey,
+    mut wanted: watch::Receiver<Wanted>,
+) -> Result<(), Box<dyn Error + Send + Sync>> {
+    let mut leaving = wanted.clone();
+    let way = tokio::select! {
+        way = Way::open(&join, key) => way?,
+        () = async { while leaving.changed().await.is_ok() {} } => return Ok(()),
+    };
+    // Whoever is not in the call can neither connect nor hear.
+    let known = Watchable::new(BTreeSet::<EndpointId>::new());
+    let layout = LiveLayout::default();
+    let policy = layout.policy().filter({
+        let known = known.clone();
+        move |request| known.get().contains(request.peer())
+    });
+    let node = Node::new(
+        way.endpoint.clone(),
+        NodeConfig::default().with_policy(policy),
+    );
+    let router = node
+        .mount(Router::builder(way.endpoint.clone()))
+        .spawn();
+    let (_publication, voice) = node.publish_with(
+        layout.path(node.id(), VOICE)?,
+        Audience::Peers(known.clone()),
+        |producer| LocalBroadcast::try_from(producer.clone()),
+    )?;
+    let (speaker, heard_on) = watch::channel(None);
+    let _speaker = AbortOnDropHandle::new(tokio::spawn(sound::open_speaker(speaker)));
+    let microphone = Microphone::new(voice.clone(), heard_on.clone(), join.sound.as_deref())?;
+    let (mic, mic_wanted) = watch::channel(false);
+    let _microphone = AbortOnDropHandle::new(tokio::spawn(microphone.follow(mic_wanted)));
+    let mut relay = None;
+    let mut people = BTreeMap::new();
+    loop {
+        let now = wanted.borrow_and_update().clone();
+        if let Some((count, new)) = now.relay.filter(|(count, _)| relay != Some(*count)) {
+            way.set_relay(&new).await?;
+            relay = Some(count);
+        }
+        let _ = known.set(now.people.clone());
+        let left: Vec<EndpointId> = people
+            .keys()
+            .filter(|id| !now.people.contains(*id))
+            .copied()
+            .collect();
+        for id in left {
+            people.remove(&id);
+            // Asks again whether they may be connected, and now they may not.
+            node.reauthorize(id);
+        }
+        for id in now.people {
+            people.entry(id).or_insert_with(|| {
+                let task = person::hear(node.clone(), id, heard_on.clone());
+                AbortOnDropHandle::new(tokio::spawn(task))
+            });
+        }
+        mic.send_if_modified(|on| std::mem::replace(on, now.mic) != now.mic);
+        if wanted.changed().await.is_err() {
+            break;
+        }
+    }
+    voice.clear_audio();
+    people.clear();
+    router.shutdown().await?;
+    Ok(())
+}

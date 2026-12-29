@@ -1,0 +1,159 @@
+//! What the program and this one tell each other: a line of JSON for each thing, on our input and output.
+
+use std::io::{BufRead, Write};
+use std::net::IpAddr;
+
+use serde::{Deserialize, Serialize};
+use tokio::sync::mpsc;
+
+/// What we are told to do.
+#[derive(Debug, Deserialize)]
+#[serde(tag = "do", rename_all = "kebab-case")]
+pub enum Do {
+    /// Always the first.
+    Join(Join),
+    /// Where the host's relay is now.
+    Relay(Relay),
+    /// Everybody else in the call. Nobody else is let in.
+    People { list: Vec<String> },
+    Mic { on: bool },
+    /// The same as closing our input.
+    Leave,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Join {
+    pub relay: Option<Relay>,
+    /// Servers that only tell us our public address.
+    #[serde(default)]
+    pub finders: Vec<Finder>,
+    /// Without it everything goes through the host's relay, and nobody learns our address but the host.
+    pub direct: bool,
+    /// For tests: listen here instead of on the address that leads to the Internet.
+    pub listen_on: Option<IpAddr>,
+    /// For tests: a made-up sound instead of the microphone.
+    pub sound: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct Relay {
+    pub url: String,
+    pub token: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Finder {
+    pub url: String,
+    pub udp_port: u16,
+    /// Accepted besides those that every browser accepts: DER in base64.
+    pub certificate: Option<String>,
+}
+
+/// What we say.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "is", rename_all = "kebab-case")]
+pub enum Is {
+    /// The relay listens here.
+    Relay { port: u16 },
+    /// Our name in this call. The others need it to call us.
+    Ready { id: String },
+    Person { id: String, way: Way, talks: bool },
+    Mic { on: bool, error: Option<String> },
+    Speaker { on: bool, error: Option<String> },
+    /// The call can't go on.
+    Error { what: String },
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Way {
+    /// Not connected, but trying.
+    #[default]
+    None,
+    Direct,
+    Relay,
+}
+
+pub fn say(what: &Is) {
+    let mut line = serde_json::to_string(what).expect("plain data");
+    line.push('\n');
+    let mut out = std::io::stdout().lock();
+    // If nobody reads it, our input is closed too, and that ends us.
+    let _ = out.write_all(line.as_bytes()).and_then(|()| out.flush());
+}
+
+/// Each line of our input. It ends when the program that started us closes it, or is gone.
+pub fn lines() -> mpsc::UnboundedReceiver<String> {
+    let (send, lines) = mpsc::unbounded_channel();
+    // Not one of tokio's threads: it waits for the whole call.
+    std::thread::spawn(move || {
+        for line in std::io::stdin().lock().lines().map_while(Result::ok) {
+            if send.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    lines
+}
+
+/// The next thing to do. `None` at the end.
+pub async fn next(lines: &mut mpsc::UnboundedReceiver<String>) -> Option<Do> {
+    loop {
+        match serde_json::from_str(&lines.recv().await?) {
+            Ok(Do::Leave) => return None,
+            Ok(what) => return Some(what),
+            // Not the line itself: it can hold the relay's token.
+            Err(error) => tracing::warn!(%error, "a line that says nothing to us"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_what_the_program_writes() {
+        let join = r#"{"do":"join","relay":null,"finders":[{"url":"https://a.test","udp_port":7842}],"direct":true}"#;
+        let Ok(Do::Join(join)) = serde_json::from_str(join) else {
+            panic!("not read");
+        };
+        assert!(join.direct && join.relay.is_none() && join.sound.is_none());
+        assert_eq!(join.finders[0].udp_port, 7842);
+        let relay = r#"{"do":"relay","url":"http://127.0.0.1:8787/call/","token":"t"}"#;
+        assert!(
+            matches!(serde_json::from_str(relay), Ok(Do::Relay(relay)) if relay.token == "t")
+        );
+        let people = r#"{"do":"people","list":["ab","cd"]}"#;
+        assert!(
+            matches!(serde_json::from_str(people), Ok(Do::People { list }) if list == ["ab", "cd"])
+        );
+        assert!(matches!(
+            serde_json::from_str(r#"{"do":"mic","on":true}"#),
+            Ok(Do::Mic { on: true })
+        ));
+    }
+
+    #[test]
+    fn writes_what_the_program_reads() {
+        let text = |what| serde_json::to_string(&what).unwrap();
+        assert_eq!(text(Is::Relay { port: 5 }), r#"{"is":"relay","port":5}"#);
+        let person = Is::Person {
+            id: "ab".into(),
+            way: Way::Direct,
+            talks: false,
+        };
+        assert_eq!(
+            text(person),
+            r#"{"is":"person","id":"ab","way":"direct","talks":false}"#
+        );
+        let mic = Is::Mic {
+            on: false,
+            error: Some("no microphone".into()),
+        };
+        assert_eq!(
+            text(mic),
+            r#"{"is":"mic","on":false,"error":"no microphone"}"#
+        );
+    }
+}

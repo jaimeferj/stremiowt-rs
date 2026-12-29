@@ -75,7 +75,7 @@ pub(crate) async fn open(
 /// The computer's own way to look up names, as in the rest of the program. iroh's reads the list of name servers and asks
 /// them itself, and when they don't answer it asks Cloudflare's, Google's and Quad9's.
 #[derive(Debug)]
-struct SystemNames;
+pub struct SystemNames;
 
 type Found<T> = Pin<Box<dyn Future<Output = Result<BoxIter<T>, DnsError>> + Send>>;
 
@@ -120,7 +120,7 @@ impl Resolver for SystemNames {
 }
 
 /// The addresses this computer uses towards the Internet, at most one of each kind.
-pub(crate) fn addresses(settings: &Settings) -> Vec<IpAddr> {
+pub fn addresses(settings: &Settings) -> Vec<IpAddr> {
     if let Some(ip) = settings.listen_on {
         return vec![ip];
     }
