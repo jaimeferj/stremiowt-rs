@@ -24,3 +24,6 @@ base64.workspace = true
 futures-util.workspace = true
 tokio.workspace = true
 tokio-tungstenite.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+nix = { workspace = true, features = ["process", "signal", "time"] }

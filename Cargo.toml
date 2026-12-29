@@ -54,3 +54,9 @@ unsafe_code = "forbid"
 
 [profile.dev]
 debug = "line-tables-only"
+
+# docs/adr/optimized-as-a-whole.md
+[profile.release]
+lto = "fat"
+codegen-units = 1
+strip = true
