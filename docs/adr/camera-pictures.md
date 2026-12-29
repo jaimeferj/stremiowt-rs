@@ -5,6 +5,8 @@
 - **Decided by:** user and agent
 - **Built:** no
 
+The rule for closing your own picture is [replaced by separate actions for hiding and stopping](hide-or-stop.md).
+
 ## What the user asked
 
 > Btw, for the camera i wanna be able to see myself and the other in the room, choose to not see my camera on top of the things we are watching, only see theirs. Also wanna be able to resize and move the cameras. For all that, i dont think we need a e2e check with the actual stream playing, just fake cameras for example and ui checks
