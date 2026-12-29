@@ -4,7 +4,7 @@ use std::env;
 use std::fs::{self, DirBuilder};
 use std::io;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
@@ -42,17 +42,31 @@ impl Places {
     /// Only for the user: the log says who watched what with whom.
     ///
     /// It can be a link, to a bigger disk for example, but not to a folder of the original StremioWT, which has files with
-    /// the same names.
+    /// the same names. The settings can be a link too, and not to theirs either.
     pub fn make_data_dir(&self) -> io::Result<()> {
         DirBuilder::new()
             .recursive(true)
             .mode(0o700)
             .create(&self.data)?;
-        let real = self.data.canonicalize()?;
-        for theirs in ["StremioWT", "stremiowt"].map(|name| self.data.with_file_name(name)) {
-            if theirs.canonicalize().is_ok_and(|dir| real.starts_with(dir)) {
-                let why = format!("this is a link into {}", theirs.display());
-                return Err(io::Error::other(why));
+        self.refuse_theirs(env::var_os("HOME").map(PathBuf::from).as_deref())
+    }
+
+    /// Theirs are where ours would be, and in the usual place whatever `XDG_DATA_HOME` says to us.
+    fn refuse_theirs(&self, home: Option<&Path>) -> io::Result<()> {
+        let usual = home.map(|home| home.join(".local/share"));
+        for dir in self.data.parent().into_iter().chain(usual.as_deref()) {
+            for theirs in ["StremioWT", "stremiowt"].map(|name| dir.join(name)) {
+                // Not everybody has the original.
+                let Ok(real) = theirs.canonicalize() else {
+                    continue;
+                };
+                for ours in [&self.data, &self.data.join("settings.json")] {
+                    if ours.canonicalize().is_ok_and(|p| p.starts_with(&real)) {
+                        let [ours, theirs] = [ours, &theirs].map(|p| p.display());
+                        let why = format!("{ours} leads into {theirs}");
+                        return Err(io::Error::other(why));
+                    }
+                }
             }
         }
         Ok(())
@@ -119,18 +133,24 @@ mod tests {
         assert_eq!(places.data.metadata().unwrap().mode() & 0o777, 0o700);
         places.make_data_dir().unwrap();
 
-        fs::create_dir_all(at("share/StremioWT/inside")).unwrap();
-        fs::create_dir(at("disk")).unwrap();
-        for (target, is_fine) in [
-            ("disk", true),
-            ("share/StremioWT", false),
-            ("share/StremioWT/inside", false),
-        ] {
-            fs::remove_dir(&places.data)
-                .or_else(|_| fs::remove_file(&places.data))
-                .unwrap();
-            symlink(at(target), &places.data).unwrap();
-            assert_eq!(places.make_data_dir().is_ok(), is_fine, "{target}");
+        let (disk, beside, usual) = ("disk", "share/StremioWT/in", "home/.local/share/stremiowt");
+        for dir in [disk, beside, usual] {
+            fs::create_dir_all(at(dir)).unwrap();
+            fs::write(at(dir).join("settings.json"), "{}").unwrap();
+        }
+        let is_fine = || places.refuse_theirs(Some(&at("home"))).is_ok();
+        let settings = places.data.join("settings.json");
+        for dir in [disk, beside, usual] {
+            symlink(at(dir).join("settings.json"), &settings).unwrap();
+            assert_eq!(is_fine(), dir == disk, "the settings in {dir}");
+            fs::remove_file(&settings).unwrap();
+        }
+        assert!(is_fine());
+        fs::remove_dir(&places.data).unwrap();
+        for dir in [disk, beside, "share/StremioWT", usual] {
+            symlink(at(dir), &places.data).unwrap();
+            assert_eq!(is_fine(), dir == disk, "{dir}");
+            fs::remove_file(&places.data).unwrap();
         }
     }
 
