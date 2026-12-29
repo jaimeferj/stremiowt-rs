@@ -11,7 +11,7 @@ use tokio::net::{TcpListener, TcpStream};
 use wt_protocol::Msg;
 
 use super::*;
-use crate::script;
+use crate::hook;
 
 const PATH: &str = "/proxy/d=https%3A%2F%2Fweb.stremio.com/";
 const PAGE: &str = "<!doctype html>\n<html><HEAD lang=\"fr\"><title>é 漢</title><script src=\"main.js\"></script></head></html>";
@@ -31,7 +31,7 @@ impl App {
     }
 
     async fn start_with(form: &str, script_address: &str, proxy: u16, theirs: &Msg) -> App {
-        let hook = script::hook(script_address, proxy, theirs);
+        let hook = hook::hook(script_address, proxy, theirs);
         Self::start_as(form, &hook.mark, &hook.option, proxy).await
     }
 
@@ -464,7 +464,7 @@ async fn folder_in(home: &Path) -> (String, String) {
     let _guard = tracing::subscriber::set_default(subscriber.finish());
     let (link, _events) = link_on(no_desktop()).await;
     let proxy = free_port();
-    let hook = script::hook(&script_address(&link), proxy, &Msg::new());
+    let hook = hook::hook(&script_address(&link), proxy, &Msg::new());
     let start = |form| App::start_in(Some(home), form, &hook.mark, &hook.option, proxy);
     let folder = start("folder").await.get("/").await.1;
     let app = start("writeHead").await;

@@ -59,6 +59,12 @@ fn is_the_copy_of_the_settings(file: &Path, text: &str) -> bool {
         && text.matches(".stremio-server").count() == 1
 }
 
+/// Microsoft's own name for the setting that both need as administrator. Ours never replaces a value that is there.
+fn is_the_browsers_setting(file: &Path, text: &str) -> bool {
+    file == Path::new("crates/wt-stremio/src/registry.rs")
+        && text == r"SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments"
+}
+
 fn shipped_files() -> Vec<PathBuf> {
     let files = files();
     let ours: Vec<_> = files
@@ -97,6 +103,7 @@ fn ours_uses_no_name_and_no_port_of_the_originals() {
                 && !is_the_chat(&file, &text)
                 && !is_the_refusal(&file, &text)
                 && !is_the_copy_of_the_settings(&file, &text)
+                && !is_the_browsers_setting(&file, &text)
             {
                 found.push(format!("{}:{line}: {name}", file.display()));
             }

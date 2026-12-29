@@ -2942,6 +2942,7 @@ dependencies = [
  "tokio-tungstenite",
  "tracing",
  "tracing-subscriber",
+ "windows-registry",
  "wt-i18n",
  "wt-ports",
  "wt-protocol",

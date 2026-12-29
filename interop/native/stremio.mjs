@@ -1,13 +1,14 @@
 // Runs the real crate (crates/wt-stremio/examples/drive.rs) against the real app, for the scripts in this folder.
 // Only inside the sandbox of run.sh.
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { createReadStream, existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import readline from 'node:readline';
 import { deflateSync } from 'node:zlib';
 
 const { T, HERE } = process.env;
-if (process.env.HOME !== T + '/home' || !existsSync('/.flatpak-info')) throw new Error('only for interop/native/run.sh');
+const WINDOWS = existsSync('/opt/webview2'); // the container of ../windows/stremio.sh
+if (!WINDOWS && (process.env.HOME !== T + '/home' || !existsSync('/.flatpak-info'))) throw new Error('only for interop/native/run.sh');
 
 export const sleep = ms => new Promise(r => setTimeout(r, ms));
 export async function until(what, test, ms = 20000) {
@@ -23,6 +24,7 @@ export const check = (ok, what, seen) => { if (!ok) failed++; console.log((ok ? 
 export const done = () => { console.log(failed ? failed + ' WRONG' : 'all as expected'); process.exit(failed ? 1 : 0); };
 
 export async function screenshot(name) {
+  if (WINDOWS) return execFileSync('import', ['-window', 'root', `/out/${name}.png`]);
   const file = `${T}/shots/${name}.png`;
   rmSync(file + '.done', { force: true });
   writeFileSync(T + '/shot.req', file);
@@ -65,7 +67,7 @@ export class Program {
   lines = [];
   number = 0;
   constructor(env = {}) {
-    this.process = spawn(T + '/drive', { env: { ...process.env, PATH: `${HERE}/stand-in:${process.env.PATH}`, RUST_LOG: 'info', ...env }, stdio: ['pipe', 'pipe', 'inherit'] });
+    this.process = spawn(...(WINDOWS ? ['wine', [process.env.DRIVE]] : [T + '/drive', []]), { env: { ...process.env, PATH: `${HERE}/stand-in:${process.env.PATH}`, RUST_LOG: 'info', ...env }, stdio: ['pipe', 'pipe', 'inherit'] });
     readline.createInterface({ input: this.process.stdout }).on('line', line => {
       const [, kind, rest] = /^(\w+) ?(.*)$/.exec(line);
       if (kind === 'eval') { const [, n, answer] = /^(\d+) (.*)$/.exec(rest); this.answers[n](answer); }
@@ -77,7 +79,7 @@ export class Program {
   async ask(command) {
     const n = this.lines.length;
     this.say(command);
-    return until(command, () => this.lines.slice(n).find(l => l.startsWith(command)), 40000);
+    return until(command, () => this.lines.slice(n).find(l => l.startsWith(command)), 90000);
   }
   // A value, or an error as the program sees it.
   raw(js) { const n = ++this.number; this.say(`eval ${n} ${js.replace(/\n\s*/g, ' ')}`); return new Promise(r => (this.answers[n] = r)); }
