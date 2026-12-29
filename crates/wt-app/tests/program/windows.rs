@@ -56,6 +56,19 @@ impl Person {
     }
 }
 
+/// Somebody else can have a pipe of that name from then on.
+#[test]
+fn a_killed_one_takes_its_note_along() {
+    let ana = Person::new("Ana");
+    let mut program = ana.starts("");
+    ana.status_when("Stremio", |status| status.str("stremio") == Some("open"));
+    let note = ana.data().join("stremiowt-rs.pipe");
+    assert!(note.exists());
+    program.child.kill().unwrap();
+    program.ends();
+    assert!(!note.exists());
+}
+
 /// Without a folder for temporary files, the program has to get out of its own folder in another way. It is the same when
 /// that folder is on another disk.
 #[test]

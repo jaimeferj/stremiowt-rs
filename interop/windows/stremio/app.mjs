@@ -20,11 +20,14 @@ async function until(what, test, ms = 90000) {
 }
 const screenshot = name => spawnSync('import', ['-window', 'root', `/out/${name}.png`]);
 const xdotool = (...args) => spawnSync('xdotool', args.map(String)).stdout.toString().trim();
+const dos = file => file.replace(process.env.HOME + '/.wine/drive_c', 'C:').replace(/^\//, 'Z:/').replaceAll('/', '\\');
+// Through `cmd`, because of Wine: if a program's threads end just when `main` returns 1, Linux can see their 0 instead. Ours did it
+// in 1 of 10 cases, and ten lines that do nothing else in 146 of 150. What runs inside Windows saw the 1 every time.
 function wine(args, env = {}) {
-  const { status, stdout, stderr } = spawnSync('wine', args, { env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'], timeout: 120000 });
+  const { status, stdout, stderr } = spawnSync('wine', ['cmd', '/c', ...args], { env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'], timeout: 120000 });
   return { status, out: stdout.toString().replaceAll('\r', ''), err: stderr.toString().replaceAll('\r', '') };
 }
-const types = (...args) => wine([PROGRAM, ...args]);
+const types = (...args) => wine([dos(PROGRAM), ...args]);
 const status = () => { try { return JSON.parse(types('status', '--json').out); } catch { return {}; } };
 const running = () => wine(['tasklist']).out.split('\n').filter(line => line.startsWith('stremiowt-rs.exe')).length;
 const files = dir => existsSync(dir) ? readdirSync(dir).sort() : [];
@@ -47,7 +50,7 @@ console.log('--- installed');
 mkdirSync(HOME + '/Downloads', { recursive: true });
 const download = HOME + '/Downloads/stremiowt-rs.exe';
 copyFileSync(BUILT + '/stremiowt-rs.exe', download);
-let said = wine([download, 'install']);
+let said = wine([dos(download), 'install']);
 console.log(said.out + said.err);
 check(said.status === 0 && existsSync(PROGRAM) && existsSync(MENU), 'the program and its menu entry are there');
 check(wine(['reg', 'query', LIST]).out.includes('Watch Together'), 'and it is in the list of installed apps');
@@ -102,7 +105,7 @@ check(await until('the start', () => status().place === 'start'), 'and leaves it
 
 console.log('--- a newer version, while the old one runs');
 appendFileSync(download, 'newer');
-said = wine([download, 'install']);
+said = wine([dos(download), 'install']);
 console.log(said.out + said.err);
 check(said.status === 0 && readFileSync(PROGRAM).equals(readFileSync(download)), 'it is in its place');
 check(status().running, 'and the old one still answers');
@@ -120,7 +123,7 @@ await has_ended('the end of the session');
 console.log('--- removed');
 await start_from_the_menu();
 said = types('uninstall', '--yes');
-check(said.status === 1 && existsSync(PROGRAM), 'not while it runs', said.out + said.err);
+check(said.status === 1 && existsSync(PROGRAM), 'not while it runs', `ended with ${said.status}: ${said.out}${said.err}`);
 types('quit');
 await has_ended('quit');
 writeFileSync(DATA + '/settings.json', '{"name":"Ana"}');

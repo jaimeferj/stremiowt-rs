@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::sync::mpsc::UnboundedReceiver;
-use tokio::time::timeout;
+use tokio::time::{Instant, sleep, timeout};
 use wt_i18n::Texts;
 use wt_ports::PageEvent;
 use wt_protocol::{Msg, PROTOCOL_VERSION, json};
@@ -124,7 +124,10 @@ impl Start {
         connect: impl AsyncFnOnce(Texts) -> Connection,
         adjust: fn(&mut Options),
     ) -> Result<(), ()> {
-        let result = self.take_a_role(connect, adjust).await;
+        let result = match Places::of_the_user() {
+            Ok(places) => self.take_a_role(places, connect, adjust).await,
+            Err(why) => Err(why),
+        };
         if let Err(why) = &result
             && !why.is_empty()
         {
@@ -145,31 +148,52 @@ impl Start {
     /// The error is what is left to say about it, if anything.
     async fn take_a_role(
         &self,
+        places: Places,
         connect: impl AsyncFnOnce(Texts) -> Connection,
         adjust: fn(&mut Options),
     ) -> Result<(), String> {
-        let places = Places::of_the_user()?;
-        let role = only_one::role(&places, self.command.starts_the_program()).await;
-        match role.map_err(|e| e.to_string())? {
-            Role::Program(door) => self.be_the_program(places, door, connect, adjust).await,
-            Role::Client(stream) => self.be_a_client(stream, &texts(&places)).await,
-            Role::Nothing(_) if self.command == Command::Status { json: true } => {
-                let answer = Msg::new().with("running", false);
-                say(&json::write_msg(&answer).map_err(|e| e.to_string())?);
-                Err(String::new())
+        let starts_the_program = self.command.starts_the_program();
+        let begin = Instant::now();
+        loop {
+            let role = only_one::role(&places, starts_the_program).await;
+            match role.map_err(|e| e.to_string())? {
+                Role::Program(door) => {
+                    return self.be_the_program(places, door, connect, adjust).await;
+                }
+                Role::Client(stream) => {
+                    let may_ask_again = starts_the_program && begin.elapsed() < only_one::WITHIN;
+                    let texts = texts(&places);
+                    if let Some(result) = self.be_a_client(stream, &texts, may_ask_again).await {
+                        return result;
+                    }
+                }
+                Role::Nothing(_) if self.command == Command::Status { json: true } => {
+                    let answer = Msg::new().with("running", false);
+                    say(&json::write_msg(&answer).map_err(|e| e.to_string())?);
+                    return Err(String::new());
+                }
+                Role::Nothing(_) => {
+                    return Err(texts(&places).t("stremiowt-rs n'est pas lancé."));
+                }
             }
-            Role::Nothing(_) => Err(texts(&places).t("stremiowt-rs n'est pas lancé.")),
+            sleep(only_one::AGAIN).await;
         }
     }
 
-    async fn be_a_client(&self, stream: impl Stream, texts: &Texts) -> Result<(), String> {
+    /// `None`: the program was ending and did nothing with the command. Soon this one can take its place.
+    async fn be_a_client(
+        &self,
+        stream: impl Stream,
+        texts: &Texts,
+        may_ask_again: bool,
+    ) -> Option<Result<(), String>> {
         let mut last = String::new();
         let answer = only_one::hand_over(stream, &self.args, |text| {
             self.reader.say(text);
             text.clone_into(&mut last);
         })
         .await;
-        match answer {
+        Some(match answer {
             Some(Ok(())) => {
                 // A second click on the icon. The other commands show in the panel what they did.
                 if self.reader == Reader::Desktop && self.command == Command::Open {
@@ -179,8 +203,9 @@ impl Start {
             }
             Some(Err(why)) => Err(why),
             None if self.command == Command::Quit => Ok(()),
+            None if may_ask_again && last.is_empty() => return None,
             None => Err(texts.t("stremiowt-rs s'est arrêté.")),
-        }
+        })
     }
 
     async fn be_the_program(
@@ -255,4 +280,72 @@ fn end_on_signals(remote: Remote) -> io::Result<()> {
         std::process::exit(130);
     });
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use super::*;
+
+    async fn types(
+        places: Places,
+        command: &str,
+        connect: impl AsyncFnOnce(Texts) -> Connection,
+    ) -> Result<(), String> {
+        let args: Vec<String> = command.split_whitespace().map(str::to_owned).collect();
+        let Ok(Typed::Command(command)) = Command::parse(&args) else {
+            panic!("{args:?}");
+        };
+        let start = Start {
+            command,
+            args,
+            reader: Reader::Terminal,
+            desktop: Arc::default(),
+        };
+        start.take_a_role(places, connect, |_| {}).await
+    }
+
+    async fn old(places: &Places) -> Door {
+        places.make_lock_dir().unwrap();
+        match only_one::role(places, true).await.unwrap() {
+            Role::Program(door) => door,
+            _ => panic!("somebody is there"),
+        }
+    }
+
+    /// `quit` has its answer a moment before the door closes. Who quits and starts it again at once can come in between.
+    #[tokio::test]
+    async fn who_meets_one_that_is_ending_takes_its_place() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut old = old(&Places::in_folder(dir.path())).await;
+        let is_taken = Cell::new(false);
+        let opens = || {
+            types(Places::in_folder(dir.path()), "", async |_| {
+                assert!(!is_taken.replace(true), "two programs at once");
+                sleep(Duration::from_millis(100)).await;
+                is_taken.set(false);
+                Err("this is the program".to_owned())
+            })
+        };
+        let ends = async {
+            old.hangs_up().await;
+            old.hangs_up().await;
+            drop(old);
+        };
+        let (one, other, ()) = tokio::join!(opens(), opens(), ends);
+        assert_eq!(one.unwrap_err(), "this is the program");
+        assert_eq!(other.unwrap_err(), "this is the program");
+    }
+
+    #[tokio::test]
+    async fn the_other_commands_say_that_it_has_ended() {
+        let dir = tempfile::tempdir().unwrap();
+        let places = Places::in_folder(dir.path());
+        let ended = texts(&places).t("stremiowt-rs s'est arrêté.");
+        let mut old = old(&places).await;
+        let asks = types(places, "status", async |_| unreachable!());
+        let (answer, ()) = tokio::join!(asks, old.hangs_up());
+        assert_eq!(answer.unwrap_err(), ended);
+    }
 }

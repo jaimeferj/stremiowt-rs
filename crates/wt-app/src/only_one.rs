@@ -20,7 +20,8 @@ use crate::command::{Command, Line, Talk, Typed};
 use crate::system::{self, Listener, Places};
 
 /// How long a program may take between its lock and its door, or to end.
-const WITHIN: Duration = Duration::from_secs(10);
+pub const WITHIN: Duration = Duration::from_secs(10);
+pub const AGAIN: Duration = Duration::from_millis(50);
 /// More than any invite in any message.
 const LONGEST_LINE: u64 = 1 << 20;
 
@@ -73,7 +74,7 @@ pub async fn role(places: &Places, starts_the_program: bool) -> io::Result<Role<
             Err(TryLockError::Error(e)) => return Err(e),
         }
         // It is starting or ending, or it is another command that only looks.
-        sleep(Duration::from_millis(50)).await;
+        sleep(AGAIN).await;
     }
     Err(io::Error::other(
         "stremiowt-rs is running but does not answer",
@@ -110,6 +111,15 @@ impl Door {
             lock
         });
         Server { close, task }
+    }
+}
+
+#[cfg(test)]
+impl Door {
+    /// What happens to a command that comes when the program is over and the door is not closed yet.
+    pub async fn hangs_up(&mut self) {
+        let mut stream = BufReader::new(self.listener.accept().await.unwrap());
+        stream.read_line(&mut String::new()).await.unwrap();
     }
 }
 

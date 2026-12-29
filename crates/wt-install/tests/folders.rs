@@ -294,6 +294,23 @@ fn a_folder_with_the_name_of_our_file_stays() {
 }
 
 #[test]
+fn a_file_of_theirs_with_the_name_of_our_lock_stays() {
+    let home = Home::new();
+    let lock = home.path(DATA).with_extension("installing");
+    fs::create_dir_all(lock.parent().unwrap()).unwrap();
+    fs::write(&lock, "theirs").unwrap();
+    assert!(home.places().alone().is_err());
+    assert_eq!(fs::read(&lock).unwrap(), b"theirs");
+
+    // One of ours, after a power cut.
+    fs::write(&lock, "").unwrap();
+    let alone = home.places().alone().unwrap().unwrap();
+    assert!(home.places().alone().unwrap().is_none());
+    drop(alone);
+    assert!(!lock.exists());
+}
+
+#[test]
 #[ignore = "Wine 10 makes no links, and Windows makes this kind only for administrators and developers"]
 fn a_link_with_the_name_of_our_file_goes_and_not_what_it_leads_to() {
     let home = Home::new();

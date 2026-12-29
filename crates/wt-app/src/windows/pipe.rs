@@ -5,7 +5,7 @@
 
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
-use std::path::PathBuf;
+use std::os::windows::fs::OpenOptionsExt;
 use std::time::Duration;
 
 use interprocess::ConnectWaitMode;
@@ -24,12 +24,13 @@ type Stream = DuplexPipeStream<Bytes>;
 const KEY_LEN: usize = 32;
 
 pub struct Listener {
+    /// It goes before the pipe does: then somebody else can have that name.
+    _note: File,
     pipe: PipeListener<Bytes, Bytes>,
-    note: PathBuf,
 }
 
 impl Listener {
-    /// What one that was killed left. Only for whoever has the lock: then it is nobody's.
+    /// What a power cut left. Only for whoever has the lock: then it is nobody's.
     pub fn clear(places: &Places) -> io::Result<()> {
         match fs::remove_file(&places.pipe) {
             Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
@@ -40,26 +41,23 @@ impl Listener {
     /// Only for whoever has the lock.
     pub fn open(places: &Places) -> io::Result<Listener> {
         Listener::clear(places)?;
-        let note = places.pipe.clone();
         let key = format!("{:0KEY_LEN$x}", rand::random::<u128>());
         let pipe = PipeListenerOptions::new()
             .path(name(&key))
             .security_descriptor(Some(only_for_us()?))
             .create_tokio_duplex()?;
-        // From here on it is removed again if something fails.
-        let listener = Listener { pipe, note };
-        File::create_new(&listener.note)?.write_all(key.as_bytes())?;
-        Ok(listener)
+        let mut note = File::options()
+            .write(true)
+            .create_new(true)
+            // Windows removes it when we end, also if we are killed.
+            .custom_flags(co::FILE_FLAG::DELETE_ON_CLOSE.raw())
+            .open(&places.pipe)?;
+        note.write_all(key.as_bytes())?;
+        Ok(Listener { _note: note, pipe })
     }
 
     pub async fn accept(&mut self) -> io::Result<Stream> {
         self.pipe.accept().await
-    }
-}
-
-impl Drop for Listener {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(&self.note);
     }
 }
 
@@ -145,7 +143,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn what_a_killed_program_left_is_no_way_in() {
+    async fn what_a_power_cut_left_is_no_way_in() {
         let dir = tempfile::tempdir().unwrap();
         let places = Places::in_folder(dir.path());
         places.make_lock_dir().unwrap();
