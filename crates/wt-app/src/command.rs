@@ -17,6 +17,10 @@ pub enum Command {
     },
     /// "Host controls".
     Controls(bool),
+    /// Whether we are in the room's call.
+    Call(bool),
+    /// Whether the others in the call can hear us.
+    Mic(bool),
     /// Asks someone to be the host instead of us, or takes the question back.
     PassHost(Option<String>),
     /// Yes or no, when we are asked.
@@ -37,14 +41,23 @@ pub enum Command {
     },
 }
 
-pub const HELP: &str = "\
+const ABOUT_CALLS: &str = "\
+stremiowt-rs call on|off               join or leave the room's voice call; the microphone starts off
+stremiowt-rs mic on|off                whether the others in the call hear you
+";
+
+/// Speaks of calls only where they can be made, like the panel and the menu.
+pub fn help(has_calls: bool) -> String {
+    let calls = if has_calls { ABOUT_CALLS } else { "" };
+    format!(
+        "\
 Watch together with the Stremio app: rooms that work with StremioWT.
 
 stremiowt-rs                           start; if it is already running, open Stremio again
 stremiowt-rs host [--name N] [--lan]   open a room (--lan: for the local network, without a tunnel)
 stremiowt-rs join <invite> [--name N]  join a room; the invite may be anywhere in the text
 stremiowt-rs controls on|off           \"Host controls\": only the host can play, pause and seek
-stremiowt-rs pass [name]               ask someone to be the host; without a name, take the question back
+{calls}stremiowt-rs pass [name]               ask someone to be the host; without a name, take the question back
 stremiowt-rs accept|decline            the answer, when you are asked
 stremiowt-rs status [--json]           the room, who is in it, the invite
 stremiowt-rs leave                     leave the room, or give up opening it
@@ -55,8 +68,9 @@ The first one stays in the foreground, and the others talk to it. All of it is a
 stremiowt-rs install                   put this program in your home and in the menu, also over an older version
 stremiowt-rs uninstall [--yes] [--everything]
                                        show what would go, ask, and take it away (--yes: without asking;
-                                       --everything: settings and kept films too, not on Windows)
-";
+                                       --everything: settings and kept films too, not on Windows)"
+    )
+}
 
 /// What was typed in the terminal.
 #[derive(Clone, Debug, PartialEq)]
@@ -116,6 +130,12 @@ impl Command {
             ["controls", "on"] => Typed::Command(Command::Controls(true)),
             ["controls", "off"] => Typed::Command(Command::Controls(false)),
             ["controls", ..] => return Err("controls needs on or off".to_owned()),
+            ["call", "on"] => Typed::Command(Command::Call(true)),
+            ["call", "off"] => Typed::Command(Command::Call(false)),
+            ["call", ..] => return Err("call needs on or off".to_owned()),
+            ["mic", "on"] => Typed::Command(Command::Mic(true)),
+            ["mic", "off"] => Typed::Command(Command::Mic(false)),
+            ["mic", ..] => return Err("mic needs on or off".to_owned()),
             ["pass"] => Typed::Command(Command::PassHost(None)),
             ["pass", name @ ..] => Typed::Command(Command::PassHost(Some(name.join(" ")))),
             ["accept"] => Typed::Command(Command::AnswerHost(true)),
@@ -252,6 +272,10 @@ mod tests {
             ),
             ("controls on", Command::Controls(true)),
             ("controls off", Command::Controls(false)),
+            ("call on", Command::Call(true)),
+            ("call off", Command::Call(false)),
+            ("mic on", Command::Mic(true)),
+            ("mic off", Command::Mic(false)),
             ("pass", Command::PassHost(None)),
             ("pass Bea B", Command::PassHost(Some("Bea B".to_owned()))),
             ("accept", Command::AnswerHost(true)),
@@ -272,6 +296,7 @@ mod tests {
         }
         assert_eq!(parse("install"), Ok(Typed::Install));
         assert_eq!(parse("host --help"), Ok(Typed::Help));
+        assert!(help(true).contains("mic on|off") && !help(false).contains("voice call"));
         assert_eq!(parse("-V"), Ok(Typed::Version));
     }
 
@@ -283,6 +308,9 @@ mod tests {
             "join",
             "controls",
             "controls maybe",
+            "call",
+            "call Bea",
+            "mic",
             "accept it",
             "leave --lan",
             "quit --json",

@@ -19,6 +19,11 @@ use wt_protocol::{
 use crate::role::Role;
 
 const NOTHING: &str = "[]";
+/// The relay for calls is there. Only from home, where it is, whoever the host is.
+const CALL_RELAY: &str = "rs-call-relay";
+/// Somebody is in the call under this `id`, or not any more.
+const CALL_HERE: &str = "rs-call-here";
+const CALL_GONE: &str = "rs-call-gone";
 /// A guest who says that something was said longer ago than this, in milliseconds, is not believed.
 const MAX_AGO: u32 = 60_000;
 
@@ -48,6 +53,8 @@ pub(crate) struct Client {
     polling: bool,
     last_seen: SystemTime,
     chats: VecDeque<SystemTime>,
+    /// Their `id` in the call. Two people may have the same name, so the others cannot tell whose it is.
+    call: Option<String>,
     /// None for whoever speaks 3.6.
     fast: Option<Fast>,
     /// What they last heard about the host on this visit.
@@ -188,6 +195,7 @@ impl Rooms {
             polling: false,
             last_seen: now.wall,
             chats: VecDeque::new(),
+            call: None,
             fast: None,
             told: None,
         });
@@ -401,14 +409,15 @@ impl Rooms {
             return Ok(());
         }
         let kind = msg.kind().unwrap_or_default();
+        let is_home = self.role.is_home(id);
         let only_host = match kind {
             // The list of films is a file at home, whoever the host is.
-            "roulette-list" if self.role.is_home(id) => false,
+            "roulette-list" if is_home => false,
             // As in the original, until there is someone who was the host.
             "sync" => self.role.moved,
             _ => HOST_ONLY_TYPES.contains(&kind) || (self.admin && CONTROL_TYPES.contains(&kind)),
         };
-        if only_host && !is_host {
+        if (only_host && !is_host) || (kind == CALL_RELAY && !is_home) {
             tracing::debug!(room, name = sender.name, kind, "dropped: only the host may");
             return Ok(());
         }
@@ -428,11 +437,16 @@ impl Rooms {
             sender.chats.push_back(now.wall);
         }
         // At home it is switched directly, and this only tells the others.
-        if kind == "admin" && !self.role.is_home(id) {
+        if kind == "admin" && !is_home {
             self.admin = msg.flag("on");
         }
         msg.set("from", &sender.name);
         let text = json::write_msg(&msg)?.into();
+        // Only now: what cannot be passed on changes nothing.
+        if !on_call(clients, id, &msg, now) {
+            tracing::debug!(room, "dropped: not theirs to say");
+            return Ok(());
+        }
         broadcast(clients, &Queued { text, said }, Some(id));
         Ok(())
     }
@@ -446,6 +460,9 @@ impl Rooms {
                 .collect();
             for client in left {
                 tracing::info!(room, name = client.name, "gone");
+                if let Some(call) = &client.call {
+                    call_is_over(clients, &client.name, call, None, now);
+                }
                 announce(clients, false, &client.name, now);
             }
             self.role.settle(clients, self.admin, now);
@@ -461,6 +478,45 @@ fn announce(clients: &mut [Client], joined: bool, who: &str, now: Now) {
         .into();
     let said = now.clock;
     broadcast(clients, &Queued { text, said }, None);
+}
+
+/// Whether somebody may say this about the call. Each has one `id` there, and nobody else can use it as long as it is
+/// theirs.
+fn on_call(clients: &mut [Client], id: &str, msg: &Msg, now: Now) -> bool {
+    let is_over = match msg.kind() {
+        Some(CALL_HERE) => false,
+        Some(CALL_GONE) => true,
+        _ => return true,
+    };
+    let Some(call) = msg.str("id") else {
+        return false;
+    };
+    let is_taken = (clients.iter()).any(|c| c.id != id && c.call.as_deref() == Some(call));
+    let Some(sender) = find(clients, id) else {
+        return false;
+    };
+    let is_theirs = sender.call.as_deref() == Some(call);
+    if is_over {
+        sender.call.take_if(|_| is_theirs);
+        return is_theirs;
+    }
+    if !is_theirs && !is_taken {
+        let name = sender.name.clone();
+        if let Some(old) = sender.call.replace(call.to_owned()) {
+            call_is_over(clients, &name, &old, Some(id), now);
+        }
+    }
+    !is_taken
+}
+
+/// For somebody who does not say it themselves.
+fn call_is_over(clients: &mut [Client], name: &str, call: &str, except: Option<&str>, now: Now) {
+    let gone = Msg::typed(CALL_GONE).with("id", call).with("from", name);
+    let text = json::write_msg(&gone)
+        .expect("text can always be written")
+        .into();
+    let said = now.clock;
+    broadcast(clients, &Queued { text, said }, except);
 }
 
 fn broadcast(clients: &mut [Client], message: &Queued, except: Option<&str>) {
@@ -693,6 +749,50 @@ mod tests {
         rooms.confirm("ROOM", "a", &held.waiter, all);
         say(&mut rooms, "b", "{}", at(0));
         assert_eq!(after(&mut rooms, "a", &held, all), Some((1, all + 1)));
+    }
+
+    /// The others only see the name, and two people may have the same.
+    #[test]
+    fn nobody_speaks_for_somebody_else_in_the_call() {
+        let mut rooms = Rooms::default();
+        join(&mut rooms, &["c"], at(0));
+        for id in ["a", "b"] {
+            rooms.poll("ROOM", id, "Ana", at(0));
+        }
+        waiting(&mut rooms, "c", at(0));
+        let from = |line: &str| line.replace('}', r#","from":"Ana"}"#);
+        let here = |call: u8| format!(r#"{{"type":"rs-call-here","id":"{call}"}}"#);
+        let gone = |call: u8| format!(r#"{{"type":"rs-call-gone","id":"{call}"}}"#);
+        let mut heard = |said: &[(&str, String)]| {
+            for (id, line) in said {
+                assert!(say(&mut rooms, id, line, at(40_000)).is_fine());
+            }
+            waiting(&mut rooms, "c", at(40_000)).unwrap_or_default()
+        };
+        let said = [
+            ("a", here(1)),
+            ("b", here(1)),
+            ("b", gone(1)),
+            ("b", r#"{"type":"rs-call-here"}"#.to_owned()),
+            ("b", here(2)),
+        ];
+        let both = [from(&here(1)), from(&here(2))].join(",");
+        assert_eq!(heard(&said), format!("[{both}]"));
+        // The program was started again.
+        let other = [from(&gone(1)), from(&here(3))].join(",");
+        assert_eq!(heard(&[("a", here(3))]), format!("[{other}]"));
+        assert_eq!(
+            heard(&[("a", gone(3)), ("a", gone(3))]),
+            format!("[{}]", from(&gone(3)))
+        );
+        // Without a goodbye.
+        assert!(alive(&mut rooms, "a", at(80_000)) && alive(&mut rooms, "c", at(80_000)));
+        rooms.reap(GONE, at(90_000));
+        let left = r#"{"type":"presence","event":"leave","who":"Ana","members":["c","Ana"]}"#;
+        assert_eq!(
+            waiting(&mut rooms, "c", at(90_000)).unwrap(),
+            format!("[{},{left}]", from(&gone(2)))
+        );
     }
 
     #[test]

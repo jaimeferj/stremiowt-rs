@@ -21,6 +21,7 @@ itself, and it stops in more cases where it could take something that nobody agr
 ### Installing
 
 - It writes three files, all with our own name and all in the person's home: the program in `~/.local/bin`, an entry in the applications menu, and its icon.
+- **[The program for calls](voice-without-a-browser.md) is a fourth.** It is built apart. If it is next to the program that installs itself, it goes along, else the command says that it is missing. Without it everything but calls works, and nothing shows that there are calls.
 - **Never as administrator.** With `sudo` it refuses.
 - **It downloads nothing and contacts nobody.** If the Stremio app is missing, it says which command installs it.
 - **Installing again is how to update.** The new program is written next to the old one and takes its name in one step, so one that is running goes on undisturbed until it is closed.
@@ -30,7 +31,7 @@ itself, and it stops in more cases where it could take something that nobody agr
 ### Removing
 
 - **It first prints what goes and what stays, with the size, and asks.** Only a "yes" goes on. `--yes` answers beforehand. Where nobody can answer, as in a script, it changes nothing without `--yes`.
-- **What goes:** the three files, the log, the downloaded `cloudflared` and the list of genres.
+- **What goes:** these files, the log, the downloaded `cloudflared` and the list of genres.
 - **What stays, because the person made it:** the settings, how often the roulette was right, its list of films, and anything in our folder that we don't know. `--everything` removes these too.
 - **The folder of [our Stremio's server](own-stremio-next-to-others.md) also stays without `--everything`.** It holds films, up to about 2 GB, but also what the person set for that server in our Stremio, such as that limit. The command shows where it is and what it takes.
 - **Not while it is in use.** It refuses while our program is running, and while our Stremio is still open, which can be long after our program ended. If it cannot find out, it refuses too. Our program cannot start while it is being removed.

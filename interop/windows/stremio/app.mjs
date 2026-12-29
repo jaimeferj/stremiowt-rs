@@ -68,6 +68,9 @@ said = types('host', '--name', 'Ana');
 check(said.status === 0, 'host', said.out + said.err);
 let now = await until('the invite', () => { const now = status(); return now.invite && now; });
 check(now.host && now.people.length === 1, 'the host is in the room', JSON.stringify(now));
+// The panel and the icon's menu show a call only if this is not null.
+said = types('call', 'on');
+check(now.call === null && said.status === 1 && said.err.includes('stremiowt-rs-call'), 'nothing of calls: their program is not there', said.out + said.err);
 const { r } = JSON.parse(Buffer.from(now.invite.slice(3), 'base64url'));
 const invite = 'WT-' + Buffer.from(JSON.stringify({ s: 'http://10.77.0.1:8787', r })).toString('base64url');
 // Wine sets these folders itself for a program that Linux starts.
