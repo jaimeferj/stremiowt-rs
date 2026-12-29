@@ -27,6 +27,7 @@ pub fn handshake(more: &str) -> String {
 impl RawStream {
     pub async fn open(relay: u16, room: &str, id: &str, name: &str) -> io::Result<Self> {
         let mut stream = TcpStream::connect(("127.0.0.1", relay)).await?;
+        let _ = stream.set_nodelay(true);
         let request = handshake(&format!("{HEADER}: 1\r\n"));
         stream.write_all(request.as_bytes()).await?;
         let mut head = Vec::new();
