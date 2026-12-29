@@ -1,25 +1,30 @@
 #!/usr/bin/env bash
-# interop/slot.sh <command...>
+# interop/slot.sh [--beside] <command...>
 # Runs a heavy command when nothing else heavy runs on this computer, for any checkout: first come, first served.
 # While others want the processor too, it gets little of it. Inside a command that has its turn already, it just runs.
+# --beside: for a command of seconds, such as `./check edit`. It waits only for others like it, not for what is heavy.
 set -euo pipefail
-[ $# -gt 0 ] || { sed -n '2,4s/^# \?//p' "$0" >&2; exit 2; }
-[ -z "${STREMIOWT_SLOT-}" ] || exec "$@"
-export STREMIOWT_SLOT=1 CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-4} RUST_TEST_THREADS=${RUST_TEST_THREADS:-4}
+queue=/tmp/stremiowt-rs-queue lock=/tmp/stremiowt-rs-slot-1 turn=STREMIOWT_SLOT
+# A name of its own: scripts that need the whole computer look for the other one.
+[ "${1-}" != --beside ] || { shift; queue=/tmp/stremiowt-rs-queue-beside lock=/tmp/stremiowt-rs-beside turn=STREMIOWT_BESIDE; }
+[ $# -gt 0 ] || { sed -n '2,5s/^# \?//p' "$0" >&2; exit 2; }
+[ -z "${STREMIOWT_SLOT-}${!turn-}" ] || exec "$@"
+# It would keep every quick command waiting for the heavy ones. A heavy one that measures waits for the quick ones, so both could wait forever.
+[ -z "${STREMIOWT_BESIDE-}" ] || { echo "a heavy command can't wait for its turn inside a quick one (--beside): $*" >&2; exit 2; }
+export "$turn=1" CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-4} RUST_TEST_THREADS=${RUST_TEST_THREADS:-4}
 
 # The desktop gives each program its share, however many processes it has, so `nice` alone changes little between programs. A program has
 # 100 by default. With 20 the others notice as little as with `idle`, and with that the command took six times as long on a busy computer.
 light=(nice -n 19)
-if systemd-run --user --scope --quiet --collect -p CPUWeight=20 true 2>/dev/null; then
-  light=(systemd-run --user --scope --quiet --collect -p CPUWeight=20 "${light[@]}")
-fi
+scope=(systemd-run --user --scope --quiet --collect -p CPUWeight=20)
+if systemd-run --help 2>/dev/null | grep -- --expand-environment >/dev/null; then scope+=(--expand-environment=no); fi
+if "${scope[@]}" true 2>/dev/null; then light=("${scope[@]}" "${light[@]}"); fi
 
-queue=/tmp/stremiowt-rs-queue
 mkdir -p "$queue"
 ticket=$queue/$(date +%s%N)-$$
 trap 'rm -f "$ticket"' EXIT
 : > "$ticket"
-exec 9> /tmp/stremiowt-rs-slot-1
+exec 9> "$lock"
 # Whoever was stopped while waiting has left a ticket behind, and a newer process can have its number by now.
 waits() {
   local name=${1##*/} age now

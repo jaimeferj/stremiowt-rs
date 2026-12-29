@@ -9,6 +9,9 @@
 #
 # Everybody gets a home of their own and a Stremio that is not real. The network is made up, see home-network.sh.
 set -euo pipefail
+if [ -z "${STREMIOWT_SLOT-}" ] && [ "${1-}" != --size ] && [ "${2-}" != --size ]; then
+  exec "$(dirname "$0")/slot.sh" "$(realpath "$0")" "$@"
+fi
 limit=25000000
 program=
 if [ $# -gt 0 ] && [ "${1#--}" = "$1" ]; then
@@ -43,6 +46,10 @@ if [ "${1:-}" = --size ]; then
 fi
 cargo build --quiet --package wt-interop --bin performance
 
+# From here on quick commands wait (`slot.sh --beside`), or they would be in the numbers. Always after the turn for something heavy, never before.
+exec 8> /tmp/stremiowt-rs-beside
+flock 8
+
 # The Stremio that is not real answers this at once. The real one's time comes on top of the start.
 ours=(--program "$program" --dir "$work")
 if command -v flatpak > /dev/null && flatpak info com.stremio.Stremio > /dev/null 2>&1; then
@@ -58,7 +65,7 @@ else
 fi
 echo
 
-./home-network.sh "$target/debug/performance" "$@" "${ours[@]}" &
+./home-network.sh "$target/debug/performance" "$@" "${ours[@]}" 8>&- &
 network=$!
 wait "$network"
 fits

@@ -1,25 +1,29 @@
 #!/usr/bin/env bash
 # Checks this checkout, from cheap to dear, and stops at the first failure. See docs/TESTS.md.
-#   ./check edit      while you work: the crates you changed
-#   ./check           a commit is ready: every test that needs neither Windows nor the original
-#   ./check pr        before a pull request, and on the result of a merge: also what the change can break elsewhere
+#   ./check edit NAME while you work: only tests matching NAME, in any crate
+#   ./check edit      unit tests and the test programs you edited
+#   ./check edit --check   just compile the affected packages, without linking or testing
+#   ./check commit    before a commit or review: formatting, clippy and tests of the changed crates
+#   ./check           every test that needs neither Windows nor the original
+#   ./check pr        the full check GitHub runs on the ready pull request
 #   ./check plan      only says what `./check pr` would add, and why
 #   ./check parts     the parts of `./check pr`: GitHub gives each one a computer of its own
 #   ./check part NAME only that part
 # To add something whatever has changed, name it: recorded, original, windows (then all of it), beside or call.
-# What has passed is not run again for the same commit. All that was said is in target/check/.
+# Full checks reuse results for the same commit. Logs: target/check/, target/check-edit/ and target/check-commit/.
 set -euo pipefail
 cd "$(dirname "$0")"
 [ -z "${CARGO_TARGET_DIR-}" ] || { echo "CARGO_TARGET_DIR is set: checkouts that share it get each other's program" >&2; exit 2; }
 
-mode=all part=''
+mode=all part='' name=''
+if [ "${1-}" = edit ] && [ $# = 2 ] && [[ $2 =~ ^([A-Za-z0-9_:]+|--check)$ ]]; then name=$2; set -- edit; fi
 declare -A why=()
 for word in "$@"; do
   if [ "$mode" = part ] && [ -z "$part" ]; then part=$word; continue; fi
   case $word in
-    edit | pr | plan | core | waiting | parts | part) mode=$word ;;
+    edit | commit | pr | plan | core | waiting | parts | part) mode=$word ;;
     recorded | original | windows | beside | call) why[$word]="you asked" ;;
-    *) sed -n '2,10s/^# \?//p' check >&2; exit 2 ;;
+    *) sed -n '2,13s/^# \?//p' check >&2; exit 2 ;;
   esac
 done
 # Before it waits for its turn.
@@ -41,6 +45,7 @@ same() {
 commit=$(git rev-parse HEAD)
 base=$(git merge-base HEAD origin/main)
 uncommitted=$(git status --porcelain --untracked-files=all)
+if [ "$mode" = edit ] && [ -n "$uncommitted" ]; then base=HEAD; fi
 changed=$(git diff --name-only --no-renames -z "$base" | tr '\0' '\n')
 changed+=$'\n'$(others | tr '\0' '\n')
 crates=()
@@ -97,9 +102,14 @@ stage() {
   fi
   same
   echo "ok    $name, $((SECONDS - start)) s"
-  # What `edit` looks at depends on more than the commit.
-  [ -n "$uncommitted" ] || [ "$mode" = edit ] || touch "$notes/$name.passed"
+  # What these two look at depends on more than the commit.
+  [ -n "$uncommitted" ] || [[ $mode =~ ^(edit|commit)$ ]] || touch "$notes/$name.passed"
 }
+
+if [[ $mode =~ ^(edit|commit)$ ]]; then
+  . interop/edit.sh
+  exit
+fi
 
 # Stages that mostly wait go side by side: `aside` starts one, `together` ends with all of them.
 jobs=()
@@ -118,18 +128,6 @@ together() {
   jobs=()
   [ -z "$failed" ] || exit 1
 }
-
-if [ "$mode" = edit ]; then
-  start_notes
-  stage fmt cargo fmt --all --check
-  [ -z "$voice" ] || echo "note  the voice program can break with $voice: ./check looks at that"
-  [ ${#crates[@]} -gt 0 ] || exit 0
-  # One crate is light enough to go beside something heavy.
-  [ ${#crates[@]} = 2 ] || [ -n "${STREMIOWT_SLOT-}" ] || CHECK_STATE=$state exec interop/slot.sh ./check edit
-  stage edit-clippy nice cargo clippy "${crates[@]}" --all-targets -- -D warnings
-  stage edit-tests nice cargo test "${crates[@]}"
-  exit
-fi
 
 # The original's code, at the commit that we follow, if this check needs it.
 original_for() { [ "$mode" = parts ] || [ -z "${why[$1]-}" ] || interop/fetch-upstream.sh > /dev/null; }
@@ -193,8 +191,8 @@ if [ "$mode" != all ]; then
       # The real Stremio, only for a release.
       interop/native/* | interop/windows/stremio* | interop/windows/app.sh | interop/windows/link.sh | interop/windows/proof.sh) ;;
       interop/side-by-side*) need beside ;;
-      # Nothing of the original: the first two are in every `./check`, and the last one is for a release.
-      interop/evening.sh | interop/home-network.sh | interop/performance.sh) ;;
+      # Nothing of the original: the first two are in every `./check`, the third one is for a release, and the last one is for while you work.
+      interop/evening.sh | interop/home-network.sh | interop/performance.sh | interop/edit.sh) ;;
       interop/*) need recorded original ;;
       check | .github/workflows/check.yml | .github/prepare-check.sh) need recorded original beside windows call ;;
       docs/* | experiments/* | .github/* | *.md) ;;
