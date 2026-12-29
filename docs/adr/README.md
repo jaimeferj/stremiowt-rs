@@ -33,9 +33,8 @@ None at the moment.
 | [It speaks the original's protocol 3.6, odd cases included](same-protocol.md) | user and agent | yes, and compared in whole rooms with the original's code built for Linux |
 | [Everyone in the room can control playback, unless the host keeps it for themselves](guests-control-playback.md) | user and agent | partly: the room does it, also between ours and the original's, with the switch off, on and changed during a session; the switch is in the panel, the tray and the commands, on Linux |
 | [The host can pass their role to someone else in the room](pass-the-host.md) | user and agent | no |
-| [Between our own programs, the same messages travel a faster way](fast-protocol.md) | user and agent | yes, apart from the limits in the automatic checks; a whole film through a real tunnel is not proved yet |
-| [Our own programs stay within a tenth of a second of each other, by playing a little faster or slower for a moment](stay-close.md) | user and agent | no |
 | [Between our own programs, the same messages travel a faster way](fast-protocol.md) | user and agent | yes, but a whole film through a real tunnel is not proved yet |
+| [Our own programs stay within a tenth of a second of each other, by playing a little faster or slower for a moment](stay-close.md) | user and agent | no |
 | [One person's subtitle can be used for everyone, from each one's own list if it is there](share-the-subtitle.md) | user and agent | yes, on Linux; seen between two real Stremio apps in a sandbox, and in rooms with the original |
 
 ### How people connect
