@@ -96,14 +96,14 @@ pub fn uninstall(
     consent: Consent,
     out: &mut dyn Write,
 ) -> Result<(), String> {
+    if let (true, Some(why)) = (everything, system::NOT_EVERYTHING) {
+        return Err(format!("Nothing was removed: {why}"));
+    }
     let plan = Plan::of(places, everything)?;
     let mut text = String::new();
     for (title, things) in [
         ("This goes:\n", &plan.goes),
-        (
-            "This stays, and --everything removes it too:\n",
-            &plan.stays,
-        ),
+        (system::THIS_STAYS, &plan.stays),
     ] {
         if !things.is_empty() {
             text += title;

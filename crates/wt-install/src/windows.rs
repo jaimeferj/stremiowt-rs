@@ -18,6 +18,13 @@ use crate::{NAME, THEIRS};
 /// Of the files in the data folder: who the program is, and how to talk to it.
 pub const IN_USE: [&str; 2] = ["stremiowt-rs.lock", "stremiowt-rs.pipe"];
 
+/// A link in the wrong place could make it remove files of others. Whether we would see every kind that Windows has, Wine
+/// cannot show.
+pub const NOT_EVERYTHING: Option<&str> = Some(
+    "--everything is not for Windows. Without it, your settings stay, and it says where they are.",
+);
+pub const THIS_STAYS: &str = "This stays. If you don't want it either, remove it yourself:\n";
+
 const TITLE: &str = "Watch Together (stremiowt-rs)";
 /// What Windows can uninstall, for this person only.
 const INSTALLED: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall";

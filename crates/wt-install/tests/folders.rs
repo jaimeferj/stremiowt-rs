@@ -260,7 +260,64 @@ fn what_the_person_made_stays_unless_they_say_so() {
         .collect();
     assert_eq!(home.ours(), left);
 
-    home.uninstall(true, Consent::Given).0.unwrap();
-    let left: BTreeSet<String> = in_use.iter().map(|name| in_data(name)).collect();
+    // Nobody could show that this never removes files of others.
+    let (result, _) = home.uninstall(true, Consent::Given);
+    assert!(result.unwrap_err().starts_with("Nothing was removed"));
     assert_eq!(home.ours(), left);
+}
+
+/// The person may be reading the question while something else writes.
+#[test]
+fn what_changes_while_it_asks_stays() {
+    let home = Home::new();
+    home.install("the program").unwrap();
+    let log = format!(r"{DATA}\stremiowt-rs.log");
+    home.write(&log, "one");
+    let mut meanwhile = |_: &str| {
+        home.write(&log, "one, two");
+        Ok(true)
+    };
+    let (result, _) = home.uninstall(false, Consent::Ask(&mut meanwhile));
+    assert!(result.unwrap_err().contains("changed meanwhile"));
+    assert_eq!(home.ours(), set(&[PROGRAM, MENU, &log]));
+}
+
+#[test]
+fn a_folder_with_the_name_of_our_file_stays() {
+    let home = Home::new();
+    home.install("the program").unwrap();
+    let inside = format!(r"{DATA}\cloudflared.exe\theirs.txt");
+    home.write(&inside, "");
+    home.uninstall(false, Consent::Given).0.unwrap();
+    assert_eq!(home.ours(), set(&[&inside]));
+}
+
+/// With the kind of link that needs no administrator.
+#[test]
+#[ignore = "Wine 10 makes no links to folders"]
+fn links_between_our_folder_and_theirs() {
+    let junction = |from: &Path, to: &Path| {
+        let made = Command::new("cmd")
+            .args(["/c", "mklink", "/J"])
+            .args([from, to])
+            .status();
+        assert!(made.unwrap().success());
+    };
+    // Our folder is the original's.
+    let home = Home::new();
+    home.install("the program").unwrap();
+    junction(&home.path(DATA), &home.path(r"Local\StremioWT"));
+    home.uninstall(false, Consent::Given).0.unwrap();
+    assert!(home.path(DATA).is_symlink());
+    assert!(home.path(r"Local\StremioWT\cloudflared.exe").exists());
+
+    // And the other way round.
+    let home = Home::new();
+    home.install("the program").unwrap();
+    let ours = format!(r"{DATA}\cloudflared.exe");
+    home.write(&ours, "");
+    junction(&home.path(r"Local\StremioWT\bin"), &home.path(DATA));
+    let (result, _) = home.uninstall(false, Consent::Given);
+    assert!(result.unwrap_err().contains("is a link into"));
+    assert!(home.path(&ours).exists() && home.path(PROGRAM).exists());
 }

@@ -14,6 +14,10 @@ use crate::{NAME, THEIRS};
 /// Of the files in the data folder. Ours are in `$XDG_RUNTIME_DIR`.
 pub const IN_USE: [&str; 0] = [];
 
+/// Why `--everything` cannot be had.
+pub const NOT_EVERYTHING: Option<&str> = None;
+pub const THIS_STAYS: &str = "This stays, and --everything removes it too:\n";
+
 const USUAL: &str = ".local/share";
 const STREMIO: &str = ".var/app/com.stremio.Stremio";
 const THEIR_SERVER: &str = ".stremio-server";
