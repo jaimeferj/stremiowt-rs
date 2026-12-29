@@ -57,7 +57,7 @@ None at the moment.
 | [Without a name of your own, the room sees your first name](default-name.md) | agent | yes, on Linux |
 | [If our program dies, the film goes on without us](film-goes-on-if-we-die.md) | agent | yes, on Linux |
 | [The screen stays on while a film plays, and for one minute after it stops](screen-on-while-a-film-plays.md) | agent | yes, on Linux; tried in a sandbox with GNOME's own service, not on a real desktop |
-| [Voice and camera run in our own program, without a browser](voice-without-a-browser.md) | user and agent | partly: voice on Linux and Windows, cameras on Linux |
+| [Voice and camera run in our own program, without a browser](voice-without-a-browser.md) | user and agent | partly: voice and cameras on Linux and Windows; on Windows only voice and a missing video encoder tested |
 
 ### Privacy
 
@@ -70,6 +70,7 @@ None at the moment.
 
 | Decision | Who decided | Built |
 | --- | --- | --- |
+| [Windows uses its own H.264 encoder and decoder for calls](windows-calls.md) | user and agent | yes, tested with made-up sound in both directions and without a video encoder; pictures not yet seen on Windows |
 | [On Windows it is the same program, with a named pipe, an icon near the clock and no window of its own](windows-program.md) | agent | yes, tried under Wine only |
 | [On Windows too, the program is one file that installs and removes itself](windows-install.md) | agent | yes, tests under Wine and a Windows check of installation, help, version, voice and removal |
 | [It runs on Windows too](windows.md) | user and agent | yes, tried under Wine only |

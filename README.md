@@ -70,8 +70,9 @@ You can keep the original StremioWT installed. On Linux, here is [how to try bot
   `.\stremiowt-rs.exe install`, in a terminal, puts it in the Start menu.
 - **To talk to each other** choose **Voice call** in the panel. Both downloads include `stremiowt-rs-call`; keep it next to the main program. Everybody
   who wants to talk needs it, and so does whoever opens the room. Without it everything else works.
-- **To see each other** build it [from the source](#from-the-source), on Linux for now. The downloads have voice only:
-  [we do not publish our own build of the codec](docs/adr/downloads-from-github.md#set-aside) that the cameras use.
+- **To see each other** build it [from the source](#from-the-source). The downloads have voice only:
+  [we do not publish our own build of the codec](docs/adr/downloads-from-github.md#set-aside) that the cameras use on Linux. On Windows the camera needs
+  hardware support for H.264, and nobody has tested the pictures there yet.
 - **A newer version:** the same steps with the new download.
 - **To remove it:** `~/.local/bin/stremiowt-rs uninstall`, or Windows' list of installed apps. It shows what goes and asks. Your settings stay, and so does the folder
   where our Stremio kept films to play them, which can be 2 GB. On Linux, `--everything` removes those too.

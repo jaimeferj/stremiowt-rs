@@ -97,7 +97,7 @@ impl Own for Microphone {
             .with_audio(self.source.clone())
             .with_options(self.options.clone());
         if let Err(error) = self.broadcast.set_media(spec).await {
-            return Some(error.to_string());
+            return Some(own::why(&error));
         }
         Self::say(true, None);
         Some(own::failed(&self.broadcast, |status| &status.audio).await)

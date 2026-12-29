@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-29
 - **Decided by:** user and agent
-- **Built:** partly: voice on Linux and Windows, cameras on Linux
+- **Built:** partly: voice and cameras on Linux and Windows; on Windows only voice and a missing video encoder tested
 
 No browser is the user's decision. The rest is the agents'.
 
@@ -71,7 +71,8 @@ Before that, and still valid:
 - If both talk without a pause from the first second, the echo canceller cuts holes into both for about ten seconds. When they take turns, it does not.
 - With the ready-made app: through a real Cloudflare tunnel with two and four people, and between Linux and its Windows version under Wine, with a
   test picture and a test tone.
-- **Windows.** The [download checks](downloads-from-github.md) start a local relay and two copies of the helper with test tones, before and after installation. No real microphone or Stremio is involved. Cameras are not built there yet.
+- **Windows.** The [download checks](downloads-from-github.md) start a local relay and two copies of the helper with test tones, before and after installation. No real microphone or Stremio is involved.
+  [Our checks of calls](windows-calls.md) do the same with a camera and no H.264 encoder: the camera goes off with an error and a voice still gets through.
 - **Not tested, because it needs people:** a real Windows 11, real microphones, speakers and cameras, two real homes, and whether the window stays above a
   film that fills the screen of a real desktop.
 - The film's sound comes from another program, so the echo canceller does not know it. In a simulation some of the film stayed audible to the others,
