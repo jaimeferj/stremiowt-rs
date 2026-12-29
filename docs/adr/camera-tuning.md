@@ -17,8 +17,8 @@ the video target at the chosen resolution, whether to prefer H.265 for sending, 
 on congestion. Resolution-based rates are the default. The total upload and download budgets still apply, including
 the allowance for speech. A setting never starts a device. Reuse an open source, even if it cannot reach a new ceiling.
 
-Keep [Media Foundation on Windows](windows-calls.md). Enable the library's Linux hardware paths and keep the
-development-only software fallback out of downloads. A preference is not a promise of hardware. Announce decoder
+Keep [Media Foundation on Windows](windows-calls.md). Enable the library's Linux hardware paths, and leave
+[Cisco's H.264 codec](linux-cameras-with-ciscos-codec.md) for computers without them. A preference is not a promise of hardware. Announce decoder
 availability on a versioned track inside the existing authenticated call, without a device name or new service.
 Only try H.265 if every other participant advertises it. Use one codec at a time, with H.264 for unknown receivers,
 older clients or failure. Keep the microphone independent. No change to room protocol 3.6.
@@ -29,8 +29,8 @@ If it cannot write H.265, it sends H.264 for the rest of that camera session. If
 fails once, it says so on that track and everybody sends H.264 to the whole call. The panel shows which one is used.
 
 On Linux a graphics card without its video driver, or with one that leaves H.264 out, is an ordinary case and not a
-fault: the program finds out by trying. Then it uses its own H.264 codec if it was built with one, and otherwise says
-that this computer cannot send a camera. The voice does not depend on it.
+fault: the program finds out by trying. Then it uses Cisco's H.264 codec, which the panel offers to download. The voice
+does not depend on it.
 
 A program from before this change sends a single picture, 640 × 360 at 500 kbit/s, more than the default download
 target. Show it anyway: a call that worked before has to go on working, and the receiver has nothing smaller to choose.

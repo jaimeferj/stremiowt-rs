@@ -46,6 +46,10 @@ pub async fn run(pictures: Pictures) -> Result<(), Box<dyn Error + Send + Sync>>
     let Do::Join(join) = first else {
         return Err("nobody said which call this is".into());
     };
+    #[cfg(target_os = "linux")]
+    if let Some(codec) = &join.codec {
+        openh264_sys2::use_file(codec.clone());
+    }
     // A new name for each call: nobody can tell that two calls had the same person in them.
     let key = SecretKey::generate();
     let me = key.public();
@@ -99,6 +103,7 @@ pub async fn run(pictures: Pictures) -> Result<(), Box<dyn Error + Send + Sync>>
                 }
                 orders.send_modify(|wanted| wanted.quality = quality);
             }
+            Some(Do::Codec) => pictures.codec.send_replace(()),
             Some(Do::People { list, names }) => {
                 let mut people = BTreeSet::new();
                 for (i, id) in list.iter().enumerate() {

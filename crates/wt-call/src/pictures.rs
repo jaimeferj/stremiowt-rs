@@ -64,6 +64,8 @@ pub struct Pictures {
     layout: Arc<Mutex<Layout>>,
     /// Both the panel and the windows can turn the camera off, including while it is opening.
     pub camera: watch::Sender<Option<crate::own::Request>>,
+    /// Changes with each [`crate::wire::Do::Codec`].
+    pub codec: watch::Sender<()>,
 }
 
 impl Pictures {
@@ -159,6 +161,14 @@ impl Pictures {
         });
     }
 
+    /// Once its camera is back, it waits for a press, or it would fail again by itself.
+    pub fn cannot_show(&self, id: EndpointId) {
+        self.set(id, None);
+        self.seen.send_modify(|seen| {
+            seen.closed.insert(id);
+        });
+    }
+
     pub fn name(&self, id: EndpointId, name: String) {
         self.seen.send_if_modified(|seen| {
             let old = seen.names.insert(id, name);
@@ -211,7 +221,16 @@ mod tests {
         pictures.close(Some(cem));
         pictures.set(ana, None);
         assert!(pictures.seen.borrow().has_window() && !pictures.all_shown());
-        let seen = pictures.seen.borrow();
-        assert!(!seen.shown(ana) && seen.asked_for(ana));
+        {
+            let seen = pictures.seen.borrow();
+            assert!(!seen.shown(ana) && seen.asked_for(ana));
+        }
+
+        // With our own camera on we go on wanting pictures. Or a "no thanks" to the codec would bring its offer back.
+        pictures.cannot_show(ana);
+        pictures.set(ana, Some(frames));
+        assert!(!pictures.seen.borrow().shown(ana));
+        pictures.want(true);
+        assert!(pictures.seen.borrow().shown(ana));
     }
 }

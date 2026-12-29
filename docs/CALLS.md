@@ -3,9 +3,8 @@
 The people in a room can talk to each other, and see each other. Why it is made like this is in
 [Voice and camera run in our own program, without a browser](adr/voice-without-a-browser.md).
 
-**Built:** voice and cameras on Linux and Windows. **Not tested yet:** pictures on Windows.
-Both [downloads](https://github.com/jaimeferj/stremiowt-rs/releases) include the call program. For cameras they need
-[the graphics card's own video codec](adr/linux-cameras-in-the-graphics-card.md), and on Linux its driver.
+**Built:** voice and cameras on Linux and Windows. **Not tested yet:** pictures on a real Windows computer, and a real camera with
+the downloaded Linux program. Both [downloads](https://github.com/jaimeferj/stremiowt-rs/releases) include the call program.
 Everybody who wants to join a call needs that program, and so does whoever opens the room. Use the same version.
 
 ## For the people in the room
@@ -48,6 +47,9 @@ Everybody who wants to join a call needs that program, and so does whoever opens
   for them.
 - **Without a video codec you can still talk.** The panel says so when you turn your camera on or ask to see the others. The others
   hear you as always.
+- **On Linux the panel then offers one**: [Cisco's](adr/linux-cameras-with-ciscos-codec.md), 630 KB, under "Voice call". Press **Download**, and when it is there turn
+  your camera on, or choose **Show the cameras**. Nothing is downloaded before you press. **Remove the video codec**, in the same place, deletes it:
+  a camera that is on stays on until you turn it off, and the next time you are asked again. Only for 64-bit Intel and AMD processors.
 - If the call fails, the film goes on.
 - `stremiowt-rs-call` has to be in the same folder as `stremiowt-rs` when that starts. Without it the panel, the icon's menu and `--help` say nothing of calls, and the rest works.
 
@@ -179,7 +181,8 @@ H.265 only comes from the graphics card or from Windows: VA-API (Intel, AMD) or 
 H.265 in the program. On a computer without it the setting does nothing: it sends H.264, tells the others that it cannot show H.265, and so gets H.264.
 
 On Linux the graphics card also needs its driver for video, which not every system installs: for Intel that is `intel-media-va-driver` on Debian and
-Ubuntu. Some systems leave H.264 or H.265 out of their drivers. The program tries the card first, and then its own H.264 codec if it was built with one.
+Ubuntu. Some systems leave H.264 or H.265 out of their drivers. The program tries the card first, and then
+[Cisco's H.264 codec](adr/linux-cameras-with-ciscos-codec.md) if the person has downloaded it.
 If nothing can write H.264, the camera does not turn on and the panel says why. The voice goes on either way.
 
 The settings are under `callQuality` in `settings.json`, not in room messages: `upload`, `download`, `height` (0 means off), `fps`, `bitrate` (0 means by
@@ -188,8 +191,7 @@ resolution), `hevc`, `adaptive` and `receive`. [Why they are like this](adr/came
 ## Building it
 
 `crates/wt-call` is apart from the other crates, with a lock file of its own: it brings about a thousand packages. On Linux it needs a C compiler,
-`pkg-config` and ALSA's headers (`libasound2-dev` on Debian and Ubuntu, `alsa-lib-devel` on Fedora). Install `nasm` too: without it the build works, but
-the pictures cost much more of the processor. To run, it needs only what every desktop has.
+`pkg-config` and ALSA's headers (`libasound2-dev` on Debian and Ubuntu, `alsa-lib-devel` on Fedora). To run, it needs only what every desktop has.
 
 ```sh
 cargo build --release --manifest-path crates/wt-call/Cargo.toml --target-dir target
@@ -199,7 +201,8 @@ That puts it next to our other programs, where `stremiowt-rs` looks for it and `
 sound. Before the slow connection settings, the Linux result was 50 MB. In a sandbox without a graphics card, each person's took 50 to 55 MB of memory and 10% of a processor core with voice only,
 and 183 to 206 MB and up to 54% of a core with two cameras on.
 
-The Linux program has OpenH264 inside, built from source, for computers whose graphics card has no H.264. `--no-default-features` leaves it out: that is how our downloads are built.
+The Linux program has no H.264 inside. Without a graphics card that has it, it loads Cisco's file, which `stremiowt-rs` downloads into its data folder when its person says so, and only if the file
+has the SHA-256 that we know.
 
 On 64-bit Windows, install Rust for `x86_64-pc-windows-msvc` and Visual Studio Build Tools with **Desktop development with C++**. In PowerShell:
 

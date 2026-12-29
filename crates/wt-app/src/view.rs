@@ -76,8 +76,22 @@ pub struct Call {
     pub has_window: bool,
     /// Whether everybody in the call can see each other's IP address.
     pub shows_address: bool,
+    pub codec: Codec,
     /// Everybody else in it.
     pub people: Vec<Caller>,
+}
+
+/// Cisco's codec, on Linux. What the panel shows of it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Codec {
+    /// Nobody needed it, or they said no.
+    #[default]
+    Quiet,
+    /// The cameras need it. Nothing is downloaded before the person says yes.
+    Offered,
+    Loading,
+    /// The person can remove it.
+    Here,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -274,6 +288,9 @@ impl Call {
         if let Some(quality) = &self.quality {
             call.set("quality", quality.clone());
         }
+        if let Some(codec) = self.codec.word() {
+            call.set("codec", codec);
+        }
         if let Some(mics) = &self.microphones {
             // Names only. A device identifier may contain a serial number, which the page does not need.
             call.set("microphones", mics.names(texts).as_slice());
@@ -301,6 +318,17 @@ impl Call {
         people.push(me);
         people.extend(self.camera.then(|| texts.t("caméra activée")));
         Some(format!("{}: {}", texts.t("Appel vocal"), people.join(", ")))
+    }
+}
+
+impl Codec {
+    fn word(self) -> Option<&'static str> {
+        match self {
+            Self::Quiet => None,
+            Self::Offered => Some("offered"),
+            Self::Loading => Some("loading"),
+            Self::Here => Some("here"),
+        }
     }
 }
 

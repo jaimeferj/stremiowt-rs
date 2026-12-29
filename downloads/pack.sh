@@ -9,9 +9,8 @@ work=$(mktemp -d)
 trap 'rm -r "$work"' EXIT
 mkdir "$out"
 
-# The call program as release.yml builds it. The main program has no features to leave out.
 for package in wt-app wt-call; do
-  cargo about generate --locked --fail --no-default-features --config downloads/licenses.toml --manifest-path crates/$package/Cargo.toml \
+  cargo about generate --locked --fail --config downloads/licenses.toml --manifest-path crates/$package/Cargo.toml \
     --output-file "$work/$package.txt" downloads/licenses.hbs
 done
 
@@ -25,6 +24,11 @@ for system in linux windows; do
     cat "$work/wt-app.txt"
     printf '\n\nThe libraries inside stremiowt-rs-call and their licences.\n'
     cat "$work/wt-call.txt"
+    # Not inside, but offered by the panel. Cisco wants its whole text wherever our licences are.
+    if [ $system = linux ]; then
+      printf '\n\nThe video codec that stremiowt-rs downloads from Cisco when you ask for cameras.\n\n'
+      cat downloads/openh264.txt
+    fi
   } > "$to/LIBRARIES.txt"
 done
 

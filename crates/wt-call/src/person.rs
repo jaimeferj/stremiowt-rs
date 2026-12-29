@@ -343,11 +343,11 @@ async fn listen_once(
     let theirs = subscription.remote_broadcast();
     let mut catalog = theirs.catalog();
     let mut seen = viewer.pictures.follow();
+    let mut codec = viewer.pictures.codec.subscribe();
     let (signals, sample) = channel::channel(NetworkSample::default());
     theirs.set_network(move || *sample.borrow());
     let mut path = None;
     let mut generation = 0;
-    let mut hevc_failure = None;
     // The attempt that ended without a picture, and why. Better none than a black one that nobody explains. The voice goes on.
     let mut blind = None;
     let mut trouble = None;
@@ -366,6 +366,7 @@ async fn listen_once(
         let mut showing = None;
         let mut had_picture = None;
         let mut last_error = None;
+        let mut hevc_failure = None;
         let mut copying = None;
         loop {
             let (camera, hevc) =
@@ -399,6 +400,7 @@ async fn listen_once(
             if no_decoder {
                 blind = Some(retry);
                 trouble = Some("no-decoder");
+                viewer.pictures.cannot_show(id);
             }
             let mut camera = viewer.offered(camera, Instant::now());
             if camera.is_none() {
@@ -457,6 +459,11 @@ async fn listen_once(
                 () = theirs.closed() => return Ok(()),
                 // The loudspeaker appeared.
                 Ok(()) = speaker.changed() => break,
+                // A codec appeared. The player keeps the error of the attempt before it.
+                Ok(()) = codec.changed(), if blind.is_some() => {
+                    blind = None;
+                    break;
+                }
                 Ok(()) = catalog.changed() => {}
                 Ok(_) = seen.wait_for(|seen| seen.asked_for(id) != requested || seen.retry != retry) => {}
                 Ok(()) = viewer.wanted.changed() => {}

@@ -25,7 +25,8 @@ None at the moment.
 | [Measure typical messages in seconds instead of timing a whole film](message-costs.md) | user and agent | yes: the size has a limit, and one quick command shows what each message costs |
 | [The repository is public, the code is MIT, and GPL code stays apart](public-repository.md) | user and agent | yes |
 | [GitHub builds the programs to download, when a version gets its tag](downloads-from-github.md) | user and agent | yes, voice on both systems, and cameras on Windows that nobody has tried on a real computer |
-| [On Linux, the download uses the graphics card's own codec for cameras, and has none inside](linux-cameras-in-the-graphics-card.md) | user and agent | yes, tried with a made-up picture on one Intel card, not with a real camera |
+| [On Linux, cameras use the graphics card's own codec first, and Cisco's only without it](linux-cameras-in-the-graphics-card.md) | user and agent | yes, tried with a made-up picture on one Intel card, not with a real camera |
+| [On Linux, cameras use Cisco's ready-made codec, which each person downloads by pressing a button](linux-cameras-with-ciscos-codec.md) | user and agent | yes |
 | [The released program is optimized as a whole, and an error in one connection does not end the room](optimized-as-a-whole.md) | agent | yes |
 
 ### Rooms
@@ -112,10 +113,10 @@ No longer true. Kept to know why things changed.
 | [On Linux, the program is one file that installs and removes itself](install-from-one-file.md) | [On Linux, the program is one file that installs and removes itself, and films and settings stay unless everything has to go](uninstall-keeps-films-and-settings.md) |
 | [Short codes, GIF search and the invite page are off, and no server is built in](short-codes-and-gifs-off.md) | [A room has a short code and a link, and iroh's public lookup keeps what they lead to](short-codes-in-irohs-lookup.md) |
 | [The repository is private, the code is MIT, and GPL code stays apart](private-and-mit.md) | [The repository is public, the code is MIT, and GPL code stays apart](public-repository.md) |
+| [The Linux download has voice but no cameras, and a build from source has both](linux-download-without-pictures.md) | [On Linux, cameras use Cisco's ready-made codec, which each person downloads by pressing a button](linux-cameras-with-ciscos-codec.md) |
 | [Voice and camera run in a browser page, directly between people, or through the host's computer](voice-and-camera.md) | [Voice and camera run in our own program, without a browser](voice-without-a-browser.md) |
 | [GitHub runs the checks for each pull request and each push to main](check-on-github.md) | [The checks for a pull request run side by side on several of GitHub's computers, and end in about four minutes](checks-side-by-side.md) |
 | [Speed and memory are measured first, and improved against numbers](performance.md) | [Measure typical messages in seconds instead of timing a whole film](message-costs.md) |
-| [The Linux download has voice but no cameras, and a build from source has both](linux-download-without-pictures.md) | [On Linux, the download uses the graphics card's own codec for cameras, and has none inside](linux-cameras-in-the-graphics-card.md) |
 
 ## Adding or changing a decision
 

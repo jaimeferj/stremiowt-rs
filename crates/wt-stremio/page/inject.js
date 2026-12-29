@@ -1512,6 +1512,19 @@
       sec.append(option);
     });
   }
+  // stremiowt-rs: the sentence in English is Cisco's, who want it here as it is, in every language.
+  function codecChoices(sec, call) {
+    if (!call.codec) return;
+    const hint = text => sec.append(make('div', 'wt-hint', text));
+    if (call.codec === 'offered') hint(T('Les caméras ont besoin d\'un codec vidéo. Il se télécharge chez Cisco (630 Ko), et tu peux le supprimer ici.'));
+    if (call.codec === 'loading') hint(T('Téléchargement du codec vidéo…'));
+    hint('OpenH264 Video Codec provided by Cisco Systems, Inc.');
+    if (call.codec === 'offered') {
+      sec.append(button('camera', T('Télécharger'), '', () => send('codec', { on: true })));
+      sec.append(button('x', T('Non merci'), '', () => send('codec', { on: false })));
+    }
+    if (call.codec === 'here') sec.append(button('x', T('Supprimer le codec vidéo'), '', () => send('codec', { on: false })));
+  }
   function callSection(call) {
     const sec = section('phone', T('Appel vocal'));
     call.people.forEach(p => {
@@ -1525,6 +1538,7 @@
       choosingMic = false;
       sec.append(button('phone', T("Rejoindre l'appel"), '', () => send('call', { on: true })));
       sec.append(make('div', 'wt-hint', call.hint));
+      codecChoices(sec, call);
       return sec;
     }
     if (call.joined === 'joining') sec.append(make('div', 'wt-hint', T("Connexion à l'appel…")));
@@ -1536,6 +1550,7 @@
     sec.append(toggle('camera', T('Voir ma propre image'), call.preview, true, on => send('preview', { on })));
     if (quality) callQuality(sec, quality);
     if (call.hiddenCameras) sec.append(button('camera', T('Voir les caméras'), '', () => send('cameras')));
+    codecChoices(sec, call);
     sec.append(button('leave', T("Quitter l'appel"), 'danger', () => send('call', { on: false })));
     return sec;
   }

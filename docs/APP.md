@@ -104,7 +104,7 @@ Participants (untick someone to stop waiting for them) / Join or leave the call 
 | `asks` | at the start: whether `invite` came from a link, so that the panel asks before it joins |
 | `shortCodes`, `gifs` | only sent, as `true`, when they are there: short codes unless the settings turn them off, GIFs when the settings name a server. Without them the page has no GIF button and does not speak of short codes |
 | `notice` | in a room, lines under its status: "friends cannot get in yet, the address is still being set up", who can see whose IP address, and so on |
-| `call` | in a room that can have one: `joined` (`no`, `joining`, `yes`), `mic`, `camera`, `preview` (show my own picture), `hiddenCameras` (somebody else has a camera on that we are not showing, and it can be shown or tried again), `people` (`name`, `lost`, `talks`, `camera`) and `hint`, what to know before joining. A compatible helper adds `quality` for the local `camera-quality` action (`key`, `value`). See [CALLS.md](CALLS.md) |
+| `call` | in a room that can have one: `joined` (`no`, `joining`, `yes`), `mic`, `camera`, `preview` (show my own picture), `hiddenCameras` (somebody else has a camera on that we are not showing, and it can be shown or tried again), `people` (`name`, `lost`, `talks`, `camera`), `codec` (`offered`, `loading` or `here`: Cisco's video codec, on Linux, when there is something to say of it) and `hint`, what to know before joining. A compatible helper adds `quality` for the local `camera-quality` action (`key`, `value`). See [CALLS.md](CALLS.md) |
 | `adminLocked`, `adminHint` | never sent |
 
 `copy-link` and `copy-code`: the page copies by itself, because it has the click that browsers ask for, and says `"done": true`. The program only
