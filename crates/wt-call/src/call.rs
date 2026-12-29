@@ -29,7 +29,8 @@ struct Wanted {
     /// Counted: the same one again means that it is there now, and iroh should look at once.
     relay: Option<(u64, Relay)>,
     people: BTreeSet<EndpointId>,
-    mic: bool,
+    /// Counted too: after an error, being told again means trying again.
+    mic: Option<u64>,
 }
 
 pub async fn run() -> Result<(), Box<dyn Error + Send + Sync>> {
@@ -63,7 +64,10 @@ pub async fn run() -> Result<(), Box<dyn Error + Send + Sync>> {
                 told += 1;
                 orders.send_modify(|wanted| wanted.relay = Some((told, relay)));
             }
-            Some(Do::Mic { on }) => orders.send_modify(|wanted| wanted.mic = on),
+            Some(Do::Mic { on }) => {
+                told += 1;
+                orders.send_modify(|wanted| wanted.mic = on.then_some(told));
+            }
             Some(Do::People { list }) => {
                 let mut people: BTreeSet<_> =
                     list.iter().filter_map(|id| id.parse().ok()).collect();
@@ -108,7 +112,7 @@ async fn follow(
     let (speaker, heard_on) = watch::channel(None);
     let _speaker = AbortOnDropHandle::new(tokio::spawn(sound::open_speaker(speaker)));
     let microphone = Microphone::new(voice.clone(), heard_on.clone(), join.sound.as_deref())?;
-    let (mic, mic_wanted) = watch::channel(false);
+    let (mic, mic_wanted) = watch::channel(None);
     let _microphone = AbortOnDropHandle::new(tokio::spawn(microphone.follow(mic_wanted)));
     let mut relay = None;
     let mut people = BTreeMap::new();

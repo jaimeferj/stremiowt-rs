@@ -60,12 +60,14 @@ into your home, without `sudo`, and can be there together with the original Stre
 ```
 cargo build --release -p wt-app
 install -D target/release/stremiowt-rs ~/.local/bin/stremiowt-rs
+(cd crates/wt-call && cargo build --release)   # only for calls; it needs a few packages, see docs/CALLS.md
+install -D crates/wt-call/target/release/stremiowt-rs-call ~/.local/bin/stremiowt-rs-call
 install -Dm644 crates/wt-app/linux/stremiowt-rs.svg ~/.local/share/icons/hicolor/scalable/apps/stremiowt-rs.svg
 install -Dm644 crates/wt-app/linux/stremiowt-rs.desktop ~/.local/share/applications/stremiowt-rs.desktop
 ```
 
 It is then in the menu of your desktop as "Watch Together (stremiowt-rs)". If it is not there, or the command is not found, log out and
-in again: some systems only look into `~/.local/bin` if it was there at login. To remove it, delete those three files, and
+in again: some systems only look into `~/.local/bin` if it was there at login. To remove it, delete those four files, and
 `~/.local/share/stremiowt-rs` for its settings and log.
 
 ## Use
@@ -74,6 +76,7 @@ in again: some systems only look into `~/.local/bin` if it was there at login. T
 stremiowt-rs                  open Stremio with the Watch Together panel
 stremiowt-rs host             open a room and show its invite
 stremiowt-rs join WT-…        join a friend's room
+stremiowt-rs call on          talk to the others in it
 ```
 
 - Everything is also in the panel inside Stremio, and in the icon near the clock if your desktop shows those.
@@ -83,6 +86,8 @@ stremiowt-rs join WT-…        join a friend's room
 - **Whoever has the invite can get in.** Give it only to those you want there.
 - **Everybody can pause and skip** until you, as the host, switch on "Host controls": in the panel, near the clock, or with
   `stremiowt-rs controls on`.
+- **Talk to each other** with "Voice call" in the panel. Your microphone stays off until you turn it on. Use headphones. It needs the second program,
+  `stremiowt-rs-call`: see [docs/CALLS.md](docs/CALLS.md).
 - **A Stremio you already have open** stays open, and ours opens next to it. Both have the same library and settings, and what you change
   in one can get lost when the other saves, so it is better to close one.
 - Leave with `stremiowt-rs leave`, and end the program with Ctrl+C or `stremiowt-rs quit`. The room ends with it. Stremio stays open;

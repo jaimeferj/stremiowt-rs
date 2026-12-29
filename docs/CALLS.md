@@ -52,7 +52,8 @@ Everybody sends their voice to everybody else, over [iroh](https://github.com/n0
    word that lets people in.
 
 A direct connection that gives no answer for 1.5 s is given up, and the call goes on through the relay. If the direct one works again, the call
-goes back to it.
+goes back to it. But the public address is asked for only once: if yours changes during a call, because you go from Wi-Fi to the phone's network,
+the call stays on the relay until you leave it and join again.
 
 In a room with friends only on direct connections, because its tunnel failed, there is no call: there is nothing to fall back to.
 

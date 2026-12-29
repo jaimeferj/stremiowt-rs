@@ -68,32 +68,17 @@ impl Microphone {
     }
 
     /// Follows `on` until its other end is gone. Off means closed: the system's own sign for it goes out too.
-    pub async fn follow(mut self, mut on: watch::Receiver<bool>) {
-        loop {
-            if !*on.borrow_and_update() {
-                if on.changed().await.is_err() {
-                    return;
-                }
-                continue;
-            }
+    pub async fn follow(mut self, mut on: watch::Receiver<Option<u64>>) {
+        while on.wait_for(Option::is_some).await.is_ok() {
             let error = tokio::select! {
-                changed = on.changed() => {
-                    self.broadcast.clear_audio();
-                    say(&Is::Mic { on: false, error: None });
-                    match changed {
-                        Ok(()) => continue,
-                        Err(_) => return,
-                    }
-                }
-                error = self.run() => error,
+                _ = on.wait_for(Option::is_none) => None,
+                error = self.run() => Some(error),
             };
             self.broadcast.clear_audio();
-            say(&Is::Mic {
-                on: false,
-                error: Some(error),
-            });
-            // It stays off until the person tries again.
-            if on.changed().await.is_err() {
+            let has_failed = error.is_some();
+            say(&Is::Mic { on: false, error });
+            // Then it stays off until the person tries again.
+            if has_failed && on.changed().await.is_err() {
                 return;
             }
         }
