@@ -59,7 +59,12 @@ pub async fn role(places: &Places, starts_the_program: bool) -> io::Result<Role<
                 let listener = Listener::open(places)?;
                 return Ok(Role::Program(Door { listener, lock }));
             }
-            Ok(()) => return Ok(Role::Nothing(lock)),
+            Ok(()) => {
+                // On Windows, the pipe of one that was killed can be somebody else's now. Nobody may look for it while we
+                // have the lock.
+                Listener::clear(places)?;
+                return Ok(Role::Nothing(lock));
+            }
             Err(TryLockError::WouldBlock) => {
                 if let Ok(stream) = system::connect(places).await {
                     return Ok(Role::Client(stream));

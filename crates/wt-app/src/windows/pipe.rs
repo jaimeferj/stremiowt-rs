@@ -29,14 +29,18 @@ pub struct Listener {
 }
 
 impl Listener {
+    /// What one that was killed left. Only for whoever has the lock: then it is nobody's.
+    pub fn clear(places: &Places) -> io::Result<()> {
+        match fs::remove_file(&places.pipe) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        }
+    }
+
     /// Only for whoever has the lock.
     pub fn open(places: &Places) -> io::Result<Listener> {
+        Listener::clear(places)?;
         let note = places.pipe.clone();
-        // Left by one that was killed: we have the lock, so it is nobody's.
-        match fs::remove_file(&note) {
-            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
-            _ => {}
-        }
         let key = format!("{:0KEY_LEN$x}", rand::random::<u128>());
         let pipe = PipeListenerOptions::new()
             .path(name(&key))
@@ -102,6 +106,7 @@ mod tests {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     use super::*;
+    use crate::only_one::{Role, role};
 
     #[tokio::test]
     async fn a_command_gets_through_and_its_answer_back() {
@@ -145,6 +150,15 @@ mod tests {
         let places = Places::in_folder(dir.path());
         places.make_lock_dir().unwrap();
         let nobody = "0123456789abcdef".repeat(2);
+        fs::write(&places.pipe, &nobody).unwrap();
+        let nothing = role(&places, false).await.unwrap();
+        assert!(matches!(nothing, Role::Nothing(_)));
+        // `uninstall` keeps the lock while it asks, and others look for the way to the program meanwhile.
+        assert!(
+            !places.pipe.exists(),
+            "somebody else can have that pipe now"
+        );
+        drop(nothing);
         for left in ["", "0123", &nobody, &format!("{nobody}0"), r"..\..\other"] {
             fs::write(&places.pipe, left).unwrap();
             assert!(connect(&places).await.is_err(), "{left}");

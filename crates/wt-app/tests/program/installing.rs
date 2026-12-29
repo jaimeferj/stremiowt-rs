@@ -129,15 +129,20 @@ fn it_is_installed_used_and_removed() {
 fn only_one_installs_or_removes() {
     let ana = Person::new("ana");
     ana.has_stremio(true);
-    let other = File::create(ana.socket().with_extension("installing")).unwrap();
+    let other = File::open(ana.home()).unwrap();
     other.lock().unwrap();
     for command in ["install", "uninstall --yes"] {
         let why = ana.is_refused(command);
         assert!(why.contains("already"), "{why}");
     }
     drop(other);
-    ana.gets("install");
+    // Over ssh, for example, there may be no login session.
+    let output = (ana.command("install").env_remove("XDG_RUNTIME_DIR"))
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
     ana.gets("uninstall --yes");
+    assert_eq!(ana.files(), [""; 0]);
 }
 
 #[test]

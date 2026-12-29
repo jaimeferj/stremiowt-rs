@@ -14,7 +14,7 @@ use crate::terminal::say;
 pub async fn install() -> Result<(), String> {
     let program = system::this_program().map_err(|e| e.to_string())?;
     let installed = wt_install::Places::of_the_user()?;
-    let _alone = alone(&Places::of_the_user()?)?;
+    let _alone = alone(&installed)?;
     wt_install::install(&installed, &program, &mut stdout())?;
     if let Err(e) = wt_stremio::Stremio::find().await {
         say(&format!("\n{}", Texts::new("en").t(e.text())));
@@ -24,8 +24,8 @@ pub async fn install() -> Result<(), String> {
 
 /// Nobody else installs or removes it until this is dropped. It is not the program's lock: a newer version can come while
 /// the old one runs.
-fn alone(places: &Places) -> Result<File, String> {
-    (system::only_installer(places).map_err(|e| e.to_string())?)
+fn alone(places: &wt_install::Places) -> Result<File, String> {
+    (places.alone().map_err(|e| e.to_string())?)
         .ok_or_else(|| "it is being installed or removed already, try again after that".to_owned())
 }
 
@@ -39,7 +39,7 @@ pub async fn uninstall(
     let installed = wt_install::Places::of_the_user()?;
     let places = Places::of_the_user()?;
     let refused = |why: &str| format!("Nothing was removed: {why}");
-    let _alone = alone(&places).map_err(|why| refused(&why))?;
+    let _alone = alone(&installed).map_err(|why| refused(&why))?;
     // Nobody can start the program from here on, not even while the question waits for its answer.
     let lock = match only_one::role(&places, false).await {
         Ok(Role::Nothing(lock)) => lock,

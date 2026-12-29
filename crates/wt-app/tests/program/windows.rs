@@ -67,6 +67,11 @@ fn it_is_installed_and_removes_itself() {
         let output = Command::new("reg").args(["query", list]).output().unwrap();
         output.status.success()
     };
+    // That list is the only thing here that is not in a folder of our own.
+    assert!(
+        !is_listed(),
+        "stremiowt-rs is installed on this computer, and this test would take it out of Windows' list"
+    );
     let alone = ana.data().with_extension("installing");
     let other = File::options()
         .create(true)
