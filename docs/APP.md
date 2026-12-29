@@ -105,7 +105,7 @@ copies when `done` is missing or false.
 
 ## Settings
 
-A JSON file in the data folder: `name`, `language`, and three addresses that are absent by default and never filled in by the program:
+A JSON file in the data folder, read when the program starts: `name`, `language`, and three addresses that are absent by default and never filled in by the program:
 `shortCodeServer`, `gifServer`, `invitePage`. They are for somebody who runs a server of their own. The original's author has such a
 server, and it is [never to be used](adr/no-telemetry.md). Without `gifServer` the panel has no GIF search, and without `invitePage` the link
 opens the program itself.

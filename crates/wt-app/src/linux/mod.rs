@@ -6,7 +6,7 @@ mod paths;
 mod socket;
 mod tray;
 
-use std::fs::{self, File, Permissions};
+use std::fs::{File, Permissions};
 use std::io::{self, IsTerminal, stderr, stdin, stdout};
 use std::os::fd::{AsFd, BorrowedFd};
 use std::os::unix::fs::{FileTypeExt, PermissionsExt};
@@ -52,11 +52,6 @@ pub async fn menu_changed(places: &wt_install::Places) {
         .stderr(Stdio::null())
         .status()
         .await;
-    let list = places.applications().join("mimeinfo.cache");
-    // After `uninstall`, if no other program is in it: then it was made for ours.
-    if fs::read_to_string(&list).is_ok_and(|text| text.trim() == "[MIME Cache]") {
-        let _ = fs::remove_file(list);
-    }
 }
 
 /// Nothing here starts `uninstall` for somebody who has no terminal.

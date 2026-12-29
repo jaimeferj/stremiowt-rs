@@ -9,6 +9,7 @@ use stand_in::StandIn;
 use tokio::time::timeout;
 use wt_app::Settings;
 use wt_invite::Invite;
+use wt_invite::lookup::{RoomCode, look_up};
 
 use crate::{Person, Setup, invite_to};
 
@@ -83,7 +84,15 @@ async fn a_short_code_leads_to_the_room_until_it_closes() {
     );
 
     ana.types("host").await.unwrap();
-    assert_ne!(ana.short_code().await, code);
+    let next = ana.short_code().await;
+    assert_ne!(next, code);
+    // The lookup takes its time, and nobody waits here until it is done.
+    lookup.state().is_silent = true;
+    ana.types("leave").await.unwrap();
+    lookup.state().is_silent = false;
+    let next = RoomCode::read(&next).unwrap();
+    let is_gone = async { while look_up(&lookup.address, &next).await.is_ok() {} };
+    timeout(Duration::from_secs(5), is_gone).await.unwrap();
 }
 
 #[tokio::test]
@@ -196,14 +205,21 @@ async fn a_link_asks_first() {
         .await
         .unwrap();
     bea.is_asked(&long).await;
-    bea.types(&format!("stremiowt-rs://join/{code}"))
-        .await
-        .unwrap();
-    bea.is_asked(&code).await;
+    // A page that opens another one just before the yes gets nothing.
+    let refused = bea.types("stremiowt-rs://join/K7MQ2-X9F01").await;
+    assert!(
+        refused
+            .unwrap_err()
+            .contains("answer in the Watch Together panel")
+    );
+    bea.is_asked(&long).await;
+    // Whoever clicks twice is not told off.
+    let again = format!("stremiowt-rs://join/{long}");
+    bea.types(&again).await.unwrap();
     assert_eq!(lookup.state().asked.len(), asked, "nobody has said yes");
     ana.is_with(1).await;
 
-    bea.clicks(&format!(r#""action":"join","name":"Bea","code":"{code}""#));
+    bea.clicks(&format!(r#""action":"join","name":"Bea","code":"{long}""#));
     bea.is_with(2).await;
     let refused = bea.types("stremiowt-rs://join/K7MQ2-X9F01").await;
     assert_eq!(

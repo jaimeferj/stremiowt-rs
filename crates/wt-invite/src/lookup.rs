@@ -10,7 +10,7 @@ use std::time::Duration;
 use argon2::{Algorithm, Argon2, Params, Version};
 use base64::Engine;
 use iroh_base::SecretKey;
-use iroh_dns::pkarr::SignedPacket;
+use iroh_dns::pkarr::{SignedPacket, Timestamp};
 use rand::Rng;
 use regex::Regex;
 use reqwest::{Client, StatusCode, redirect};
@@ -32,6 +32,10 @@ const TTL: u32 = 30;
 const PIECE: usize = 255;
 /// What a guest waits at most.
 const ANSWERS_WITHIN: Duration = Duration::from_secs(8);
+
+/// An open room writes its record again every half hour, so an older one is from a program that died, or a lie of the
+/// lookup. This long, because a computer's clock can be wrong by hours.
+const FRESH_FOR: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// The slow function's memory in KiB and its rounds. Every program has to use the same.
 const SLOW: (u32, u32) = (64 * 1024, 3);
@@ -99,7 +103,8 @@ pub async fn look_up(address: &str, code: &RoomCode) -> Result<Invite, InviteErr
     let place = Place::new(address, code).await;
     let record = place.get().await?.ok_or(InviteError::Unknown)?;
     let invite = place.open(&record).ok_or_else(unusable)?;
-    if invite.is_empty() {
+    let age = (Timestamp::now().as_micros()).saturating_sub(record.timestamp().as_micros());
+    if invite.is_empty() || u128::from(age) > FRESH_FOR.as_micros() {
         return Err(InviteError::Unknown);
     }
     Invite::from_json(&invite).ok_or_else(unusable)
@@ -297,7 +302,6 @@ mod stand_in;
 mod tests {
     use std::sync::Mutex;
 
-    use iroh_dns::pkarr::Timestamp;
     use tokio::time::{Instant, timeout};
     use wt_protocol::Msg;
 
@@ -332,6 +336,17 @@ mod tests {
             done = timeout(Duration::from_secs(20), is_done) => done.unwrap(),
         }
         told.into_inner().unwrap()
+    }
+
+    const HOUR: u64 = 3_600_000_000;
+
+    /// What is in this record, signed at another time, as https://bittorrent.org/beps/bep_0044.html says.
+    fn signed_at(micros: u64, place: &Place, record: &[u8]) -> Vec<u8> {
+        let text = &record[72..];
+        let signed = format!("3:seqi{micros}e1:v{}:", text.len());
+        let signature = place.sign.sign(&[signed.as_bytes(), text].concat());
+        let time = micros.to_be_bytes();
+        [signature.to_bytes().as_slice(), &time, text].concat()
     }
 
     fn is_there(told: &[bool]) -> bool {
@@ -488,6 +503,11 @@ mod tests {
 
         let good = sealed(&invite("one").json());
         assert_eq!(find(good.clone()).await.unwrap(), invite("one"));
+        let now = Timestamp::now().as_micros();
+        let hours_ago = |hours| signed_at(now - hours * HOUR, &place, &good);
+        assert_eq!(find(hours_ago(20)).await.unwrap(), invite("one"));
+        assert!(is_unknown(find(hours_ago(25)).await), "that room is gone");
+
         let mut changed = good.clone();
         *changed.last_mut().unwrap() ^= 1;
         let signed = |sign: &SecretKey, text: &str| {
@@ -520,18 +540,11 @@ mod tests {
     async fn a_code_that_was_taken_over_is_not_given_to_friends() {
         let lookup = StandIn::start().await;
         let record = Record::new(&lookup.address).await;
-        let in_an_hour = Timestamp::now().as_micros() + 3_600_000_000;
-        // As https://bittorrent.org/beps/bep_0044.html says.
-        let later = |text: &[u8]| {
-            let signed = format!("3:seqi{in_an_hour}e1:v{}:", text.len());
-            let signature = (record.place.sign).sign(&[signed.as_bytes(), text].concat());
-            let time = in_an_hour.to_be_bytes();
-            [signature.to_bytes().as_slice(), &time, text].concat()
-        };
+        let in_an_hour = Timestamp::now().as_micros() + HOUR;
         let told = keep(&record, "one", |told| {
             if told == [true] {
-                for record in lookup.state().records.values_mut() {
-                    *record = later(&record[72..]);
+                for theirs in lookup.state().records.values_mut() {
+                    *theirs = signed_at(in_an_hour, &record.place, theirs);
                 }
             }
             told.len() == 2

@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use futures_util::future::BoxFuture;
 use tokio::sync::{mpsc, watch};
-use tokio::task::JoinHandle;
+use tokio::task::{JoinHandle, JoinSet};
 use tokio::time::{sleep, timeout};
 use wt_i18n::Texts;
 use wt_invite::lookup::{self, Record, RoomCode};
@@ -244,6 +244,8 @@ const ATTACHES_WITHIN: Duration = Duration::from_secs(60);
 
 /// How long leaving may take because of a relay that does not answer.
 const GIVES_BACK_WITHIN: Duration = Duration::from_secs(1);
+/// How much longer quitting may take, or the short code of a room that is gone would be found for a day.
+const TAKES_BACK_WITHIN: Duration = Duration::from_secs(3);
 
 pub struct App {
     options: Options,
@@ -282,6 +284,8 @@ pub struct App {
 
     at: At,
     visit: u64,
+    /// The short codes of rooms that are closed.
+    taking_back: JoinSet<()>,
     /// Who asked for the room and has no answer yet.
     waiting: Option<Talk>,
 
@@ -332,6 +336,7 @@ impl App {
             toast: None,
             at: At::Start(Start::default()),
             visit: 0,
+            taking_back: JoinSet::new(),
             waiting: None,
             quitting: Vec::new(),
             ending: None,
@@ -421,7 +426,11 @@ impl App {
         match std::mem::replace(&mut self.at, At::Start(Start::default())) {
             At::Start(_) => {}
             At::Opening { job, .. } => job.stop().await,
-            At::Room(room) => go(room).await,
+            At::Room(room) => self.go(room).await,
+        }
+        let taken_back = all_done(&mut self.taking_back);
+        if timeout(TAKES_BACK_WITHIN, taken_back).await.is_err() {
+            tracing::warn!("the short code may be found for a while: the lookup does not answer");
         }
         if let Some(launch) = self.launch.take() {
             launch.stop().await;
@@ -901,6 +910,10 @@ impl App {
             (At::Opening { .. }, _) => Err("Un salon est déjà en cours d'ouverture."),
             (At::Room(_), _) => Err("Tu es déjà dans un salon : quitte-le d'abord."),
             (At::Start(_), None) => Err("Ce lien ne mène à aucun salon."),
+            // Or a yes to a friend's room could become one to another room.
+            (At::Start(start), Some(code)) if start.asks.is_some() && start.invite != code => {
+                Err(view::ANSWER_THERE)
+            }
             (At::Start(_), Some(code)) => Ok(code),
         };
         // Whoever clicked is looking at something else.
@@ -1182,13 +1195,26 @@ impl App {
         }))
     }
 
+    /// Leaves. A host elsewhere gives the role back first, or the others would be without a host until the relay
+    /// notices. And our own short code must not lead here any more, but nobody waits long for that.
+    async fn go(&mut self, mut room: Box<Room>) {
+        let published = room.relay.as_mut().and_then(|ours| ours.published.take());
+        if let Some(published) = published {
+            self.taking_back.spawn(published.take_back());
+        }
+        let last_words = async {
+            tokio::join!(room.session.give_back(), all_done(&mut self.taking_back));
+        };
+        let _ = timeout(GIVES_BACK_WITHIN, last_words).await;
+    }
+
     /// Back to the start. The page is loaded again so that nothing of the room stays in it.
     async fn leave(&mut self, start: Start) {
         self.visit += 1;
         match std::mem::replace(&mut self.at, At::Start(start)) {
             At::Start(_) => return,
             At::Opening { job, .. } => return job.stop().await,
-            At::Room(room) => go(room).await,
+            At::Room(room) => self.go(room).await,
         }
         self.offer = None;
         self.page_ready = false;
@@ -1454,19 +1480,8 @@ impl Room {
     }
 }
 
-/// Leaves. A host elsewhere gives the role back first, or the others would be without a host until the relay notices.
-/// And our own short code must not lead here any more.
-async fn go(mut room: Box<Room>) {
-    let published = room.relay.as_mut().and_then(|ours| ours.published.take());
-    let last_words = async {
-        let taken_back = async {
-            if let Some(published) = published {
-                published.take_back().await;
-            }
-        };
-        tokio::join!(room.session.give_back(), taken_back);
-    };
-    let _ = timeout(GIVES_BACK_WITHIN, last_words).await;
+async fn all_done(tasks: &mut JoinSet<()>) {
+    while tasks.join_next().await.is_some() {}
 }
 
 fn name(options: &Options) -> String {

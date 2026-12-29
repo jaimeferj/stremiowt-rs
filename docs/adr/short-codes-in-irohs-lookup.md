@@ -24,7 +24,7 @@ So the wish is the user's: an easy way to connect people. They named links, a sm
 - **What is found is a stranger's text until it has passed every check of a pasted invite**, its size included.
 - **The same code follows the room.** If the invite changes, the record changes. It is written again every half hour, and emptied when the room closes.
 - **Links are `stremiowt-rs://join/CODE`**, with a short or a long code. Never `stremiowt://`, which is the original's.
-- **A click on a link asks first.** Any web page can open such a link, and joining shows a stranger the person's name and IP address. So the panel asks "Join this room?", and nothing is contacted before the answer.
+- **A click on a link asks first.** Any web page can open such a link, and joining shows a stranger the person's name and IP address. So the panel asks "Join this room?" with the code from the link, and nothing is contacted before the answer. Until then another link changes nothing.
 - **A setting turns it off** (`shortCodes`), and then nothing contacts `dns.iroh.link`. It is on by default, because it is the easy way that was asked for. A room only for the home network never uses it. "Always use the tunnel" does not turn it off: that hides the host from the guests, not from this server.
 - **Whoever runs a server like the original's keeps `shortCodeServer`**, with its codes of eight characters.
 
@@ -32,7 +32,7 @@ So the wish is the user's: an easy way to connect people. They named links, a sm
 
 - iroh's terms neither forbid this nor allow it clearly. Its public servers are "suitable for development and hobby use only", without a promise that they stay up, and iroh may block who uses them too much. Then the long code is what is left.
 - Whoever has the code can also overwrite the record, so a guest could send the next guests to another room. The checks look at the kind of address, not at whose it is.
-- If the program dies, the record stays up to seven days and leads nowhere.
+- If the program dies, the record stays up to seven days and leads nowhere. Our program follows none that is older than a day. A shorter time would shut out people whose computer's clock is wrong by hours.
 - Someone who watches the network sees that this computer talks to `dns.iroh.link`, and when.
 
 ## Set aside

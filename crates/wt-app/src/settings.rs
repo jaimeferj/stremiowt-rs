@@ -23,14 +23,7 @@ impl Settings {
     /// A file that cannot be read counts as empty, and is then left as it is. It may have said that friends must not
     /// see the person's IP address, or that no server may hear of the room: no direct connections, no short codes.
     pub fn load(file: &Path) -> Settings {
-        let read = match fs::read_to_string(file) {
-            Ok(text) => json::parse_msg(&text)
-                .map_err(|e| e.to_string())
-                .and_then(|all| all.ok_or_else(|| "not a JSON object".to_owned())),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Msg::new()),
-            Err(e) => Err(e.to_string()),
-        };
-        match read {
+        match read(file) {
             Ok(all) => Settings {
                 file: Some(file.to_owned()),
                 all,
@@ -87,8 +80,7 @@ impl Settings {
 
     /// Kept for the next time.
     pub fn set_always_tunnel(&mut self, on: bool) {
-        self.all.set("alwaysTunnel", on);
-        self.keep();
+        self.keep("alwaysTunnel", on.into());
     }
 
     /// How to connect directly, or `None` if the person does not want that.
@@ -133,12 +125,13 @@ impl Settings {
         if name.is_empty() || self.name() == Some(name) {
             return;
         }
-        self.all.set("name", name);
-        self.keep();
+        let name = name.to_owned();
+        self.keep("name", name.into());
     }
 
-    fn keep(&self) {
-        if let Err(e) = self.save() {
+    fn keep(&mut self, key: &str, value: Value) {
+        self.all.set(key, value.clone());
+        if let Err(e) = self.save(key, value) {
             tracing::warn!("the settings cannot be saved: {e}");
         }
     }
@@ -158,13 +151,16 @@ impl Settings {
         is_one.then_some(address)
     }
 
-    /// One key per line, because people edit this by hand.
-    fn save(&self) -> io::Result<()> {
+    /// One key per line, because people edit this by hand. Maybe they have since we started, so the rest is what is
+    /// there now.
+    fn save(&self, key: &str, value: Value) -> io::Result<()> {
         let Some(file) = &self.file else {
             return Ok(());
         };
+        let mut all = read(file).map_err(io::Error::other)?;
+        all.set(key, value);
         let mut lines = Vec::new();
-        for (key, value) in self.all.iter() {
+        for (key, value) in all.iter() {
             let pair = json::write_msg(&Msg::new().with(key, value.clone()))
                 .map_err(|e| io::Error::other(e.to_string()))?;
             lines.push(format!("  {}", &pair[1..pair.len() - 1]));
@@ -176,6 +172,16 @@ impl Settings {
         let part = file.with_extension("part");
         write!(new_file(&part)?, "{{\n{}\n}}\n", lines.join(",\n"))?;
         fs::rename(part, file)
+    }
+}
+
+fn read(file: &Path) -> Result<Msg, String> {
+    match fs::read_to_string(file) {
+        Ok(text) => json::parse_msg(&text)
+            .map_err(|e| e.to_string())
+            .and_then(|all| all.ok_or_else(|| "not a JSON object".to_owned())),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Msg::new()),
+        Err(e) => Err(e.to_string()),
     }
 }
 
@@ -280,6 +286,15 @@ mod tests {
         assert_eq!(settings.language(), Some("es"));
         assert_eq!(settings.all.arr("mine").unwrap().len(), 2);
         assert_eq!(fs::read_to_string(&file).unwrap().lines().count(), 6);
+
+        // By hand, while we run.
+        let mut old = settings;
+        fs::write(&file, r#"{"name":"Zoé","shortCodes":false}"#).unwrap();
+        old.set_name("Ana");
+        let settings = Settings::load(&file);
+        assert_eq!(settings.name(), Some("Ana"));
+        assert!(!settings.short_codes());
+        assert_eq!(settings.language(), None);
     }
 
     #[test]
@@ -298,7 +313,7 @@ mod tests {
     fn a_file_behind_a_link_stays_as_it_is() {
         let dir = tempfile::tempdir().unwrap();
         let theirs = dir.path().join("theirs");
-        fs::write(&theirs, "theirs").unwrap();
+        fs::write(&theirs, "{}").unwrap();
         let file = dir.path().join("settings.json");
         for link in [&file, &file.with_extension("part")] {
             std::os::unix::fs::symlink(&theirs, link).unwrap();
@@ -307,7 +322,7 @@ mod tests {
                 ..Settings::default()
             }
             .set_name("Ana");
-            assert_eq!(fs::read_to_string(&theirs).unwrap(), "theirs");
+            assert_eq!(fs::read_to_string(&theirs).unwrap(), "{}");
             assert_eq!(Settings::load(&file).name(), Some("Ana"));
             fs::remove_file(&file).unwrap();
         }

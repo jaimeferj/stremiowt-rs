@@ -1512,14 +1512,16 @@
       // stremiowt-rs: short codes can be off.
       const [codeF, codeIn] = input('link', codeVal, s.shortCodes ? T("Colle le lien ou tape le code reçu") : T("Colle ou tape le code reçu (WT-…)"), v => { codeVal = v; }, doJoin);
       codeIn.dataset.key = 'code'; codeIn.disabled = busy;
-      nameIn.wtEnter = doJoin;
+      if (!s.asks) nameIn.wtEnter = doJoin; // stremiowt-rs: whoever types their name has not said yes to a link
       const jb = button('login', T('Rejoindre'), '', doJoin);
       jb.disabled = busy;
       join.append(codeF, jb);
       if (!s.asks) panelEl.append(join);
       else { // stremiowt-rs: a link was clicked, and any web page can have made it
         const ask = section('login', T('Rejoindre ce salon ?'));
-        ask.append(make('div', 'wt-hint', T("Celui qui l'a ouvert verra ton pseudo et ton adresse IP. Dis oui seulement si le lien vient d'un ami.")),
+        const which = make('div', s.invite.length > 20 ? 'wt-hint' : 'wt-code', s.invite); // to compare with the friend's
+        which.style.wordBreak = 'break-all';
+        ask.append(which, make('div', 'wt-hint', T("Celui qui l'a ouvert verra ton pseudo et ton adresse IP. Dis oui seulement si le lien vient d'un ami.")),
           button('login', T('Rejoindre'), 'primary', doJoin), button('x', T('Non'), '', () => send('dismiss')));
         panelEl.append(ask);
       }

@@ -2,10 +2,12 @@
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
 
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::task::JoinHandle;
+use tokio::time::sleep;
 
 pub struct StandIn {
     pub address: String,
@@ -21,7 +23,7 @@ pub struct State {
     pub asked: Vec<String>,
     /// Answers with this instead.
     pub fails: Option<u16>,
-    /// Leaves everyone waiting.
+    /// Leaves everyone waiting until it is not.
     pub is_silent: bool,
 }
 
@@ -74,10 +76,13 @@ async fn answer(mut stream: BufReader<TcpStream>, state: Arc<Mutex<State>>) -> O
     let mut body = vec![0; length.unwrap_or(0)];
     stream.read_exact(&mut body).await.ok()?;
 
-    let (is_silent, (status, body)) = {
+    state.lock().unwrap().asked.push(format!("{method} {path}"));
+    while state.lock().unwrap().is_silent {
+        sleep(Duration::from_millis(10)).await;
+    }
+    let (status, body) = {
         let mut state = state.lock().unwrap();
-        state.asked.push(format!("{method} {path}"));
-        let answer = match (state.fails, method) {
+        match (state.fails, method) {
             (Some(status), _) => (status, Vec::new()),
             (None, "PUT") => {
                 let old = state.records.get(&key);
@@ -91,12 +96,8 @@ async fn answer(mut stream: BufReader<TcpStream>, state: Arc<Mutex<State>>) -> O
                 Some(record) => (200, record.clone()),
                 None => (404, b"no such record".to_vec()),
             },
-        };
-        (state.is_silent, answer)
+        }
     };
-    if is_silent {
-        std::future::pending::<()>().await;
-    }
     let length = body.len();
     let head =
         format!("HTTP/1.1 {status} X\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n");

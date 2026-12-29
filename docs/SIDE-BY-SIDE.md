@@ -19,7 +19,7 @@ The original's names were read in its source, version 4.2.1 at `c29683a`. The na
 | Data: settings, log, `cloudflared`, roulette | `~/.local/share/StremioWT/` | `~/.local/share/stremiowt-rs/` |
 | Exports | `StremioWT/` in the documents folder | none |
 | Libraries it unpacks | `~/.net/stremiowt/` | none |
-| Links | `stremiowt://` | `stremiowt-rs://`, in the menu entry. `install` has the desktop make its list of links again, `mimeinfo.cache` |
+| Links | `stremiowt://` | `stremiowt-rs://`, in the menu entry. `install` and `uninstall` have the desktop make its own list of links again, `mimeinfo.cache` |
 | Service | `stremiowt-server.service` of the user, unless Stremio 4 is installed | none |
 | Only one copy | `instance.lock` in its data folder | `stremiowt-rs.lock` and `stremiowt-rs.sock` in `$XDG_RUNTIME_DIR` |
 | Stremio | Stremio Web in a Chromium browser with a profile of its own: `browser/` in its data folder, or `~/snap/<browser>/common/stremiowt-profile`. If Stremio 4 is installed, that one | [a second copy of the Flathub app](STREMIO.md#the-route-next-to-another-stremio), with the person's own profile |

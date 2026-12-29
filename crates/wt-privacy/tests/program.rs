@@ -92,9 +92,11 @@ fn an_evening() {
     person.gets("uninstall --yes --everything");
     let mut left = Vec::new();
     list(&home, &mut left);
-    // What the stand-in for the browser wrote, and the lock, which goes away when the person logs out.
+    // What the stand-in for the browser wrote, the desktop's own list of what opens what, and the lock, which goes away
+    // when the person logs out.
     let known = [
         home.join("opened"),
+        home.join(".local/share/applications/mimeinfo.cache"),
         person.runtime.join("stremiowt-rs.lock"),
     ];
     left.retain(|file| !known.contains(file));
