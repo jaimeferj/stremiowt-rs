@@ -72,9 +72,16 @@ impl Room {
     }
 
     async fn play_film(&mut self) {
-        self.page.run(&format!("location.hash = '{FILM}'; person('mpv-command', 'loadfile', 'http://127.0.0.1:11470/x')")).await;
+        self.play(FILM).await;
         assert_eq!(self.event().await, "open");
         self.page.until("window.__wt.state()").await;
+    }
+
+    /// As Stremio does it, whoever chose the film.
+    async fn play(&mut self, film: &str) {
+        let load = "person('mpv-command', 'loadfile', 'http://127.0.0.1:11470/x')";
+        let play = format!("location.hash = '{film}'; {load}");
+        self.page.run(&play).await;
     }
 
     /// What the player was told since the last time.
@@ -190,6 +197,12 @@ async fn leaving_with_a_film_open() {
     assert_eq!(room.told().await, stopped);
     assert_eq!(room.page.run("location.hash").await, format!("\"{FILM}\""));
 
+    // Stremio opens it again by itself. That is not for the room that the person may be in by now.
+    room.play(FILM).await;
+    assert_eq!(room.event().await, "need-sync");
+    room.silence().await;
+    room.play(&format!("{FILM}2")).await;
+    assert_eq!(room.event().await, "open");
     room.play_film().await;
     room.told().await;
     room.link.release().await;
@@ -197,6 +210,29 @@ async fn leaving_with_a_film_open() {
     assert_eq!(room.told().await, stopped);
     let clean = room.page.run("page.clean").await;
     assert!(clean.ends_with(&format!("{FILM}\"")), "{clean}");
+}
+
+#[tokio::test]
+async fn another_film_right_after_leaving() {
+    let mut room = Room::new().await;
+    room.play_film().await;
+    for before in [String::new(), "location.hash = '#/'".to_owned()] {
+        room.link.reload();
+        assert_eq!(room.event().await, "detached false");
+        assert_eq!(room.event().await, "attached");
+        room.page.run(&before).await;
+        // The person is faster than Stremio, and may even choose the same one again.
+        let film = if before.is_empty() {
+            &format!("{FILM}2")
+        } else {
+            FILM
+        };
+        // For the `hashchange`.
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        room.play(film).await;
+        assert_eq!(room.event().await, "open", "{film}");
+        room.page.until("window.__wt.state()").await;
+    }
 }
 
 /// The end of a film makes the app forget what the player of the next one has just asked for.
