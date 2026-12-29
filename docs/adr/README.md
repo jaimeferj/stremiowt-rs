@@ -20,8 +20,8 @@ None at the moment.
 
 | Decision | Who decided | Built |
 | --- | --- | --- |
-| [A new program in Rust, in its own repository, that uses the Stremio app and not Chromium](rust-version.md) | user and agent | partly: rooms, invites and the roulette; the link to Stremio and the program are on other branches |
-| [First the original's protocol, then the Stremio app, then everything new](order-of-work.md) | user and agent | partly: the first stage passes its comparison with the original, the second is being built |
+| [A new program in Rust, in its own repository, that uses the Stremio app and not Chromium](rust-version.md) | user and agent | partly: rooms, invites, the roulette and the link to Stremio; the program is on another branch |
+| [First the original's protocol, then the Stremio app, then everything new](order-of-work.md) | user and agent | partly: the first stage passes its comparison with the original; of the second, the link to Stremio is there and the program is on another branch |
 | [The repository is private, the code is MIT, and GPL code stays apart](private-and-mit.md) | agent | yes |
 | [Speed and memory are measured first, and improved against numbers](performance.md) | user and agent | no |
 
@@ -49,8 +49,10 @@ None at the moment.
 | [No window: a panel inside Stremio, a tray icon and commands](no-window.md) | agent | no: being built on the branch `app` |
 | [It installs and runs next to the original StremioWT](next-to-the-original.md) | user and agent | no: being worked on in the branch `side-by-side` |
 | [On Linux, the program is one file that installs and removes itself](install-from-one-file.md) | user and agent | no: being built on the branch `side-by-side` |
-| [Our script gets into Stremio's own page through one added script tag](script-in-stremio-page.md) | agent | no: being built on the branch `stremio` |
-| [Our program opens a Stremio of its own, next to any other](own-stremio-next-to-others.md) | agent | no: tried with the real Stremio app in a sandbox, being built on the branch `stremio` |
+| [Our script gets into Stremio's own page through one added script tag](script-in-stremio-page.md) | agent | yes, on Linux; the program that uses it is on another branch |
+| [Our program opens a Stremio of its own, next to any other](own-stremio-next-to-others.md) | agent | yes, on Linux, and tried with the real Stremio app in a sandbox; the notices come with the program, on another branch |
+| [If our program dies, the film goes on without us](film-goes-on-if-we-die.md) | agent | yes, on Linux |
+| [The screen stays on while a film plays, and for one minute after it stops](screen-on-while-a-film-plays.md) | agent | yes, on Linux; tried in a sandbox with GNOME's own service, not on a real desktop |
 | [Voice and camera run in our own program, without a browser](voice-without-a-browser.md) | user and agent | no |
 
 ### Privacy

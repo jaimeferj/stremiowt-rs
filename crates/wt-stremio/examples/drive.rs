@@ -5,20 +5,52 @@
 //! `host <name>` or `join <port of the relay> <name>`, for a room.
 //! Out: `<command> <what came back>`, and `event <event>`.
 
-use std::sync::Arc;
+#[cfg(not(target_os = "linux"))]
+fn main() {}
 
-use tokio::io::{AsyncBufReadExt, BufReader};
-use tokio::sync::mpsc;
-use wt_i18n::Texts;
-use wt_ports::{Page, PageEvent, RelayControl};
-use wt_protocol::json;
-use wt_relay::{Relay, RelayConfig};
-use wt_roulette::{Roulette, RouletteConfig};
-use wt_session::{Session, SessionConfig};
-use wt_stremio::{Link, Stremio, ours_is_open};
-
+#[cfg(target_os = "linux")]
 #[tokio::main]
 async fn main() {
+    use std::sync::Arc;
+
+    use tokio::io::{AsyncBufReadExt, BufReader};
+    use tokio::sync::mpsc;
+    use wt_i18n::Texts;
+    use wt_ports::{Page, PageEvent, RelayControl};
+    use wt_protocol::json;
+    use wt_relay::{Relay, RelayConfig};
+    use wt_roulette::{Roulette, RouletteConfig};
+    use wt_session::{Session, SessionConfig};
+    use wt_stremio::{Link, Stremio, ours_is_open};
+
+    /// The real session, as the program starts it.
+    fn enter(
+        link: &Link,
+        events: mpsc::UnboundedReceiver<PageEvent>,
+        name: &str,
+        port: u16,
+        relay: Option<Arc<Relay>>,
+    ) -> Session {
+        let texts = Texts::new("en");
+        let roulette = Roulette::factory(RouletteConfig {
+            data_dir: std::env::var("XDG_DATA_HOME").unwrap().into(),
+            catalog: "http://127.0.0.1:1".to_owned(),
+            texts: texts.clone(),
+            open_url: Arc::new(|_| {}),
+        });
+        let config = SessionConfig {
+            server: format!("http://127.0.0.1:{port}"),
+            room: "TEST12".to_owned(),
+            name: name.to_owned(),
+            relay: relay.map(|relay| relay as Arc<dyn RelayControl>),
+            client_id: None,
+            texts,
+            gif_server: None,
+            streaming_server: link.streaming_server(),
+        };
+        Session::start(config, Arc::new(link.clone()), events, roulette).0
+    }
+
     let sealed = std::env::var("T").is_ok_and(|t| std::env::var("HOME") == Ok(format!("{t}/home")));
     if !sealed || std::path::Path::new("/.flatpak-info").metadata().is_err() {
         eprintln!("only for interop/native/run.sh");
@@ -89,32 +121,4 @@ async fn main() {
         }
     }
     drop(session);
-}
-
-/// The real session, as the program starts it.
-fn enter(
-    link: &Link,
-    events: mpsc::UnboundedReceiver<PageEvent>,
-    name: &str,
-    port: u16,
-    relay: Option<Arc<Relay>>,
-) -> Session {
-    let texts = Texts::new("en");
-    let roulette = Roulette::factory(RouletteConfig {
-        data_dir: std::env::var("XDG_DATA_HOME").unwrap().into(),
-        catalog: "http://127.0.0.1:1".to_owned(),
-        texts: texts.clone(),
-        open_url: Arc::new(|_| {}),
-    });
-    let config = SessionConfig {
-        server: format!("http://127.0.0.1:{port}"),
-        room: "TEST12".to_owned(),
-        name: name.to_owned(),
-        relay: relay.map(|relay| relay as Arc<dyn RelayControl>),
-        client_id: None,
-        texts,
-        gif_server: None,
-        streaming_server: link.streaming_server(),
-    };
-    Session::start(config, Arc::new(link.clone()), events, roulette).0
 }
