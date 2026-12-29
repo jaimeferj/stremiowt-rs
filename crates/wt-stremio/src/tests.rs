@@ -6,6 +6,7 @@ mod hook;
 mod host;
 mod link;
 mod page;
+mod reserve;
 mod start;
 mod streaming;
 mod subtitles;

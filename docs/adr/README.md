@@ -36,6 +36,7 @@ None at the moment.
 | [The host can pass their role to someone else in the room](pass-the-host.md) | user and agent | partly: the role can be passed, tried in the middle of a film with two real Stremio apps in a sandbox, on Linux and between Linux and the Windows program in Wine; the room cannot move |
 | [Between our own programs, the same messages travel a faster way](fast-protocol.md) | user and agent | yes, but a whole film through a real tunnel is not proved yet |
 | [One person's subtitle can be used for everyone, from each one's own list if it is there](share-the-subtitle.md) | user and agent | yes, on Linux; seen between two real Stremio apps in a sandbox, and in rooms with the original |
+| [After a stall, mpv too loads a reserve while the others wait](reserve-after-a-stall.md) | agent | yes, with a model of mpv |
 
 ### How people connect
 

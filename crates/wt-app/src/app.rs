@@ -639,6 +639,11 @@ impl App {
             "cameras" => Command::Cameras,
             "pass-host" => Command::PassHost(Some(text("to")).filter(|to| !to.is_empty())),
             "answer-host" => Command::AnswerHost(msg.flag("yes")),
+            // The name as it is, or nobody would be found.
+            "wait-for" => Command::WaitFor {
+                who: msg.str("who").unwrap_or_default().to_owned(),
+                on: msg.flag("on"),
+            },
             "leave" => Command::Leave,
             // It has the click browsers ask for, so it usually can do it by itself.
             "copy-link" | "copy-code" if !msg.flag("done") => {
