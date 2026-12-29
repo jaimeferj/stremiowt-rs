@@ -81,7 +81,7 @@ async fn best() -> Option<String> {
 }
 
 impl Own for Camera {
-    async fn run(&mut self) -> Option<String> {
+    async fn run(&mut self, _: Option<&str>) -> Option<String> {
         let (source, encoding) = match self.open().await {
             Ok(opened) => opened,
             Err(error) => return Some(own::why(&error)),
@@ -90,8 +90,8 @@ impl Own for Camera {
         if let Err(error) = self.broadcast.set_video(source, encoding) {
             return Some(own::why(&error));
         }
-        Self::say(true, None);
-        Some(own::failed(&self.broadcast, |status| &status.video).await)
+        Self::say(true, None, None);
+        Some(own::failed(&self.broadcast, |status| &status.video, || {}).await)
     }
 
     fn close(&mut self) {
@@ -99,7 +99,7 @@ impl Own for Camera {
         self.broadcast.clear_video();
     }
 
-    fn say(on: bool, error: Option<String>) {
+    fn say(on: bool, _: Option<&str>, error: Option<String>) {
         say(&Is::Camera { on, error });
     }
 }

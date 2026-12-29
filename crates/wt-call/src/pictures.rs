@@ -55,7 +55,8 @@ impl Seen {
 pub struct Pictures {
     seen: watch::Sender<Seen>,
     layout: Arc<Mutex<Layout>>,
-    pub camera: watch::Sender<Option<u64>>,
+    /// Both the panel and the windows can turn the camera off, including while it is opening.
+    pub camera: watch::Sender<Option<crate::own::Request>>,
 }
 
 impl Pictures {

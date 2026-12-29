@@ -202,9 +202,32 @@ async fn two_people_call() {
     let now = people(&relay.is_told("people").await);
     assert!(now.contains(&id_a) && now.contains(&id_b), "{now}");
 
+    a.says(r#"{"is":"devices","what":"mic","list":[{"id":"private-1","name":"Desk Mic"}]}"#);
+    let choices = ana
+        .call("microphones", |c| {
+            c.get("selectedMic") == Some(&Value::Int(0))
+        })
+        .await;
+    assert_eq!(
+        choices.arr("microphones").unwrap()[1].as_str(),
+        Some("Desk Mic")
+    );
+    assert!(!json::write_msg(&choices).unwrap().contains("private-1"));
+    ana.clicks(r#""action":"use-mic","name":"Desk Mic""#);
+    ana.call("chosen but still off", |c| {
+        !c.flag("mic") && c.get("selectedMic") == Some(&Value::Int(1))
+    })
+    .await;
+    assert!(
+        ana.types("mic list")
+            .await
+            .unwrap()
+            .iter()
+            .any(|s| s == "* Desk Mic")
+    );
     ana.clicks(r#""action":"mic","on":true"#);
-    assert!(a.is_told("mic").await.flag("on"));
-    a.says(r#"{"is":"mic","on":true,"error":null}"#);
+    assert_eq!(a.is_told("use").await.str("id"), Some("private-1"));
+    a.says(r#"{"is":"mic","on":true,"id":"private-1","error":null}"#);
     ana.call("the microphone", |call| call.flag("mic")).await;
     ana.clicks(r#""action":"camera","on":true"#);
     assert!(a.is_told("camera").await.flag("on"));
