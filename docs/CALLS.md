@@ -3,8 +3,7 @@
 The people in a room can talk to each other, and see each other. Why it is made like this is in
 [Voice and camera run in our own program, without a browser](adr/voice-without-a-browser.md).
 
-**Built:** voice and cameras, on Linux. **Not yet:** Windows. There is no `stremiowt-rs-call` for Windows, so `stremiowt-rs` shows nothing of calls there, and
-in a room that was opened on Windows nobody can talk.
+**Linux and Windows:** everybody who wants to join a call needs the program for calls, and so does whoever opens the room. Use the same version.
 
 ## For the people in the room
 
@@ -84,6 +83,17 @@ input ends it. `STREMIOWT_CALL_LOG=debug` makes it write what it does to the ter
 
 It has to be in the same folder as `stremiowt-rs`.
 
+### On Windows
+
+Keep `stremiowt-rs-call.exe` next to `stremiowt-rs.exe`. Start only `stremiowt-rs.exe`. If you install it, it takes both files along.
+
+- Windows may ask whether to let the program through the firewall. Allow it on your private network if you trust that network. You do not need to
+  open a port on your router.
+- If Windows denies access, check **Settings → Privacy & security → Microphone** and **Camera**. Allow access for desktop apps. Windows may not ask
+  the first time, and this setting applies to other desktop apps too.
+- On Windows N, install the **Media Feature Pack** under Optional features. The [Windows video library](adr/windows-calls.md) needs hardware H.264
+  encoding to send a picture and a suitable graphics driver to receive one. Without an encoder you can still talk.
+
 ### The microphone on Linux
 
 It is opened through ALSA's `default`, which PipeWire and PulseAudio answer on every usual desktop. Asked directly, both hand over the sound in blocks of
@@ -100,7 +110,7 @@ more work while it plays the film.
 
 ## Building it
 
-`crates/wt-call` is apart from the other crates, with a lock file of its own: it brings about a thousand packages, and needs a C compiler,
+`crates/wt-call` is apart from the other crates, with a lock file of its own: it brings about a thousand packages. On Linux it needs a C compiler,
 `pkg-config` and ALSA's headers (`libasound2-dev` on Debian and Ubuntu, `alsa-lib-devel` on Fedora). Install `nasm` too: without it the build works, but
 the pictures cost much more of the processor. To run, it needs only what every desktop has.
 
@@ -109,5 +119,14 @@ cargo build --release --manifest-path crates/wt-call/Cargo.toml --target-dir tar
 ```
 
 That puts it next to our other programs, where `stremiowt-rs` looks for it and `install` takes it from. Without `--release` it is too slow for live
-sound. The result is 67 MB. In a sandbox without a graphics card, each person's took 50 to 55 MB of memory and 10% of a processor core with voice only,
+sound. The Linux result is 67 MB. In a sandbox without a graphics card, each person's took 50 to 55 MB of memory and 10% of a processor core with voice only,
 and 190 to 214 MB and up to 79% of a core with two cameras on.
+
+On 64-bit Windows, install Rust for `x86_64-pc-windows-msvc` and Visual Studio Build Tools with **Desktop development with C++**. In PowerShell:
+
+```powershell
+$env:RUSTFLAGS = '-C target-feature=+crt-static'
+cargo build --release --locked --manifest-path crates/wt-call/Cargo.toml --target-dir target
+```
+
+This produces `target\release\stremiowt-rs-call.exe`. The C runtime is included; the video encoder and decoder are not.

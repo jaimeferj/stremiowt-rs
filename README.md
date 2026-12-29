@@ -85,10 +85,9 @@ in again: some systems only look into `~/.local/bin` if it was there at login.
 - **To remove it:** `stremiowt-rs uninstall`. It shows what goes and asks. Your settings stay, and so does the folder where our Stremio kept
   films to play them, which can be 2 GB. `--everything` removes those too.
 
-**On Windows** there is no file to download yet, and nobody has tried it on a real Windows PC, only under Wine. It needs
-[Stremio 5](https://www.stremio.com/downloads). `windows/cargo.sh build --release -p wt-app` builds `stremiowt-rs.exe` from Linux, with Docker;
-`stremiowt-rs.exe install`, in a terminal, puts it in the Start menu. To remove it, use Windows' list of installed apps.
-There are no calls on Windows yet, nor in a room that was opened there.
+**On Windows** you need [Stremio 5](https://www.stremio.com/downloads). `windows/cargo.sh build --release -p wt-app` builds `stremiowt-rs.exe`
+from Linux, with Docker. For calls, put [stremiowt-rs-call.exe](docs/CALLS.md#on-windows) beside it before installing. The camera needs hardware
+support for H.264. In a terminal, `stremiowt-rs.exe install` puts the program in the Start menu. To remove it, use Windows' list of installed apps.
 
 ## Use
 

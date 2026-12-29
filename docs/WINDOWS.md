@@ -75,23 +75,25 @@ Pictures of each step are in `interop/out/windows/stremio/app-*.png`. The tunnel
 
 ## MinGW or Microsoft's tools
 
-| | MinGW (`x86_64-pc-windows-gnu`), **chosen** | `cargo-xwin` (`x86_64-pc-windows-msvc`) |
+| | MinGW (`x86_64-pc-windows-gnu`), **main program** | `cargo-xwin` (`x86_64-pc-windows-msvc`) |
 |---|---|---|
 | Needs | Debian packages | Microsoft's SDK, downloaded after accepting its licence |
 | In Rust | tier 1, but nobody in particular looks after it, and it [may be demoted](https://github.com/rust-lang/rfcs/pull/3771) | tier 1, what most Windows programs use |
 | The `.exe` | needs only DLLs that are part of Windows | the same, if built with `+crt-static` |
 | Libraries made with Microsoft's tools | only through a DLL: a window with WebView2 means shipping `WebView2Loader.dll` | can go inside the `.exe` |
 
-Nobody has to install a runtime with either. Our code does not depend on the choice, so a release can still be built with Microsoft's tools, on GitHub's
-machines for instance. The reason to do so would be a library that only comes for them. The one for calls does not need them: `irl`, the
-ready-made app of `iroh-live`, was built with MinGW and made a call with Linux, under Wine.
+Nobody has to install a runtime with either. We [build the program for calls](CALLS.md#building-it) on Windows itself with Microsoft's tools and
+`+crt-static`, outside the main workspace. That also lets us try it on GitHub's Windows machines. They have no hardware H.264 encoder, so there we
+check what happens when the camera cannot send a picture, not whether two people see each other.
 
 ## What is different on Windows
 
 - `cloudflared` ends with us through a job object, not `setpriv` (`wt-invite/src/tunnel/windows.rs`).
 - Programs we start get our open sockets unless told otherwise. Rust says so for listeners, not for the connections they accept: any code that
   accepts connections has to do what `keep_from_programs` does in `wt-relay`. iroh (`wt-direct`) accepts none, and the sockets it opens are already kept.
-- **No calls yet**: there is no `stremiowt-rs-call` for Windows, and without it `stremiowt-rs` offers none. See [CALLS.md](CALLS.md).
+- The main program starts `stremiowt-rs-call.exe` without a console. Its camera window asks to stay on top. From the source of Stremio 5 below,
+  `window_helper.rs` uses `HWND_NOTOPMOST` in full screen, so the pictures should stay above the film. That still needs a check on a desktop.
+  See [calls on Windows](CALLS.md#on-windows).
 - The workspace forbids `unsafe`, so Windows calls go through crates that wrap them: `win32job`, `netdev`, `socket2`.
 
 ## Reaching Stremio 5's page
