@@ -1,8 +1,16 @@
 // The original and ours on one computer, each with a room, a Stremio and a film: see original.sh.
 import { execFile } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { networkInterfaces } from 'node:os';
 import { app, check, closeWindow, done, sleep, until } from '../stremio.mjs';
 import { FILM, HERE, Program, T, askedByOthers, closeAll, forget, play, portIn, service, viewer } from './lib.mjs';
+
+// The rule for all that runs the original's code: docs/INTEROP.md. The way out that Stremio's page has is not one that the original knows.
+const outside = Object.keys(networkInterfaces()).filter(name => name !== 'lo');
+if (outside.length || existsSync('/run/systemd/resolve')) {
+  console.log('refusing: the original could reach the Internet from here', outside.join(' '));
+  process.exit(2);
+}
 
 const DATA = `${T}/app-data`, FOLDER = `${DATA}/stremiowt-rs`, ORIGINAL = `${T}/original`;
 for (const folder of [DATA, `${T}/original-data`]) rmSync(folder, { recursive: true, force: true });
