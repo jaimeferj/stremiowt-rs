@@ -124,6 +124,19 @@ async fn the_role_stays_until_the_wheel_is_still() {
     assert!(is_still());
     sleep(Duration::from_secs(60)).await;
     assert_eq!(bob.shown("roulette-vote-open").len(), 3);
+
+    // That other turn may end at once, here because the list is empty. The film still has to open.
+    ana.click(turn());
+    ana.sees("roulette-spin", 5).await;
+    ana.click(done(5));
+    bob.sees("roulette-vote-open", 4).await;
+    ana.click(vote(true));
+    ana.sees("roulette-votes", 13).await;
+    ana.click(turn().with("source", "list"));
+    bob.sees("roulette-error", 1).await;
+    assert!(!is_still());
+    bob.sees("roulette-open", 3).await;
+    assert!(is_still());
 }
 
 /// Whoever is lost says nothing, and the role goes home by itself.

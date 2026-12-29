@@ -58,6 +58,11 @@ pub struct State {
     /// From the question for everyone's tastes until the film opens or is refused, and the host has told everyone. Then
     /// the role may go, and what the old host says after that is not passed on.
     turning: bool,
+    /// The film of the turn before opened during this one and closed its vote before it began, as in the original. So
+    /// this turn ends with its wheel.
+    no_vote: bool,
+    /// Films that won and open in a moment. Only the host can say so, whatever turn there is by then.
+    to_open: usize,
     /// What people sent this round, in the order it came.
     pub tastes: Vec<(String, Profile)>,
     pub seen_answered: HashSet<String>,
@@ -89,6 +94,7 @@ impl State {
         self.seen_by_room.clear();
         self.votes.clear();
         self.vote_round = 0;
+        self.no_vote = false;
         self.turning = true;
         self.round
     }
@@ -206,10 +212,11 @@ impl Game {
 
     // ---- When the host changes ----
 
-    /// The films refused tonight, for the next host. None while a wheel turns or the room votes.
+    /// The films refused tonight, for the next host. None while a wheel turns, the room votes or a film is to open.
     pub fn hand_over(&self) -> Option<Vec<String>> {
         let state = self.state();
-        (!state.turning).then(|| state.refused.iter().cloned().collect())
+        let still = !state.turning && state.to_open == 0;
+        still.then(|| state.refused.iter().cloned().collect())
     }
 
     /// We are the host now. A wheel that the last one left turning is called off: only they knew its films.
@@ -235,9 +242,7 @@ impl Game {
         }
         {
             let mut state = self.state();
-            // The film of the turn before opened while this wheel turned, and closed this vote before it began, as in
-            // the original. So this turn ends here.
-            if state.vote_round == round.wrapping_neg() && state.votes.is_empty() {
+            if state.no_vote {
                 state.stop(round);
             }
             if round != state.round
@@ -291,11 +296,15 @@ impl Game {
                     ("no", None)
                 }
             };
+            state.to_open += usize::from(chosen.is_some());
             (state.tally(round, Some(result)), chosen)
         };
         self.tell_everyone(tally);
         match chosen {
-            Some(id) => self.later(RESULT_SEEN, move |game| game.open_film(round, &id)),
+            Some(id) => self.later(RESULT_SEEN, move |game| {
+                game.open_film(round, &id);
+                game.state().to_open -= 1;
+            }),
             None => self.state().stop(round),
         }
     }
@@ -330,6 +339,7 @@ impl Game {
         let name = {
             let mut state = self.state();
             state.close_vote();
+            state.no_vote = round != state.round;
             match &state.winner {
                 Some((winner, name)) if winner == id => name.clone(),
                 _ => None,

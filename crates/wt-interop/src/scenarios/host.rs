@@ -117,9 +117,9 @@ async fn leads(room: &Room, host: &Arc<Person>, guests: &[&Arc<Person>]) -> Outc
     together(&everyone)
 }
 
-/// Someone's video stops, the host makes everyone wait, and all go on.
-async fn waits_for(host: &Person, late: &Person, everyone: &[&Arc<Person>]) -> Outcome {
-    let name = &late.name;
+/// Someone's video stops, the host makes everyone wait, and all go on. The host is the first of `everyone`.
+async fn waits_for(late: &Person, everyone: &[&Arc<Person>]) -> Outcome {
+    let (host, name) = (everyone[0], &late.name);
     late.page.stall(true);
     host.posts(&format!(r#"{{"type":"wait","names":["{name}"],…"#))
         .await?;
@@ -147,9 +147,10 @@ scenarios! {
         pass(&room, ana, &next, &other).await?;
         leads(&room, &next, &[ana, &other]).await?;
         room.step("they wait for each other");
-        let everyone = [ana, &next, &other];
+        // The host first: each of the others may be up to a second away from them, and so two from each other.
+        let everyone = [&next, ana, &other];
         for late in everyone {
-            waits_for(&next, late, &everyone).await?;
+            waits_for(late, &everyone).await?;
         }
         guest_is_followed(&room, &next, ana, FILM, OTHER_FILM).await?;
         guest_is_followed(&room, &next, &other, OTHER_FILM, FILM).await?;
