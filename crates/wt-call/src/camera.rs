@@ -4,7 +4,7 @@ use iroh::EndpointId;
 use iroh_live::media::spec::ParseSpecError;
 use iroh_live::media::video::{FrameRate, Size, capture};
 use iroh_live::media::{
-    Error, LocalBroadcast, OpenOptions, VideoEncoding, VideoFrames, VideoRendition, VideoSourceSpec,
+    Error, LocalBroadcast, OpenOptions, VideoEncoding, VideoRendition, VideoSource, VideoSourceSpec,
 };
 
 use crate::own::{self, Own};
@@ -40,7 +40,7 @@ impl Camera {
         })
     }
 
-    async fn open(&self) -> Result<VideoFrames, Error> {
+    async fn open(&self) -> Result<(VideoSource, VideoEncoding), Error> {
         let source = match &self.made_up {
             Some(picture) => picture.clone(),
             None => VideoSourceSpec::Camera(best().await),
@@ -55,10 +55,7 @@ impl Camera {
         if source.format().rate > rate {
             encoded = encoded.with_rate(rate);
         }
-        let frames = source.frames();
-        self.broadcast
-            .set_video(source, VideoEncoding::single(encoded))?;
-        Ok(frames)
+        Ok((source, VideoEncoding::single(encoded)))
     }
 }
 
@@ -85,19 +82,16 @@ async fn best() -> Option<String> {
 
 impl Own for Camera {
     async fn run(&mut self) -> Option<String> {
-        let own = match self.open().await {
-            Ok(frames) => frames,
+        let (source, encoding) = match self.open().await {
+            Ok(opened) => opened,
             Err(error) => return Some(own::why(&error)),
         };
-        Self::say(true, None);
-        self.pictures.set(self.me, Some(own));
-        self.pictures.want(true);
-        let mut seen = self.pictures.follow();
-        tokio::select! {
-            error = own::failed(&self.broadcast, |status| &status.video) => Some(error),
-            // Nobody should be filmed without seeing it: closing the window turns the camera off.
-            _ = seen.wait_for(|seen| !seen.are_wanted) => None,
+        self.pictures.preview(self.me, source.frames()).await;
+        if let Err(error) = self.broadcast.set_video(source, encoding) {
+            return Some(own::why(&error));
         }
+        Self::say(true, None);
+        Some(own::failed(&self.broadcast, |status| &status.video).await)
     }
 
     fn close(&mut self) {
