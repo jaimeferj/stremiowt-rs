@@ -24,11 +24,11 @@ jobs:
     env:
       CARGO_INCREMENTAL: 0
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
       - run: rustup toolchain install stable --profile minimal && rustup default stable && rustc --version > rustc.txt
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.cargo/registry
@@ -37,7 +37,7 @@ jobs:
       - run: cargo build --release --locked -p wt-bench
       - run: target/release/wt-bench run > numbers.json
       # The numbers of `main`, to show what changed. There are none the first time.
-      - uses: actions/cache/restore@v4
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: main.json
           key: network-main-${{ github.sha }}
@@ -49,7 +49,7 @@ jobs:
           before=(); [ ! -f main.json ] || before=(main.json)
           target/release/wt-bench report numbers.json crates/wt-bench/limits.json "${before[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: numbers
           path: numbers.json
@@ -57,7 +57,7 @@ jobs:
       - if: github.ref == 'refs/heads/main'
         run: cp numbers.json main.json
       - if: github.ref == 'refs/heads/main'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: main.json
           key: network-main-${{ github.sha }}
