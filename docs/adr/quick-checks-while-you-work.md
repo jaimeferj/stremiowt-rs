@@ -42,8 +42,8 @@ These are decisions of agents: how to make the ten rules above easy to follow. T
 - **`./check edit` does not wait for the heavy jobs of others**: `interop/slot.sh --beside`. It has a queue and a lock of its own, so one runs at a
   time, with little of the processor. A heavy command inside it is refused, because the two could wait for each other. A job that measures how fast
   we are takes both: first its heavy turn, then the lock of the quick ones, always in that order.
-- **A build profile between the two we had**, `quick`: optimized, so that sound and pictures are fast enough, but not as a whole. To try something in a
-  call nobody needs the build that people download.
+- **To try something in the real program**, build it optimized but not as a whole, with
+  [the two variables we already had](../PERFORMANCE.md#to-build-faster-while-you-try-things). The voice program too.
 
 ### Where the rules and our habits don't fit
 
@@ -64,7 +64,10 @@ These are decisions of agents: how to make the ten rules above easy to follow. T
 - **The same library features for every selection of crates** (`cargo hakari`, or cargo's own setting, which is not stable). Every crate would then
   need every library, and the small ones are quick because they don't.
 
+- **A build profile of its own for trying things.** The two variables do the same, and with them the scripts and the place of the programs stay as they
+  are.
+
 ## See also
 
 - [How we test](../TESTS.md), [the released program is optimized as a whole](optimized-as-a-whole.md),
-  [most tests are small](real-stremio-only-for-a-release.md), [the checks on GitHub](check-on-github.md)
+  [most tests are small](real-stremio-only-for-a-release.md), [the checks run side by side](checks-side-by-side.md)

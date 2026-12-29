@@ -32,7 +32,7 @@ for the same commit, so `./check pr` after `./check` only runs what is new. Ever
 | Only the tests that matter | `./check edit`: the crates you changed. What passed is not run again while nothing that it uses has changed. `./check edit NAME`: one test |
 | No crates or test programs that have nothing to do with it | One crate at a time, and without [the few slow programs](../interop/edit.sh), unless you changed those |
 | No `cargo clean` | An error that looks like an old build is almost always a real one. `cargo clean -p CRATE` is enough if it isn't |
-| No release builds | The tests need none |
+| No release builds | The tests need none. To try the real program: [optimized, but not as a whole](PERFORMANCE.md#to-build-faster-while-you-try-things) |
 | Several edits, then one expensive command | Finish what belongs together in all files, and then `./check edit` |
 | Stand-ins for services and hardware | [Which test goes where](#where-a-new-test-goes): a local server, a page in Node, a made-up clock, generated sound and pictures |
 | Everything once it is ready | `./check commit` before each commit, and the pull request or `./check` at the end |
