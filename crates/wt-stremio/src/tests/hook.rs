@@ -11,7 +11,7 @@ use tokio::net::{TcpListener, TcpStream};
 use wt_protocol::Msg;
 
 use super::*;
-use crate::script;
+use crate::hook;
 
 const PATH: &str = "/proxy/d=https%3A%2F%2Fweb.stremio.com/";
 const PAGE: &str = "<!doctype html>\n<html><HEAD lang=\"fr\"><title>é 漢</title><script src=\"main.js\"></script></head></html>";
@@ -31,7 +31,7 @@ impl App {
     }
 
     async fn start_with(form: &str, script_address: &str, proxy: u16, theirs: &Msg) -> App {
-        let hook = script::hook(script_address, proxy, theirs);
+        let hook = hook::hook(script_address, proxy, theirs);
         Self::start_as(form, &hook.mark, &hook.option, proxy).await
     }
 
@@ -72,6 +72,11 @@ impl App {
     async fn get_through_proxy(&self, address: &str) -> (String, String) {
         let headers = "Proxy-Connection: Keep-Alive\r\nX-Own: a  b\r\nAccept-Encoding: gzip\r\n";
         self.answer(self.proxy, address, headers).await
+    }
+
+    async fn get_marked(&self) -> (String, String) {
+        self.get_through_proxy(&format!("http://127.0.0.1:11470{}", self.marked))
+            .await
     }
 
     async fn answer(&self, port: u16, address: &str, headers: &str) -> (String, String) {
@@ -138,7 +143,7 @@ async fn only_the_marked_page_is_changed() {
     let apps = futures_util::future::join_all(forms.map(|form| App::start(form, &address))).await;
     for (app, form) in apps.iter().zip(forms) {
         let marked = &app.marked;
-        let (head, body) = app.get(marked).await;
+        let (head, body) = app.get_marked().await;
         assert_eq!(body, changed, "{form}");
         assert!(head.starts_with("http/1.1 200"), "{form}: {head}");
         let length = format!("content-length: {}", changed.len());
@@ -156,15 +161,23 @@ async fn only_the_marked_page_is_changed() {
             "{form}: {head}"
         );
 
-        let wrong = marked.replace("?wt=", "?wt=0");
-        for other in [
+        let through_proxy = |path: &str| format!("http://127.0.0.1:11470{path}");
+        for (other, address) in [
             "/",
             PATH,
             &format!("{PATH}?wt="),
-            &wrong,
+            &marked.replace("?wt=", "?wt=0"),
             &format!("{marked}&a"),
-        ] {
-            let (head, body) = app.get(other).await;
+        ]
+        .map(|path| (path, through_proxy(path)))
+        .into_iter()
+        // The right one, but where nobody knows who asks.
+        .chain([(&**marked, marked.clone())])
+        {
+            let port = [app.port, app.proxy][usize::from(address != *marked)];
+            let (head, body) = app
+                .answer(port, &address, "Accept-Encoding: gzip\r\n")
+                .await;
             assert!(
                 body.contains(PAGE) || head.contains("chunked"),
                 "{form}: {body}"
@@ -190,7 +203,7 @@ async fn what_is_not_a_whole_page_goes_through() {
         ("empty", 304, ""),
     ] {
         let app = App::start(form, &script_address(&link)).await;
-        let (head, answer) = app.get(&app.marked).await;
+        let (head, answer) = app.get_marked().await;
         assert!(
             head.starts_with(&format!("http/1.1 {status}")),
             "{form}: {head}"
@@ -198,6 +211,52 @@ async fn what_is_not_a_whole_page_goes_through() {
         assert!(!answer.contains("<script"), "{form}: {answer}");
         assert!(answer.contains(body), "{form}: {answer}");
     }
+}
+
+/// The network was away for a moment. Nobody can load a page again in the app, so the app is told to do it.
+#[tokio::test]
+async fn a_page_that_did_not_come_is_asked_for_again() {
+    let (log, _guard) = Log::start();
+    let (link, _events) = link_on(no_desktop()).await;
+    let refresh = |head: &str| {
+        let (_, value) = head.split_once("\r\nrefresh: ")?;
+        value.lines().next()?.parse::<u32>().ok()
+    };
+
+    let app = App::start("away every other time", &script_address(&link)).await;
+    for _ in 0..2 {
+        let (head, body) = app.get_marked().await;
+        assert!(head.starts_with("http/1.1 500"), "{head}");
+        assert!(!body.contains("<script"), "{body}");
+        assert_eq!(refresh(&head), Some(1), "{head}");
+        let (head, body) = app.get_marked().await;
+        assert!(head.starts_with("http/1.1 200"), "{head}");
+        assert!(body.contains("<script crossorigin"), "{body}");
+        assert_eq!(refresh(&head), None, "{head}");
+    }
+    log.wait_for("Stremio's page did not come (500, asked for again in 1 s)")
+        .await;
+
+    // Only the page.
+    let app = App::start("away", &script_address(&link)).await;
+    let (head, _) = app.get_through_proxy("http://127.0.0.1:11470/").await;
+    assert!(head.starts_with("http/1.1 500"), "{head}");
+    assert_eq!(refresh(&head), None, "{head}");
+    // It has an end. The page without the mark, which our program leaves behind, is no different.
+    let plain = format!("http://127.0.0.1:11470{PATH}");
+    let mut pauses = Vec::new();
+    for n in 0..14 {
+        let (head, _) = match n % 2 {
+            0 => app.get_marked().await,
+            _ => app.get_through_proxy(&plain).await,
+        };
+        pauses.push(refresh(&head));
+    }
+    let expected = [1, 2, 4, 8, 16, 30, 30, 30, 30, 30, 30, 30].map(Some);
+    assert_eq!(pauses[..12], expected);
+    assert_eq!(pauses[12..], [None, None]);
+    log.wait_for("Stremio's page did not come (500, not asked for again)")
+        .await;
 }
 
 #[tokio::test]
@@ -210,7 +269,7 @@ async fn without_the_program_the_page_is_as_it_was() {
     drop(link);
     for address in [address, gone] {
         let mut app = App::start("writeHead", &address).await;
-        let (_, body) = app.get(&app.marked).await;
+        let (_, body) = app.get_marked().await;
         assert_eq!(body, PAGE);
         assert!(app.node.child.try_wait().unwrap().is_none());
     }
@@ -265,6 +324,20 @@ async fn stremio_keeps_its_address_without_its_port() {
             "{answer}"
         );
         assert!(answer.contains("/t -"), "{answer}");
+    }
+}
+
+/// Everybody on the computer can see its port and the mark, on the command line of the app.
+#[tokio::test]
+async fn the_proxy_is_for_nobody_else() {
+    let app = App::start("stranger", NOWHERE).await;
+    for address in [&*app.marked, "/"] {
+        let answer = app
+            .get_through_proxy(&format!("http://127.0.0.1:11470{address}"))
+            .await;
+        assert_eq!(answer, (String::new(), "nothing".to_owned()));
+        // Stremio's own server is as open as it is without us.
+        assert_eq!(app.get(address).await.1, PAGE);
     }
 }
 
@@ -335,6 +408,26 @@ async fn everything_else_is_passed_on() {
         "GET ws://127.0.0.1:11470/ HTTP/1.1\r\nHost: evil.example\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n",
     ] {
         assert_eq!(say(app.proxy, request).await, "", "{request}");
+    }
+    assert!(app.node.child.try_wait().unwrap().is_none());
+}
+
+/// Stremio's server lives on when a site answers with what cannot be passed on.
+#[tokio::test]
+async fn an_answer_that_node_does_not_write() {
+    let mut app = App::start("writeHead", NOWHERE).await;
+    for bad in [
+        "HTTP/1.1 200 OK\r\nX-Bad: a\u{1}b\r\nContent-Length: 2\r\n\r\nab",
+        "HTTP/1.1 200 O\u{1}K\r\nContent-Length: 2\r\n\r\nab",
+    ] {
+        let (port, asked) = site(bad).await;
+        let answer = app
+            .get_through_proxy(&format!("http://127.0.0.1:{port}/"))
+            .await;
+        asked.await.unwrap();
+        assert_eq!(answer, (String::new(), "nothing".to_owned()), "{bad:?}");
+        let (_, body) = app.get_through_proxy("http://127.0.0.1:11470/").await;
+        assert_eq!(body, PAGE);
     }
     assert!(app.node.child.try_wait().unwrap().is_none());
 }
@@ -410,25 +503,44 @@ async fn a_port_that_is_taken_for_a_moment() {
 /// Starts the server of our Stremio in this home, and gives the folder that it is told to use. The log has what the
 /// program says when the page is asked for.
 async fn folder_in(home: &Path) -> (String, String) {
-    let log = Log::default();
-    let writer = log.clone();
-    let subscriber = tracing_subscriber::fmt().with_writer(move || writer.clone());
-    // For this thread, on which the whole test runs.
-    let _guard = tracing::subscriber::set_default(subscriber.finish());
+    let (log, _guard) = Log::start();
     let (link, _events) = link_on(no_desktop()).await;
     let proxy = free_port();
-    let hook = script::hook(&script_address(&link), proxy, &Msg::new());
+    let hook = hook::hook(&script_address(&link), proxy, &Msg::new());
     let start = |form| App::start_in(Some(home), form, &hook.mark, &hook.option, proxy);
     let folder = start("folder").await.get("/").await.1;
     let app = start("writeHead").await;
-    let (_, page) = app.get(&app.marked).await;
+    let (_, page) = app.get_marked().await;
     assert!(page.contains("<script crossorigin"), "{page}");
-    let log = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
-    (folder, log)
+    (folder, log.text())
 }
 
 #[derive(Clone, Default)]
 struct Log(Arc<Mutex<Vec<u8>>>);
+
+impl Log {
+    /// For this thread, on which the whole test runs.
+    fn start() -> (Log, tracing::subscriber::DefaultGuard) {
+        let log = Log::default();
+        let writer = log.clone();
+        let subscriber = tracing_subscriber::fmt().with_writer(move || writer.clone());
+        (log, tracing::subscriber::set_default(subscriber.finish()))
+    }
+
+    fn text(&self) -> String {
+        String::from_utf8(self.0.lock().unwrap().clone()).unwrap()
+    }
+
+    async fn wait_for(&self, line: &str) {
+        let there = async {
+            while !self.text().contains(line) {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        };
+        let there = timeout(SOON, there).await;
+        assert!(there.is_ok(), "no {line:?} in {}", self.text());
+    }
+}
 
 impl io::Write for Log {
     fn write(&mut self, text: &[u8]) -> io::Result<usize> {
@@ -487,7 +599,7 @@ async fn without_a_place_for_folders_neither() {
     assert_eq!(app.get("/").await.1, "none");
     let (port, asked) = site("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n").await;
     let app = App::start("writeHead", &format!("http://127.0.0.1:{port}/x/page.js")).await;
-    app.get(&app.marked).await;
+    app.get_marked().await;
     let asked = asked.await.unwrap();
     assert!(
         asked.contains("x-wt-no-folder: no XDG_DATA_HOME\r\n"),

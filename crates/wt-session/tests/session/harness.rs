@@ -3,7 +3,7 @@
 //! Session time stands still unless a test moves it with [`pass`] or [`flow`]. Tokio would otherwise jump to the
 //! next timer whenever everyone waits for a socket, and every request would time out at once.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::future::Future;
 use std::pin::pin;
 use std::sync::{Arc, Mutex, OnceLock, mpsc as std_mpsc};
@@ -93,8 +93,7 @@ pub fn secs(s: f64) -> Duration {
 // ---- The server ----
 
 enum Answer {
-    /// Our header first, if any.
-    Reply(String, u16, String),
+    Reply(u16, String),
     HangUp,
 }
 
@@ -194,13 +193,12 @@ impl Server {
     }
 
     pub fn reply(&self, status: u16, body: &str) {
-        self.reply_as("", status, body);
+        let _ = self.answers.send(Answer::Reply(status, body.to_owned()));
     }
 
-    /// With this in our header.
-    pub fn reply_as(&self, note: &str, status: u16, body: &str) {
-        let (note, body) = (note.to_owned(), body.to_owned());
-        let _ = self.answers.send(Answer::Reply(note, status, body));
+    /// The same as a relay of ours, which says this first.
+    pub fn say_as(&self, note: &str, messages: &[&str]) {
+        self.reply(200, &[&[note], messages].concat().join("\n"));
     }
 
     pub fn open_sockets(&self, yes: bool) {
@@ -255,8 +253,9 @@ async fn serve(mut stream: TcpStream, shared: Arc<Shared>) {
     };
     let target = head.split(' ').nth(1).unwrap().to_owned();
     let path = target.split('?').next().unwrap().to_owned();
-    let note = header(&head, "x-wt-fast");
-    let mut answer_note = String::new();
+    // Written without spaces when it was in the address.
+    let in_address = target.split_once("&fast=").map(|(_, note)| note.to_owned());
+    let note = in_address.unwrap_or_else(|| header(&head, "x-wt-fast"));
     let answer = if path == "/fast" && shared.script.lock().unwrap().sockets {
         let accept = derive_accept_key(header(&head, "sec-websocket-key").as_bytes());
         let answer = format!(
@@ -275,10 +274,7 @@ async fn serve(mut stream: TcpStream, shared: Arc<Shared>) {
         let mut gone = [0];
         tokio::select! {
             answer = async { shared.answers.lock().await.recv().await } => match answer {
-                Some(Answer::Reply(note, status, body)) => {
-                    answer_note = note;
-                    Some((status, body))
-                }
+                Some(Answer::Reply(status, body)) => Some((status, body)),
                 Some(Answer::HangUp) | None => return,
             },
             // The client gave up: the answer is for its next poll.
@@ -320,11 +316,8 @@ async fn serve(mut stream: TcpStream, shared: Arc<Shared>) {
         let _ = stream.read(&mut [0]).await;
         return;
     };
-    if !answer_note.is_empty() {
-        answer_note = format!("X-WT-Fast: {answer_note}\r\n");
-    }
     let answer = format!(
-        "HTTP/1.1 {status} X\r\n{answer_note}Content-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        "HTTP/1.1 {status} X\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     );
     let _ = stream.write_all(answer.as_bytes()).await;
@@ -434,6 +427,44 @@ pub struct FakePage {
     pub shell: Mutex<Option<String>>,
     pub state: Mutex<Option<String>>,
     pub duration: Mutex<f64>,
+    /// Whoever holds this keeps it from answering.
+    pub frozen: tokio::sync::Mutex<()>,
+    /// How long it takes to hear something.
+    pub trip: Mutex<Duration>,
+    /// It hangs, and hears this once it goes on.
+    pub hangs: Mutex<Option<Vec<String>>>,
+    /// Like the real one, it does not act twice on what is `said` twice.
+    pub heard: Mutex<HashSet<String>>,
+    /// How many there were before it.
+    older: Mutex<u32>,
+    replaced: Notify,
+}
+
+impl FakePage {
+    pub fn goes_on(&self) {
+        let missed = self.hangs.lock().unwrap().take();
+        missed.iter().flatten().for_each(|msg| self.hear(msg));
+    }
+
+    /// Another one in its place.
+    pub fn is_new(&self) {
+        *self.hangs.lock().unwrap() = None;
+        self.heard.lock().unwrap().clear();
+        *self.older.lock().unwrap() += 1;
+        self.replaced.notify_waiters();
+    }
+
+    fn hear(&self, msg: &str) {
+        let mut parts = msg.split(r#","said":"#);
+        let (msg, said) = (parts.next().unwrap(), parts.next());
+        let Some(said) = said else {
+            let _ = self.log.send(msg.to_owned());
+            return;
+        };
+        if self.heard.lock().unwrap().insert(said.to_owned()) {
+            let _ = self.log.send(format!("{msg}}}"));
+        }
+    }
 }
 
 #[async_trait]
@@ -442,13 +473,34 @@ impl Page for FakePage {
         if !*self.attached.lock().unwrap() {
             return Err(PageError::Detached);
         }
+        let older = *self.older.lock().unwrap();
+        drop(self.frozen.lock().await);
+        let trip = *self.trip.lock().unwrap();
+        tokio::time::sleep(trip).await;
         // As a real one: the answer takes a trip.
         tokio::task::yield_now().await;
+        if *self.older.lock().unwrap() != older {
+            return Err(PageError::Detached);
+        }
         let told = js
             .strip_prefix("window.__wt && window.__wt.onNode(")
             .and_then(|js| js.strip_suffix(")"));
+        let hangs = match &mut *self.hangs.lock().unwrap() {
+            Some(missed) => {
+                missed.extend(told.map(str::to_owned));
+                true
+            }
+            None => false,
+        };
+        if hangs {
+            let replaced = tokio::time::timeout(secs(15.0), self.replaced.notified());
+            return Err(match replaced.await {
+                Ok(()) => PageError::Detached,
+                Err(_) => PageError::Timeout,
+            });
+        }
         if let Some(msg) = told {
-            let _ = self.log.send(msg.to_owned());
+            self.hear(msg);
             return Ok(Value::Null);
         }
         let (asked, answer) = match js {
@@ -488,19 +540,31 @@ impl RelayControl for FakeRelay {
     }
 }
 
-pub struct FakeRoulette(UnboundedSender<String>);
+pub struct FakeRoulette {
+    said: UnboundedSender<String>,
+    /// `None` while the wheel turns.
+    refused: Refused,
+}
+
+pub type Refused = Arc<Mutex<Option<Vec<String>>>>;
 
 impl RoulettePort for FakeRoulette {
     fn on_room(&self, kind: &str, msg: Msg) {
         let msg = json::write_msg(&msg).unwrap();
-        let _ = self.0.send(format!("room {kind} {msg}"));
+        let _ = self.said.send(format!("room {kind} {msg}"));
     }
     fn on_page(&self, kind: &str, msg: Msg) {
         let msg = json::write_msg(&msg).unwrap();
-        let _ = self.0.send(format!("page {kind} {msg}"));
+        let _ = self.said.send(format!("page {kind} {msg}"));
     }
     fn on_watched(&self, imdb: &str) {
-        let _ = self.0.send(format!("watched {imdb}"));
+        let _ = self.said.send(format!("watched {imdb}"));
+    }
+    fn hand_over(&self) -> Option<Vec<String>> {
+        self.refused.lock().unwrap().clone()
+    }
+    fn take_over(&self, refused: &[String]) {
+        let _ = self.said.send(format!("take over {refused:?}"));
     }
 }
 
@@ -515,6 +579,8 @@ pub struct Someone {
     pub link: UnboundedSender<PageEvent>,
     pub relay: Arc<FakeRelay>,
     pub roulette: UnboundedReceiver<String>,
+    /// What the roulette hands over.
+    pub refused: Refused,
     pub port: Arc<dyn RoomPort>,
     /// Hands over a stream to the relay.
     pub hand: UnboundedSender<BoxStream>,
@@ -550,10 +616,21 @@ impl Someone {
             shell: Mutex::new(Some("5".to_owned())),
             state: Mutex::new(None),
             duration: Mutex::new(0.0),
+            frozen: Default::default(),
+            trip: Mutex::default(),
+            hangs: Mutex::default(),
+            heard: Mutex::default(),
+            older: Mutex::default(),
+            replaced: Notify::new(),
         });
         let relay = Arc::new(FakeRelay::default());
         let (link, link_out) = unbounded_channel();
         let (heard, roulette) = unbounded_channel();
+        let refused: Refused = Arc::new(Mutex::new(Some(vec![])));
+        let fake = FakeRoulette {
+            said: heard,
+            refused: refused.clone(),
+        };
         let port: Arc<OnceLock<Arc<dyn RoomPort>>> = Default::default();
         let given = port.clone();
         let config = SessionConfig {
@@ -573,7 +650,7 @@ impl Someone {
             link_out,
             Box::new(move |room| {
                 let _ = given.set(room);
-                Arc::new(FakeRoulette(heard))
+                Arc::new(fake)
             }),
         );
         let port = port.get().expect("start makes the roulette").clone();
@@ -586,6 +663,7 @@ impl Someone {
             link,
             relay,
             roulette,
+            refused,
             port,
             hand,
             _still: still,

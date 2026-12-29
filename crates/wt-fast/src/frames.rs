@@ -242,17 +242,25 @@ fn number(value: Option<&Value>) -> Option<u32> {
 }
 
 fn read_json(contents: &[u8]) -> Option<Msg> {
-    let msg = json::parse_msg(std::str::from_utf8(contents).ok()?).ok()??;
-    in_common(number(msg.get("fast"))?).then_some(msg)
+    json::parse_msg(std::str::from_utf8(contents).ok()?).ok()?
 }
 
-fn ours() -> Msg {
-    Msg::new().with("fast", i64::from(VERSION))
+fn version(msg: &Msg) -> Option<u32> {
+    in_common(number(msg.get("fast"))?)
+}
+
+fn of_version(version: u32) -> Msg {
+    Msg::new().with("fast", i64::from(version))
 }
 
 fn write_hello(hello: &Hello) -> Msg {
-    let Place { visit, turn, seen } = hello.place;
-    let msg = ours()
+    let Place {
+        version,
+        visit,
+        turn,
+        seen,
+    } = hello.place;
+    let msg = of_version(version)
         .with("v", hello.protocol.as_str())
         .with("room", hello.room.as_str())
         .with("id", hello.id.as_str())
@@ -275,6 +283,7 @@ fn read_hello(contents: &[u8]) -> Option<Hello> {
         id: text("id")?,
         name: text("name")?,
         place: Place {
+            version: version(&msg)?,
             visit: msg.str("visit").and_then(read_visit),
             turn: number(msg.get("turn"))?,
             seen: number(msg.get("seen")).unwrap_or(0),
@@ -283,22 +292,24 @@ fn read_hello(contents: &[u8]) -> Option<Hello> {
 }
 
 fn write_answer(answer: &Answer) -> Msg {
+    let ours = of_version(VERSION);
     match answer {
-        Answer::Welcome { visit, got, time } => ours()
+        Answer::Welcome { visit, got, time } => ours
             .with("visit", format!("{visit:x}"))
             .with("got", i64::from(*got))
             .with("time", i64::from(*time)),
         Answer::Refused(why) => match why {
-            Refused::Full => ours().with("refused", "full"),
-            Refused::Version(v) => ours().with("refused", "version").with("v", v.as_str()),
-            Refused::Busy => ours().with("refused", "busy"),
-            Refused::Late => ours().with("refused", "late"),
+            Refused::Full => ours.with("refused", "full"),
+            Refused::Version(v) => ours.with("refused", "version").with("v", v.as_str()),
+            Refused::Busy => ours.with("refused", "busy"),
+            Refused::Late => ours.with("refused", "late"),
         },
     }
 }
 
 fn read_answer(contents: &[u8]) -> Option<Answer> {
     let msg = read_json(contents)?;
+    version(&msg)?;
     Some(match msg.str("refused") {
         None => Answer::Welcome {
             visit: read_visit(msg.str("visit")?)?,
@@ -432,6 +443,7 @@ mod tests {
                 visit: Some(0xfeed),
                 turn: 4,
                 seen: 77,
+                ..Place::default()
             },
         }
     }
@@ -469,9 +481,16 @@ mod tests {
     /// Whoever knows a higher version says so and uses ours.
     #[test]
     fn a_newer_version_is_understood() {
-        let hello = br#"{"fast":2,"v":"3.6","room":"R","id":"i","name":"n","turn":1,"hat":[1]}"#;
-        assert_eq!(read_hello(hello).unwrap().place.turn, 1);
-        let welcome = br#"{"fast":2,"visit":"a","got":0,"time":5,"hat":true}"#;
+        let hello = |fast| {
+            format!(
+                r#"{{"fast":{fast},"v":"3.6","room":"R","id":"i","name":"n","turn":1,"hat":[1]}}"#
+            )
+        };
+        for (theirs, both) in [(1, 1), (VERSION, VERSION), (VERSION + 1, VERSION)] {
+            let hello = read_hello(hello(theirs).as_bytes()).unwrap();
+            assert_eq!(hello.place.version, both);
+        }
+        let welcome = br#"{"fast":9,"visit":"a","got":0,"time":5,"hat":true}"#;
         assert!(matches!(
             read_answer(welcome),
             Some(Answer::Welcome { visit: 10, .. })

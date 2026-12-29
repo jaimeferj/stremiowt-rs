@@ -46,12 +46,33 @@ fn is_the_chat(file: &Path, text: &str) -> bool {
     file == Path::new("crates/wt-session/src/chat.rs") && text == "StremioWT"
 }
 
+/// The program looks where these are, only to refuse: a data folder of ours that leads there, or removing ours while a link
+/// there leads to it.
+fn is_the_refusal(file: &Path, text: &str) -> bool {
+    let names: &[&str] = if file == Path::new("crates/wt-app/src/settings.rs")
+        || file == Path::new("crates/wt-install/src/lib.rs")
+    {
+        &["StremioWT", "stremiowt"]
+    } else if file == Path::new("crates/wt-install/src/linux.rs") {
+        &[".stremio-server"]
+    } else {
+        &[]
+    };
+    names.contains(&text)
+}
+
 /// The first time, our streaming server copies its settings from the person's own Stremio, so theirs still count. It reads
 /// that one file, and nothing of ours writes in that folder.
 fn is_the_copy_of_the_settings(file: &Path, text: &str) -> bool {
     file == Path::new("crates/wt-stremio/page/hook.mjs")
         && text.contains("readFileSync(inside(homedir(), '.stremio-server/server-settings.json')")
         && text.matches(".stremio-server").count() == 1
+}
+
+/// Microsoft's own name for the setting that both need as administrator. Ours never replaces a value that is there.
+fn is_the_browsers_setting(file: &Path, text: &str) -> bool {
+    file == Path::new("crates/wt-stremio/src/registry.rs")
+        && text == r"SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments"
 }
 
 fn shipped_files() -> Vec<PathBuf> {
@@ -90,7 +111,9 @@ fn ours_uses_no_name_and_no_port_of_the_originals() {
         for (line, text) in texts {
             if let Some(name) = theirs(&text)
                 && !is_the_chat(&file, &text)
+                && !is_the_refusal(&file, &text)
                 && !is_the_copy_of_the_settings(&file, &text)
+                && !is_the_browsers_setting(&file, &text)
             {
                 found.push(format!("{}:{line}: {name}", file.display()));
             }

@@ -145,7 +145,9 @@ async fn download(
     let mut answer = client.get(from).send().await?.error_for_status()?;
     // Only a complete download gets the real name.
     let part = program.with_extension("part");
-    let mut file = File::create(&part)?;
+    // Never into what is there: it can have a second name somewhere else.
+    let _ = fs::remove_file(&part);
+    let mut file = File::create_new(&part)?;
     let size = answer.content_length().filter(|size| *size > 0);
     let (mut got, mut said) = (0, None);
     while let Some(chunk) = answer.chunk().await? {
@@ -459,17 +461,18 @@ mod tests {
         assert!(!*tunnel.reachable.borrow());
         ready.store(true, Ordering::Relaxed);
         tunnel.reachable.wait_for(|yes| *yes).await.unwrap();
-        let mut worked = tunnel.reachable.clone();
 
         // Closed before it ever worked: nobody asks for it any more, and who still waits is told.
         ready.store(false, Ordering::Relaxed);
-        let tunnel = Tunnel::open(1, data.path(), &settings).await.unwrap();
-        let mut reachable = tunnel.reachable.clone();
-        drop(tunnel);
+        let second = Tunnel::open(1, data.path(), &settings).await.unwrap();
+        let mut reachable = second.reachable.clone();
+        drop(second);
         assert!(reachable.wait_for(|yes| *yes).await.is_err());
-        // Closed after it had worked.
-        assert!(worked.wait_for(|yes| !*yes).await.is_ok());
-        assert!(worked.changed().await.is_err());
+        // The first one still works until its `cloudflared` ends, here without anybody closing the tunnel.
+        assert!(*tunnel.reachable.borrow());
+        stop(&tunnel._process.child);
+        assert!(tunnel.reachable.wait_for(|yes| !*yes).await.is_ok());
+        assert!(tunnel.reachable.changed().await.is_err());
         // The site may still be reading the last request.
         sleep(Duration::from_millis(100)).await;
         let requests = site.requests().len();

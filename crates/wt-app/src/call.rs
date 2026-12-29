@@ -8,6 +8,8 @@
 //!   somebody is new. `asks` if I have not heard of the relay yet.
 //! - `rs-call-gone {id}`: not any more.
 //! - `rs-call-relay`: the host's relay for calls is there. It is behind the room's own address, so no more is needed.
+//!
+//! The host here is the computer that opened the room. It stays that when its person passes the role to somebody else.
 
 use std::collections::BTreeMap;
 use std::io;
@@ -19,13 +21,12 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::mpsc;
 use tokio::time::{Instant, sleep_until, timeout};
 use wt_i18n::Texts;
+use wt_install::CALL;
 use wt_protocol::{Msg, Value, json};
 use wt_relay::Relay;
 
 use crate::command::Talk;
-use crate::view::{Call, Caller, Joined, Way};
-
-const NAME: &str = "stremiowt-rs-call";
+use crate::view::{Call, Caller, Joined, Way, one_line};
 
 const MISSING: &str = "L'appel ne peut pas démarrer : « {0} » ne se lance pas ({1}).";
 const NO_RELAY: &str = "L'appel ne marche pas dans ce salon : l'ordinateur qui l'a ouvert n'a pas stremiowt-rs, ou pas sa partie pour les appels.";
@@ -75,12 +76,14 @@ pub struct Program {
 /// Starts it. [`beside_us`], except in tests.
 pub type CallProgram = Arc<dyn Fn(Part) -> io::Result<Program> + Send + Sync>;
 
-/// The one in our own folder.
-pub fn beside_us() -> CallProgram {
-    Arc::new(|part| {
-        let name = format!("{NAME}{}", std::env::consts::EXE_SUFFIX);
-        let path = std::env::current_exe()?.with_file_name(name);
-        let mut command = tokio::process::Command::new(path);
+/// The one in our own folder, or why there is none.
+pub fn beside_us() -> Result<CallProgram, String> {
+    let name = format!("{CALL}{}", std::env::consts::EXE_SUFFIX);
+    let path = std::env::current_exe().map(|us| us.with_file_name(name));
+    let path = path.and_then(|path| path.metadata().map(|_| path));
+    let path = path.map_err(|e| e.to_string())?;
+    Ok(Arc::new(move |part| {
+        let mut command = tokio::process::Command::new(&path);
         command.arg(match part {
             Part::Call => "call",
             Part::Relay => "relay",
@@ -92,7 +95,11 @@ pub fn beside_us() -> CallProgram {
         #[cfg(windows)]
         command.creation_flags(0x0800_0000);
         run(command)
-    })
+    }))
+}
+
+pub fn missing(texts: &Texts, why: &str) -> String {
+    texts.f(MISSING, &[CALL, why])
 }
 
 fn run(mut command: tokio::process::Command) -> io::Result<Program> {
@@ -126,7 +133,7 @@ fn run(mut command: tokio::process::Command) -> io::Result<Program> {
         }
         drop(input);
         if timeout(GOODBYE, child.wait()).await.is_err() {
-            tracing::warn!("{NAME} does not end by itself");
+            tracing::warn!("{CALL} does not end by itself");
             let _ = child.kill().await;
         }
     });
@@ -237,7 +244,7 @@ async fn says(program: Option<&mut Program>) -> Option<Msg> {
         let line = program.says.recv().await?;
         match json::parse_msg(&line) {
             Ok(Some(msg)) => return Some(msg),
-            _ => tracing::warn!("{NAME} says something strange"),
+            _ => tracing::warn!("{CALL} says something strange"),
         }
     }
 }
@@ -246,7 +253,7 @@ fn tell(program: &Program, what: &Msg) {
     match json::write_msg(what) {
         // If it has ended, we hear about it.
         Ok(line) => drop(program.tell.send(line)),
-        Err(e) => tracing::error!("not told to {NAME}: {e}"),
+        Err(e) => tracing::error!("not told to {CALL}: {e}"),
     }
 }
 
@@ -386,8 +393,8 @@ impl State {
         let program = match (self.setup.program)(Part::Call) {
             Ok(program) => program,
             Err(e) => {
-                tracing::warn!("{NAME}: {e}");
-                return self.say(self.setup.texts.f(MISSING, &[NAME, &e.to_string()]));
+                tracing::warn!("{CALL}: {e}");
+                return self.say(missing(&self.setup.texts, &e.to_string()));
             }
         };
         let direct = self.setup.direct.as_ref();
@@ -507,7 +514,7 @@ impl State {
     fn on_mine(&mut self, msg: Option<Msg>) {
         let Some(mine) = &mut self.mine else { return };
         let Some(msg) = msg else {
-            let why = mine.error.take().unwrap_or_else(|| NAME.to_owned());
+            let why = mine.error.take().unwrap_or_else(|| CALL.to_owned());
             tracing::warn!("the call ended by itself: {why}");
             self.leave();
             return self.say(self.setup.texts.f(STOPPED, &[&why]));
@@ -751,7 +758,7 @@ pub fn goodbye(id: &str) -> Msg {
 fn named(people: &BTreeMap<String, Person>) -> impl Iterator<Item = (String, String)> {
     people
         .iter()
-        .map(|(id, person)| (id.clone(), person.name.clone()))
+        .map(|(id, person)| (id.clone(), one_line(&person.name)))
 }
 
 /// Who is in the call, for a part of the program.

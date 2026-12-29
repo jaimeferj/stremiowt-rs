@@ -47,10 +47,14 @@ scenarios! {
         let poll = |id: &str, name: &str, note: &str| format!("GET /r/WTTEST/poll?id={id}&name={name}&v=3.6 HTTP/1.1\r\nHost: x\r\n{note}\r\n");
         asks(&room, &poll("a", "Rita", ""), &messages(&[&joined("Rita", &["Rita"])])).await?;
         let got = room.raw(&poll("b", "Sam", NOTE)).await?;
-        let (ours, theirs): (Vec<_>, Vec<_>) = got.split_inclusive("\r\n").partition(|line| line.starts_with("X-WT-Fast: 1; visit="));
-        same("a poll with the header", Ok(theirs.concat()), &messages(&[&joined("Sam", &["Rita", "Sam"])]))?;
-        if ours.len() != usize::from(ana.fast) {
-            return Err(format!("a poll with the header brought {ours:?}"));
+        let sam = joined("Sam", &["Rita", "Sam"]);
+        if ana.fast {
+            let (_, body) = got.split_once("\r\n\r\n").unwrap_or_default();
+            if !body.starts_with("2; visit=") || !body.ends_with(&format!("\n{sam}")) {
+                return Err(format!("a poll with the header brought {got:?}"));
+            }
+        } else {
+            same("a poll with the header", Ok(got), &messages(&[&sam]))?;
         }
         // From someone who was not told so, as our app before the first answer.
         let send = "POST /r/WTTEST/send?id=b HTTP/1.1\r\nHost: x\r\nContent-Length: 12\r\n\r\n{\"type\":\"x\"}";

@@ -1,5 +1,6 @@
 //! Waiting for each other. Whoever loads is always waited for, however long it takes; only the host can choose
-//! not to wait for someone. Everyone keeps track of who is loading, the host alone acts on it.
+//! not to wait for someone. Everyone keeps track of who is loading and of whether the room waits, because the role may
+//! come to them at any moment; the host alone acts on it.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -19,7 +20,11 @@ pub(crate) struct Waiting {
     /// How much of their reserve those who load have, 0-100.
     progress: BTreeMap<String, i32>,
     /// Between `wait` and `go`.
-    now: bool,
+    pub now: bool,
+    /// Our player was paused already when that began. Only known where the host is, and at home.
+    paused_before: bool,
+    /// An [`Core::update_wait`] has not begun yet, because another is at work.
+    due: bool,
     /// Where the last person waited for ended up, paused on what they loaded: everyone starts again from there.
     resume_at: Option<f64>,
 }
@@ -34,6 +39,11 @@ impl Waiting {
         self.buffering.union(&self.opening).cloned().collect()
     }
 
+    /// Someone is waited for, or was until just now.
+    pub fn is_busy(&self) -> bool {
+        self.now || self.due || !self.waited_for().0.is_empty()
+    }
+
     fn waited_for(&self) -> Shown {
         let mut names = self.loading();
         names.retain(|n| !self.not_waited.contains(n));
@@ -44,6 +54,26 @@ impl Waiting {
             .collect();
         (names, progress)
     }
+
+    /// The host said `go`. If the role comes to us now, there is nobody to wait for.
+    fn over(&mut self) {
+        self.now = false;
+        self.resume_at = None;
+        self.opening.clear();
+    }
+
+    /// They were the host, who never tells the room that they load or no longer do. From now on they do tell.
+    pub fn forget_host(&mut self, who: &str) {
+        self.buffering.remove(who);
+        self.progress.remove(who);
+    }
+
+    /// We come from outside, so what we knew of the others may be wrong by now.
+    pub fn forget_others(&mut self, me: &str) {
+        self.over();
+        self.buffering.retain(|name| name == me);
+        self.progress.retain(|name, _| name == me);
+    }
 }
 
 /// Names, and the progress of those who gave one.
@@ -52,8 +82,8 @@ type Shown = (Vec<String>, Vec<(String, i32)>);
 /// Belongs to whoever is telling the room to wait or to go.
 #[derive(Default)]
 pub(crate) struct WaitTurn {
-    shown: Option<Shown>,
-    paused_before: bool,
+    /// What we told the room, until we have told it to go.
+    pub shown: Option<Shown>,
 }
 
 /// `(int)Math.Max(0, Math.Min(100, Convert.ToDouble(v)))`
@@ -67,16 +97,17 @@ impl Core {
     }
 
     pub fn toggle_dont_wait(self: &Arc<Self>, who: &str) {
-        if !self.is_host || who == self.name {
-            return;
-        }
         {
-            let not_waited = &mut self.state().waiting.not_waited;
+            let mut st = self.state();
+            if !st.is_host || who == self.name {
+                return;
+            }
+            let not_waited = &mut st.waiting.not_waited;
             if !not_waited.remove(who) {
                 not_waited.insert(who.to_owned());
             }
         }
-        self.begin(self.clone().update_wait());
+        self.look_who_loads();
         self.changed();
     }
 
@@ -107,18 +138,16 @@ impl Core {
                 }
             }
         }
-        if self.is_host {
-            self.begin(self.clone().update_wait());
-        }
+        self.look_who_loads();
         self.changed();
         Ok(())
     }
 
-    /// Host: someone opens a video, so everyone else is waited for until their player is ready. The same video
-    /// from another source does not start that again.
+    /// Someone opens a video, so everyone else is waited for until their player is ready. The same video from another
+    /// source does not start that again.
     pub fn on_open(self: &Arc<Self>, who: &str, msg: &Msg) {
         let Some(hash) = msg.str("hash") else { return };
-        if !self.is_host || !hash.starts_with("#/player/") {
+        if !hash.starts_with("#/player/") {
             return;
         }
         let key = hash.split('/').take(5).collect::<Vec<_>>().join("/");
@@ -131,8 +160,9 @@ impl Core {
                 st.waiting.opened_key = Some(key);
             }
         }
-        self.begin(self.clone().update_wait());
-        self.changed();
+        if self.look_who_loads() {
+            self.changed();
+        }
     }
 
     /// Their player is ready on what someone else opened: their page then asks where the host is.
@@ -140,21 +170,46 @@ impl Core {
         if !self.state().waiting.opening.remove(who) {
             return;
         }
-        self.begin(self.clone().update_wait());
-        self.changed();
+        if self.look_who_loads() {
+            self.changed();
+        }
+    }
+
+    /// Host. `false` for anyone else. One that waits for its turn is enough: it looks when it begins.
+    pub fn look_who_loads(self: &Arc<Self>) -> bool {
+        let due = {
+            let mut st = self.state();
+            if !st.is_host {
+                return false;
+            }
+            std::mem::replace(&mut st.waiting.due, true)
+        };
+        if !due {
+            self.begin(self.clone().update_wait());
+        }
+        true
     }
 
     /// Host: pauses everyone while someone waited for is loading, then starts everyone again together.
+    /// If the role goes meanwhile it stops where it is, and [`Core::step_down`] sees to what it left.
     async fn update_wait(self: Arc<Self>) {
         let mut turn = self.wait_turn.lock().await;
         let ((names, progress), waiting) = {
-            let st = self.state();
+            let mut st = self.state();
+            st.waiting.due = false;
+            if !st.is_host {
+                return;
+            }
             (st.waiting.waited_for(), st.waiting.now)
         };
         if !names.is_empty() {
             if !waiting {
-                turn.paused_before = self.page_state().await.is_some_and(|s| s.flag("paused"));
+                let paused = self.is_paused().await;
                 let mut st = self.state();
+                if !st.is_host {
+                    return;
+                }
+                st.waiting.paused_before = paused;
                 st.waiting.now = true;
                 st.waiting.resume_at = None;
             }
@@ -166,24 +221,37 @@ impl Core {
                     .map(|(n, p)| (n.clone(), Value::from(*p)))
                     .collect();
                 let _ = self.post(&room::wait(names, of_all)).await;
+                if !self.is_host() {
+                    return;
+                }
                 self.show_wait(names, progress);
                 turn.shown = Some(shown);
             }
         } else if waiting {
-            let from = {
+            let (from, paused_before) = {
                 let mut st = self.state();
                 st.waiting.now = false;
-                st.waiting.resume_at.take()
+                (st.waiting.resume_at.take(), st.waiting.paused_before)
             };
-            turn.shown = None;
             let state = self.page_state().await;
-            let go = room::go(turn.paused_before, state.as_ref(), from);
+            if !self.is_host() {
+                return;
+            }
+            let go = room::go(paused_before, state.as_ref(), from);
             let _ = self.post(&go).await;
-            self.to_page(&page::received_at(go, unix_ms()));
+            if !self.is_host() {
+                return;
+            }
+            self.surely_to_page(&page::received_at(go, unix_ms()));
+            turn.shown = None;
         }
     }
 
-    pub fn on_wait(&self, msg: &Msg) -> Result<(), Unreadable> {
+    async fn is_paused(&self) -> bool {
+        self.page_state().await.is_some_and(|s| s.flag("paused"))
+    }
+
+    pub fn on_wait(self: &Arc<Self>, msg: &Msg) -> Result<(), Unreadable> {
         let names: Vec<String> = match msg.get("names").ok_or(Unreadable)? {
             Value::Arr(names) => names
                 .iter()
@@ -197,12 +265,39 @@ impl Core {
                 progress.push((name.to_owned(), percent(v)?));
             }
         }
+        self.host_waits();
         self.show_wait(&names, &progress);
         Ok(())
     }
 
+    /// The role comes home if the host is lost, and then it is for us to let everyone go on: from where, and playing or
+    /// not, depends on what our player did before.
+    fn host_waits(self: &Arc<Self>) {
+        {
+            let mut st = self.state();
+            if st.is_host || std::mem::replace(&mut st.waiting.now, true) {
+                return;
+            }
+            st.waiting.resume_at = None;
+        }
+        if self.relay.is_some() {
+            let core = self.clone();
+            self.begin(async move {
+                let paused = core.is_paused().await;
+                core.state().waiting.paused_before = paused;
+            });
+        }
+    }
+
+    pub fn on_go(&self) {
+        let mut st = self.state();
+        if !st.is_host {
+            st.waiting.over();
+        }
+    }
+
     /// Our own name becomes `toi`; the page does not pause when it is us they wait for.
-    fn show_wait(&self, names: &[String], progress: &[(String, i32)]) {
+    fn show_wait(self: &Arc<Self>, names: &[String], progress: &[(String, i32)]) {
         let shown = |n: &String| if *n == self.name { "toi" } else { n }.to_owned();
         let names: Vec<String> = names.iter().map(shown).collect();
         let mine = names.iter().any(|n| n == "toi");
@@ -210,6 +305,6 @@ impl Core {
             .iter()
             .map(|(n, p)| (shown(n), Value::from(*p)))
             .collect();
-        self.to_page(&page::wait(&names, mine, progress));
+        self.surely_to_page(&page::wait(&names, mine, progress));
     }
 }

@@ -1,11 +1,11 @@
 //! The settings file. The program itself only ever writes the name and `alwaysTunnel`.
 
-use std::fs;
-use std::io;
+use std::fs::{self, File};
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use wt_direct::MeetingServer;
-use wt_protocol::{MAX_NAME, Msg, Value, json};
+use wt_protocol::{MAX_NAME, Msg, Value, json, text};
 
 /// A JSON object: `name`, `language`, `shortCodeServer`, `gifServer`, `invitePage`, `alwaysTunnel`, `meetingServers`,
 /// `openPort`. Keys we do not know are kept.
@@ -117,7 +117,7 @@ impl Settings {
 
     /// Kept for the next time. An empty name changes nothing.
     pub fn set_name(&mut self, name: &str) {
-        let name: String = name.trim().chars().take(MAX_NAME).collect();
+        let name = text::cut_utf16(name.trim(), MAX_NAME);
         let name = name.trim_end();
         if name.is_empty() || self.name() == Some(name) {
             return;
@@ -163,8 +163,67 @@ impl Settings {
         }
         // Whole or not at all: a full disk must not cost the settings.
         let part = file.with_extension("part");
-        fs::write(&part, format!("{{\n{}\n}}\n", lines.join(",\n")))?;
+        write!(new_file(&part)?, "{{\n{}\n}}\n", lines.join(",\n"))?;
         fs::rename(part, file)
+    }
+}
+
+/// Our folder can be a link, to a bigger disk for example, and so can what is in it. But the original StremioWT has files
+/// with the same names, and they are not ours to read or to write: nothing may lead into one of its folders, which are
+/// next to ours or in `usual`. A second name of one of its files cannot be told from a file of ours, but does no harm:
+/// whatever we write is a new file in the place of the old one.
+pub fn not_the_originals(data: &Path, usual: Option<&Path>) -> io::Result<()> {
+    let theirs: Vec<PathBuf> = (data.parent().into_iter())
+        .chain(usual)
+        .flat_map(|dir| ["StremioWT", "stremiowt"].map(|name| dir.join(name)))
+        // Not everybody has the original.
+        .filter_map(|theirs| theirs.canonicalize().ok())
+        .collect();
+    let check = |ours: &Path| {
+        let real = leads_to(ours).unwrap_or_default();
+        match theirs.iter().find(|theirs| real.starts_with(theirs)) {
+            Some(theirs) => {
+                let [ours, theirs] = [ours, theirs].map(Path::display);
+                let why = format!("{ours} leads into {theirs}");
+                Err(io::Error::other(why))
+            }
+            None => Ok(()),
+        }
+    };
+    // First the folder itself, and what is in it only then.
+    check(data)?;
+    let inside = match fs::read_dir(data) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        inside => inside?,
+    };
+    for entry in inside {
+        check(&entry?.path())?;
+    }
+    Ok(())
+}
+
+/// Writing to a link makes the file it names, so that counts before there is one, however many links are on the way.
+fn leads_to(path: &Path) -> Option<PathBuf> {
+    let mut at = path.to_owned();
+    // The system follows no more than 40 either.
+    for _ in 0..=40 {
+        if let Ok(real) = at.canonicalize() {
+            return Some(real);
+        }
+        let dir = at.parent()?;
+        match fs::read_link(&at) {
+            Ok(to) => at = dir.join(to),
+            Err(_) => return Some(dir.canonicalize().ok()?.join(at.file_name()?)),
+        }
+    }
+    None
+}
+
+/// In the place of whatever is there. If that is a link, the file it leads to stays as it is.
+pub fn new_file(path: &Path) -> io::Result<File> {
+    match fs::remove_file(path) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+        _ => File::create_new(path),
     }
 }
 
@@ -216,6 +275,82 @@ mod tests {
         let mut settings = Settings::default();
         settings.set_name(&"é".repeat(40));
         assert_eq!(settings.name(), Some("é".repeat(32).as_str()));
+        // They count as JavaScript does: two for each of these.
+        settings.set_name(&"🎬".repeat(40));
+        assert_eq!(settings.name(), Some("🎬".repeat(16).as_str()));
+    }
+
+    /// Nor the one of the program that this one is not, if the folder is shared by mistake.
+    #[cfg(unix)]
+    #[test]
+    fn a_file_behind_a_link_stays_as_it_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let theirs = dir.path().join("theirs");
+        fs::write(&theirs, "theirs").unwrap();
+        let file = dir.path().join("settings.json");
+        for link in [&file, &file.with_extension("part")] {
+            std::os::unix::fs::symlink(&theirs, link).unwrap();
+            Settings {
+                file: Some(file.clone()),
+                ..Settings::default()
+            }
+            .set_name("Ana");
+            assert_eq!(fs::read_to_string(&theirs).unwrap(), "theirs");
+            assert_eq!(Settings::load(&file).name(), Some("Ana"));
+            fs::remove_file(&file).unwrap();
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn our_folder_never_leads_into_the_originals() {
+        use std::fs::Permissions;
+        use std::os::unix::fs::{PermissionsExt, symlink};
+
+        let dir = tempfile::tempdir().unwrap();
+        let at = |name: &str| dir.path().join(name);
+        let data = at("share/stremiowt-rs");
+        fs::create_dir_all(&data).unwrap();
+        let (disk, beside, usual) = ("disk", "share/StremioWT/in", "home/stremiowt");
+        for dir in [disk, beside, usual] {
+            fs::create_dir_all(at(dir)).unwrap();
+            fs::write(at(dir).join("settings.json"), "{}").unwrap();
+        }
+        let is_fine = || not_the_originals(&data, Some(&at("home"))).is_ok();
+        // The second name is of a file that is not there yet.
+        for name in ["settings.json", "roulette.json"] {
+            for dir in [disk, beside, usual] {
+                let link = data.join(name);
+                symlink(at(dir).join(name), &link).unwrap();
+                assert_eq!(is_fine(), dir == disk, "{name} in {dir}");
+                fs::remove_file(&link).unwrap();
+            }
+        }
+        assert!(is_fine());
+
+        // Through a folder where somebody keeps the settings of all their programs.
+        fs::create_dir(at("dotfiles")).unwrap();
+        for (dir, way) in [(disk, "../disk"), (beside, "../share/StremioWT/in")] {
+            let [link, second] = [&data, &at("dotfiles")].map(|p| p.join("roulette.json"));
+            symlink("../../dotfiles/roulette.json", &link).unwrap();
+            symlink(Path::new(way).join("roulette.json"), &second).unwrap();
+            assert_eq!(is_fine(), dir == disk, "through another link to {dir}");
+            fs::remove_file(&link).unwrap();
+            fs::remove_file(&second).unwrap();
+        }
+        // What cannot be looked at is not fine.
+        let set_mode = |mode| fs::set_permissions(&data, Permissions::from_mode(mode));
+        set_mode(0o300).unwrap();
+        assert!(!is_fine() || fs::read_dir(&data).is_ok());
+        set_mode(0o700).unwrap();
+
+        fs::remove_dir(&data).unwrap();
+        assert!(is_fine());
+        for dir in [disk, beside, "share/StremioWT", usual] {
+            symlink(at(dir), &data).unwrap();
+            assert_eq!(is_fine(), dir == disk, "{dir}");
+            fs::remove_file(&data).unwrap();
+        }
     }
 
     #[test]

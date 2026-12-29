@@ -2,7 +2,7 @@
 //!
 //! Two questions are kept apart although today they have the same answer (`docs/VERTICALS.md`): the host's rights come
 //! from [`RoomState::is_host`], and the invite and the tunnel's news from [`Hosted`], which is there when the room's
-//! relay runs here.
+//! relay runs here and we have joined it.
 
 use wt_i18n::Texts;
 use wt_ports::RoomState;
@@ -187,7 +187,9 @@ impl Call {
 
     /// For a person at a terminal. Nothing while nobody calls.
     fn status(&self, texts: &Texts) -> Option<String> {
-        let mut people: Vec<&str> = self.people.iter().map(|who| &*who.name).collect();
+        let mut people: Vec<String> = (self.people.iter())
+            .map(|who| one_line(&who.name))
+            .collect();
         let me = match (self.joined, self.mic) {
             (Joined::No, _) if people.is_empty() => return None,
             (Joined::No, _) => texts.t("tu n'y es pas"),
@@ -195,9 +197,8 @@ impl Call {
             (Joined::Yes, true) => texts.t("toi, micro activé"),
             (Joined::Yes, false) => texts.t("toi, micro coupé"),
         };
-        people.push(&me);
-        let camera = texts.t("caméra activée");
-        people.extend(self.camera.then_some(&*camera));
+        people.push(me);
+        people.extend(self.camera.then(|| texts.t("caméra activée")));
         Some(format!("{}: {}", texts.t("Appel vocal"), people.join(", ")))
     }
 }
@@ -234,8 +235,10 @@ impl Room {
             Some(hosted) if !all_is_well(hosted) => self.friends(texts),
             _ => None,
         };
-        let both: Vec<String> = friends.into_iter().chain(self.addresses(texts)).collect();
-        (!both.is_empty()).then(|| both.join(" "))
+        let stays = self.stays_here().map(|notice| texts.t(notice));
+        let all = [stays, friends, self.addresses(texts)];
+        let all: Vec<String> = all.into_iter().flatten().collect();
+        (!all.is_empty()).then(|| all.join(" "))
     }
 
     /// The invite, if it is ours to give, and what is to be known about the room.
@@ -255,8 +258,39 @@ impl Room {
     }
 }
 
+impl Room {
+    /// The role can move to someone else, and the room stays with us.
+    fn stays_here(&self) -> Option<&'static str> {
+        (self.hosted.is_some() && !self.state.is_host).then_some(STAYS_HERE)
+    }
+
+    /// Who the host is unless it is us, and whether that is about to change.
+    fn role(&self, texts: &Texts) -> Vec<String> {
+        let Some(role) = &self.state.role else {
+            return Vec::new();
+        };
+        let mut lines = Vec::new();
+        if !self.state.is_host {
+            lines.push(texts.f(IS_HOST, &[&one_line(&role.host)]));
+        }
+        if role.asks_me && role.yes {
+            lines.push(texts.t(SOON_HOST));
+        } else if role.asks_me {
+            lines.push(texts.f(ASKS_YOU, &[&one_line(&role.host)]));
+        }
+        if let Some(asked) = &role.asked {
+            let text = if role.yes { SAID_YES } else { NO_ANSWER_YET };
+            lines.push(texts.f(text, &[&one_line(asked)]));
+        }
+        lines
+    }
+}
+
 pub const NOT_YET: &str = "Tes amis ne peuvent pas encore entrer : l'adresse du salon se met en place. Ça peut prendre quelques minutes.";
 pub const WELCOME: &str = "Tes amis peuvent entrer.";
+/// For whoever opened the room, while someone else is the host.
+pub const STAYS_HERE: &str =
+    "Le salon s'arrête si tu le quittes, même si quelqu'un d'autre est l'hôte.";
 pub const LOST: &str = "L'accès Internet du salon s'est arrêté : plus personne ne peut entrer. Quitte le salon et ouvres-en un autre.";
 
 // With direct connections it matters which program a friend has: ours is stremiowt-rs, and the original StremioWT. They
@@ -272,6 +306,16 @@ const CALL_MIC_IS_OFF: &str =
     "Ton micro et ta caméra restent coupés jusqu'à ce que tu les actives.";
 const CALL_HEADPHONES: &str = "Avec un casque, les autres n'entendent pas ton film.";
 pub const ALWAYS_TUNNEL: &str = "Toujours passer par le tunnel";
+
+// Passing the host. `{0}` is a name.
+pub const IS_HOST: &str = "{0} est l'hôte maintenant.";
+pub const ASKS_YOU: &str = "{0} te propose de devenir l'hôte.";
+pub const SOON_HOST: &str = "Tu deviens l'hôte dès que plus rien d'autre n'est en cours.";
+pub const NO_ANSWER_YET: &str = "En attente de la réponse de {0}…";
+pub const SAID_YES: &str =
+    "{0} a dit oui : le changement se fait dès que plus rien d'autre n'est en cours.";
+pub const WHO_CAN: &str =
+    "Pour devenir l'hôte, il faut avoir stremiowt-rs, et un nom que personne d'autre n'a ici.";
 
 impl View {
     pub fn room(&self) -> Option<&Room> {
@@ -308,6 +352,15 @@ impl View {
                     .with("connected", room.state.connected)
                     .with("admin", room.state.admin)
                     .with("members", members);
+                if let Some(role) = &room.state.role {
+                    state = state
+                        .with("names", room.state.members.as_slice())
+                        .with("hostName", role.host.as_str())
+                        .with("asksMe", role.asks_me)
+                        .with("canHost", role.can.as_slice())
+                        .with("asked", role.asked.clone())
+                        .with("yes", role.yes);
+                }
                 if let Some(hosted) = &room.hosted {
                     state.set("code", hosted.code());
                     if let Some(link) = &hosted.link {
@@ -337,19 +390,21 @@ impl View {
             Place::Room(room) => {
                 let state = &room.state;
                 lines.push(room_line(room, texts));
+                lines.extend(room.role(texts));
                 let people: Vec<String> = state
                     .members
                     .iter()
                     .map(|who| {
+                        let shown = one_line(who);
                         // Texts of the original for a list, with blanks in front.
                         let note = if state.not_waited.contains(who) {
                             texts.t("   ⏩ on ne l'attend pas")
                         } else if state.loading.contains(who) {
                             texts.t("   ⏳ chargement…")
                         } else {
-                            return who.clone();
+                            return shown;
                         };
-                        format!("{who} ({})", note.trim())
+                        format!("{shown} ({})", note.trim())
                     })
                     .collect();
                 lines.push(format!(
@@ -361,6 +416,7 @@ impl View {
                 lines.push(format!("{}: {on}", texts.t("Hébergeur admin")));
                 lines.extend(room.call.as_ref().and_then(|call| call.status(texts)));
                 lines.extend(room.lines(texts));
+                lines.extend(room.stays_here().map(|notice| texts.t(notice)));
             }
         }
         match self.stremio {
@@ -375,6 +431,7 @@ impl View {
     pub fn status_json(&self) -> Msg {
         let state = self.room().map(|room| &room.state);
         let hosted = self.room().and_then(|room| room.hosted.as_ref());
+        let role = state.and_then(|state| state.role.as_ref());
         let call = self.room().and_then(|room| room.call.as_ref());
         let callers = call.iter().flat_map(|call| &call.people);
         let callers = callers.map(|who| {
@@ -419,6 +476,11 @@ impl View {
             )
             .with("room", state.map(|s| s.room.clone()))
             .with("host", state.map(|s| s.is_host))
+            .with("hostName", role.map(|role| role.host.clone()))
+            .with("asksMe", role.map(|role| role.asks_me))
+            .with("asked", role.and_then(|role| role.asked.clone()))
+            .with("saidYes", role.map(|role| role.yes))
+            .with("canHost", role.map_or(&[][..], |role| role.can.as_slice()))
             .with("connected", state.map(|s| s.connected))
             .with("controls", state.map(|s| s.admin))
             .with("people", names(|s| &s.members))
@@ -450,7 +512,12 @@ pub fn room_line(room: &Room, texts: &Texts) -> String {
         (.., true) => "Salon {0} · tu héberges",
         (.., false) => "Salon {0} · connecté",
     };
-    texts.f(text, &[&state.room])
+    texts.f(text, &[&one_line(&state.room)])
+}
+
+/// What comes from other people must not look like a line of ours.
+pub fn one_line(text: &str) -> String {
+    text.replace(char::is_control, "\u{FFFD}")
 }
 
 /// Which Stremio someone has, with a warning if theirs cannot open what ours opens.
@@ -473,6 +540,7 @@ fn shell_note(state: &RoomState, who: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use wt_ports::Role;
     use wt_protocol::json;
 
     use super::*;
@@ -590,13 +658,73 @@ mod tests {
     fn being_the_host_and_having_the_relay_are_two_things() {
         let mut gave_it_away = hosting();
         gave_it_away.state.is_host = false;
-        let told = in_room(gave_it_away).panel(&Texts::new("en"));
+        let view = in_room(gave_it_away);
+        let told = view.panel(&Texts::new("fr"));
         assert!(!told.flag("host") && told.contains("code"));
+        assert_eq!(told.str("notice"), Some(STAYS_HERE));
+        assert!(
+            view.status(&Texts::new("fr"))
+                .contains(&STAYS_HERE.to_owned())
+        );
 
         let mut was_given_it = hosting();
         was_given_it.hosted = None;
         let told = in_room(was_given_it).panel(&Texts::new("en"));
-        assert!(told.flag("host") && !told.contains("code"));
+        assert!(told.flag("host") && !told.contains("code") && !told.contains("notice"));
+    }
+
+    #[test]
+    fn who_the_host_is_and_who_will_be() {
+        let lines = |is_host: bool, role: Role| {
+            let mut room = hosting();
+            room.state.is_host = is_host;
+            room.state.role = Some(role);
+            let mut lines = in_room(room).status(&Texts::new("en"));
+            let end = lines.iter().position(|l| l.starts_with("Participants"));
+            lines.drain(1..end.unwrap()).collect::<Vec<_>>()
+        };
+        let role = Role {
+            host: "Ana".into(),
+            can: vec!["Bea".into()],
+            ..Role::default()
+        };
+        assert!(lines(true, role.clone()).is_empty());
+        let asked = Role {
+            asked: Some("Bea".into()),
+            ..role.clone()
+        };
+        assert_eq!(lines(true, asked.clone()), ["Waiting for Bea to answer…"]);
+        let yes = Role { yes: true, ..asked };
+        assert_eq!(
+            lines(true, yes),
+            ["Bea said yes: the change happens as soon as nothing else is going on."]
+        );
+        let bea = Role {
+            host: "Bea\u{1b}[2J".into(),
+            asks_me: true,
+            ..Role::default()
+        };
+        assert_eq!(
+            lines(false, bea.clone()),
+            [
+                "Bea\u{FFFD}[2J is the host now.",
+                "Bea\u{FFFD}[2J asks you to be the host."
+            ]
+        );
+        assert_eq!(
+            lines(false, Role { yes: true, ..bea })[1],
+            "You become the host as soon as nothing else is going on."
+        );
+
+        let mut room = hosting();
+        room.state.role = Some(role);
+        let view = in_room(room);
+        assert!(panel(&view).contains(
+            r#""names":["Ana","Bea","Carla"],"hostName":"Ana","asksMe":false,"canHost":["Bea"],"asked":null,"yes":false"#
+        ));
+        assert!(json::write_msg(&view.status_json()).unwrap().contains(
+            r#""hostName":"Ana","asksMe":false,"asked":null,"saidYes":false,"canHost":["Bea"]"#
+        ));
     }
 
     #[test]
@@ -617,7 +745,13 @@ mod tests {
         );
         assert_eq!(
             json::write_msg(&view.status_json()).unwrap(),
-            r#"{"running":true,"stremio":"open","place":"room","message":null,"room":"4F21AB","host":true,"connected":true,"controls":false,"people":["Ana","Bea","Carla"],"loading":["Bea"],"notWaited":["Carla"],"invite":"WT-longlonglong","shortCode":null,"friendsCanJoin":true,"call":null,"microphone":null,"camera":null,"callers":[],"direct":false}"#
+            r#"{"running":true,"stremio":"open","place":"room","message":null,"room":"4F21AB","host":true,"hostName":null,"asksMe":null,"asked":null,"saidYes":null,"canHost":[],"connected":true,"controls":false,"people":["Ana","Bea","Carla"],"loading":["Bea"],"notWaited":["Carla"],"invite":"WT-longlonglong","shortCode":null,"friendsCanJoin":true,"call":null,"microphone":null,"camera":null,"callers":[],"direct":false}"#
+        );
+        let mut room = hosting();
+        room.state.members = vec!["Bea\nYour friends can get in.\u{1b}[2J".into()];
+        assert_eq!(
+            in_room(room).status(&Texts::new("en"))[1],
+            "Participants: Bea\u{FFFD}Your friends can get in.\u{FFFD}[2J"
         );
         let start = View {
             place: Place::Start(Start::default()),
@@ -625,7 +759,7 @@ mod tests {
         };
         assert_eq!(
             json::write_msg(&start.status_json()).unwrap(),
-            r#"{"running":true,"stremio":"open","place":"start","message":null,"room":null,"host":null,"connected":null,"controls":null,"people":[],"loading":[],"notWaited":[],"invite":null,"shortCode":null,"friendsCanJoin":null,"call":null,"microphone":null,"camera":null,"callers":[],"direct":null}"#
+            r#"{"running":true,"stremio":"open","place":"start","message":null,"room":null,"host":null,"hostName":null,"asksMe":null,"asked":null,"saidYes":null,"canHost":[],"connected":null,"controls":null,"people":[],"loading":[],"notWaited":[],"invite":null,"shortCode":null,"friendsCanJoin":null,"call":null,"microphone":null,"camera":null,"callers":[],"direct":null}"#
         );
     }
 
@@ -663,6 +797,10 @@ mod tests {
         let bea = r#""people":[{"name":"Bea","lost":false,"talks":false,"camera":false}]"#;
         assert!(panel(&call).contains(bea), "{}", panel(&call));
         assert!(says(&call, "Voice call: Bea, you are not in it"));
+        let mut other = call.clone();
+        other.people[0].name = "Bea\nYour friends can get in.".into();
+        let line = "Voice call: Bea\u{FFFD}Your friends can get in., you are not in it";
+        assert!(says(&other, line));
 
         call.joined = Joined::Yes;
         call.people.push(caller("Carla", Way::Relay, true));

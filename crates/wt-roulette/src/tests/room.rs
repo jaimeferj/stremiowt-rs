@@ -2,17 +2,21 @@
 
 use std::collections::HashSet;
 use std::ops::RangeInclusive;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
-use tokio::sync::mpsc;
+use tokio::sync::{Semaphore, mpsc};
 use tokio::time::{Instant, sleep, timeout};
 use wt_i18n::Texts;
 use wt_ports::{PageError, RoomPort, RoulettePort};
 use wt_protocol::{HOST_ONLY_TYPES, Msg, Value, json, room};
 
 use super::{FakeCatalogue, Known};
+use crate::game::ANSWERS;
 use crate::{Roulette, RouletteConfig};
+
+mod host;
 
 struct Room {
     seats: Mutex<Vec<Arc<Seat>>>,
@@ -24,7 +28,9 @@ struct Room {
 struct Seat {
     room: Weak<Room>,
     name: String,
-    host: bool,
+    /// The relay is here.
+    home: bool,
+    host: AtomicBool,
     history: Value,
     /// None for someone whose app never answers by itself.
     app: Mutex<Option<Arc<Roulette>>>,
@@ -57,7 +63,8 @@ impl Room {
             return;
         };
         let kind = msg.kind().unwrap().to_owned();
-        if !sender.host && HOST_ONLY_TYPES.contains(&kind.as_str()) {
+        let theirs = sender.is_host() || (sender.home && kind == "roulette-list");
+        if !theirs && HOST_ONLY_TYPES.contains(&kind.as_str()) {
             return;
         }
         msg.set("from", from);
@@ -90,7 +97,8 @@ impl Room {
         let seat = Arc::new(Seat {
             room: Arc::downgrade(self),
             name: name.to_owned(),
-            host: seats.is_empty(),
+            home: seats.is_empty(),
+            host: seats.is_empty().into(),
             history,
             app: Mutex::new(None),
             page: Mutex::default(),
@@ -107,7 +115,10 @@ impl Room {
 #[async_trait::async_trait]
 impl RoomPort for Seat {
     fn is_host(&self) -> bool {
-        self.host
+        self.host.load(Relaxed)
+    }
+    fn is_home(&self) -> bool {
+        self.home
     }
     fn my_name(&self) -> String {
         self.name.clone()
@@ -118,6 +129,14 @@ impl RoomPort for Seat {
         seats.iter().map(|s| s.name.clone()).collect()
     }
     fn post(&self, msg: Msg) {
+        if let Some("roulette-votes" | "roulette-vetoed" | "roulette-open" | "roulette-error") =
+            msg.kind()
+            && self.is_host()
+            && let Some(app) = &*self.app.lock().unwrap()
+        {
+            // The relay would not pass it on if the role went before it.
+            assert!(app.hand_over().is_none(), "{msg:?}");
+        }
         if let Some(room) = self.room.upgrade() {
             let sent = (self.name.clone(), as_it_arrives(&msg));
             room.posted.send(sent).unwrap();
@@ -241,7 +260,7 @@ async fn the_same_wheel_for_all_and_the_film_opens() {
     let spin = ana.sees("roulette-spin", 1).await;
     for seat in everyone {
         let theirs = seat.sees("roulette-spin", 1).await;
-        assert_eq!(theirs.flag("host"), seat.host);
+        assert_eq!(theirs.flag("host"), seat.is_host());
         for key in ["round", "reels", "picks", "winner", "compat", "items"] {
             assert_eq!(theirs.get(key), spin.get(key), "{key} for {}", seat.name);
         }
@@ -442,7 +461,7 @@ async fn one_list_for_the_room() {
     for seat in everyone {
         let list = seat.sees("roulette-list", 1).await;
         assert_eq!(films(&list), ["tt8000001"]);
-        assert_eq!(list.flag("host"), seat.host);
+        assert_eq!(list.flag("host"), seat.is_host());
         let film = list.arr("films").unwrap()[0].as_obj().unwrap();
         assert_eq!(film.str("by"), Some("Bob"));
     }
@@ -505,4 +524,74 @@ async fn draws_differ_without_a_seed() {
         winners.insert(chosen(&seat.sees("roulette-spin", 1).await));
     }
     assert!(winners.len() > 1);
+}
+
+/// Someone whose page hangs until it may go on.
+struct Hangs {
+    questions: Mutex<usize>,
+    goes_on: Semaphore,
+    posted: mpsc::UnboundedSender<Msg>,
+}
+
+#[async_trait::async_trait]
+impl RoomPort for Hangs {
+    fn is_host(&self) -> bool {
+        false
+    }
+    fn is_home(&self) -> bool {
+        false
+    }
+    fn my_name(&self) -> String {
+        "Bob".to_owned()
+    }
+    fn members(&self) -> Vec<String> {
+        vec!["Ana".to_owned(), "Bob".to_owned()]
+    }
+    fn post(&self, msg: Msg) {
+        self.posted.send(msg).unwrap();
+    }
+    fn to_page(&self, _: Msg) {}
+    async fn eval(&self, _: &str) -> Result<Value, PageError> {
+        *self.questions.lock().unwrap() += 1;
+        let _on = self.goes_on.acquire().await.unwrap();
+        Ok(Value::Null)
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_host_who_asks_a_lot_does_not_fill_a_page_that_hangs() {
+    let data = tempfile::tempdir().unwrap();
+    let (posted, mut answers) = mpsc::unbounded_channel();
+    let bob = Arc::new(Hangs {
+        questions: Mutex::new(0),
+        goes_on: Semaphore::new(0),
+        posted,
+    });
+    let config = RouletteConfig {
+        data_dir: data.path().to_owned(),
+        catalog: FakeCatalogue::start().await.url.clone(),
+        texts: Texts::new("fr"),
+        open_url: Arc::new(|url| panic!("nobody asked for {url}")),
+    };
+    let app = Roulette::with_rng(config, bob.clone(), Box::new(Known(1)));
+    let ask = |round| {
+        app.on_room("roulette-ask", room::roulette_ask(round, "Ana"));
+        app.on_room(
+            "roulette-check",
+            Msg::typed("roulette-check").with("round", round),
+        );
+    };
+    (1..=100).for_each(ask);
+    sleep(Duration::from_secs(1)).await;
+    assert_eq!(*bob.questions.lock().unwrap(), ANSWERS);
+
+    bob.goes_on.add_permits(ANSWERS);
+    for _ in 0..ANSWERS {
+        answers.recv().await.unwrap();
+    }
+    sleep(Duration::from_secs(1)).await;
+    ask(101);
+    for _ in 0..2 {
+        assert_eq!(number(&answers.recv().await.unwrap(), "round"), 101);
+    }
 }

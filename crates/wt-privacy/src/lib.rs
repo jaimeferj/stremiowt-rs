@@ -2,6 +2,7 @@
 //!
 //! - `tests/sources.rs` reads the code we ship: no address outside [`SERVICES`], nothing of the original author's.
 //! - `tests/network.rs` runs a host and a guest without a network and lists what they tried to reach.
+//! - `tests/program.rs` does it with the program itself, from its installation to its removal.
 //! - `tests/rooms.rs` does the same with every room of `wt-interop`.
 //! - `tests/original.rs` checks how we run the original's own code.
 
@@ -10,7 +11,7 @@ pub mod source;
 
 use std::path::Path;
 
-pub use recorder::{is_sealed, record};
+pub use recorder::{is_recorded, is_sealed, record};
 
 /// Who makes the connection.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -69,7 +70,19 @@ pub const SERVICES: &[Service] = &[
         host: "v3-cinemeta.strem.io",
         path: "",
         by: By::App,
-        why: "Stremio's film catalogue, for the roulette",
+        why: "Stremio's film catalogue, for the roulette. The page asks it too, for the room's list",
+    },
+    Service {
+        host: "cinemeta-catalogs.strem.io",
+        path: "",
+        by: By::Redirect,
+        why: "where that catalogue keeps its lists of films",
+    },
+    Service {
+        host: "*.metahub.space",
+        path: "",
+        by: By::Page,
+        why: "film posters, in the roulette and the room's list",
     },
     Service {
         host: "*.argotunnel.com",

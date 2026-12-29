@@ -1,6 +1,7 @@
 //! The call of a room. The program that carries it is played by the test, and what the people's programs say to each other
 //! about it goes through a real room.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -10,8 +11,9 @@ use tokio::sync::mpsc;
 use tokio::time::timeout;
 use wt_app::{Part, Program};
 use wt_invite::Invite;
-use wt_protocol::{Msg, json};
+use wt_protocol::{Msg, Value, json};
 
+use crate::host::{is_asked, is_the_host};
 use crate::{ADDRESS, Person};
 
 /// A part of the program that carries the call.
@@ -37,6 +39,29 @@ impl Fake {
         assert_eq!(msg.str("do"), Some(what), "{msg:?}");
         msg
     }
+
+    /// Reads on until it was told of these people, a letter each, and of a relay if it does not have one yet.
+    async fn knows(&mut self, people: &str, mut has_relay: bool) {
+        let mut knows = false;
+        while !(knows && has_relay) {
+            let msg = self.hears().await.expect("it was ended");
+            match msg.str("do") {
+                Some("relay") => has_relay = true,
+                Some("people") => {
+                    let list = msg.arr("list").unwrap().iter();
+                    let ids = list.map(|id| id.as_str().unwrap().to_owned());
+                    // The relay is told of its own computer last.
+                    let ids: BTreeSet<String> = ids.collect();
+                    knows = ids.into_iter().eq(people.chars().map(id));
+                }
+                other => panic!("{other:?}"),
+            }
+        }
+    }
+}
+
+fn id(letter: char) -> String {
+    letter.to_string().repeat(64)
 }
 
 type Started = mpsc::UnboundedReceiver<Fake>;
@@ -44,7 +69,7 @@ type Started = mpsc::UnboundedReceiver<Fake>;
 async fn person(name: &str, first: &str) -> (Person, Started) {
     let (start, started) = mpsc::unbounded_channel();
     let person = Person::start_with(name, first, |setup| {
-        setup.options.call_program = Arc::new(move |part| {
+        setup.options.call_program = Ok(Arc::new(move |part| {
             let (tell, told) = mpsc::unbounded_channel();
             let (say, says) = mpsc::unbounded_channel();
             let fake = Fake {
@@ -54,7 +79,7 @@ async fn person(name: &str, first: &str) -> (Person, Started) {
             };
             start.send(fake).unwrap();
             Ok(Program { tell, says })
-        });
+        }));
     });
     (person.await, started)
 }
@@ -63,6 +88,15 @@ async fn next(started: &mut Started, part: Part) -> Fake {
     let fake = timeout(Duration::from_secs(20), started.recv()).await;
     let fake = fake.expect("it does not start").unwrap();
     assert_eq!(fake.part, part);
+    fake
+}
+
+/// Joins the call. Their `id` is this letter.
+async fn joins(person: &Person, started: &mut Started, letter: char) -> Fake {
+    person.types("call on").await.unwrap();
+    let mut fake = next(started, Part::Call).await;
+    fake.is_told("join").await;
+    fake.says(&format!(r#"{{"is":"ready","id":"{}"}}"#, id(letter)));
     fake
 }
 
@@ -79,7 +113,7 @@ impl Person {
 fn names(call: &Msg) -> Vec<String> {
     let people = call.arr("people").unwrap().iter();
     let names = people.map(|person| match person {
-        wt_protocol::Value::Obj(person) => person.str("name").unwrap().to_owned(),
+        Value::Obj(person) => person.str("name").unwrap().to_owned(),
         other => panic!("{other:?}"),
     });
     names.collect()
@@ -112,7 +146,7 @@ async fn two_people_call() {
     let join = b.is_told("join").await;
     // The people in this test do not connect directly.
     assert!(!join.flag("direct"));
-    let (id_a, id_b) = ("a".repeat(64), "b".repeat(64));
+    let (id_a, id_b) = (id('a'), id('b'));
     b.says(&format!(r#"{{"is":"ready","id":"{id_b}"}}"#));
     let mut relay = next(&mut anas, Part::Relay).await;
     let invite = Invite::parse(&code).unwrap();
@@ -217,6 +251,43 @@ async fn two_people_call() {
     assert!(refused.starts_with("HTTP/1.1 404"), "{refused}");
 }
 
+/// The relay for calls stays on the computer that opened the room, whoever the host is.
+#[tokio::test]
+async fn the_call_goes_on_with_another_host() {
+    let (ana, mut anas) = person("Ana", "host").await;
+    let join = format!("join {}", ana.invite().await);
+    let (bea, mut beas) = person("Bea", &join).await;
+    ana.is_with(2).await;
+    bea.is_with(2).await;
+    let mut a = joins(&ana, &mut anas, 'a').await;
+    let mut relay = next(&mut anas, Part::Relay).await;
+    assert!(relay.hears().await.unwrap().contains("token"));
+    relay.says(r#"{"is":"relay","port":1}"#);
+    let mut b = joins(&bea, &mut beas, 'b').await;
+    b.knows("a", false).await;
+    a.knows("b", false).await;
+
+    ana.types("pass Bea").await.unwrap();
+    bea.stremio.panel("the question", is_asked).await;
+    bea.types("accept").await.unwrap();
+    is_the_host(&bea, &ana, "Bea").await;
+    let (carla, mut carlas) = person("Carla", &join).await;
+    carla.is_with(3).await;
+    let mut c = joins(&carla, &mut carlas, 'c').await;
+    c.knows("ab", false).await;
+    a.knows("bc", true).await;
+    b.knows("ac", true).await;
+    relay.knows("abc", true).await;
+    assert!(anas.is_empty() && beas.is_empty(), "nothing starts again");
+
+    // Bea has two things to say before she goes.
+    bea.types("leave").await.unwrap();
+    is_the_host(&ana, &carla, "Ana").await;
+    a.knows("c", true).await;
+    c.knows("a", true).await;
+    relay.knows("ac", true).await;
+}
+
 #[tokio::test]
 async fn the_film_does_not_care() {
     let (ana, mut anas) = person("Ana", "host").await;
@@ -236,4 +307,22 @@ async fn no_room_no_call() {
     for line in ["call on", "call off", "mic on", "camera show"] {
         assert_eq!(ana.types(line).await.unwrap_err(), "No room at the moment.");
     }
+}
+
+#[tokio::test]
+async fn without_the_program_nothing_shows_that_there_are_calls() {
+    let ana = Person::start_with("Ana", "host", |setup| {
+        setup.options.call_program = Err("not there".to_owned());
+    });
+    let ana = ana.await;
+    ana.is_with(1).await;
+    ana.view("a room without calls", |view| {
+        view.room().is_some_and(|room| room.call.is_none())
+    })
+    .await;
+    let why = ana.types("call on").await.unwrap_err();
+    assert!(
+        why.contains("stremiowt-rs-call") && why.contains("not there"),
+        "{why}"
+    );
 }

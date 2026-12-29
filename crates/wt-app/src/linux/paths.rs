@@ -4,12 +4,14 @@ use std::env;
 use std::fs::{self, DirBuilder};
 use std::io;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
 use tokio::process::Command;
 use tokio::time::timeout;
+
+use crate::settings::not_the_originals;
 
 pub struct Places {
     /// Settings, log, `cloudflared` and the roulette's files.
@@ -39,25 +41,53 @@ impl Places {
         })
     }
 
+    /// The system has made it.
+    pub fn make_lock_dir(&self) -> io::Result<()> {
+        Ok(())
+    }
+
     /// Only for the user: the log says who watched what with whom.
     pub fn make_data_dir(&self) -> io::Result<()> {
         DirBuilder::new()
             .recursive(true)
             .mode(0o700)
-            .create(&self.data)
+            .create(&self.data)?;
+        self.is_ours()
+    }
+
+    /// Before anything in the folder is read or written.
+    pub fn is_ours(&self) -> io::Result<()> {
+        // Theirs can also be in the usual place, whatever `XDG_DATA_HOME` says to us.
+        let usual = env::var_os("HOME").map(|home| Path::new(&home).join(".local/share"));
+        not_the_originals(&self.data, usual.as_deref())
     }
 }
 
-/// For someone who has not chosen a name. Without one the program takes a word from the texts.
-pub async fn user_name() -> Option<String> {
+#[cfg(test)]
+impl Places {
+    pub fn in_folder(dir: &Path) -> Places {
+        Places {
+            data: dir.join("share/stremiowt-rs"),
+            lock: dir.join("lock"),
+            socket: dir.join("socket"),
+        }
+    }
+}
+
+/// The person's full name and their login.
+pub async fn account() -> (Option<String>, Option<String>) {
     let login = ["USER", "LOGNAME"]
         .iter()
         .find_map(|name| env::var(name).ok().filter(|login| !login.is_empty()));
-    short_name(account().await.as_deref(), login.as_deref())
+    let line = account_line().await;
+    (
+        line.as_deref().and_then(full_name).map(str::to_owned),
+        login,
+    )
 }
 
 /// Our line of the list of accounts. The system is asked, because `/etc/passwd` does not have those of a company.
-async fn account() -> Option<String> {
+async fn account_line() -> Option<String> {
     let us = fs::metadata("/proc/self").ok()?.uid();
     let getent = Command::new("getent")
         .args(["passwd", &us.to_string()])
@@ -69,24 +99,9 @@ async fn account() -> Option<String> {
     Some(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
-/// The first name in the account, else the login. In a company the login can be a number, which tells friends nothing.
-fn short_name(account: Option<&str>, login: Option<&str>) -> Option<String> {
-    // After the full name there can be a room and telephones: `Ana Example,12,555-0100`.
-    let first = account
-        .and_then(|line| line.split(':').nth(4)?.split(',').next())
-        .and_then(|full| full.split_whitespace().next());
-    [first, login]
-        .into_iter()
-        .flatten()
-        .map(without_domain)
-        .find(|name| name.chars().any(char::is_alphabetic))
-        .map(str::to_owned)
-}
-
-/// On a computer of a company the login can be `ana@corp.example` or `CORP\ana`, and where somebody works is not for the room.
-fn without_domain(login: &str) -> &str {
-    let login = login.rsplit('\\').next().unwrap_or_default();
-    login.split('@').next().unwrap_or_default().trim()
+/// After it there can be a room and telephones: `Ana Example,12,555-0100`.
+fn full_name(line: &str) -> Option<&str> {
+    line.split(':').nth(4)?.split(',').next()
 }
 
 #[cfg(test)]
@@ -94,33 +109,25 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_default_name_does_not_say_where_somebody_works() {
-        for login in ["ana", "ana@corp.example", r"CORP\ana", " ana "] {
-            assert_eq!(without_domain(login), "ana", "{login}");
+    fn the_data_folder_is_for_the_user_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let places = Places::in_folder(dir.path());
+        for _ in 0..2 {
+            places.make_data_dir().unwrap();
+            assert_eq!(places.data.metadata().unwrap().mode() & 0o777, 0o700);
         }
-        assert_eq!(without_domain("@corp.example"), "");
     }
 
     #[test]
-    fn the_default_name_is_one_that_friends_know() {
-        let with = |full: &str, login| {
-            short_name(
-                Some(&format!("12345:*:1000:1000:{full}:/home/12345:/bin/sh\n")),
-                Some(login),
-            )
+    fn the_full_name_is_a_part_of_the_line() {
+        let with = |full: &str| {
+            full_name(&format!("ana:*:1000:1000:{full}:/home/ana:/bin/sh\n")).map(str::to_owned)
         };
-        for full in ["Zoé Example Example", "Zoé", " Zoé  Example ", "Zoé,12,,"] {
-            assert_eq!(with(full, "12345@corp.example").unwrap(), "Zoé", "{full}");
-        }
-        // Without a full name, or with one that is only the login once more.
-        for full in ["", ",,,", "12345", "12345@corp.example"] {
-            assert_eq!(with(full, "ana@corp.example").unwrap(), "ana", "{full}");
-            assert_eq!(with(full, "12345@corp.example"), None, "{full}");
-        }
-        assert_eq!(with("zoé@corp.example", "12345").unwrap(), "zoé");
-        for nothing in [None, Some(""), Some("not a line of it\n")] {
-            assert_eq!(short_name(nothing, Some("ana")).unwrap(), "ana");
-            assert_eq!(short_name(nothing, None), None);
+        assert_eq!(with("Zoé Example,12,,").unwrap(), "Zoé Example");
+        assert_eq!(with("Zoé").unwrap(), "Zoé");
+        assert_eq!(with(",,,").unwrap(), "");
+        for nothing in ["", "not a line of it\n"] {
+            assert_eq!(full_name(nothing), None);
         }
     }
 }

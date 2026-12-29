@@ -18,7 +18,7 @@ use tokio::time::{Instant, sleep, sleep_until, timeout};
 use tracing::{debug, info, warn};
 use wt_fast::clock::{Clock, RelayClock, since};
 use wt_fast::frames::{Answer, FromRelay, Hello, Refused, guest_side};
-use wt_fast::notes::{Answered, HEADER, Numbered, Place};
+use wt_fast::notes::{Answered, HEADER, Numbered, Place, in_address};
 use wt_fast::websocket::{self, WebSocket};
 use wt_ports::{BoxStream, Fatal};
 use wt_protocol::text::{cut_utf16, escape_url};
@@ -99,6 +99,8 @@ pub(crate) struct Line {
     go: oneshot::Receiver<()>,
     joining: bool,
     posts: mpsc::UnboundedReceiver<Post>,
+    /// What is long and can be asked for again. Without numbers it travels beside the others, which do not wait for it.
+    long: mpsc::UnboundedReceiver<Post>,
     news: mpsc::UnboundedSender<News>,
     speaks: Speaks,
     place: Place,
@@ -147,7 +149,14 @@ async fn at(time: Option<Instant>) {
 }
 
 enum Polled {
-    Answer(Vec<Msg>, Option<Answered>),
+    /// As in 3.6.
+    Answer(Vec<Msg>),
+    /// From a relay of ours: with how long ago each was said.
+    Numbered {
+        visit: u64,
+        last: u32,
+        messages: Vec<(Msg, u32)>,
+    },
     Failed(String),
     Fatal(Fatal),
 }
@@ -165,6 +174,7 @@ impl Line {
         way: Way,
         go: oneshot::Receiver<()>,
         posts: mpsc::UnboundedReceiver<Post>,
+        long: mpsc::UnboundedReceiver<Post>,
         news: mpsc::UnboundedSender<News>,
     ) -> Self {
         Self {
@@ -172,6 +182,7 @@ impl Line {
             go,
             joining: false,
             posts,
+            long,
             news,
             speaks: Speaks::Unknown,
             place: Place::default(),
@@ -210,13 +221,16 @@ impl Line {
         pending().await
     }
 
-    fn take(&mut self, post: Post) {
-        // The original relay says 400 to these, ours would have to close a stream.
-        if self.speaks == Speaks::Fast && post.body.len() > MAX_BODY as usize {
-            warn!("post {}: too long", post.kind);
-        } else {
-            self.outbox.push_back(post);
-        }
+    /// The original relay says 400 to these, ours would have to close a stream. Not while a message without a number
+    /// is on its way: the first one has to stay.
+    fn drop_too_long(&mut self) {
+        self.outbox.retain(|post| {
+            let fits = post.body.len() <= MAX_BODY as usize;
+            if !fits {
+                warn!("post {}: too long", post.kind);
+            }
+            fits
+        });
     }
 
     /// The relay has our messages up to this number. How many were still here.
@@ -247,6 +261,8 @@ impl Line {
     /// Until there is a stream to change to.
     async fn over_http(&mut self) -> BoxStream {
         let (mut polling, mut posting, mut opening) = (None, None, None);
+        // Lost when a stream takes over: whoever needs it asks again.
+        let mut beside: Option<Work<()>> = None;
         let (mut poll_after, mut post_after) = (Duration::ZERO, Duration::ZERO);
         let mut numbered = false;
         let stream = loop {
@@ -255,7 +271,13 @@ impl Line {
             }
             if posting.is_none() {
                 numbered = self.speaks == Speaks::Fast;
-                posting = self.send(post_after);
+                if numbered {
+                    self.drop_too_long();
+                }
+                posting = self
+                    .outbox
+                    .front()
+                    .and_then(|post| self.send(post, post_after));
             }
             if self.speaks == Speaks::Fast && opening.is_none() {
                 opening = self.open();
@@ -265,17 +287,35 @@ impl Line {
                     self.joining = true;
                     self.is_out();
                 }
-                Some(post) = self.posts.recv() => self.take(post),
+                Some(post) = self.posts.recv() => self.outbox.push_back(post),
+                Some(post) = self.long.recv(), if beside.is_none() => match self.speaks {
+                    Speaks::Fast => self.outbox.push_back(post),
+                    _ => beside = self.send(&post, Duration::ZERO).map(|sending| -> Work<()> {
+                        Box::pin(async move { drop((sending.await, post)) })
+                    }),
+                },
+                () = finish(&mut beside) => {}
                 sent = finish(&mut posting) => {
                     post_after = self.sent(sent);
                 }
                 polled = finish(&mut polling) => {
                     poll_after = Duration::ZERO;
                     match polled {
-                        Polled::Answer(messages, note) => {
-                            if self.answered(messages, note) {
+                        Polled::Answer(messages) => {
+                            self.speaks = Speaks::Original;
+                            let now = unix_ms();
+                            let messages = messages.into_iter().map(|msg| (msg, now)).collect();
+                            self.tell(News::Messages(messages));
+                        }
+                        Polled::Numbered { visit, last, messages } => {
+                            self.speaks = Speaks::Fast;
+                            if self.stay(visit) {
                                 (posting, post_after) = (None, Duration::ZERO);
                             }
+                            self.place.seen = last;
+                            let now = unix_ms();
+                            let said = |(msg, ago)| (msg, now - i64::from(ago));
+                            self.tell(News::Messages(messages.into_iter().map(said).collect()));
                         }
                         Polled::Failed(why) => {
                             self.tell(News::Failed(why));
@@ -320,24 +360,6 @@ impl Line {
         Duration::ZERO
     }
 
-    /// Whether an earlier stay in the room is over.
-    fn answered(&mut self, messages: Vec<Msg>, note: Option<Answered>) -> bool {
-        let now = unix_ms();
-        let Some(Answered { visit, last, ago }) = note else {
-            self.speaks = Speaks::Original;
-            let messages = messages.into_iter().map(|msg| (msg, now)).collect();
-            self.tell(News::Messages(messages));
-            return false;
-        };
-        self.speaks = Speaks::Fast;
-        let left = self.stay(visit);
-        self.place.seen = last;
-        let said = ago.into_iter().map(|ago| now - i64::from(ago));
-        let messages = messages.into_iter().zip(said.chain(repeat(now)));
-        self.tell(News::Messages(messages.collect()));
-        left
-    }
-
     fn poll(&mut self, after: Duration) -> Work<Polled> {
         let Some(server) = &self.way.server else {
             return Box::pin(async move {
@@ -345,15 +367,20 @@ impl Line {
                 Polled::Failed("no connection to the relay".to_owned())
             });
         };
-        let url = format!(
+        let mut url = format!(
             "{server}/r/{}/poll?id={}&name={}&v={PROTOCOL_VERSION}",
             self.way.room,
             self.way.client_id,
             escape_url(&self.way.name),
         );
-        let mut request = self.way.http.get(&url);
         if self.speaks != Speaks::Original {
             self.place.turn += 1;
+        }
+        if self.speaks == Speaks::Fast {
+            url += &in_address(&self.place);
+        }
+        let mut request = self.way.http.get(&url);
+        if self.speaks == Speaks::Unknown {
             request = request.header(HEADER, self.place.to_string());
         }
         Box::pin(async move {
@@ -362,32 +389,32 @@ impl Line {
         })
     }
 
-    /// The next message, if there is one and somewhere to send it.
-    fn send(&self, after: Duration) -> Option<Work<Sent>> {
-        let (post, server) = (self.outbox.front()?, self.way.server.as_ref()?);
+    /// None when there is nowhere to send it.
+    fn send(&self, post: &Post, after: Duration) -> Option<Work<Sent>> {
+        let server = self.way.server.as_ref()?;
         let url = format!(
             "{server}/r/{}/send?id={}",
             self.way.room, self.way.client_id
         );
-        let request = self
-            .way
-            .http
-            .post(&url)
-            .header(CONTENT_TYPE, "application/json; charset=utf-8")
-            .body(post.body.clone());
+        let (http, body) = (self.way.http.clone(), post.body.clone());
+        let request = move |url: &str| {
+            http.post(url)
+                .header(CONTENT_TYPE, "application/json; charset=utf-8")
+                .body(body)
+        };
         let visit = self.place.visit.filter(|_| self.speaks == Speaks::Fast);
         let (kind, said, number) = (post.kind.clone(), post.said, self.got + 1);
         Some(Box::pin(async move {
             sleep(after).await;
             let Some(visit) = visit else {
-                if let Err((_, why)) = send(request).await {
+                if let Err((_, why)) = send(request(&url)).await {
                     warn!("post {kind}: {why}");
                 }
                 return Sent::Once;
             };
             let ago = said.elapsed().as_millis() as u32;
             let note = Numbered { visit, number, ago };
-            match send(request.header(HEADER, note.to_string())).await {
+            match send(request(&(url + &in_address(&note)))).await {
                 Ok(()) => Sent::Got,
                 Err((Some(StatusCode::BAD_REQUEST), why)) => {
                     warn!("post {kind}: {why}");
@@ -464,6 +491,7 @@ impl Line {
         let end = loop {
             let now = Instant::now();
             let mut beat = heard >= BEAT_AFTER || now >= beat_at;
+            self.drop_too_long();
             for post in self.outbox.iter().skip(told) {
                 write.say(relay.there(self.clock.at(post.said)), &post.body);
                 beat = true;
@@ -482,7 +510,11 @@ impl Line {
                     Err(e) => break e,
                 },
                 Some(post) = self.posts.recv() => {
-                    self.take(post);
+                    self.outbox.push_back(post);
+                    continue;
+                }
+                Some(post) = self.long.recv() => {
+                    self.outbox.push_back(post);
                     continue;
                 }
                 () = sleep_until(beat_at) => continue,
@@ -507,12 +539,9 @@ impl Line {
                     self.place.seen += 1;
                     heard += 1;
                     let ago = since(relay.there(self.clock.now()), said);
-                    match json::parse_msg(&text) {
-                        Ok(Some(msg)) => {
-                            let said = unix_ms() - i64::from(ago);
-                            self.tell(News::Messages(vec![(msg, said)]));
-                        }
-                        _ => warn!("message from the room dropped: unreadable"),
+                    if let Some(msg) = readable(&text) {
+                        let said = unix_ms() - i64::from(ago);
+                        self.tell(News::Messages(vec![(msg, said)]));
                     }
                 }
             }
@@ -540,26 +569,47 @@ impl Line {
 async fn poll(request: reqwest::RequestBuilder) -> Polled {
     let answer = timeout(POLL_TIMEOUT, async {
         let answer = request.send().await?;
-        let status = answer.status();
-        let note = answer.headers().get(HEADER);
-        let note = note.and_then(|note| Answered::read(note.to_str().ok()?));
-        Ok((status, note, answer.text().await?))
+        Ok((answer.status(), answer.text().await?))
     });
     match answer.await {
         Err(_) => Polled::Failed("no answer in time".to_owned()),
         Ok(Err(e)) => Polled::Failed(reason(e)),
-        Ok(Ok((StatusCode::CONFLICT, _, body))) => Polled::Fatal(Fatal::Version {
+        Ok(Ok((StatusCode::CONFLICT, body))) => Polled::Fatal(Fatal::Version {
             host: body.trim().to_owned(),
         }),
-        Ok(Ok((StatusCode::FORBIDDEN, _, body))) if body.contains("plein") => {
+        Ok(Ok((StatusCode::FORBIDDEN, body))) if body.contains("plein") => {
             Polled::Fatal(Fatal::RoomFull)
         }
-        Ok(Ok((status, ..))) if !status.is_success() => Polled::Failed(status.to_string()),
-        Ok(Ok((_, note, body))) => match json::parse_msgs(&body) {
-            Ok(messages) => Polled::Answer(messages, note),
+        Ok(Ok((status, _))) if !status.is_success() => Polled::Failed(status.to_string()),
+        Ok(Ok((_, body))) => numbered(&body).unwrap_or_else(|| match json::parse_msgs(&body) {
+            Ok(messages) => Polled::Answer(messages),
             Err(e) => Polled::Failed(e.to_string()),
-        },
+        }),
     }
+}
+
+/// None when it is an answer of 3.6, which is an array.
+fn numbered(body: &str) -> Option<Polled> {
+    let mut lines = body.split('\n');
+    let Answered { visit, last, ago } = Answered::read(lines.next()?)?;
+    let messages = lines
+        .zip(ago.into_iter().chain(repeat(0)))
+        .filter_map(|(text, ago)| Some((readable(text)?, ago)))
+        .collect();
+    Some(Polled::Numbered {
+        visit,
+        last,
+        messages,
+    })
+}
+
+/// One that cannot be read is no reason to ask for it again.
+fn readable(text: &str) -> Option<Msg> {
+    let msg = json::parse_msg(text).ok().flatten();
+    if msg.is_none() {
+        warn!("message from the room dropped: unreadable");
+    }
+    msg
 }
 
 /// An error has the relay's answer, if there was one, and the reason in words.

@@ -26,7 +26,7 @@ use wt_protocol::Msg;
 
 use crate::catalog::Catalog;
 use crate::files::{ListFile, StatsFile};
-use crate::game::{Game, State};
+use crate::game::{ANSWERS, Game, State};
 use crate::turn::Failure;
 
 #[derive(Clone)]
@@ -65,6 +65,7 @@ impl Roulette {
             texts: config.texts,
             open_url: config.open_url,
             chance: tokio::sync::Mutex::new(rng),
+            answering: Arc::new(tokio::sync::Semaphore::new(ANSWERS)),
             state: Mutex::new(State::default()),
         })))
     }
@@ -86,6 +87,14 @@ impl RoulettePort for Roulette {
 
     fn on_watched(&self, imdb: &str) {
         self.0.film_watched(imdb);
+    }
+
+    fn hand_over(&self) -> Option<Vec<String>> {
+        self.0.hand_over()
+    }
+
+    fn take_over(&self, refused: &[String]) {
+        self.0.take_over(refused);
     }
 }
 

@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use tracing::{debug, info};
+use wt_fast::host::HostIs;
 use wt_ports::SessionEvent;
 use wt_protocol::{Msg, Value, page, room};
 
@@ -13,6 +14,10 @@ use crate::core::{Core, Unreadable};
 impl Core {
     /// `said` is when, as the page wants it in `receivedAt`.
     pub fn on_room(self: &Arc<Self>, msg: Msg, said: i64) -> Result<(), Unreadable> {
+        if let Some(is) = HostIs::read(&msg) {
+            self.on_host_is(is);
+            return Ok(());
+        }
         let kind = msg.kind().unwrap_or("").to_owned();
         match kind.as_str() {
             "presence" => return self.on_presence(&msg),
@@ -25,25 +30,41 @@ impl Core {
             "admin" => self.on_admin(msg.flag("on")),
             "need-sync" => {
                 let from = msg.get("from").ok_or(Unreadable)?;
-                if self.is_host {
-                    self.on_ready(from.as_str().unwrap_or("?"));
-                    let core = self.clone();
-                    self.begin(async move { core.send_sync(true).await });
+                let from = from.as_str().unwrap_or("?");
+                self.on_ready(from);
+                if self.is_host() {
+                    self.answer_need_sync();
+                } else {
+                    self.nobody_answered_yet(from);
                 }
             }
             _ if kind.starts_with("roulette-") => self.roulette().on_room(&kind, msg),
             _ if kind.starts_with("rs-call") => self.emit(SessionEvent::Call(msg)),
+            _ if kind.starts_with("rs-subtitle") => return self.on_subtitle_room(&kind, &msg),
+            // What only we tell our page.
+            _ if kind.starts_with("subtitle") => {}
             // Playback, and whatever a later version may add: the page decides.
             _ => {
-                if kind == "open" {
-                    self.on_open(msg.from_name(), &msg);
+                match kind.as_str() {
+                    "open" => self.on_open(msg.from_name(), &msg),
+                    "go" => {
+                        self.on_go();
+                        // It says where everyone is.
+                        self.host_answered();
+                    }
+                    "sync" if msg.flag("force") => self.host_answered(),
+                    _ => {}
                 }
                 // The original reads the time only to log it, and does not log ordinary syncs.
                 if kind != "sync" || msg.flag("force") {
                     check_time(&msg)?;
                     info!("received {kind} from {}", msg.from_name());
                 }
-                self.to_page(&page::received_at(msg, said));
+                let msg = page::received_at(msg, said);
+                match kind.as_str() {
+                    "open" | "go" => self.surely_to_page(&msg),
+                    _ => self.to_page(&msg),
+                }
             }
         }
         Ok(())
@@ -66,6 +87,9 @@ impl Core {
         let who = msg.str("who").ok_or(Unreadable)?;
         let joined = msg.get("event").ok_or(Unreadable)?.as_str() == Some("join");
         let other = who != self.name;
+        if joined && !other {
+            self.we_came_in();
+        }
         if other || !joined {
             let text = if joined {
                 "{0} a rejoint le salon"
@@ -76,14 +100,19 @@ impl Core {
         }
         if joined && other {
             // A newcomer must know that host controls are on, and which Stremio we use.
-            let admin = self.state().admin;
-            if self.is_host && admin {
+            let tell = {
+                let st = self.state();
+                st.is_host && st.admin
+            };
+            if tell {
                 self.post(&room::admin(true));
             }
             self.announce_shell();
+            self.subtitle_for_newcomer(who);
         }
         if !joined {
             self.forget_shell(who);
+            self.forget_subtitle_of(who);
             if self.is_loading(who) {
                 self.on_buffer(who, false, None)?;
             }
@@ -92,20 +121,28 @@ impl Core {
     }
 
     /// The host switched host controls. Nobody can switch them for the host.
-    fn on_admin(&self, on: bool) {
-        if self.is_host || std::mem::replace(&mut self.state().admin, on) == on {
-            return;
+    pub fn on_admin(&self, on: bool) {
+        {
+            let mut st = self.state();
+            if st.is_host || std::mem::replace(&mut st.admin, on) == on {
+                return;
+            }
         }
         self.to_page(&page::admin(on, false));
         self.push_status();
     }
 
     pub fn set_admin(&self, on: bool) {
-        let Some(relay) = &self.relay else { return };
-        if std::mem::replace(&mut self.state().admin, on) == on {
-            return;
+        {
+            let mut st = self.state();
+            if !st.is_host || std::mem::replace(&mut st.admin, on) == on {
+                return;
+            }
         }
-        relay.set_admin(on);
+        // Elsewhere, the message below switches the relay's rule.
+        if let Some(relay) = &self.relay {
+            relay.set_admin(on);
+        }
         self.to_page(&page::admin(on, true));
         self.post(&room::admin(on));
         self.changed();
@@ -134,7 +171,7 @@ impl Core {
             }
             "buffer" => {
                 self.on_buffer(&self.name, msg.flag("on"), Some(&msg))?;
-                if !self.is_host {
+                if !self.is_host() {
                     self.post(&msg);
                 }
             }
@@ -152,13 +189,12 @@ impl Core {
                 self.post(&msg);
             }
             "need-sync" => {
-                if self.is_host {
-                    self.on_ready(&self.name);
-                }
+                self.on_ready(&self.name);
                 // A host posts it too, though nobody answers.
                 self.post(&msg);
             }
             _ if kind.starts_with("roulette") => self.roulette().on_page(&kind, msg),
+            _ if kind.starts_with("subtitle") => return self.on_subtitle_page(&kind, &msg),
             _ => {}
         }
         Ok(())

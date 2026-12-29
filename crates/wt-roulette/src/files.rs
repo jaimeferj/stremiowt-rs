@@ -1,5 +1,7 @@
 //! `roulette.json` and `roulette-list.json`, in the original's format, so that its files can be taken over.
 
+use std::fs::{self, File};
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -12,7 +14,7 @@ pub const LIST_MAX: usize = 50;
 
 /// None when the file is missing or is not JSON.
 pub fn load(file: &Path) -> Option<Value> {
-    let bytes = std::fs::read(file).ok()?;
+    let bytes = fs::read(file).ok()?;
     let text = String::from_utf8_lossy(&bytes);
     json::parse(text.strip_prefix('\u{feff}').unwrap_or(&text)).ok()
 }
@@ -23,13 +25,24 @@ pub fn save(file: &Path, value: impl Into<Value>) {
         .map_err(|e| e.to_string())
         .and_then(|text| {
             if let Some(dir) = file.parent() {
-                std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+                fs::create_dir_all(dir).map_err(|e| e.to_string())?;
             }
-            std::fs::write(file, text).map_err(|e| e.to_string())
+            replace(file, &text).map_err(|e| e.to_string())
         });
     if let Err(e) = written {
         tracing::warn!("cannot save {}: {e}", file.display());
     }
+}
+
+/// Written beside the old one and then put in its place. The old one can have a second name, in the original's folder, where
+/// nothing is ours to write.
+fn replace(file: &Path, text: &str) -> io::Result<()> {
+    let part = file.with_extension("part");
+    match fs::remove_file(&part) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+        _ => File::create_new(&part)?.write_all(text.as_bytes())?,
+    }
+    fs::rename(part, file)
 }
 
 /// How often the wheel chose on this machine, and whether it was right.

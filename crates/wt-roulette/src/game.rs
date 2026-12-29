@@ -6,11 +6,13 @@ use std::time::Duration;
 
 use jiff::Zoned;
 use rand::RngCore;
+use tokio::sync::{Semaphore, oneshot};
 use tokio::time::Instant;
 use wt_i18n::Texts;
 use wt_ports::{PageError, RoomPort};
-use wt_protocol::text::len_utf16;
-use wt_protocol::{Msg, Value, page, room};
+use wt_protocol::room::ListFilm;
+use wt_protocol::text::{cut_utf16, len_utf16};
+use wt_protocol::{MAX_CLIENTS_PER_ROOM, Msg, Value, page, room};
 
 use crate::catalog::{Catalog, is_film_id, is_trailer, strings};
 use crate::files::{ListFile, StatsFile};
@@ -25,6 +27,12 @@ const VOTE: Duration = Duration::from_millis(VOTE_SECONDS as u64 * 1000 + 500);
 const VOTE_SEEN: Duration = Duration::from_millis(800);
 const RESULT_SEEN: Duration = Duration::from_millis(1500);
 const TASTE_KEPT: Duration = Duration::from_secs(600);
+/// Films of the last draws, left out of the next ones.
+const SHOWN_LATELY: usize = 48;
+/// More than any wheel has. The page shows no more either.
+const MOST_SHOWN: usize = 24;
+/// Answers to the host under way at once. One turn of the wheel needs two.
+pub const ANSWERS: usize = 8;
 const REACTIONS: [&str; 8] = ["🔥", "😂", "😱", "🤞", "😍", "💀", "👏", "🍿"];
 
 pub struct Game {
@@ -36,13 +44,25 @@ pub struct Game {
     pub list: ListFile,
     /// Everything random. Held for a whole turn, so that there is only one at a time.
     pub chance: tokio::sync::Mutex<Box<dyn RngCore + Send>>,
+    /// [`ANSWERS`] places. Each may wait for a question to our page, and the page may hang.
+    pub answering: Arc<Semaphore>,
     pub state: Mutex<State>,
 }
 
 /// Never locked across an await, nor while calling the room.
+///
+/// Everyone keeps the parts that the room hears of: the host may be someone else later.
 #[derive(Default)]
 pub struct State {
     round: i32,
+    /// From the question for everyone's tastes until the film opens or is refused, and the host has told everyone. Then
+    /// the role may go, and what the old host says after that is not passed on.
+    turning: bool,
+    /// The film of the turn before opened during this one and closed its vote before it began, as in the original. So
+    /// this turn ends with its wheel.
+    no_vote: bool,
+    /// Films that won and open in a moment. Only the host can say so, whatever turn there is by then.
+    to_open: usize,
     /// What people sent this round, in the order it came.
     pub tastes: Vec<(String, Profile)>,
     pub seen_answered: HashSet<String>,
@@ -62,6 +82,8 @@ pub struct State {
     vote_round: i32,
     my_taste: Option<(Profile, Instant)>,
     pub my_history: HashSet<String>,
+    /// Where the room's list goes when the host does not keep it.
+    pub list_wanted: Option<oneshot::Sender<Vec<ListFilm>>>,
 }
 
 impl State {
@@ -72,7 +94,21 @@ impl State {
         self.seen_by_room.clear();
         self.votes.clear();
         self.vote_round = 0;
+        self.no_vote = false;
+        self.turning = true;
         self.round
+    }
+
+    /// The wheel stops here, unless another one began.
+    pub fn stop(&mut self, round: i32) {
+        self.turning &= round != self.round;
+    }
+
+    pub fn were_shown(&mut self, films: impl IntoIterator<Item = String>) {
+        self.shown_lately.extend(films);
+        while self.shown_lately.len() > SHOWN_LATELY {
+            self.shown_lately.pop_front();
+        }
     }
 
     fn vote_is_open(&self, round: i32) -> bool {
@@ -81,6 +117,18 @@ impl State {
 
     fn close_vote(&mut self) {
         self.vote_round = self.round.wrapping_neg();
+    }
+
+    /// Not proposed again tonight.
+    fn refuse_winner(&mut self) {
+        self.refused
+            .extend(self.winner.as_ref().map(|(id, _)| id.clone()));
+    }
+
+    fn veto_by(&mut self, who: &str) {
+        self.veto_used.push(who.to_owned());
+        self.refuse_winner();
+        self.close_vote();
     }
 
     fn tally(&self, round: i32, result: Option<&str>) -> Msg {
@@ -162,11 +210,41 @@ impl Game {
         )
     }
 
+    // ---- When the host changes ----
+
+    /// The films refused tonight, for the next host. None while a wheel turns, the room votes or a film is to open.
+    pub fn hand_over(&self) -> Option<Vec<String>> {
+        let state = self.state();
+        let still = !state.turning && state.to_open == 0;
+        still.then(|| state.refused.iter().cloned().collect())
+    }
+
+    /// We are the host now. A wheel that the last one left turning is called off: only they knew its films.
+    pub fn take_over(&self, refused: &[String]) {
+        let called_off = {
+            let mut state = self.state();
+            let films = refused.iter().filter(|id| is_film_id(id));
+            state.refused.extend(films.cloned());
+            state.close_vote();
+            state.turning.then_some(state.round)
+        };
+        if let Some(round) = called_off {
+            self.tell_everyone(room::roulette_error());
+            self.state().stop(round);
+        }
+    }
+
     // ---- Vote and veto, on the host ----
 
     pub fn open_vote(self: &Arc<Self>, round: i32) {
+        if !self.room.is_host() {
+            return;
+        }
         {
             let mut state = self.state();
+            if state.no_vote {
+                state.stop(round);
+            }
             if round != state.round
                 || state.vote_round == round
                 || state.vote_round == round.wrapping_neg()
@@ -198,6 +276,9 @@ impl Game {
     }
 
     fn close_vote(self: &Arc<Self>, round: i32) {
+        if !self.room.is_host() {
+            return;
+        }
         let (tally, chosen) = {
             let mut state = self.state();
             if !state.vote_is_open(round) {
@@ -211,32 +292,36 @@ impl Game {
                 std::cmp::Ordering::Greater => ("yes", winner),
                 std::cmp::Ordering::Equal => ("none", None),
                 std::cmp::Ordering::Less => {
-                    state.refused.extend(winner);
+                    state.refuse_winner();
                     ("no", None)
                 }
             };
+            state.to_open += usize::from(chosen.is_some());
             (state.tally(round, Some(result)), chosen)
         };
         self.tell_everyone(tally);
-        if let Some(id) = chosen {
-            self.later(RESULT_SEEN, move |game| game.open_film(&id));
+        match chosen {
+            Some(id) => self.later(RESULT_SEEN, move |game| {
+                game.open_film(round, &id);
+                game.state().to_open -= 1;
+            }),
+            None => self.state().stop(round),
         }
     }
 
     fn veto(&self, who: &str, round: i32) {
         {
             let mut state = self.state();
-            let Some((winner, _)) = state.winner.clone() else {
-                return;
-            };
-            if round != state.round || state.veto_used.iter().any(|name| name == who) {
+            if state.winner.is_none()
+                || round != state.round
+                || state.veto_used.iter().any(|name| name == who)
+            {
                 return;
             }
-            state.veto_used.push(who.to_owned());
-            state.refused.insert(winner);
-            state.close_vote();
+            state.veto_by(who);
         }
         self.room.post(room::roulette_vetoed(who));
+        self.state().stop(round);
         let shown = if who == self.room.my_name() {
             self.texts.t("toi").to_string()
         } else {
@@ -245,28 +330,32 @@ impl Game {
         self.room.to_page(room::roulette_vetoed(&shown));
     }
 
-    fn open_film(&self, id: &str) {
+    /// The host may have turned the wheel again since `round`. The film opens all the same, as in the original, and the
+    /// new turn goes on.
+    fn open_film(&self, round: i32, id: &str) {
         if !self.room.is_host() || !is_film_id(id) {
             return;
         }
         let name = {
             let mut state = self.state();
             state.close_vote();
+            state.no_vote = round != state.round;
             match &state.winner {
                 Some((winner, name)) if winner == id => name.clone(),
                 _ => None,
             }
         };
         self.room.post(room::roulette_open(id, name.as_deref()));
+        self.state().stop(round);
         self.film_opens(id, name.as_deref());
-        if self.list.load().iter().any(|f| f.id == id) {
-            self.remove_from_list(id);
-        }
     }
 
     fn film_opens(&self, id: &str, name: Option<&str>) {
         let stats = self.stats.picked(id, name);
         self.room.to_page(page::roulette_open(id, stats.picks));
+        if self.room.is_home() && self.list.load().iter().any(|f| f.id == id) {
+            self.remove_from_list(id);
+        }
     }
 
     /// If it was the last film the wheel chose, asks whether it was a good choice.
@@ -292,7 +381,7 @@ impl Game {
             "roulette" if host => {
                 tokio::spawn(self.clone().turn(Options::read(msg)));
             }
-            "roulette-go" => self.open_film(msg.str("id").unwrap_or("")),
+            "roulette-go" => self.open_film(round, msg.str("id").unwrap_or("")),
             "roulette-done" if host => {
                 if given(msg, "round").map(Value::to_i32).transpose()? == Some(round) {
                     self.open_vote(round);
@@ -333,7 +422,11 @@ impl Game {
         let round = given(&msg, "round").map_or(Ok(0), Value::to_i32)?;
         match kind {
             "roulette-ask" => {
-                self.state().round = round;
+                {
+                    let mut state = self.state();
+                    state.round = round;
+                    state.turning = true;
+                }
                 self.room
                     .to_page(page::roulette_wait(msg.str("by").unwrap_or(from)));
                 self.answer(move |_, taste| {
@@ -366,7 +459,7 @@ impl Game {
                 }
             }
             "roulette-spin" => {
-                self.state().round = round;
+                self.keep_spin(round, &msg);
                 self.room.to_page(self.for_our_page(&msg, false));
             }
             "roulette-vote" if host => self.add_vote(from, round, msg.flag("yes")),
@@ -377,9 +470,24 @@ impl Game {
                 }
             }
             "roulette-vote-open" | "roulette-votes" | "roulette-vetoed" | "roulette-error" => {
+                {
+                    let mut state = self.state();
+                    let result = msg.str("result");
+                    match (kind, result) {
+                        ("roulette-votes", Some("no")) => state.refuse_winner(),
+                        ("roulette-vetoed", _) => state.veto_by(msg.str("by").unwrap_or("")),
+                        _ => {}
+                    }
+                    if matches!(kind, "roulette-vetoed" | "roulette-error")
+                        || matches!(result, Some("no" | "none"))
+                    {
+                        state.turning = false;
+                    }
+                }
                 self.room.to_page(msg);
             }
             "roulette-open" => {
+                self.state().turning = false;
                 if let Some(id) = msg.str("id").filter(|id| is_film_id(id)) {
                     let name = msg.str("name").filter(|name| len_utf16(name) <= 80);
                     self.film_opens(id, name);
@@ -390,16 +498,46 @@ impl Game {
         Ok(())
     }
 
-    /// Answers the host once we know our own tastes. If the page does not tell, the host waits in vain.
+    /// What we need of someone else's wheel if we are the host after them.
+    fn keep_spin(&self, round: i32, spin: &Msg) {
+        let place = given(spin, "winner").and_then(|at| at.to_i32().ok());
+        let films = spin.arr("items").unwrap_or(&[]).iter().take(MOST_SHOWN);
+        let films: Vec<&Msg> = films.filter_map(Value::as_obj).collect();
+        let id = |film: &&Msg| {
+            film.str("id")
+                .filter(|id| is_film_id(id))
+                .map(str::to_owned)
+        };
+        let winner = place.and_then(|at| films.get(usize::try_from(at).ok()?));
+        let mut state = self.state();
+        state.round = round;
+        state.turning = true;
+        state.winner = winner.and_then(|film| Some((id(film)?, film.str("name").map(cut_name))));
+        state.veto_used = strings(spin.arr("vetoUsed").unwrap_or(&[]));
+        state.veto_used.truncate(MAX_CLIENTS_PER_ROOM);
+        state.were_shown(films.iter().filter_map(id));
+    }
+
+    /// Answers the host once we know our own tastes. If the page does not tell, or too many answers wait for it
+    /// already, the host waits in vain.
     fn answer(self: &Arc<Self>, say: impl FnOnce(&Game, Profile) -> Msg + Send + 'static) {
+        let Ok(place) = self.answering.clone().try_acquire_owned() else {
+            tracing::warn!("roulette: no answer to the host: too many wait for the page");
+            return;
+        };
         let game = self.clone();
         tokio::spawn(async move {
+            let _place = place;
             match game.my_taste().await {
                 Ok(taste) => game.room.post(say(&game, taste)),
                 Err(e) => tracing::warn!("roulette: no answer to the host: {e}"),
             }
         });
     }
+}
+
+fn cut_name(name: &str) -> String {
+    cut_utf16(name, 80)
 }
 
 /// A field that is there and not null.

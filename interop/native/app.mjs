@@ -1,57 +1,39 @@
 // The program itself with the real app: see app.sh. A real mouse clicks in the panel, and the page is only asked where things are.
-import { spawn } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { app, check, click, clipboard, done, screenshot, shell, sleep, until } from './stremio.mjs';
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { FOLDER, attached, command, findPage, memory, panel, prepare, press, run, says, status } from './program.mjs';
+import { app, check, clipboard, done, screenshot, shell, sleep, until } from './stremio.mjs';
 
-const { T, HERE } = process.env;
-const OURS = `${T}/stremiowt-rs`, DATA = `${T}/app-data`, FOLDER = `${DATA}/stremiowt-rs`;
-rmSync(DATA, { recursive: true, force: true });
-mkdirSync(FOLDER, { recursive: true });
-writeFileSync(`${T}/spy.js`, app.spy);
-// The tunnel: says an address, like the real one, that leads nowhere. With this file next to it, it never gets that far.
 const SLOW = `${FOLDER}/slow`;
-writeFileSync(`${FOLDER}/cloudflared`, '#!/bin/sh\n[ -e "${0%/*}/slow" ] && exec sleep 1000\necho "|  https://quiet-fake-name.trycloudflare.com  |" >&2\nexec sleep 1000\n');
-chmodSync(`${FOLDER}/cloudflared`, 0o700);
-
-const env = { ...process.env, LANG: 'en_US.UTF-8', LC_ALL: '', LANGUAGE: 'en', XDG_DATA_HOME: DATA, PATH: `${HERE}/stand-in:${process.env.PATH}`,
-  NODE_OPTIONS: `--require=${HERE}/spy.cjs` };
-function run(...args) {
-  // Through a pipe, as from a shell, without the second end that bash keeps in 63. Node would give it a socket, and with that it takes itself for started from the desktop.
-  const it = { text: '', process: spawn('bash', ['-c', 'exec "$0" "$@" > >(cat) 2>&1 63>&-', OURS, ...args], { env, stdio: ['ignore', 'pipe', 'pipe'] }) };
-  for (const out of [it.process.stdout, it.process.stderr]) out.on('data', data => (it.text += data));
-  it.ended = new Promise(end => it.process.on('close', code => { it.code = code ?? -1; end(it); }));
-  return it;
-}
-const command = async (...args) => (await run(...args).ended).text.trim();
-const status = async () => JSON.parse(await command('status', '--json'));
+// The tunnel: says an address, like the real one, that leads nowhere. With this file next to it, it never gets that far.
+prepare('#!/bin/sh\n[ -e "${0%/*}/slow" ] && exec sleep 1000\necho "|  https://quiet-fake-name.trycloudflare.com  |" >&2\nexec sleep 1000\n', app.spy);
 const processes = name => readdirSync('/proc').filter(pid => /^\d+$/.test(pid)).filter(pid => {
   try { return readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes(name); } catch { return false; }
 });
-const memory = (pid, what) => +new RegExp(`^${what}:\\s+(\\d+)`, 'm').exec(readFileSync(`/proc/${pid}/smaps_rollup`, 'utf8'))[1] / 1024;
-const hidden = text => text.replace(/WT-[\w-]+/g, 'WT-…');
-
-const panel = () => app.ask(`document.querySelector('#wt-panel')?.innerText ?? ''`);
-const says = text => until(`the panel says "${text}"`, async () => (await panel()).includes(text));
-let left = 0, top = 0;
-async function press(selector, text = '') {
-  const at = await until(`${selector} ${text}`, () => app.ask(`(() => {
-    const it = [...document.querySelectorAll(${JSON.stringify(selector)})].find(e => e.innerText.includes(${JSON.stringify(text)}) && e.offsetWidth);
-    if (!it) return null; it.scrollIntoView({ block: 'center' }); const r = it.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`));
-  await click(Math.round(at[0] + left), Math.round(at[1] + top));
+// The network is away when the page is asked for. It comes with the next try, and our log says so.
+const OFF = `${process.env.T}/web.off`;
+const missed = () => readFileSync(`${FOLDER}/stremiowt-rs.log`, 'utf8').split("Stremio's page did not come (500, asked for again in 1 s)").length;
+async function away(ask) {
+  writeFileSync(OFF, '');
+  const before = existsSync(`${FOLDER}/stremiowt-rs.log`) ? missed() : 1;
+  const answer = await ask();
+  await until('the page does not come', () => missed() > before, 60000);
+  rmSync(OFF);
+  return answer;
 }
-const attached = () => until('our button is in the page', () => app.ask(`!!document.querySelector('#wt-fab') && document.querySelectorAll('#app a').length > 5`), 60000);
+const hidden = text => text.replace(/WT-[\w-]+/g, 'WT-…');
 
 console.log('--- start');
 check((await command('status')).includes('not running') && (await status()).running === false, 'nothing is running yet');
-let ours = run();
-await until('the program answers', async () => (await status()).running || ours.code !== undefined);
+let ours = await away(async () => {
+  const it = run();
+  await until('the program answers', async () => (await status()).running || it.code !== undefined);
+  return it;
+});
 await attached();
+check(true, 'the first page has come, though the network was away at first');
 check((await status()).stremio === 'open' && (await status()).place === 'start', 'Stremio is open, and there is no room');
 check(!/stremiowt-rs \d/.test((await run('host', '--lan', '--name').ended).text) , 'a wrong command is not understood');
-await app.ask(`(() => { window.addEventListener('mousedown', e => { window.__at = [e.clientX, e.clientY]; }, true); return 1; })()`);
-// The first click only wakes the mouse of the shell up. It tells us where the page is on the screen.
-await click(300, 700); await sleep(300); await click(300, 700);
-[left, top] = await until('the mouse', () => app.ask('window.__at')).then(([x, y]) => [300 - x, 700 - y]);
+await findPage();
 if (!(await panel())) await press('#wt-fab');
 await says('Host a room');
 check(await app.ask(`[...document.querySelectorAll('#wt-panel input')].at(-1).placeholder`) === 'Paste or type the code you received (WT-…)', 'the field for the invite speaks of WT-… alone');
@@ -74,7 +56,8 @@ rmSync(SLOW);
 
 console.log('\n--- a room from the panel');
 await press('#wt-panel button', 'Host a room');
-await until('the room', async () => (await status()).place === 'room', 60000);
+// It is there a moment later than the room: once the room can hear a friend.
+await until('the room and its invite', async () => (await status()).invite, 60000);
 let now = await status();
 check(now.host && now.controls === false && now.friendsCanJoin === false, 'we are the host, "Host controls" are off, friends cannot get in yet', { ...now, invite: hidden(now.invite) });
 await says('Host controls');
@@ -110,14 +93,16 @@ console.log(`      memory: ${memory(pid, 'Rss').toFixed(1)} MB (Rss), ${memory(p
 console.log(`      threads: ${readdirSync(`/proc/${pid}/task`).length}`);
 
 console.log('\n--- leaving');
-await press('#wt-panel button', 'Quit');
+const before = await app.ask('history.length');
+await away(() => press('#wt-panel button', 'Quit'));
 await until('no room', async () => (await status()).place === 'start');
 await until('no tunnel', () => !processes('sleep\x001000').length);
 check(true, 'the room and its tunnel are gone');
 await attached();
 if (!(await panel())) await press('#wt-fab');
 await says('Host a room');
-check(true, 'the page was loaded again, and the panel is back at the start');
+check(true, 'the page was loaded again, though the network was away at first, and the panel is back at the start');
+check(await app.ask('history.length') === before, 'and the history of the page is as long as before', [before, await app.ask('history.length')]);
 
 console.log('\n--- Stremio is closed in a room, and opened again');
 console.log('      host: ' + hidden(await command('host', '--name', 'Ana')).replace(/\n+/g, ' | '));
@@ -148,7 +133,7 @@ check(log.includes('panel: host') && !log.includes('WT-') && !log.includes(now.i
 console.log('\n--- what the program said in its terminal\n' + hidden(ours.text) + '\n--- its log\n' + log);
 
 console.log('\n--- started again, with the Stremio from last time still open');
-const windows = async () => +(await shell(`global.get_window_actors().map(a => a.meta_window).filter(w => /stremio/i.test(w.get_wm_class() + w.get_title())).length`)).trim();
+const windows = async () => +/\d+/.exec(await shell(`global.get_window_actors().map(a => a.meta_window).filter(w => /stremio/i.test(w.get_wm_class() + w.get_title())).length`))[0];
 ours = run('host', '--name', 'Bea');
 await until('it says so', () => ours.text.includes('from last time'));
 await sleep(6000);

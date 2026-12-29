@@ -23,7 +23,8 @@ None at the moment.
 | [A new program in Rust, in its own repository, that uses the Stremio app and not Chromium](rust-version.md) | user and agent | yes, on Linux: the program itself, tried with the real Stremio app in a sandbox, not yet with a film and friends |
 | [First the original's protocol, then the Stremio app, then everything new](order-of-work.md) | user and agent | partly: the first stage passes its comparison with the original; of the second, the link to Stremio and the program are there on Linux, and nobody has watched a film with friends in it yet |
 | [The repository is private, the code is MIT, and GPL code stays apart](private-and-mit.md) | agent | yes |
-| [Speed and memory are measured first, and improved against numbers](performance.md) | user and agent | no |
+| [Speed and memory are measured first, and improved against numbers](performance.md) | user and agent | partly: the measuring and the limit for the size; some targets have no final number yet |
+| [The released program is optimized as a whole, and an error in one connection does not end the room](optimized-as-a-whole.md) | agent | yes |
 
 ### Rooms
 
@@ -31,27 +32,28 @@ None at the moment.
 | --- | --- | --- |
 | [It speaks the original's protocol 3.6, odd cases included](same-protocol.md) | user and agent | yes, and compared in whole rooms with the original's code built for Linux |
 | [Everyone in the room can control playback, unless the host keeps it for themselves](guests-control-playback.md) | user and agent | partly: the room does it, also between ours and the original's, with the switch off, on and changed during a session; the switch is in the panel, the tray and the commands, on Linux |
-| [The host can pass their role to someone else in the room](pass-the-host.md) | user and agent | no |
-| [Between our own programs, the same messages travel a faster way](fast-protocol.md) | user and agent | yes, apart from the limits in the automatic checks; a whole film through a real tunnel is not tested yet |
+| [The host can pass their role to someone else in the room](pass-the-host.md) | user and agent | partly: the role can be passed, tried in the middle of a film with two real Stremio apps in a sandbox, on Linux and between Linux and the Windows program in Wine; the room cannot move |
+| [Between our own programs, the same messages travel a faster way](fast-protocol.md) | user and agent | yes, but a whole film through a real tunnel is not proved yet |
+| [One person's subtitle can be used for everyone, from each one's own list if it is there](share-the-subtitle.md) | user and agent | yes, on Linux; seen between two real Stremio apps in a sandbox, and in rooms with the original |
 
 ### How people connect
 
 | Decision | Who decided | Built |
 | --- | --- | --- |
 | [Every host opens their own Cloudflare tunnel](tunnel-per-host.md) | user and agent | yes |
-| [Between our own programs, a direct connection when it is possible and the tunnel when it is not](direct-connections.md) | user and agent | yes |
+| [Between our own programs, a direct connection when it is possible and the tunnel when it is not](direct-connections.md) | user and agent | yes, on Windows tried only under Wine |
 
 ### The program
 
 | Decision | Who decided | Built |
 | --- | --- | --- |
 | [No window: a panel inside Stremio, a tray icon and commands](no-window.md) | agent | yes, on Linux |
+| [It installs and runs next to the original StremioWT](next-to-the-original.md) | user and agent | partly: on Linux, both can be installed and removed next to each other, and have a room each at the same time, tried in a sandbox; not on Windows |
+| [On Linux, the program is one file that installs and removes itself, and films and settings stay unless everything has to go](uninstall-keeps-films-and-settings.md) | user and agent | yes, on Linux; there is no file to download yet, it is built from the source |
 | [Our script gets into Stremio's own page through one added script tag](script-in-stremio-page.md) | agent | yes, on Linux |
 | [Our program opens a Stremio of its own, next to any other](own-stremio-next-to-others.md) | agent | yes, on Linux, and tried with the real Stremio app in a sandbox |
 | [One copy of the program runs, in the foreground, and the panel, the tray and the commands all go through it](one-copy-in-the-foreground.md) | agent | yes, on Linux; tried with the real Stremio app in a sandbox, without the Internet |
 | [Without a name of your own, the room sees your first name](default-name.md) | agent | yes, on Linux |
-| [It installs and runs next to the original StremioWT](next-to-the-original.md) | user and agent | partly: both can be installed and removed next to each other on Linux; running next to each other comes with the program, on another branch |
-| [On Linux, the program is one file that installs and removes itself](install-from-one-file.md) | user and agent | partly: installing and removing; the two commands come with the program, on another branch |
 | [If our program dies, the film goes on without us](film-goes-on-if-we-die.md) | agent | yes, on Linux |
 | [The screen stays on while a film plays, and for one minute after it stops](screen-on-while-a-film-plays.md) | agent | yes, on Linux; tried in a sandbox with GNOME's own service, not on a real desktop |
 | [Voice and camera run in our own program, without a browser](voice-without-a-browser.md) | user and agent | partly: voice and cameras, on Linux |
@@ -60,15 +62,19 @@ None at the moment.
 
 | Decision | Who decided | Built |
 | --- | --- | --- |
-| [No telemetry, and nothing goes to the original author's servers](no-telemetry.md) | user and agent | yes, for what is on `main` |
+| [No telemetry, and nothing goes to the original author's servers](no-telemetry.md) | user and agent | yes, on Linux; Windows is not recorded |
 | [Short codes, GIF search and the invite page are off, and no server is built in](short-codes-and-gifs-off.md) | user and agent | yes |
 
 ### Windows
 
 | Decision | Who decided | Built |
 | --- | --- | --- |
-| [It runs on Windows too](windows.md) | user and agent | partly: rooms and invites, under Wine; the link to Stremio and the program are missing |
-| [Windows is tested from Linux, in a container with Wine and without a virtual machine](windows-tests-in-wine.md) | user and agent | yes, except with the real Stremio |
+| [On Windows it is the same program, with a named pipe, an icon near the clock and no window of its own](windows-program.md) | agent | yes, tried under Wine only |
+| [On Windows too, the program is one file that installs and removes itself](windows-install.md) | agent | yes, tried under Wine only |
+| [It runs on Windows too](windows.md) | user and agent | yes, tried under Wine only |
+| [Windows is tested from Linux, in a container with Wine and without a virtual machine](windows-tests-in-wine.md) | user and agent | yes |
+| [The Windows tests can also run the real Stremio 5, as a step of its own](windows-real-stremio.md) | user and agent | yes |
+| [On Windows, our script gets into Stremio's page through a debugging port with a random number](windows-debugging-port.md) | agent | yes, tried under Wine only |
 
 ### How we work
 
@@ -77,6 +83,7 @@ None at the moment.
 | [Every feature has a decision record, and one index says what holds today](decision-records.md) | user and agent | yes |
 | [Each part is a crate built on its own branch, on the computer that has CPU to spare](one-crate-per-part.md) | user and agent | yes |
 | [Tests run sealed off from the Stremio and the room somebody may be using](tests-in-a-sandbox.md) | user and agent | yes |
+| [Every change is measured on the network, and one that costs more than its limit does not pass](network-limits.md) | user and agent | yes, and it has run on GitHub |
 
 ## Proposed
 
@@ -90,6 +97,7 @@ No longer true. Kept to know why things changed.
 
 | Decision | Replaced by |
 | --- | --- |
+| [On Linux, the program is one file that installs and removes itself](install-from-one-file.md) | [On Linux, the program is one file that installs and removes itself, and films and settings stay unless everything has to go](uninstall-keeps-films-and-settings.md) |
 | [Voice and camera run in a browser page, directly between people, or through the host's computer](voice-and-camera.md) | [Voice and camera run in our own program, without a browser](voice-without-a-browser.md) |
 
 ## Adding or changing a decision

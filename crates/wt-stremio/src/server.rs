@@ -14,15 +14,17 @@ use std::os::unix::fs::MetadataExt;
 use std::sync::Arc;
 use std::time::Duration;
 
+use futures_util::{SinkExt, StreamExt};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 use tokio::time::{sleep, timeout};
 use tokio_tungstenite::WebSocketStream;
+use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
 use tokio_tungstenite::tungstenite::protocol::{Role, WebSocketConfig};
-use tracing::{debug, warn};
+use tracing::{debug, info, warn};
 
 use crate::link::Shared;
 use crate::random_name;
@@ -130,7 +132,10 @@ impl Expected {
             if request.has("origin") || request.has("sec-fetch-site") {
                 return Err("it is from a browser".into());
             }
-            let port = shared.streaming_port().ok_or("Stremio is not there")?;
+            let port = shared
+                .extras
+                .streaming_port()
+                .ok_or("Stremio is not there")?;
             return Ok(timeout(STREAMING_WITHIN, pass_on(path, port, &mut stream)).await??);
         }
         if request.only("origin") != Some(ORIGIN) {
@@ -147,6 +152,9 @@ impl Expected {
                     "no folder for the server of our Stremio ({why}): it shares films and settings with any other Stremio"
                 );
             }
+            if let Some(what) = request.only("x-wt-no-page") {
+                warn!("Stremio's page did not come ({what})");
+            }
             let answer = format!(
                 "HTTP/1.1 200 OK\r\nContent-Type: text/javascript; charset=utf-8\r\nContent-Length: {}\r\n\
                  Access-Control-Allow-Origin: {ORIGIN}\r\nCache-Control: no-store\r\n\
@@ -156,7 +164,9 @@ impl Expected {
             );
             stream.write_all(answer.as_bytes()).await?;
             stream.shutdown().await?;
-        } else if is_same(request.path, &self.link_path) {
+        } else if let (path, again) = is_again(request.path)
+            && is_same(path, &self.link_path)
+        {
             let key = request.websocket_key().ok_or("not a WebSocket")?;
             let answer = format!(
                 "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
@@ -169,7 +179,7 @@ impl Expected {
                 .max_message_size(Some(MAX_MESSAGE))
                 .max_frame_size(Some(MAX_MESSAGE));
             let socket = WebSocketStream::from_raw_socket(stream, Role::Server, Some(config)).await;
-            shared.talk(socket).await;
+            talk(shared, socket, again).await;
         } else {
             return Err("it does not know the secret".into());
         }
@@ -181,6 +191,36 @@ impl Expected {
         let (secret, path) = path.split_at_checked(self.streaming_path.len())?;
         (is_same(secret, &self.streaming_path) && is_about_a_torrent(path)).then_some(path)
     }
+}
+
+/// Talks with a page until it goes away or another one takes its place.
+async fn talk(shared: &Shared, socket: WebSocketStream<TcpStream>, again: bool) {
+    let (mut to_page, mut from_page) = socket.split();
+    let Some((number, mut orders)) = shared.attach(again) else {
+        return;
+    };
+    let write = async {
+        while let Some(order) = orders.recv().await {
+            if to_page.send(Message::text(order)).await.is_err() {
+                break;
+            }
+        }
+    };
+    let read = async {
+        loop {
+            match from_page.next().await {
+                Some(Ok(Message::Text(text))) => shared.heard(number, text.as_str()),
+                Some(Ok(_)) => {}
+                Some(Err(e)) => break info!("the page's connection broke: {e}"),
+                None => break,
+            }
+        }
+    };
+    tokio::select! {
+        () = write => {}
+        () = read => {}
+    }
+    shared.detach(number);
 }
 
 /// `/{hash}/remove` or `/{hash}/{file}/stats.json`.
@@ -262,6 +302,14 @@ impl<'a> Request<'a> {
         is_websocket
             .then(|| self.only("sec-websocket-key"))
             .flatten()
+    }
+}
+
+/// The path without what the page adds when it was connected before.
+fn is_again(path: &str) -> (&str, bool) {
+    match path.strip_suffix("?again") {
+        Some(path) => (path, true),
+        None => (path, false),
     }
 }
 

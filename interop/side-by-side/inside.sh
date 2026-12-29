@@ -30,8 +30,9 @@ wait_for() {
 # A new person with a new computer.
 person() {
   name=$1
-  export HOME=/home/$name
+  export HOME=/home/$name XDG_RUNTIME_DIR=/run/$name
   mkdir "$HOME"
+  mkdir -m 700 "$XDG_RUNTIME_DIR"
   bin=$HOME/.local/bin
   echo "$name:"
 }

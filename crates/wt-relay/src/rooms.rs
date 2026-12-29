@@ -8,6 +8,7 @@ use std::time::{Duration, SystemTime};
 
 use tokio::sync::Notify;
 use wt_fast::clock;
+use wt_fast::host::{self, HostIs, ToRelay};
 use wt_fast::notes::Place;
 use wt_protocol::json::JsonError;
 use wt_protocol::{
@@ -15,8 +16,10 @@ use wt_protocol::{
     MAX_CLIENTS_PER_ROOM, MAX_QUEUE, Msg, json, room,
 };
 
+use crate::role::Role;
+
 const NOTHING: &str = "[]";
-/// The host lends a relay to the call. The original has no calls, so its list of what only the host says is without it.
+/// The relay for calls is there. Only from home, where it is, whoever the host is.
 const CALL_RELAY: &str = "rs-call-relay";
 /// Somebody is in the call under this `id`, or not any more.
 const CALL_HERE: &str = "rs-call-here";
@@ -26,8 +29,8 @@ const MAX_AGO: u32 = 60_000;
 
 #[derive(Default)]
 pub(crate) struct Rooms {
-    /// Nobody is the host until this is set.
-    pub host_id: Option<String>,
+    pub role: Role,
+    /// Host controls.
     pub admin: bool,
     rooms: HashMap<String, Vec<Client>>,
 }
@@ -40,11 +43,11 @@ pub(crate) struct Now {
     pub clock: u32,
 }
 
-struct Client {
-    id: String,
+pub(crate) struct Client {
+    pub id: String,
     /// The one given on joining; later polls do not change it.
-    name: String,
-    queue: VecDeque<Queued>,
+    pub name: String,
+    pub queue: VecDeque<Queued>,
     waiter: Option<Arc<Notify>>,
     /// A poll is held, or a stream is open.
     polling: bool,
@@ -54,6 +57,8 @@ struct Client {
     call: Option<String>,
     /// None for whoever speaks 3.6.
     fast: Option<Fast>,
+    /// What they last heard about the host on this visit.
+    pub told: Option<HostIs>,
 }
 
 #[derive(Clone)]
@@ -66,7 +71,13 @@ pub(crate) struct Queued {
 /// One stay in the room of someone who counts messages.
 #[derive(Clone, Copy)]
 struct Fast {
+    /// Of the protocol: the one we both know.
+    version: u32,
     visit: u64,
+    /// The visit they thought they were on when this one began. They go on saying so until they hear of this one.
+    before: Option<u64>,
+    /// They have heard of this one. Whoever still names the one before is late, or someone else.
+    named: bool,
     /// Of the poll or stream that has the place.
     turn: u32,
     /// The last message that is known to have arrived. The queue holds the ones after it.
@@ -110,6 +121,11 @@ pub(crate) enum Heard {
 }
 
 impl Client {
+    /// Whether they speak a version that can say who the host is.
+    pub fn knows_of_host(&self) -> bool {
+        self.fast.is_some_and(|fast| fast.version >= host::SINCE)
+    }
+
     fn take_queue(&mut self) -> String {
         let texts: Vec<&str> = self.queue.iter().map(|message| &*message.text).collect();
         let answer = format!("[{}]", texts.join(","));
@@ -134,15 +150,16 @@ impl Client {
         matches!(&self.waiter, Some(current) if Arc::ptr_eq(current, waiter))
     }
 
-    fn wake(&self) {
+    pub fn wake(&self) {
         if let Some(waiter) = &self.waiter {
             waiter.notify_one();
         }
     }
 
-    /// Everything up to number `seen` has arrived.
+    /// Everything up to number `seen` of this visit has arrived.
     fn confirm(&mut self, seen: u32) {
         if let Some(fast) = &mut self.fast {
+            fast.named = true;
             let arrived = seen.saturating_sub(fast.seen).min(self.queue.len() as u32);
             self.queue.drain(..arrived as usize);
             fast.seen += arrived;
@@ -151,7 +168,7 @@ impl Client {
 }
 
 /// The original reads the wall clock. A clock set back counts as no time passed.
-fn since(now: SystemTime, then: SystemTime) -> Duration {
+pub(crate) fn since(now: SystemTime, then: SystemTime) -> Duration {
     now.duration_since(then).unwrap_or_default()
 }
 
@@ -180,6 +197,7 @@ impl Rooms {
             chats: VecDeque::new(),
             call: None,
             fast: None,
+            told: None,
         });
         tracing::info!(room, name, "joined");
         announce(clients, true, name, now);
@@ -190,12 +208,28 @@ impl Rooms {
         find(self.rooms.get_mut(room)?, id)
     }
 
+    /// Call it when who is in the room has changed, or which version they speak.
+    fn settle(&mut self, room: &str, now: Now) {
+        if let Some(clients) = self.rooms.get_mut(room) {
+            self.role.settle(clients, self.admin, now);
+        }
+    }
+
+    pub fn has(&mut self, room: &str, id: &str) -> bool {
+        self.client(room, id).is_some()
+    }
+
     /// A poll of 3.6: what it is given counts as delivered.
     pub fn poll(&mut self, room: &str, id: &str, name: &str, now: Now) -> Poll {
+        let known = self.has(room, id);
         let Some(client) = self.enter(room, id, name, now) else {
             return Poll::Full;
         };
-        client.fast = None;
+        if client.fast.take().is_some() || !known {
+            client.told = None;
+            self.settle(room, now);
+        }
+        let client = self.client(room, id).expect("just entered");
         // An older poll of the same person is let go: it finds that it is no longer the one that waits.
         client.wake();
         if !client.queue.is_empty() {
@@ -219,16 +253,26 @@ impl Rooms {
 
     /// The same for someone who counts messages. An older poll or stream of theirs is let go.
     pub fn claim(&mut self, room: &str, id: &str, name: &str, place: Place, now: Now) -> Claim {
+        let mut known = self.client(room, id).and_then(|client| client.fast);
+        if let Some(fast) = known {
+            let here = place.visit == Some(fast.visit);
+            let before = place.visit == fast.before;
+            // No sign of life, so it comes before `enter`.
+            if (here || before) && place.turn < fast.turn {
+                return Claim::Late;
+            }
+            // Someone who only knows the id gets a visit of their own. In this one, a high turn would keep its owner out.
+            known = known.filter(|_| here || !fast.named && before);
+        }
         let Some(client) = self.enter(room, id, name, now) else {
             return Claim::Full;
         };
-        let known = client.fast.filter(|fast| Some(fast.visit) == place.visit);
-        if known.is_some_and(|fast| place.turn < fast.turn) {
-            return Claim::Late;
-        }
         // Someone we do not know, or who was away for too long. What waits for them stays, and gets new numbers.
         let fast = known.unwrap_or_else(|| Fast {
+            version: place.version,
             visit: rand::random(),
+            before: place.visit,
+            named: false,
             turn: 0,
             seen: 0,
             got: 0,
@@ -237,9 +281,14 @@ impl Rooms {
             turn: place.turn,
             ..fast
         });
-        if known.is_some() {
+        if place.visit == Some(fast.visit) {
             client.confirm(place.seen);
         }
+        if known.is_none() {
+            client.told = None;
+            self.settle(room, now);
+        }
+        let client = self.client(room, id).expect("just entered");
         client.wake();
         let waiter = client.hold();
         let Fast {
@@ -271,6 +320,12 @@ impl Rooms {
         })
     }
 
+    /// Whether a place that was claimed is still this one's.
+    pub fn holds(&mut self, room: &str, id: &str, waiter: &Arc<Notify>) -> bool {
+        self.client(room, id)
+            .is_some_and(|client| client.is_held_by(waiter))
+    }
+
     pub fn confirm(&mut self, room: &str, id: &str, waiter: &Arc<Notify>, seen: u32) {
         if let Some(client) = self.client(room, id)
             && client.is_held_by(waiter)
@@ -279,12 +334,13 @@ impl Rooms {
         }
     }
 
-    /// A place that was claimed is free again, unless someone newer has it.
+    /// Nobody waits in a place that was claimed any more, unless it is someone newer. Until then it is still this
+    /// one's.
     pub fn hang_up(&mut self, room: &str, id: &str, waiter: &Arc<Notify>, now: Now) {
         if let Some(client) = self.client(room, id) {
             client.last_seen = now.wall;
             if client.is_held_by(waiter) {
-                client.let_go();
+                client.polling = false;
             }
         }
     }
@@ -308,6 +364,7 @@ impl Rooms {
                 return Heard::NotHere;
             };
             sender.last_seen = now.wall;
+            fast.named = true;
             if number <= fast.got {
                 return Heard::Fine;
             }
@@ -340,13 +397,27 @@ impl Rooms {
         let Some(clients) = self.rooms.get_mut(room) else {
             return Ok(());
         };
+        let is_host = self.role.is_host(id) && self.role.is_about(clients);
         let Some(sender) = find(clients, id) else {
             return Ok(());
         };
+        if sender.knows_of_host()
+            && let Some(said) = ToRelay::read(&msg)
+        {
+            self.role.hear(clients, id, said, now);
+            self.role.settle(clients, self.admin, now);
+            return Ok(());
+        }
         let kind = msg.kind().unwrap_or_default();
-        let from_host = self.host_id.as_deref() == Some(id);
-        let is_the_hosts = HOST_ONLY_TYPES.contains(&kind) || kind == CALL_RELAY;
-        if !from_host && (is_the_hosts || (self.admin && CONTROL_TYPES.contains(&kind))) {
+        let is_home = self.role.is_home(id);
+        let only_host = match kind {
+            // The list of films is a file at home, whoever the host is.
+            "roulette-list" if is_home => false,
+            // As in the original, until there is someone who was the host.
+            "sync" => self.role.moved,
+            _ => HOST_ONLY_TYPES.contains(&kind) || (self.admin && CONTROL_TYPES.contains(&kind)),
+        };
+        if (only_host && !is_host) || (kind == CALL_RELAY && !is_home) {
             tracing::debug!(room, name = sender.name, kind, "dropped: only the host may");
             return Ok(());
         }
@@ -364,6 +435,10 @@ impl Rooms {
                 return Ok(());
             }
             sender.chats.push_back(now.wall);
+        }
+        // At home it is switched directly, and this only tells the others.
+        if kind == "admin" && !is_home {
+            self.admin = msg.flag("on");
         }
         msg.set("from", &sender.name);
         let text = json::write_msg(&msg)?.into();
@@ -390,6 +465,7 @@ impl Rooms {
                 }
                 announce(clients, false, &client.name, now);
             }
+            self.role.settle(clients, self.admin, now);
             !clients.is_empty()
         });
     }
@@ -404,7 +480,8 @@ fn announce(clients: &mut [Client], joined: bool, who: &str, now: Now) {
     broadcast(clients, &Queued { text, said }, None);
 }
 
-/// Whether somebody may say this about the call. Each has one `id` there, and nobody else can use it.
+/// Whether somebody may say this about the call. Each has one `id` there, and nobody else can use it as long as it is
+/// theirs.
 fn on_call(clients: &mut [Client], id: &str, msg: &Msg, now: Now) -> bool {
     let is_over = match msg.kind() {
         Some(CALL_HERE) => false,
@@ -578,6 +655,22 @@ mod tests {
     }
 
     #[test]
+    fn a_late_poll_is_no_sign_of_life() {
+        let mut rooms = Rooms::default();
+        let held = claim(&mut rooms, "a", Place::default(), at(0)).unwrap();
+        let place = |turn| Place {
+            visit: Some(held.visit),
+            turn,
+            ..Place::default()
+        };
+        let newer = claim(&mut rooms, "a", place(5), at(0)).unwrap();
+        rooms.hang_up("ROOM", "a", &newer.waiter, at(0));
+        assert!(claim(&mut rooms, "a", place(4), at(40_000)).is_none());
+        rooms.reap(GONE, at(45_001));
+        assert!(rooms.rooms.is_empty());
+    }
+
+    #[test]
     fn messages_wait_until_they_are_confirmed() {
         let mut rooms = Rooms::default();
         let first = claim(&mut rooms, "b", Place::default(), at(0)).unwrap();
@@ -593,6 +686,7 @@ mod tests {
             visit: Some(first.visit),
             turn,
             seen,
+            ..Place::default()
         };
         let second = claim(&mut rooms, "b", place(5, 4), at(0)).unwrap();
         assert_eq!((second.visit, second.seen), (first.visit, 4));
@@ -626,6 +720,7 @@ mod tests {
             visit: Some(7),
             turn: 90,
             seen: 60,
+            ..Place::default()
         };
         let held = claim(&mut rooms, "a", place, at(0)).unwrap();
         assert!(held.visit != 7 && held.seen == 0 && held.got == 0);

@@ -288,3 +288,128 @@ async fn ratings_are_shared_and_averaged() {
     assert_eq!(me.news().await, heard("Zoe", "Le Film", 1.0, Some(3.0)));
     me.nothing_more().await;
 }
+
+/// Stremio hangs, and someone says 24 MB meanwhile.
+#[tokio::test(start_paused = true)]
+async fn a_page_that_does_not_keep_up_misses_messages() {
+    let mut me = Someone::guest().await;
+    let page = me.page.clone();
+    let frozen = page.frozen.lock().await;
+    let long = format!(r#"{{"type":"x","t":"{}","from":"Hote"}}"#, "<".repeat(8000));
+    me.server.say(&[long.as_str(); 500]);
+    me.server
+        .say(&[r#"{"type":"chat","text":"ça va ?","from":"Hote"}"#]);
+    me.news().await;
+    drop(frozen);
+    me.server
+        .say(&[r#"{"type":"play","time":1,"from":"Hote"}"#]);
+    let mut long = 0;
+    loop {
+        match me.shown().await {
+            shown if shown.contains(r#""play""#) => break,
+            shown => long += usize::from(shown.contains(r#""x""#)),
+        }
+    }
+    assert!((300..400).contains(&long), "{long}");
+}
+
+/// More than may wait for the page, so that not even an `open` has space.
+fn too_much() -> Vec<String> {
+    let long = format!(r#"{{"type":"x","t":"{}","from":"Hote"}}"#, "<".repeat(8000));
+    let short = r#"{"type":"x","from":"Hote"}"#.to_owned();
+    [vec![long; 500], vec![short; 1000]].concat()
+}
+
+/// Everything the page is given but the `x`.
+async fn shown_until(me: &mut Someone, end: &str) -> Vec<String> {
+    let mut all = Vec::new();
+    while all.last().is_none_or(|last| last != end) {
+        let shown = me.shown().await;
+        if !shown.contains(r#""x""#) {
+            all.push(shown);
+        }
+    }
+    all
+}
+
+/// It catches up without ever having been away, so nothing else says again which film it is and that the wait is over.
+#[tokio::test(start_paused = true)]
+async fn a_page_that_catches_up_hears_what_there_was_no_space_for() {
+    let wait = |name| format!(r#"{{"type":"wait","names":["{name}"],"progress":{{}}}}"#);
+    let shown = r#"{"type":"wait","names":["Cleo"],"mine":false,"progress":{}}"#;
+    let open = |n| format!(r##"{{"type":"open","hash":"#/player/s/a/k/{n}","from":"Hote"}}"##);
+    let go = r#"{"type":"go","paused":false,"time":5,"exact":true,"from":"Hote"}"#;
+    let chat = r#"{"type":"chat","text":"ça va ?","from":"Hote"}"#;
+    let mut me = Someone::guest().await;
+    *me.page.trip.lock().unwrap() = secs(1.0);
+    let too_much = too_much();
+    let too_much: Vec<_> = too_much.iter().map(String::as_str).collect();
+    me.server.say(&too_much);
+    me.server.say(&[&open(1), go, &open(2), &wait("Bea"), chat]);
+    me.news().await;
+
+    // One of the long ones is over, and the next `wait` has space. What comes after it has none again, and must stay behind.
+    pass(secs(1.0)).await;
+    me.server.say(&[&wait("Cleo")]);
+    me.server.say(&too_much[500..]);
+    me.server.say(&[go, chat]);
+    me.news().await;
+    *me.page.trip.lock().unwrap() = std::time::Duration::ZERO;
+    pass(secs(1.0)).await;
+    assert_eq!(shown_until(&mut me, go).await, [&open(2), shown, go]);
+    me.nothing_more().await;
+}
+
+/// Stremio hangs, and someone asks a hundred times where the host is.
+#[tokio::test(start_paused = true)]
+async fn a_page_that_does_not_keep_up_is_not_asked_without_end() {
+    let mut me = Someone::host_of(&["Hote", "Invite"]).await;
+    *me.page.state.lock().unwrap() = Some(r#"{"paused":true,"time":12}"#.to_owned());
+    let page = me.page.clone();
+    let frozen = page.frozen.lock().await;
+    me.server
+        .say(&[r#"{"type":"need-sync","from":"Invite"}"#; 100]);
+    me.server
+        .say(&[r#"{"type":"chat","text":"t'es où ?","from":"Invite"}"#]);
+    me.news().await;
+    drop(frozen);
+    let sync = r#"{"paused":true,"time":12,"type":"sync","force":true}"#;
+    for _ in 0..20 {
+        assert_eq!(me.shown().await, "?state");
+        assert_eq!(me.posted().await, sync);
+    }
+    assert!(me.shown().await.contains(r#""chat""#));
+    // The last ones may have asked because of what the room did meanwhile.
+    assert_eq!(me.shown().await, "?state");
+    assert_eq!(me.posted().await, sync);
+    me.nothing_more().await;
+
+    // And once it answers again, so does the host.
+    me.server.say(&[r#"{"type":"need-sync","from":"Invite"}"#]);
+    assert_eq!(me.shown().await, "?state");
+    assert_eq!(me.posted().await, sync);
+}
+
+/// A `pause` that comes after a newer film would open the old one again, and no `sync` puts that right.
+#[tokio::test(start_paused = true)]
+async fn what_found_space_is_heard_before_a_newer_film_that_found_none() {
+    // One that never finds space, as it is longer than any that did.
+    let open = |n| {
+        let long = "<".repeat(16_000);
+        format!(r##"{{"type":"open","hash":"#/player/s/a/k/{n}","t":"{long}","from":"Hote"}}"##)
+    };
+    let pause = r##"{"type":"pause","time":1,"hash":"#/player/s/a/k/1","from":"Hote"}"##;
+    let chat = r#"{"type":"chat","text":"ça va ?","from":"Hote"}"#;
+    let mut me = Someone::guest().await;
+    let page = me.page.clone();
+    let hangs = page.frozen.lock().await;
+    let too_much = too_much();
+    let too_much: Vec<_> = too_much[..500].iter().map(String::as_str).collect();
+    me.server.say(&too_much);
+    me.server.say(&[&open(1), pause, &open(2), chat]);
+    me.news().await;
+    drop(hangs);
+    assert_eq!(shown_until(&mut me, &open(2)).await, [pause, &open(2)]);
+    assert!(me.shown().await.contains(r#""chat""#));
+    me.nothing_more().await;
+}

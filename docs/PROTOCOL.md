@@ -173,7 +173,8 @@ unchanged.
 | `slow` | anyone | `speed, need, peers` | our torrent is too slow, once per video |
 | `rating` | anyone | `imdb, title, rating` | someone rates a film |
 | `roulette-*` | | | section 6 |
-| `rs-call-*` | anyone, `rs-call-relay` only the host | | only ours: who is in the call, see [CALLS.md](CALLS.md#who-is-in-it) |
+| `rs-call-*` | anyone, `rs-call-relay` only whoever opened the room | | only ours: who is in the call, see [CALLS.md](CALLS.md#who-is-in-it) |
+| `rs-…` | anyone | | not the original's, whose page passes over them: [a shared subtitle](SUBTITLES.md) |
 
 Times are milliseconds. `hash` is Stremio's address (`#/player/…`); `v5` is the same video for the other Stremio.
 
@@ -255,6 +256,7 @@ the page. From the page, besides the playback messages of 5.2:
   `roulette-vote {yes}`, `roulette-veto`, `roulette-react {e}`, `roulette-trailer {yt}`, `roulette-feedback {good}`,
   `roulette-list-get`, `-add {id}`, `-remove {id}`, `-clear`
 - `panel {action, …}`: for the app, not the session
+- `subtitle-…`: ours, see [SUBTITLES.md](SUBTITLES.md)
 
 The app reads `window.__wt.state()`, `window.__wt.duration()` and `window.__wt.shell`.
 

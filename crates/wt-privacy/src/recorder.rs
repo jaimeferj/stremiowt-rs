@@ -15,6 +15,9 @@ use regex::Regex;
 
 const INSIDE: &str = "WT_PRIVACY_INSIDE";
 
+/// systemd-resolved, which looks up names outside for whoever asks here. A file socket needs no network.
+const RESOLVED: &str = "/run/systemd/resolve/io.systemd.Resolve";
+
 /// Whether the loopback interface is the only one.
 pub fn is_sealed() -> bool {
     fs::read_to_string("/proc/net/dev").is_ok_and(|devices| {
@@ -25,6 +28,11 @@ pub fn is_sealed() -> bool {
             .map(str::trim);
         names.next() == Some("lo") && names.next().is_none()
     })
+}
+
+/// Whether [`record`] started this, so that the home, the services and the network are not the person's.
+pub fn is_recorded() -> bool {
+    std::env::var_os(INSIDE).is_some() && is_sealed()
 }
 
 /// Programs that must not run for real, before all others.
@@ -38,6 +46,10 @@ const STAND_INS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/bin");
 pub fn record(test: &str, scenario: impl FnOnce()) -> Option<BTreeSet<String>> {
     if std::env::var(INSIDE).is_ok_and(|inside| inside == test) {
         assert!(is_sealed(), "refusing: there is a network");
+        assert!(
+            !Path::new(RESOLVED).exists(),
+            "refusing: names can be looked up outside; use interop/sandbox.sh"
+        );
         scenario();
         return None;
     }
@@ -46,13 +58,23 @@ pub fn record(test: &str, scenario: impl FnOnce()) -> Option<BTreeSet<String>> {
     fs::create_dir(&home).unwrap();
     fs::create_dir(&traces).unwrap();
 
-    let path = std::env::var("PATH").unwrap_or_default();
+    for program in ["flatpak", "xdg-open"] {
+        let file = Path::new(STAND_INS).join(program);
+        let runs = Command::new("test").arg("-x").arg(&file).status();
+        assert!(
+            file.is_file() && runs.is_ok_and(|status| status.success()),
+            "refusing: without {file:?} the real one would run"
+        );
+    }
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let path = std::iter::once(STAND_INS.into()).chain(std::env::split_paths(&path));
+    let path = std::env::join_paths(path).expect("no `:` in the folder of the checkout");
 
     let mut command = if is_sealed() {
         // Someone already runs all the tests in the sandbox, and one does not start inside another.
-        Command::new("strace")
+        limited("strace")
     } else {
-        let mut bwrap = Command::new("bwrap");
+        let mut bwrap = limited("bwrap");
         bwrap
             .args(["--dev-bind", "/", "/", "--unshare-net", "--unshare-pid"])
             .args(["--proc", "/proc", "--die-with-parent"])
@@ -77,7 +99,7 @@ pub fn record(test: &str, scenario: impl FnOnce()) -> Option<BTreeSet<String>> {
         .arg(std::env::current_exe().unwrap())
         .args(["--exact", test, "--nocapture", "--include-ignored"])
         .env(INSIDE, test)
-        .env("PATH", format!("{STAND_INS}:{path}"))
+        .env("PATH", path)
         .env("HOME", &home)
         .env("XDG_DATA_HOME", home.join("data"))
         .env("XDG_CONFIG_HOME", home.join("config"))
@@ -99,9 +121,18 @@ pub fn record(test: &str, scenario: impl FnOnce()) -> Option<BTreeSet<String>> {
     );
     assert!(
         output.status.success() && said.contains("1 passed"),
-        "{test} did not work in the sandbox (needs bwrap and strace):\n{said}"
+        "{test} did not work in the sandbox (needs bwrap and strace), {}:\n{said}",
+        output.status
     );
     Some(read_traces(&traces, dir.path()))
+}
+
+/// `strace` waits for every process that was started, so one that is left behind would keep it for ever.
+fn limited(program: &str) -> Command {
+    let mut command = Command::new("timeout");
+    // The rooms need three minutes on a computer with nothing else to do.
+    command.args(["--verbose", "--signal=KILL", "15m", program]);
+    command
 }
 
 fn read_traces(traces: &Path, ours: &Path) -> BTreeSet<String> {
@@ -139,9 +170,10 @@ fn contacts(line: &str, ours: &Path) -> Vec<String> {
     }
     if let Some(to) = FILE.captures(line) {
         let path = String::from_utf8_lossy(&bytes(&to[1])).into_owned();
-        // glibc always tries the name cache first. Where there is one, the names it is asked for are not seen.
-        let cache = path.ends_with("/run/nscd/socket") && !Path::new(&path).exists();
-        if !cache && !Path::new(&path).starts_with(ours) {
+        // glibc tries these first. When nobody is there it goes on to DNS, where the name is seen; when somebody is, it is not.
+        let names = path.ends_with("/run/nscd/socket") || path == RESOLVED;
+        let nobody = names && line.contains(" = -1 ENOENT ");
+        if !nobody && !Path::new(&path).starts_with(ours) {
             found.push(format!("socket {path}"));
         }
     }
@@ -172,8 +204,8 @@ fn bytes(hex: &str) -> Vec<u8> {
 
 /// The name a DNS query asks for.
 fn question(packet: &[u8]) -> Option<String> {
-    // Not an answer, and one question.
-    if packet.get(2)? & 0x80 != 0 || packet.get(4..6)? != [0, 1] {
+    // Not an answer, and one question without an answer in it: other bytes that we send can look like less than that.
+    if packet.get(2)? & 0x80 != 0 || packet.get(4..10)? != [0, 1, 0, 0, 0, 0] {
         return None;
     }
     let mut labels = Vec::new();
@@ -190,4 +222,47 @@ fn question(packet: &[u8]) -> Option<String> {
     let name = labels.join(".").to_lowercase();
     (packet.get(at + 3..at + 5)? == [0, 1] && !name.is_empty() && name != "localhost")
         .then_some(name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_query_is_one_question_and_no_answer() {
+        let packet = |counts: &[u8; 8]| {
+            let mut packet = vec![7, 7, 1, 0];
+            packet.extend(counts);
+            packet.extend(b"\x07example\x03org\0\0\x01\0\x01");
+            packet
+        };
+        let name = Some("example.org".to_owned());
+        assert_eq!(question(&packet(&[0, 1, 0, 0, 0, 0, 0, 0])), name);
+        // With what the asker can do, as glibc's `edns0` and other libraries add it.
+        assert_eq!(question(&packet(&[0, 1, 0, 0, 0, 0, 0, 1])), name);
+        for not_one in [
+            [0, 2, 0, 0, 0, 0, 0, 0],
+            [0, 1, 0, 9, 0, 0, 0, 0],
+            [0, 1, 0, 0, 9, 0, 0, 0],
+        ] {
+            assert_eq!(question(&packet(&not_one)), None);
+        }
+    }
+
+    /// Fedora asks systemd-resolved before DNS, Ubuntu does not.
+    #[test]
+    fn a_name_service_only_counts_when_it_is_there() {
+        let line = |path: &str, result: &str| {
+            let hex: String = path.bytes().map(|b| format!("\\x{b:02x}")).collect();
+            format!(r#"connect(9, {{sa_family=AF_UNIX, sun_path="{hex}"}}, 45) = {result}"#)
+        };
+        let seen = |path, result| contacts(&line(path, result), Path::new("/tmp/ours"));
+        let missing = "-1 ENOENT (No such file or directory)";
+        for path in [RESOLVED, "/var/run/nscd/socket"] {
+            assert!(seen(path, missing).is_empty());
+            assert_eq!(seen(path, "0"), [format!("socket {path}")]);
+        }
+        let other = "/run/dbus/system_bus_socket";
+        assert_eq!(seen(other, missing), [format!("socket {other}")]);
+    }
 }

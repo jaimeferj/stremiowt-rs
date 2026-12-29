@@ -25,6 +25,10 @@ pub enum Command {
     Camera(bool),
     /// Show the window with the cameras again.
     Cameras,
+    /// Asks someone to be the host instead of us, or takes the question back.
+    PassHost(Option<String>),
+    /// Yes or no, when we are asked.
+    AnswerHost(bool),
     Status {
         json: bool,
     },
@@ -41,27 +45,49 @@ pub enum Command {
     },
 }
 
-pub const HELP: &str = "\
+const ABOUT_CALLS: &str = "\
+stremiowt-rs call on|off               join or leave the room's voice call; microphone and camera start off
+stremiowt-rs mic on|off                whether the others in the call hear you
+stremiowt-rs camera on|off|show        whether they see you; show: open the window with the cameras again
+";
+
+/// Speaks of calls only where they can be made, like the panel and the menu.
+pub fn help(has_calls: bool) -> String {
+    let calls = if has_calls { ABOUT_CALLS } else { "" };
+    format!(
+        "\
 Watch together with the Stremio app: rooms that work with StremioWT.
 
 stremiowt-rs                           start; if it is already running, open Stremio again
 stremiowt-rs host [--name N] [--lan]   open a room (--lan: for the local network, without a tunnel)
 stremiowt-rs join <invite> [--name N]  join a room; the invite may be anywhere in the text
 stremiowt-rs controls on|off           \"Host controls\": only the host can play, pause and seek
-stremiowt-rs call on|off               join or leave the room's call; microphone and camera start off
-stremiowt-rs mic on|off                whether the others in the call hear you
-stremiowt-rs camera on|off|show        whether they see you; show: open the window with the cameras again
+{calls}stremiowt-rs pass [name]               ask someone to be the host; without a name, take the question back
+stremiowt-rs accept|decline            the answer, when you are asked
 stremiowt-rs status [--json]           the room, who is in it, the invite
 stremiowt-rs leave                     leave the room, or give up opening it
 stremiowt-rs quit                      end the program; Stremio stays open
 
 The first one stays in the foreground, and the others talk to it. All of it is also in the panel inside Stremio.
-";
+
+stremiowt-rs install                   put this program in your home and in the menu, also over an older version
+stremiowt-rs uninstall [--yes] [--everything]
+                                       show what would go, ask, and take it away (--yes: without asking;
+                                       --everything: settings and kept films too, not on Windows)"
+    )
+}
 
 /// What was typed in the terminal.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Typed {
     Command(Command),
+    Install,
+    Uninstall {
+        /// Without asking.
+        yes: bool,
+        /// Also what the person made.
+        everything: bool,
+    },
     Help,
     Version,
 }
@@ -71,6 +97,7 @@ impl Command {
     pub fn parse(args: &[String]) -> Result<Typed, String> {
         let mut words = Vec::new();
         let (mut name, mut lan, mut json) = (None, false, false);
+        let (mut yes, mut everything) = (false, false);
         let mut args = args.iter().map(String::as_str);
         while let Some(arg) = args.next() {
             match arg {
@@ -78,6 +105,8 @@ impl Command {
                 "-V" | "--version" => return Ok(Typed::Version),
                 "--lan" => lan = true,
                 "--json" => json = true,
+                "--yes" => yes = true,
+                "--everything" => everything = true,
                 "--name" => name = Some(args.next().ok_or("--name needs a name")?.to_owned()),
                 _ => match arg.strip_prefix("--name=") {
                     Some(given) => name = Some(given.to_owned()),
@@ -86,45 +115,60 @@ impl Command {
                 },
             }
         }
-        let command = match words.as_slice() {
-            [] => Command::Open,
+        let typed = match words.as_slice() {
+            [] => Typed::Command(Command::Open),
             ["help"] => return Ok(Typed::Help),
-            ["host"] => Command::Host {
+            ["install"] => Typed::Install,
+            ["uninstall"] => Typed::Uninstall {
+                yes: std::mem::take(&mut yes),
+                everything: std::mem::take(&mut everything),
+            },
+            ["host"] => Typed::Command(Command::Host {
                 name: name.take(),
                 lan: std::mem::take(&mut lan),
-            },
+            }),
             ["join"] => return Err("join needs an invite".to_owned()),
-            ["join", text @ ..] => Command::Join {
+            ["join", text @ ..] => Typed::Command(Command::Join {
                 text: text.join(" "),
                 name: name.take(),
-            },
-            ["controls", "on"] => Command::Controls(true),
-            ["controls", "off"] => Command::Controls(false),
+            }),
+            ["controls", "on"] => Typed::Command(Command::Controls(true)),
+            ["controls", "off"] => Typed::Command(Command::Controls(false)),
             ["controls", ..] => return Err("controls needs on or off".to_owned()),
-            ["call", "on"] => Command::Call(true),
-            ["call", "off"] => Command::Call(false),
+            ["call", "on"] => Typed::Command(Command::Call(true)),
+            ["call", "off"] => Typed::Command(Command::Call(false)),
             ["call", ..] => return Err("call needs on or off".to_owned()),
-            ["mic", "on"] => Command::Mic(true),
-            ["mic", "off"] => Command::Mic(false),
+            ["mic", "on"] => Typed::Command(Command::Mic(true)),
+            ["mic", "off"] => Typed::Command(Command::Mic(false)),
             ["mic", ..] => return Err("mic needs on or off".to_owned()),
-            ["camera", "on"] => Command::Camera(true),
-            ["camera", "off"] => Command::Camera(false),
-            ["camera", "show"] => Command::Cameras,
+            ["camera", "on"] => Typed::Command(Command::Camera(true)),
+            ["camera", "off"] => Typed::Command(Command::Camera(false)),
+            ["camera", "show"] => Typed::Command(Command::Cameras),
             ["camera", ..] => return Err("camera needs on, off or show".to_owned()),
-            ["status"] => Command::Status {
+            ["pass"] => Typed::Command(Command::PassHost(None)),
+            ["pass", name @ ..] => Typed::Command(Command::PassHost(Some(name.join(" ")))),
+            ["accept"] => Typed::Command(Command::AnswerHost(true)),
+            ["decline"] => Typed::Command(Command::AnswerHost(false)),
+            ["status"] => Typed::Command(Command::Status {
                 json: std::mem::take(&mut json),
-            },
-            ["leave"] => Command::Leave,
-            ["quit"] => Command::Quit,
+            }),
+            ["leave"] => Typed::Command(Command::Leave),
+            ["quit"] => Typed::Command(Command::Quit),
             [first, ..] => return Err(format!("unknown command {first}")),
         };
         // Those that were meant for it have been taken.
-        for (given, option) in [(name.is_some(), "--name"), (lan, "--lan"), (json, "--json")] {
+        for (given, option) in [
+            (name.is_some(), "--name"),
+            (lan, "--lan"),
+            (json, "--json"),
+            (yes, "--yes"),
+            (everything, "--everything"),
+        ] {
             if given {
                 return Err(format!("{option} does not go with this command"));
             }
         }
-        Ok(Typed::Command(command))
+        Ok(typed)
     }
 
     /// Whether it makes sense to start the program for it.
@@ -244,6 +288,10 @@ mod tests {
             ("camera on", Command::Camera(true)),
             ("camera off", Command::Camera(false)),
             ("camera show", Command::Cameras),
+            ("pass", Command::PassHost(None)),
+            ("pass Bea B", Command::PassHost(Some("Bea B".to_owned()))),
+            ("accept", Command::AnswerHost(true)),
+            ("decline", Command::AnswerHost(false)),
             ("status", Command::Status { json: false }),
             ("status --json", Command::Status { json: true }),
             ("leave", Command::Leave),
@@ -251,7 +299,16 @@ mod tests {
         ] {
             assert_eq!(parse(line), Ok(Typed::Command(command)), "{line}");
         }
+        for (line, yes, everything) in [
+            ("uninstall", false, false),
+            ("uninstall --yes", true, false),
+            ("--everything uninstall --yes", true, true),
+        ] {
+            assert_eq!(parse(line), Ok(Typed::Uninstall { yes, everything }));
+        }
+        assert_eq!(parse("install"), Ok(Typed::Install));
         assert_eq!(parse("host --help"), Ok(Typed::Help));
+        assert!(help(true).contains("mic on|off") && !help(false).contains("voice call"));
         assert_eq!(parse("-V"), Ok(Typed::Version));
     }
 
@@ -267,11 +324,15 @@ mod tests {
             "call Bea",
             "mic",
             "camera",
+            "accept it",
             "leave --lan",
             "quit --json",
             "--name Ana",
             "host --name",
             "host --port=1",
+            "install --yes",
+            "install here",
+            "quit --everything",
         ] {
             assert!(parse(line).is_err(), "{line}");
         }

@@ -4,7 +4,8 @@
 //! [`Script::take_said`]. The names of the original's variables are kept, so the two can be read side by side.
 //!
 //! The videos are made up. The source in a link says what the player loads: 40 hexadecimal digits are a torrent, read
-//! through Stremio's own server; anything else is a private link, such as a debrid service's.
+//! through Stremio's own server; anything else is a private link, such as a debrid service's. With
+//! [`Script::local_files`] it is a file on this computer instead, which the script lets others open.
 
 use wt_protocol::{Msg, Value, json};
 
@@ -152,6 +153,8 @@ pub struct Script {
     /// How long every video is, and how long it takes until the player knows.
     pub length: f64,
     pub load_ms: i64,
+    /// Whether a source that is no torrent is a file on this computer: for a room with a real Stremio, which plays such files.
+    pub local_files: bool,
     /// What Stremio remembers as watched: the JSON the original's history script would return.
     pub history: String,
     /// Expressions the page did not understand. A test should end with none.
@@ -204,6 +207,7 @@ impl Script {
             shell,
             length: 7_200_000.0,
             load_ms: 200,
+            local_files: false,
             history: "[]".to_owned(),
             unknown: Vec::new(),
             version: None,
@@ -250,6 +254,7 @@ impl Script {
         let old = std::mem::replace(self, Self::new(self.shell, now));
         self.length = old.length;
         self.load_ms = old.load_ms;
+        self.local_files = old.local_files;
         self.history = old.history;
         self.unknown = old.unknown;
         self.said = old.said;
@@ -548,6 +553,8 @@ impl Script {
         }
         Some(if is_torrent(&source) {
             format!("http://127.0.0.1:11470/{source}/0")
+        } else if self.local_files {
+            "http://127.0.0.1:8798/film.mp4".to_owned()
         } else {
             format!("https://files.example/{source}.mkv")
         })
@@ -1068,7 +1075,7 @@ fn truthy(value: Option<&Value>) -> bool {
 }
 
 /// `decodeURIComponent`, giving the text back when it is not valid.
-fn dec(text: &str) -> String {
+pub(crate) fn dec(text: &str) -> String {
     let mut out = Vec::new();
     let mut bytes = text.bytes();
     while let Some(b) = bytes.next() {

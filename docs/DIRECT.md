@@ -79,8 +79,8 @@ and the same with `join <invite>`. `grep -i direct` in the log of each says `con
 
 ### In one room with the original
 
-`interop/rooms.sh` plays 58 scenarios with made-up players, and in the mix `rs,rs,cs` the third person has the original program. In a copy of it, the second
-person also got a direct connection, on one computer and without a meeting server. **All 58 passed.** In 47 of them that person was connected directly, and in 15 of those the original
+`interop/rooms.sh` plays 59 scenarios with made-up players, and in the mix `rs,rs,cs` the third person has the original program. In a copy of it, the second
+person also got a direct connection, on one computer and without a meeting server. **All 59 passed.** In 48 of them that person was connected directly, and in 16 of those the original
 was in the same room. The other 11 test the relay on its own, have only a host, or have a relay that refuses everybody.
 
 The change was only for this trial. For good it would be one more mix.
@@ -101,6 +101,20 @@ The whole program at `563c77f`, and the same without `wt-direct`. Without debug 
 | without direct connections | 17.2 MB | 13.4 MB | 10.4 MB |
 | with them | 30.3 MB | 23.3 MB | 16.7 MB |
 | **they add** | **13.1 MB** | **9.9 MB** | **6.3 MB** |
+
+At `15abe10`, joined with everything that goes into `main` before it and built as it is released, the program has 23,694,152 bytes, and 13,574,120
+without direct connections: they add 10.1 MB. What iroh's parts take of that, one change at a time:
+
+| | Size | Saves |
+|---|---|---|
+| as it is | 23.69 MB | |
+| without opening a port in the router (`portmapper`) | 22.52 MB | 1.17 MB |
+| without the key exchange that also holds against quantum computers (`tls-ring` and not `tls-ring-ml-kem`) | 23.59 MB | 0.11 MB |
+| without both | 22.42 MB | 1.27 MB |
+| with both, and `iroh` and its own libraries built for size | 22.27 MB | 1.43 MB |
+
+Both parts stay: the first is the setting `openPort`, off unless somebody turns it on, and every direct connection uses the second. iroh's other two usual parts,
+its metrics and one for Apple's computers, were never in. What the last row costs in speed is not measured.
 
 While nothing happens, measured with `experiments/cost` through iroh's own servers: a quiet room with its relay and the host's session, three rounds of three
 minutes on a laptop that was also building programs. Lowest and highest of the three.
@@ -135,7 +149,8 @@ only. We listen on the one that leads to the Internet.
 Code. Programs we start there get our open sockets unless told otherwise (`docs/WINDOWS.md`). iroh's are all made so that they don't: UDP through
 `socket2`, the connection to the meeting server through `tokio`. It accepts no TCP connections, which are the ones that need care.
 
-Tested: `wt-direct`'s own tests pass as Windows programs in Wine, with a meeting server on the same computer. **Not tested** on a real Windows computer.
+Nothing in the program is different there, the tick in the menu included. Tested in Wine: `wt-direct`'s own tests, with a meeting server on the same computer, a host and a guest of
+the whole program without Stremio (`wt-app/tests/app/direct.rs`), and the tick (`interop/windows/app.sh`). **Not tested** on a real Windows computer.
 
 ## Which meeting server
 

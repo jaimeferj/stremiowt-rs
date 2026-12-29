@@ -8,10 +8,10 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream, duplex};
 use tokio::net::TcpStream;
 use tokio::time::{Instant, sleep, timeout};
 use wt_fast::frames::{Answer, FromRelay, Hello, Refused, RelayReader, RelayWriter, guest_side};
-use wt_fast::notes::{Answered, Numbered, Place};
+use wt_fast::notes::{Answered, Numbered, Place, in_address};
 use wt_fast::websocket::{WebSocket, derive_accept_key};
 use wt_ports::{BoxStream, RelayControl};
-use wt_protocol::HOST_ONLY_TYPES;
+use wt_protocol::{HOST_ONLY_TYPES, json};
 use wt_relay::{Relay, RelayConfig, Timings};
 
 const NOT_FOUND: &str = "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: 29\r\nConnection: close\r\n\r\nStremio Watch Together relay\n";
@@ -47,16 +47,16 @@ async fn ask(relay: &Relay, first_line: &str, note: &str, body: &str) -> (String
     stream.write_all(request.as_bytes()).await.unwrap();
     let mut answer = String::new();
     stream.read_to_string(&mut answer).await.unwrap();
-    let (head, body) = answer.split_once("\r\n\r\n").unwrap();
+    // Nothing at all for a poll that was overtaken.
+    let (head, body) = answer.split_once("\r\n\r\n").unwrap_or_default();
+    assert!(!head.contains("X-WT"), "{head}");
     (head.to_owned(), body.to_owned())
 }
 
 /// A poll of 3.6.
 async fn poll(relay: &Relay, who: &str) -> String {
     let line = format!("GET /r/ROOM/poll?id={who}&name={who}&v=3.6");
-    let (head, body) = ask(relay, &line, "", "").await;
-    assert!(!head.contains("X-WT"), "nobody asked for it: {head}");
-    body
+    ask(relay, &line, "", "").await.1
 }
 
 async fn send(relay: &Relay, who: &str, body: &str) {
@@ -65,9 +65,11 @@ async fn send(relay: &Relay, who: &str, body: &str) {
     assert!(head.starts_with("HTTP/1.1 204 "), "{head}");
 }
 
-fn note(head: &str) -> Option<Answered> {
-    let line = head.lines().find_map(|l| l.strip_prefix("X-WT-Fast: "))?;
-    Some(Answered::read(line).unwrap())
+/// The note on an answer to someone who sent one, and the messages as 3.6 would write them.
+fn numbered(body: &str) -> (Answered, String) {
+    let mut lines = body.split('\n');
+    let note = Answered::read(lines.next().unwrap()).expect(body);
+    (note, format!("[{}]", lines.collect::<Vec<_>>().join(",")))
 }
 
 /// Presence of someone who joined or left, as everyone is told.
@@ -161,21 +163,25 @@ impl Guest {
         self.place.turn += 1;
         let who = &self.who;
         let line = format!("GET /r/ROOM/poll?id={who}&name={who}&v=3.6");
-        let (head, body) = ask(relay, &line, &self.place.to_string(), "").await;
-        let note = note(&head).expect("a note for whoever sent one");
+        let place = self.place;
+        let (_, body) = match place.visit {
+            None => ask(relay, &line, &place.to_string(), "").await,
+            Some(_) => ask(relay, &(line + &in_address(&place)), "", "").await,
+        };
+        let (note, body) = numbered(&body);
         self.place.visit = Some(note.visit);
         self.place.seen = note.last;
         body
     }
 
     async fn send(&self, relay: &Relay, number: u32, body: &str) -> String {
-        let line = format!("POST /r/ROOM/send?id={}", self.who);
         let note = Numbered {
             visit: self.place.visit.unwrap(),
             number,
             ago: 0,
         };
-        let (head, body) = ask(relay, &line, &note.to_string(), body).await;
+        let line = format!("POST /r/ROOM/send?id={}{}", self.who, in_address(&note));
+        let (head, body) = ask(relay, &line, "", body).await;
         format!("{} {body}", head.split(' ').nth(1).unwrap())
     }
 
@@ -286,9 +292,8 @@ async fn from_polls_to_a_stream_and_back() {
         assert_eq!(new.hear(&mut stream).await, chat_from("old", "4"));
         stream
     };
-    let ((head, body), mut stream) = tokio::join!(held, switch);
-    assert_eq!(body, "[]");
-    assert_eq!(note(&head).unwrap().last, turn.seen);
+    let (nothing, mut stream) = tokio::join!(held, switch);
+    assert_eq!(nothing, Default::default());
 
     // One stream replaces another. What was not confirmed comes again, what was does not.
     assert_eq!(new.confirm(&mut stream).await, 0);
@@ -316,6 +321,64 @@ async fn from_polls_to_a_stream_and_back() {
     // Nobody was told about any of this.
     assert_eq!(poll(&relay, "old").await, format!("[{joined}]"));
     assert_eq!(poll(&relay, "old").await, "[]");
+}
+
+/// The relay does not know the visit any more, or never told the guest: something was still on its way when a newer
+/// stream came.
+#[tokio::test]
+async fn a_late_poll_does_not_end_a_new_visit() {
+    let relay = relay().await;
+    for visit in [None, Some(7)] {
+        let who = format!("new{}", visit.unwrap_or(0));
+        let mut new = Guest::new(&who);
+        let late = Place {
+            visit,
+            turn: 5,
+            seen: 9,
+            ..Place::default()
+        };
+        new.place = late;
+        let mut stream = new.stream(&relay).await;
+        assert_ne!(new.place.visit, visit);
+        new.hear(&mut stream).await;
+        let line = format!("GET /r/ROOM/poll?id={who}&name={who}&v=3.6");
+        let nothing = ask(&relay, &line, &late.to_string(), "").await;
+        assert_eq!(nothing, Default::default());
+        assert!(stream.is_quiet().await, "it goes on");
+    }
+
+    // Asked again before the first answer arrived: the same visit, and nothing is lost.
+    let mut new = Guest::new("again");
+    let first = new.poll(&relay).await;
+    let visit = new.place.visit;
+    new.place = Place {
+        turn: 1,
+        ..Place::default()
+    };
+    assert_eq!(new.poll(&relay).await, first);
+    assert_eq!(new.place.visit, visit);
+}
+
+/// On a slow connection, one answer with all that waits would never arrive in time, and would be asked for again.
+#[tokio::test]
+async fn much_that_waits_comes_in_many_answers() {
+    let relay = relay().await;
+    let mut new = Guest::new("new");
+    new.poll(&relay).await;
+    poll(&relay, "old").await;
+    // Each `<` is written with six characters.
+    for number in 0..190 {
+        let long = format!(r#"{{"type":"x","n":{number},"t":"{}"}}"#, "<".repeat(8000));
+        send(&relay, "old", &long).await;
+    }
+    let mut numbers = Vec::new();
+    while numbers.len() < 190 {
+        let answer = new.poll(&relay).await;
+        assert!(answer.len() < 70_000, "{}", answer.len());
+        let messages = json::parse_msgs(&answer).unwrap();
+        numbers.extend(messages.iter().filter_map(|m| m.get("n")?.to_i32().ok()));
+    }
+    assert_eq!(numbers, (0..190).collect::<Vec<_>>());
 }
 
 #[tokio::test]
@@ -360,6 +423,8 @@ async fn the_rules_are_the_same_over_a_stream() {
     let mut new = Guest::new("new");
     let mut stream = new.stream(&relay).await;
     new.hear(&mut stream).await;
+    let host = r#"{"type":"host-is","who":"host","you":false,"admin":false}"#;
+    assert_eq!(new.hear(&mut stream).await, host);
     poll(&relay, "host").await;
 
     let pause = r#"{"type":"pause","time":1}"#;
@@ -419,7 +484,7 @@ async fn twenty_people_whichever_way_they_come() {
     assert_eq!(poll(&relay, "late").await, "salon plein");
     let line = "GET /r/ROOM/poll?id=late&name=late&v=3.6";
     let (head, body) = ask(&relay, line, "1; turn=1", "").await;
-    assert!(head.starts_with("HTTP/1.1 403 ") && note(&head).is_none());
+    assert!(head.starts_with("HTTP/1.1 403 "), "{head}");
     assert_eq!(body, "salon plein");
     // Someone who is in the room already is not one more.
     Guest::new("p0").stream(&relay).await;
@@ -432,34 +497,77 @@ async fn whoever_knows_an_id_gets_what_a_poll_would_give() {
     relay.set_host_id("host");
     let mut host = Guest::new("host");
     let mut mine = host.stream(&relay).await;
+    // That they are here, and who the host is.
+    host.hear(&mut mine).await;
     host.hear(&mut mine).await;
     poll(&relay, "old").await;
     host.hear(&mut mine).await;
     let heard = host.confirm(&mut mine).await;
     assert_eq!(heard, 0);
 
-    let mut thief = Guest {
-        place: Place {
-            visit: Some(1),
-            turn: u32::MAX - 1,
-            seen: 50,
-        },
-        ..Guest::new("host")
-    };
-    let mut theirs = thief.stream(&relay).await;
-    assert_ne!(thief.place.visit, host.place.visit);
-    assert!(mine.is_over().await);
-    assert!(
-        theirs.is_quiet().await,
-        "what the host has heard is not told again"
-    );
-    assert_eq!(poll(&relay, "old").await, "[]", "and nobody was told");
+    // They may name a visit, or none, as the host did when it came.
+    for visit in [Some(1), None] {
+        let mut thief = Guest {
+            place: Place {
+                visit,
+                turn: u32::MAX - 1,
+                seen: 50,
+                ..Place::default()
+            },
+            ..Guest::new("host")
+        };
+        let mut theirs = thief.stream(&relay).await;
+        assert_ne!(thief.place.visit, host.place.visit);
+        assert!(mine.is_over().await);
+        assert!(thief.hear(&mut theirs).await.contains("host-is"));
+        assert!(
+            theirs.is_quiet().await,
+            "what the host has heard is not told again"
+        );
+        assert_eq!(poll(&relay, "old").await, "[]", "and nobody was told");
 
-    // The host takes its place back with the first thing it does.
-    let mut mine = host.stream(&relay).await;
-    assert!(theirs.is_over().await);
-    send(&relay, "old", &chat("still there?")).await;
-    assert_eq!(host.hear(&mut mine).await, chat_from("old", "still there?"));
+        // The host takes its place back with the first thing it does.
+        mine = host.stream(&relay).await;
+        assert!(theirs.is_over().await);
+        // The thief took it without saying so, and this is another visit.
+        assert!(host.hear(&mut mine).await.contains("host-is"));
+        assert!(host.hear(&mut mine).await.contains("host-is"));
+        send(&relay, "old", &chat("still there?")).await;
+        assert_eq!(host.hear(&mut mine).await, chat_from("old", "still there?"));
+        host.confirm(&mut mine).await;
+    }
+}
+
+/// A guest who reads nothing keeps the relay writing. It must still notice that a newer stream has the place.
+#[tokio::test]
+async fn a_stream_that_is_not_read_ends_with_the_next_one() {
+    let relay = relay().await;
+    poll(&relay, "old").await;
+    let mut new = Guest::new("new");
+    let mut stuck = new.stream(&relay).await;
+    poll(&relay, "old").await;
+    // More than fits in between, and nothing that gets shorter.
+    let mut noise = 1u64;
+    let mut letter = |_| {
+        noise = noise.wrapping_mul(6364136223846793005).wrapping_add(1);
+        char::from(b'a' + (noise >> 33) as u8 % 26)
+    };
+    for _ in 0..3 {
+        let text: String = (0..8000).map(&mut letter).collect();
+        send(&relay, "old", &format!(r#"{{"type":"x","t":"{text}"}}"#)).await;
+    }
+    let mut stream = new.stream(&relay).await;
+    let ends = async {
+        while {
+            stuck.write.say(0, &chat("from before"));
+            stuck.write.push().await.is_ok()
+        } {
+            sleep(Duration::from_millis(1)).await;
+        }
+    };
+    timeout(Duration::from_secs(5), ends).await.unwrap();
+    new.hear(&mut stream).await;
+    assert_eq!(poll(&relay, "old").await, "[]", "nor is it heard");
 }
 
 #[tokio::test]
@@ -479,33 +587,28 @@ async fn versions() {
     assert_eq!(read.answer().await.unwrap(), refused);
     // Someone who knows a higher version of ours gets the number of ours, and both use that one.
     let line = "GET /r/ROOM/poll?id=a&name=a&v=3.6";
-    let (head, _) = ask(&relay, line, "2; turn=1; hat=9", "").await;
-    assert!(head.contains("\r\nX-WT-Fast: 1; visit="), "{head}");
-    old.place.visit = Some(note(&head).unwrap().visit);
+    let (_, body) = ask(&relay, line, "3; turn=1; hat=9", "").await;
+    assert!(body.starts_with("2; visit="), "{body}");
+    old.place.visit = Some(numbered(&body).0.visit);
     old.place.seen = 1;
     let (here, there) = duplex(4096);
     relay.serve(Box::new(there));
     let (mut to, mut from) = (here, Vec::new());
     let visit = old.place.visit.unwrap();
     let hello = format!(
-        r#"{{"fast":2,"v":"3.6","room":"ROOM","id":"a","name":"a","turn":2,"visit":"{visit:x}","seen":1,"hat":9}}"#
+        r#"{{"fast":3,"v":"3.6","room":"ROOM","id":"a","name":"a","turn":2,"visit":"{visit:x}","seen":1,"hat":9}}"#
     );
     to.write_all(&[0, 0, hello.len() as u8]).await.unwrap();
     to.write_all(hello.as_bytes()).await.unwrap();
     while !from.ends_with(b"}") {
         to.read_buf(&mut from).await.unwrap();
     }
-    let welcome = format!(r#"{{"fast":1,"visit":"{visit:x}","got":0,"time":"#);
+    let welcome = format!(r#"{{"fast":2,"visit":"{visit:x}","got":0,"time":"#);
     assert!(from[3..].starts_with(welcome.as_bytes()), "{from:?}");
     // A header that says nothing we know is one that is not there.
-    let (head, _) = ask(
-        &relay,
-        "GET /r/ROOM/poll?id=b&name=b&v=3.6",
-        "0; turn=1",
-        "",
-    )
-    .await;
-    assert_eq!(note(&head), None);
+    let line = "GET /r/ROOM/poll?id=b&name=b&v=3.6";
+    let (_, body) = ask(&relay, line, "0; turn=1", "").await;
+    assert_eq!(body, format!("[{}]", presence("join", "b", &["a", "b"])));
 }
 
 #[tokio::test]
@@ -544,7 +647,7 @@ async fn a_websocket_only_for_our_app() {
     assert_eq!(
         head,
         format!(
-            "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {key}\r\nX-WT-Fast: 1\r\n\r\n"
+            "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {key}\r\nX-WT-Fast: 2\r\n\r\n"
         )
     );
     let mut new = Guest::new("new");
