@@ -46,20 +46,15 @@ None at the moment.
 
 | Decision | Who decided | Built |
 | --- | --- | --- |
-| [One copy of the program runs, in the foreground, and the panel, the tray and the commands all go through it](one-copy-in-the-foreground.md) | agent | yes, on Linux; tried with the real Stremio app in a sandbox, without the Internet |
 | [No window: a panel inside Stremio, a tray icon and commands](no-window.md) | agent | yes, on Linux |
-| [Without a name of your own, the room sees your first name](default-name.md) | agent | yes, on Linux |
-| [It installs and runs next to the original StremioWT](next-to-the-original.md) | user and agent | no: being worked on in the branch `side-by-side` |
-| [On Linux, the program is one file that installs and removes itself](install-from-one-file.md) | user and agent | no: being built on the branch `side-by-side` |
 | [Our script gets into Stremio's own page through one added script tag](script-in-stremio-page.md) | agent | yes, on Linux |
 | [Our program opens a Stremio of its own, next to any other](own-stremio-next-to-others.md) | agent | yes, on Linux, and tried with the real Stremio app in a sandbox |
-| [No window: a panel inside Stremio, a tray icon and commands](no-window.md) | agent | no: being built on the branch `app` |
-| [Our script gets into Stremio's own page through one added script tag](script-in-stremio-page.md) | agent | yes, on Linux; the program that uses it is on another branch |
-| [Our program opens a Stremio of its own, next to any other](own-stremio-next-to-others.md) | agent | yes, on Linux, and tried with the real Stremio app in a sandbox; the notices come with the program, on another branch |
-| [If our program dies, the film goes on without us](film-goes-on-if-we-die.md) | agent | yes, on Linux |
-| [The screen stays on while a film plays, and for one minute after it stops](screen-on-while-a-film-plays.md) | agent | yes, on Linux; tried in a sandbox with GNOME's own service, not on a real desktop |
+| [One copy of the program runs, in the foreground, and the panel, the tray and the commands all go through it](one-copy-in-the-foreground.md) | agent | yes, on Linux; tried with the real Stremio app in a sandbox, without the Internet |
+| [Without a name of your own, the room sees your first name](default-name.md) | agent | yes, on Linux |
 | [It installs and runs next to the original StremioWT](next-to-the-original.md) | user and agent | partly: both can be installed and removed next to each other on Linux; running next to each other comes with the program, on another branch |
 | [On Linux, the program is one file that installs and removes itself](install-from-one-file.md) | user and agent | partly: installing and removing; the two commands come with the program, on another branch |
+| [If our program dies, the film goes on without us](film-goes-on-if-we-die.md) | agent | yes, on Linux |
+| [The screen stays on while a film plays, and for one minute after it stops](screen-on-while-a-film-plays.md) | agent | yes, on Linux; tried in a sandbox with GNOME's own service, not on a real desktop |
 | [Voice and camera run in our own program, without a browser](voice-without-a-browser.md) | user and agent | no |
 
 ### Privacy
