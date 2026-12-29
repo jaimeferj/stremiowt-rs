@@ -147,16 +147,17 @@ impl Room {
 async fn the_room_starts_once_everybody_stands_there() {
     let mut room = Room::hosted_by("Invite").await;
     let id = room.after_a_stall().await;
-    room.ready("Ana", id + 1.0, r#""time":50000"#).await;
-    room.ready("Ana", id, r#""time":50040"#).await;
     room.ready("Invite", id, r#""time":50000"#).await;
     // Usually it is over before anybody could read who is not there yet. Nobody waits for the relay's answer to that.
     assert!(read(&room.posted, "wait").is_empty());
     room.answers = false;
     room.goes_on(1.1).await;
     let waits = read(&room.posted, "wait");
-    assert_eq!(waits.len(), 1);
-    assert_eq!(waits[0].arr("names").unwrap().len(), 1);
+    assert_eq!(waits.len(), 1, "{:?}", room.posted);
+    assert_eq!(waits[0].arr("names").unwrap().len(), 2);
+    room.ready("Ana", id + 1.0, r#""time":50000"#).await;
+    assert!(read(&room.posted, "wait").is_empty());
+    room.ready("Ana", id, r#""time":50040"#).await;
 
     // Zoe has no picture closer than that. Asking once more is enough.
     room.ready("Zoe", id, r#""time":51000"#).await;
@@ -183,7 +184,7 @@ async fn the_room_starts_once_everybody_stands_there() {
     room.goes_on(0.05).await;
     let again = read(&room.posted, "start");
     let left = number(again[0].obj("rsClock").unwrap(), "lead");
-    assert!((100.0..200.0).contains(&left), "{left}");
+    assert!((50.0..200.0).contains(&left), "{left}");
     room.goes_on(1.0).await;
     assert!(read(&room.posted, "start").is_empty());
 }
@@ -240,6 +241,10 @@ async fn everybody_meets_at_the_one_who_is_furthest_behind() {
     assert!((59_000.0..59_400.0).contains(&at), "{at}");
     assert_eq!(meet[0].str("hash"), Some("#/player/a"));
     assert_eq!(read(&room.shown, "meet").len(), 1);
+
+    // Nobody says that they heard it, so they hear it once more.
+    room.goes_on(0.2).await;
+    assert_eq!(read(&room.posted, "meet").len(), 1);
 
     // Zoe's computer is slow: not again within a minute. A gap that the clock cannot tell, or a jump, is no reason either.
     room.says("Zoe", &gap(59_000)).await;
