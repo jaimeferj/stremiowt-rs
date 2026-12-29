@@ -55,12 +55,8 @@ pub async fn run(pictures: Pictures) -> Result<(), Box<dyn Error + Send + Sync>>
         ..Wanted::default()
     };
     let (orders, wanted) = watch::channel(wanted);
-    let mut call = AbortOnDropHandle::new(tokio::spawn(follow(
-        join,
-        key,
-        wanted,
-        pictures.clone(),
-    )));
+    let mut call =
+        AbortOnDropHandle::new(tokio::spawn(follow(join, key, wanted, pictures.clone())));
     let mut told = 0;
     loop {
         let what = tokio::select! {

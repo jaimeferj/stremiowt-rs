@@ -8088,6 +8088,7 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "winit",
  "wt-direct",
 ]
 

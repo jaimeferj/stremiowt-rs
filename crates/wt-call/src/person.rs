@@ -6,9 +6,7 @@ use std::time::{Duration, Instant};
 
 use iroh::{EndpointId, TransportAddr};
 use iroh_live::layout::LiveLayout;
-use iroh_live::media::{
-    AudioMode, Delay, Player, PlayerConfig, RenditionMode, SubscriptionExt,
-};
+use iroh_live::media::{AudioMode, Delay, Player, PlayerConfig, RenditionMode, SubscriptionExt};
 use iroh_live::{Node, Reach};
 use n0_watcher::Watcher;
 

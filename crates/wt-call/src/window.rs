@@ -2,7 +2,9 @@
 
 use std::collections::BTreeMap;
 
-use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, Vec2, ViewportBuilder, ViewportCommand};
+use eframe::egui::{
+    self, Align2, Color32, FontId, Pos2, Rect, Vec2, ViewportBuilder, ViewportCommand,
+};
 use eframe::{CreationContext, Frame, NativeOptions, Renderer};
 use iroh::EndpointId;
 use moq_ext_egui::VideoView;
@@ -59,6 +61,8 @@ fn show(seen: watch::Receiver<Seen>) -> eframe::Result {
             .with_app_id(NAME)
             .with_inner_size(SIZE)
             .with_always_on_top(),
+        #[cfg(target_os = "linux")]
+        event_loop_builder: Some(Box::new(through_x11)),
         ..NativeOptions::default()
     };
     eframe::run_native(
@@ -66,6 +70,16 @@ fn show(seen: watch::Receiver<Seen>) -> eframe::Result {
         options,
         Box::new(move |cc| Ok(Box::new(Window::new(cc, seen)))),
     )
+}
+
+/// A program can't put its window above the others on Wayland, and behind the film this one is of no use. The X server
+/// that Wayland desktops bring along still allows it.
+#[cfg(target_os = "linux")]
+fn through_x11(builder: &mut eframe::EventLoopBuilder<eframe::UserEvent>) {
+    use winit::platform::x11::EventLoopBuilderExtX11;
+    if std::env::var_os("DISPLAY").is_some_and(|display| !display.is_empty()) {
+        builder.with_x11();
+    }
 }
 
 struct Window {
@@ -181,7 +195,11 @@ mod tests {
                 for (index, place) in places.iter().enumerate() {
                     assert!(whole.expand(0.01).contains_rect(*place), "{count}: {place}");
                     let others = &places[index + 1..];
-                    assert!(others.iter().all(|other| !place.shrink(0.01).intersects(*other)));
+                    assert!(
+                        others
+                            .iter()
+                            .all(|other| !place.shrink(0.01).intersects(*other))
+                    );
                 }
             }
         }

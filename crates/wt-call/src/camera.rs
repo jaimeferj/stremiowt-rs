@@ -12,7 +12,8 @@ use crate::pictures::Pictures;
 use crate::wire::{Is, say};
 
 /// Small, like the window: eight of them have to fit through the host's connection beside the film.
-const SIZE: Size = Size::new(640, 360);
+const WIDTH: u32 = 640;
+const HEIGHT: u32 = 360;
 
 pub struct Camera {
     me: EndpointId,
@@ -46,7 +47,7 @@ impl Own for Camera {
         let spec = MediaSpec::default()
             .with_video(self.source.clone())
             .with_video_encoding(VideoEncoding::single(VideoRendition::p360()))
-            .with_options(OpenOptions::default().with_size(SIZE));
+            .with_options(OpenOptions::default().with_size(Size::new(WIDTH, HEIGHT)));
         if let Err(error) = self.broadcast.set_media(spec).await {
             return Some(error.to_string());
         }

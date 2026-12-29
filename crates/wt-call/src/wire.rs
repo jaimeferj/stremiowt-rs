@@ -175,9 +175,7 @@ mod tests {
             id: "ab".into(),
             name: "Ana".into(),
         };
-        assert!(
-            matches!(serde_json::from_str(people), Ok(Do::People { list }) if list == [ana])
-        );
+        assert!(matches!(serde_json::from_str(people), Ok(Do::People { list }) if list == [ana]));
         assert!(matches!(
             serde_json::from_str(r#"{"do":"mic","on":true}"#),
             Ok(Do::Mic { on: true })
