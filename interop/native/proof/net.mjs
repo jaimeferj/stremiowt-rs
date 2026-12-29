@@ -1,10 +1,14 @@
 // The network between the computers of ../proof.sh, which have none: file sockets in a folder that they all see.
+import { rmSync } from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
 
 const join = (a, b) => { a.pipe(b).pipe(a); a.on('error', () => b.destroy()); b.on('error', () => a.destroy()); a.on('close', () => b.destroy()); b.on('close', () => a.destroy()); };
-// The host's side: the relay on `port` of this computer, for the others.
-export const serve = (port, file) => new Promise(ready => net.createServer(a => join(a, net.connect(port, '127.0.0.1'))).listen(file, ready));
+// The host's side: the relay on `port` of this computer, for the others. Of a room before this one the file is still there.
+export const serve = (port, file) => new Promise(ready => {
+  rmSync(file, { force: true });
+  net.createServer(a => join(a, net.connect(port, '127.0.0.1'))).listen(file, ready);
+});
 // A guest's side: that relay, on a port of this computer.
 export const reach = file => new Promise(ready => {
   const server = net.createServer(a => join(a, net.connect(file))).listen(0, '127.0.0.1', () => ready(server.address().port));

@@ -1,32 +1,16 @@
 // The rooms of ../proof.sh. Every person has a computer of their own (computers.mjs); here they act, one after the other, and
 // after every act both players must have done exactly what was meant, once, and nothing may have gone back to the room.
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { BASE, LENGTH, Original, Ours, Windows, sleep, stopAll, until } from './computers.mjs';
+import { LENGTH, Original, Ours, Windows, sleep, until } from './computers.mjs';
+import { check, clear, evidence, goHome, say, seconds, verdict } from './judge.mjs';
 
 const ACTIONS = ['play', 'pause', 'seek', 'open'];
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-const seconds = ms => ms === null ? '?' : (ms / 1000).toFixed(1) + ' s';
-let failed = 0, people = [];
-const say = text => console.log(text);
-function check(ok, what, seen) {
-  if (!ok) failed++;
-  say((ok ? 'ok    ' : 'WRONG ') + what + (ok ? '' : ' · ' + JSON.stringify(seen)));
-  return ok;
-}
+let people = [];
 
 // What somebody told the room since then. Our host talks to its own relay without a network: what the others hear is theirs, too.
 function told(who, since) {
   const heard = who.posts ? who.posted : people.find(p => p !== who).heard.filter(m => m.msg.from === who.name);
   return heard.filter(m => m.at >= since && ACTIONS.includes(m.msg.type)).map(m => m.msg.type);
-}
-// Everything of both since then, for a step that went wrong.
-function evidence(since) {
-  const lines = people.flatMap(p => [
-    ...p.events.filter(e => e.at >= since && e.what !== 'time').map(e => [e.at, `${p.name} ${e.what} ${e.value}`]),
-    ...p.jumps(since).map(j => [j.at, `${p.name} jumps from ${seconds(j.from)} to ${seconds(j.to)}`]),
-    ...p.posted.filter(m => m.at >= since).map(m => [m.at, `${p.name} -> ${JSON.stringify(m.msg)}`]),
-    ...p.heard.filter(m => m.at >= since).map(m => [m.at, `${p.name} <- ${JSON.stringify(m.msg)}`])]);
-  for (const [at, text] of lines.sort((a, b) => a[0] - b[0])) say(`        +${String(at - since).padStart(5)} ms  ${text.slice(0, 260)}`);
 }
 
 // `actor` does something and `other` has to follow. `wanted`: what the person tells the room (`type`), the changes of `pause`, how
@@ -52,7 +36,7 @@ async function step(what, actor, other, act, { type, pauses = [], jumps = 0, fil
   // The original corrects a player that plays only from 2.5 s on.
   if (!(apart < (actor.paused ? 1000 : 2500))) wrong.apart = seconds(apart);
   const ok = check(!Object.keys(wrong).length, `${what}: ${other.name} follows after ${first(other) - begun} ms; ${seconds(apart)} apart`, wrong);
-  if (!ok) evidence(since);
+  if (!ok) evidence(people, since);
 }
 // `guest` tries what only `host` may do: the film of the host goes on as if nothing were, and the guest is brought back.
 async function refused(what, guest, host, act) {
@@ -65,7 +49,7 @@ async function refused(what, guest, host, act) {
   if (!did) wrong[guest.name] = 'has done nothing at all';
   const apart = Math.abs(guest.position() - host.position());
   if (guest.paused || !(apart < 2500)) wrong.end = { paused: guest.paused, apart: seconds(apart) };
-  if (!check(!Object.keys(wrong).length, `${what}: ${host.name}'s film goes on, and ${guest.name} is back; ${seconds(apart)} apart`, wrong)) evidence(since);
+  if (!check(!Object.keys(wrong).length, `${what}: ${host.name}'s film goes on, and ${guest.name} is back; ${seconds(apart)} apart`, wrong)) evidence(people, since);
 }
 async function chat(from, to, text, way) {
   await from.say(text, way);
@@ -74,7 +58,7 @@ async function chat(from, to, text, way) {
   check(there === 1 && here === 1, `${from.name} writes in the chat: once in both pages`, { [to.name]: there, [from.name]: here });
 }
 
-async function room(title, host, guest) {
+async function room(part, title, host, guest) {
   say(`\n=== ${title}`);
   people = [host, guest];
   const begin = Date.now();
@@ -121,34 +105,29 @@ async function room(title, host, guest) {
     check(!host.paused && !host.jumps(since).length && !host.changes('pause', since).length && host.film, `${host.name}'s film goes on without ${guest.name}`, { pauses: host.changes('pause', since), jumps: host.jumps(since) });
   } catch (e) {
     check(false, 'the room came to an end: ' + e.message, people.map(p => ({ name: p.name, paused: p.paused, film: p.film, at: seconds(p.position()) })));
-    evidence(Date.now() - 20000);
+    evidence(people, Date.now() - 20000);
     for (const p of people) await p.picture('end').catch(() => {});
   }
-  for (const p of people) await p.ends();
-  for (const p of people) for (const fault of p.faults) check(false, `${p.name}: ${fault}`, null);
+  await goHome('log', part, people);
   say(`      took ${seconds(Date.now() - begin)}`);
 }
 
 const parts = {
-  host: () => room('ours hosts, the original is the guest', new Ours('Ana', 'host'), new Original('Bea', 'host')),
-  guest: () => room('the original hosts, ours is the guest', new Original('Carla', 'guest'), new Ours('Dani', 'guest')),
-  both: () => room('ours hosts, and ours is the guest', new Ours('Eva', 'both'), new Ours('Fran', 'both')),
+  host: ['ours hosts, the original is the guest', Ours, 'Ana', Original, 'Bea'],
+  guest: ['the original hosts, ours is the guest', Original, 'Carla', Ours, 'Dani'],
+  both: ['ours hosts, and ours is the guest', Ours, 'Eva', Ours, 'Fran'],
   // For ../../windows/proof.sh.
-  'windows-host': () => room('ours on Windows hosts, the original is the guest', new Windows('Ines', 'windows-host'), new Original('Jan', 'windows-host')),
-  'windows-guest': () => room('the original hosts, ours on Windows is the guest', new Original('Kim', 'windows-guest'), new Windows('Leo', 'windows-guest')),
-  'windows-linux': () => room('ours on Windows hosts, ours on Linux is the guest', new Windows('Mara', 'windows-linux'), new Ours('Nils', 'windows-linux')),
-  'linux-windows': () => room('ours on Linux hosts, ours on Windows is the guest', new Ours('Olga', 'linux-windows'), new Windows('Pau', 'linux-windows')),
-  original: () => room('the original with itself', new Original('Gil', 'original'), new Original('Hana', 'original')),
+  'windows-host': ['ours on Windows hosts, the original is the guest', Windows, 'Ines', Original, 'Jan'],
+  'windows-guest': ['the original hosts, ours on Windows is the guest', Original, 'Kim', Windows, 'Leo'],
+  'windows-linux': ['ours on Windows hosts, ours on Linux is the guest', Windows, 'Mara', Ours, 'Nils'],
+  'linux-windows': ['ours on Linux hosts, ours on Windows is the guest', Ours, 'Olga', Windows, 'Pau'],
+  original: ['the original with itself', Original, 'Gil', Original, 'Hana'],
 };
 const wanted = process.argv.slice(2);
-for (const name of wanted.length ? wanted : ['host', 'guest', 'both']) {
-  if (!parts[name]) throw new Error('no such part: ' + name);
-  rmSync(`${BASE}/${name}`, { recursive: true, force: true, maxRetries: 5, retryDelay: 1000 });
-  mkdirSync(`${BASE}/${name}`, { recursive: true });
-  await parts[name]();
-  writeFileSync(`${BASE}/${name}/log.txt`, people.flatMap(p => p.log).sort((a, b) => a[0] - b[0]).map(([at, who, text]) => `${new Date(at).toISOString().slice(11, 23)} ${who.padEnd(8)} ${text}`).join('\n') + '\n');
-  say(`      everything they said: ${BASE}/${name}/log.txt; pictures: ${BASE}/${name}/*/shots`);
+for (const part of wanted.length ? wanted : ['host', 'guest', 'both']) {
+  if (!parts[part]) throw new Error('no such part: ' + part);
+  const [title, Host, host, Guest, guest] = parts[part];
+  clear(part);
+  await room(part, title, new Host(host, part), new Guest(guest, part));
 }
-stopAll();
-say(failed ? `\n${failed} WRONG` : '\nall as expected');
-process.exit(failed ? 1 : 0);
+verdict();
