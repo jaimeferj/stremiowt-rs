@@ -40,8 +40,7 @@ The original's names were read in its source, version 4.2.1 at `c29683a`. The na
 | Stremio | the installed Stremio 5 or 4, closed and started again with port 9333 | the installed Stremio 5, with [any free port](adr/windows-debugging-port.md). It is never closed for the person |
 | For the whole computer | as administrator only, and only while Stremio starts: the value `stremio-shell-ng.exe` in `HKLM\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments` | the same value, in the same case only, and never over one that is there |
 
-There is only one Stremio 5 per person on Windows, and the original closes it to start it in its own way. So both programs can be installed,
-but it is not known yet whether both can have a room open at the same time.
+**Both can be installed, but only one of them can have Stremio at a time**: [see below](#where-both-want-the-same-thing-on-windows).
 
 ## Where both want the same thing, on Linux
 
@@ -60,7 +59,25 @@ but it is not known yet whether both can have a room open at the same time.
 
 Ours must never install anything called `stremio` either: the original takes `~/.local/bin/stremio` for Stremio 4.
 
+## Where both want the same thing, on Windows
+
+Stremio 5 runs only once for each person on Windows: a second start brings the open one to the front, and ends. So on Windows, use one program or
+the other.
+
+| | What happens | What ours does |
+|---|---|---|
+| **Stremio, when the original has it** | Its Stremio, room and film go on | does not open a room, and says that Stremio has to be closed first. It never closes Stremio, nor looks for the original's port |
+| **Stremio, when ours has it** | The original closes every Stremio, also one with a film, and opens its own | cannot avoid it. Our room goes on, but its person has no Stremio in it. Once the original's is closed, ours can open Stremio again, in the same room |
+| **Port 9333** | The original takes over any page there that looks like Stremio's | opens no such port, so the original never has our Stremio in its hands, and no page gets both scripts |
+| **Port 8787**, for the room | [As on Linux](#where-both-want-the-same-thing-on-linux) | the same |
+| **Port 11470 and the streaming server's folder** | They are Stremio's, whoever opened it | asks nobody there for anything outside Stremio's page |
+| **Stremio's profile** | Both have the person's own: one login, one library. As it is never open twice, nothing gets lost | nothing |
+| **The policy for the browser**, as administrator | Both write the same value while Stremio starts | never writes over one that is there, and takes away only its own |
+| **The invite in the clipboard**, **`stremiowt://` links** | As on Linux | the same |
+
 ## Tried
+
+### On Linux
 
 [`interop/side-by-side.sh`](INTEROP.md#next-to-each-other) installs both on a made-up computer, in both orders, and removes one of them. The
 original's installer, program, service and room are the real ones. Ours is the real program too, but there it is only installed and removed.
@@ -83,12 +100,27 @@ who join each room. Whichever is there first:
 
 There the original's page is a stand-in in which nothing plays, and the film through port 11470 is a program that keeps asking for it.
 
+### On Windows
+
+[`interop/windows/room.sh beside`](INTEROP.md#on-windows) does it under Wine, sealed off from the Internet, for a person who has the original
+first and for one who has ours first. The original's real `StremioWT.exe` runs there, and our whole program. Stremio is a stand-in that is open
+only once, as the real one, and in which nothing plays. The tunnel and the friends' Stremio are stand-ins too.
+
+- Installing, updating and removing ours changes no file and no registry key of the original. Its links, its start and its rooms still work.
+- Starting the original for the first time changes nothing of ours, and neither does deleting it. It has no installer: it is one file.
+- With a room of the original open, ours can be installed, updated and removed: nobody leaves the room, and more people can join. Ours does
+  not start then, says why, and never talks to the original's Stremio.
+- With a room of ours open, the original closes our Stremio and opens its own, and gets its room. Nobody leaves ours, and more people can
+  join. Our program sees that its Stremio is gone. Once the original's is closed, ours opens Stremio again, in the same room.
+
+Wine opens no link that only one person's programs have asked for. So the command that the original has registered for `stremiowt://` was run
+by hand.
+
 ## Not tried yet
 
 - A film in the original's own browser window while ours plays another one.
 - A real login, the Internet with its tunnels, and friends on other computers. [Only you can try that](#to-try-it-yourself).
-- On Windows, the two programs at the same time. Installing and removing ours there leaves the original's folder and links as they were, but
-  the original itself was not running ([how it is tried](WINDOWS.md#the-program)).
+- On a real Windows, and there with the real Stremio, a film, or somebody who is not an administrator.
 - Stremio 4 on Linux.
 
 ## To try it yourself

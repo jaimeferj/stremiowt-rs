@@ -57,6 +57,8 @@ Pictures of each step are in `interop/out/windows/stremio/app-*.png`. The tunnel
   `TUNNEL_TRANSPORT_PROTOCOL=http2`, because Wine 10 lacks a UDP call it makes (`wsaioctl: winapi error #10045`). Windows has that call.
 - **Shown with the original's `StremioWT.exe`:** it hosts a room and another one joins it. In a room with our session and relay, each as the host
   once, both see the same people, chat, films and jumps. See "On Windows" in [INTEROP.md](INTEROP.md).
+- **Shown with both whole programs on one computer:** each can be installed, opened and removed without changing the other, with a stand-in for
+  Stremio. What they do to each other is in [SIDE-BY-SIDE.md](SIDE-BY-SIDE.md#on-windows).
 - **Not run there:** the comparison of the relay with the original (`wt-relay/tests/conformance.rs`) and the checks of whom we contact
   (`wt-privacy`), which are for Linux only. The second read the Windows code too, but nobody has recorded what the program contacts there.
 - **Cannot be shown:** how the icon near the clock, its notifications and the black window of a program for the terminal look, links between folders,

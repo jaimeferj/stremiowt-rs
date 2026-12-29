@@ -170,12 +170,17 @@ Docker and the .NET SDK. The first time makes an image of 5.8 GB on top of the o
 ```
 interop/windows/room.sh                    # it hosts and a second one joins; checks that they see and hear each other
 interop/windows/room.sh ours               # it and ours, built for Windows, each as the host once; checks what both see and play
+interop/windows/room.sh beside             # it and our whole program on one computer: installed, opened and removed next to each other
 interop/windows/room.sh guest COMMAND…     # it hosts and COMMAND joins, with the invite in $INVITE
 interop/windows/room.sh host COMMAND…      # COMMAND hosts, says "INVITE WT-…" on a line, and the original joins
 ```
 
 - **`ours`** is `crates/wt-interop/src/bin/windows.rs`: our session and relay, both programs in one container, and a fake page for each. Each
   of the two writes in the chat, opens two films, pauses, jumps and plays; the other has to follow and not send it back. It takes a minute.
+- **`beside`** (`beside.sh`) is a person with both programs, who has the original first, and another who has ours first. After each step it
+  compares every file and registry key of the other program. Stremio is a stand-in there (`crates/wt-interop/src/bin/stremio.rs`) that is
+  open only once, as the real one, and in which nothing plays; the tunnel and the friends' Stremio are stand-ins too. It takes five
+  minutes. What it found is in [SIDE-BY-SIDE.md](SIDE-BY-SIDE.md#on-windows).
 - **COMMAND runs in a container like the original's**, from the root of the repository. For ours on Windows: `windows/cargo.sh build …`, then
   `wine target/windows/x86_64-pc-windows-gnu/debug/….exe`. For ours on Linux, add `--target x86_64-unknown-linux-gnu` and run the file as it
   is; a program built outside may want a newer Linux than the container's. Its result is the script's.
@@ -191,9 +196,9 @@ What it does not show:
 - **Microsoft's .NET.** This is Wine Mono, with a JSON writer of its own. A difference in the JSON may be Wine Mono's: check it against
   `crates/wt-protocol/tests/golden/netfx.tsv` first.
 - **A film.** The pages keep the time and answer as a player does, but nothing plays in them.
-- **Our program.** `ours` is its session and relay, not the whole `.exe`.
-- **Its window.** These are the original's test modes. The normal window stopped at start, because the container has no fonts; nobody has
-  tried again with them.
+- **Our whole program and the original in one room.** `ours` is our session and relay. In `beside` both whole programs run, each with a room of
+  its own.
+- **Its window.** The rooms are the original's test modes. `beside` opens its normal window too, but without a screen: nobody has seen it.
 - **The tunnel**, a real Stremio, and anything else that Wine cannot show ([WINDOWS.md](WINDOWS.md)).
 
 `interop/windows/stremio.sh` has nothing of the original in it: it runs the real Stremio 5, see [WINDOWS.md](WINDOWS.md#stremio-5-itself).
