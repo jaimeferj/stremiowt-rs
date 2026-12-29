@@ -640,10 +640,27 @@ impl Core {
         });
     }
 
+    /// Never what our page said before it had heard the last `wait` or `go`. The others have heard that already, and would
+    /// play on while they wait, or stay paused when everyone goes on.
     async fn send_sync(&self, force: bool) {
-        if let Some(state) = self.page_state().await {
-            let _ = self.post(&room::sync(state, force)).await;
-        }
+        let sent = loop {
+            let turns = {
+                let _told = self.wait_turn.lock().await;
+                self.state().waiting.turns
+            };
+            let Some(state) = self.page_state().await else {
+                return;
+            };
+            let st = self.state();
+            if !st.is_host {
+                return;
+            }
+            if st.waiting.turns == turns {
+                // Before anybody can begin the next one.
+                break self.post(&room::sync(state, force));
+            }
+        };
+        let _ = sent.await;
     }
 
     // ---- Stremio closing and coming back. Finding it again is the link's job. ----
