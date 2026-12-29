@@ -21,21 +21,26 @@ pub struct Places {
     pub socket: PathBuf,
 }
 
+fn dir(name: &str) -> Option<PathBuf> {
+    env::var_os(name)
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+}
+
 impl Places {
-    /// The error is for the person, in English like everything about a system that is not as it should be.
-    pub fn of_the_user() -> Result<Places, String> {
-        let dir = |name| {
-            // The rule for these variables: a path that is not absolute does not count.
-            env::var_os(name)
-                .map(PathBuf::from)
-                .filter(|p| p.is_absolute())
-        };
+    pub fn data_dir() -> Result<PathBuf, String> {
         let data = dir("XDG_DATA_HOME")
             .or_else(|| Some(dir("HOME")?.join(".local/share")))
             .ok_or("HOME is not set")?;
+        Ok(data.join("stremiowt-rs"))
+    }
+
+    /// The error is for the person, in English like everything about a system that is not as it should be.
+    pub fn of_the_user() -> Result<Places, String> {
+        let data = Self::data_dir()?;
         let runtime = dir("XDG_RUNTIME_DIR").ok_or("XDG_RUNTIME_DIR is not set")?;
         Ok(Places {
-            data: data.join("stremiowt-rs"),
+            data,
             lock: runtime.join("stremiowt-rs.lock"),
             socket: runtime.join("stremiowt-rs.sock"),
         })
@@ -46,7 +51,7 @@ impl Places {
         Ok(())
     }
 
-    /// Only for the user: the log says who watched what with whom.
+    /// Only for the user.
     pub fn make_data_dir(&self) -> io::Result<()> {
         DirBuilder::new()
             .recursive(true)
