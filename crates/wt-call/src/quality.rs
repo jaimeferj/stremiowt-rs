@@ -74,6 +74,9 @@ pub fn send(settings: Quality, people: usize) -> Vec<Rung> {
 /// How long all has to go well before we send more.
 const HOLD: Duration = Duration::from_secs(8);
 
+/// So much delay on top of the shortest one means that a connection is full.
+const LATE: Duration = Duration::from_millis(100);
+
 /// How long a full connection gets with the smallest picture, until we look again if less waits in it.
 const SETTLE: Duration = Duration::from_secs(3);
 
@@ -171,7 +174,7 @@ impl Uplink {
             || delay.is_some_and(|queue| queue >= Duration::from_millis(250));
         let congested = severe
             || link.loss.is_some_and(|loss| loss >= 0.05)
-            || delay.is_some_and(|queue| queue >= Duration::from_millis(100))
+            || delay.is_some_and(|queue| queue >= LATE)
             || link.send_rate.is_some_and(|rate| {
                 rate > u64::from(upload) * 1000
                     || estimate.is_some_and(|capacity| capacity > 0 && rate > capacity)
@@ -194,10 +197,11 @@ impl Uplink {
                 if elapsed < SETTLE {
                     return;
                 }
-                // Less and less waits, so it fits: that is still from the larger picture.
+                // Less and less waits, so it fits: that is still from the larger picture. If little waits and packets get lost
+                // all the same, it says nothing that it is less.
                 if full
                     .before
-                    .is_none_or(|before| full.waiting + SHORTER <= before)
+                    .is_none_or(|before| before >= LATE && full.waiting + SHORTER <= before)
                 {
                     *full = Full {
                         since: now,
@@ -405,7 +409,12 @@ mod tests {
 
     #[test]
     fn the_smallest_picture_stays_while_less_and_less_waits() {
-        for (shorter, waits) in [(4, false), (0, true)] {
+        // The last one loses packets and hardly waits. Then it says nothing that the delay gets shorter.
+        for (first, shorter, loss, waits) in [
+            (240, 4, 0.0, false),
+            (240, 0, 0.0, true),
+            (90, 3, 0.2, true),
+        ] {
             let mut uplink = Uplink {
                 limit: Some(48),
                 ..Uplink::default()
@@ -413,10 +422,11 @@ mod tests {
             let start = Instant::now();
             // With a peak for each whole picture.
             for seconds in 0..30 {
-                let delay = 240 - shorter * seconds + if seconds % 2 == 0 { 80 } else { 0 };
+                let delay = first - shorter * seconds + if seconds % 2 == 0 { 80 } else { 0 };
                 let link = NetworkSample {
                     rtt: Some(Duration::from_millis(50 + delay)),
                     min_rtt: Some(Duration::from_millis(50)),
+                    loss: Some(loss),
                     ..NetworkSample::default()
                 };
                 let now = start + Duration::from_secs(seconds);
