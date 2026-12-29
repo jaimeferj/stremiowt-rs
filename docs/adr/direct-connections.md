@@ -47,5 +47,6 @@ Asked which meeting server to use: iroh's free ones (its makers say they are for
 
 ## See also
 
+- [Short codes and links](short-codes-in-irohs-lookup.md), which use iroh's address lookup after all, for another purpose
 - [How it works, and the measurements](../DIRECT.md)
 - [Issue 6](https://github.com/jaimeferj/stremiowt-rs/issues/6), [iroh](https://github.com/n0-computer/iroh)
