@@ -367,6 +367,56 @@ async fn a_guest_without_a_page_holds_nobody_up() {
     assert_eq!(not_here(&room), [8.0]);
 }
 
+/// The page that said it is gone, so it will never say that it has loaded.
+#[tokio::test(start_paused = true)]
+async fn what_a_page_said_of_loading_ends_with_it() {
+    let loads = r#""type":"buffer","on":true"#;
+    let off = |room: &Room| {
+        let said = read(&room.posted, "buffer");
+        said.iter().filter(|m| !m.flag("on")).count()
+    };
+    let mut room = Room::hosted_by("Ana").await;
+    room.page_does(loads).await;
+    room.detach(true);
+    room.goes_on(0.0).await;
+    assert_eq!(off(&room), 1);
+    room.attach();
+    room.goes_on(0.0).await;
+    room.page_does(loads).await;
+    room.detach(false);
+    room.goes_on(1.0).await;
+    assert_eq!(off(&room), 0);
+    room.attach();
+    room.goes_on(0.0).await;
+    assert_eq!(off(&room), 1);
+
+    // The host's own, while the others are lined up already.
+    let mut room = Room::hosted_by("Invite").await;
+    let id = room.after_a_stall().await;
+    room.page_does(loads).await;
+    room.ready("Ana", id, r#""time":50000"#).await;
+    room.ready("Zoe", id, r#""time":50000"#).await;
+    assert!(read(&room.posted, "go").is_empty());
+    room.detach(true);
+    room.goes_on(0.0).await;
+    assert_eq!(number(&read(&room.posted, "go")[0], "time"), 50_000.0);
+}
+
+/// Somebody may be at another film, and would stand at a time that is not of theirs.
+#[tokio::test(start_paused = true)]
+async fn nobody_lines_up_for_a_film_that_nobody_knows() {
+    let mut room = Room::hosted_by("Invite").await;
+    room.says("Zoe", r#""type":"buffer","on":true"#).await;
+    *room.page.state.lock().unwrap() = None;
+    room.detach(true);
+    room.goes_on(0.0).await;
+    room.says("Zoe", r#""type":"buffer","on":false,"time":50000"#)
+        .await;
+    assert_eq!(room.asked_to_line_up().0, 0);
+    let go = &read(&room.posted, "go")[0];
+    assert!(number(go, "time") == 50_000.0 && !go.contains("hash"));
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_host_without_a_page_holds_nobody_up() {
     for (closed, after) in [(true, 0.0), (false, 3.0)] {

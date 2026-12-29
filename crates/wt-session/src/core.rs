@@ -529,6 +529,7 @@ impl Core {
                 Some(event) = page_events.recv() => match event {
                     PageEvent::Attached => {
                         self.state().page_left = None;
+                        self.forget_loading();
                         self.push_status();
                         self.remind_page_of_meeting();
                         match go.take() {

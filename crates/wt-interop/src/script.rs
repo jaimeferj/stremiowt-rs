@@ -1367,8 +1367,9 @@ impl Script {
         if !self.buf_reported {
             return;
         }
-        let starts = self.preparing.is_some() || self.start.is_some();
-        if starts && self.in_player() && self.is_stuck() {
+        let waits = self.waiting && self.clock_host.is_some();
+        let stands = self.preparing.is_some() || self.start.is_some() || waits;
+        if stands && self.in_player() && self.is_stuck() {
             return;
         }
         let fills = self.shell == Shell::Web || (self.shell == Shell::Five && self.ours);

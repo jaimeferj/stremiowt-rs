@@ -209,6 +209,21 @@ impl Core {
         });
     }
 
+    /// What a page said of loading ends with it. The next one says it again if it loads too. Without a clock it stays, as in 3.6.
+    pub fn forget_loading(self: &Arc<Self>) {
+        {
+            let st = self.state();
+            if st.clock.host.is_none() || !st.waiting.buffering.contains(&self.name) {
+                return;
+            }
+        }
+        let off = Msg::typed("buffer").with("on", false);
+        let _ = self.on_buffer(&self.name, false, Some(&off));
+        if !self.is_host() {
+            self.post(&off);
+        }
+    }
+
     /// A page that is gone cannot say that nobody has to wait for it.
     pub fn answer_for_page(self: &Arc<Self>) {
         let id = {
@@ -217,6 +232,9 @@ impl Core {
             if !st.stremio_down && !gone {
                 return;
             }
+            drop(st);
+            self.forget_loading();
+            let st = self.state();
             if st.is_host {
                 let line = st.waiting.line_up.as_ref();
                 line.filter(|l| l.pending.contains(&self.name))

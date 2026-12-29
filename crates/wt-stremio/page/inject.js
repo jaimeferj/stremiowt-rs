@@ -937,8 +937,8 @@
     }
     bufSince = 0;
     if (!bufReported) return;
-    // stremiowt-rs: our own pause for a common start does not mean that something is loaded now.
-    if ((preparing || start) && inPlayer() && isStuck(device())) return;
+    // stremiowt-rs: our own pause, for a common start or for somebody else, does not mean that something is loaded now.
+    if ((preparing || start || (waiting && clockHost !== null)) && inPlayer() && isStuck(device())) return;
     // Taille du salon inconnue (statut pas encore reçu après un rechargement) : on fait comme si on n'était pas seul.
     // Chrome repart avec presque rien d'avance. stremiowt-rs: mpv with one second, so that player makes a reserve too
     // (docs/adr/reserve-after-a-stall.md).

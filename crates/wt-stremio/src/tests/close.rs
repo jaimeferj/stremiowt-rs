@@ -665,7 +665,7 @@ async fn a_wait_that_ended_while_nobody_could_tell_is_over() {
     }
 }
 
-/// For a common start the film is paused, also of whoever is not waited for. The room must not hear that they have loaded.
+/// For a common start and for others who load the film is paused, also of whoever is not waited for. The room must not hear that they have loaded.
 #[tokio::test]
 async fn a_common_start_does_not_end_a_stall() {
     for mut room in Room::both().await {
@@ -677,6 +677,8 @@ async fn a_common_start_does_not_end_a_stall() {
         room.page.run("player.tell('paused-for-cache', true)").await;
         assert_eq!(room.says_of_loading(1000).await, ["true"]);
         for (what, still) in [
+            // The host no longer waits for us, but for somebody else.
+            ("{type:'wait', names:['C'], mine:false}", "true"),
             (
                 "{type:'rs-clock', what:'prepare', id:1, time:60000}",
                 "true",

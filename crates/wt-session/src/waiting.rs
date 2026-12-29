@@ -288,10 +288,11 @@ impl Core {
                 } else if st.clock.host.is_some()
                     && !st.waiting.paused_before
                     && let Some(time) = time
+                    // Without our page nobody knows which film the time is of.
+                    && let Some(hash) = go.get("hash").filter(|h| !h.is_null()).cloned()
                 {
                     let waited_for = |n: &&String| !st.waiting.not_waited.contains(*n);
                     let pending = st.members.iter().filter(waited_for).cloned().collect();
-                    let hash = go.get("hash").cloned().unwrap_or(Value::Null);
                     let line = LineUp::new(time, hash, pending);
                     let request = line.request();
                     st.waiting.line_up = Some(line);
