@@ -105,20 +105,30 @@ impl StremioError {
 /// `start` it also says yes for the one of this program.
 pub fn ours_is_open() -> io::Result<bool> {
     let us = fs::metadata("/proc/self")?.uid();
-    // Most of what cannot be read here has just ended.
-    Ok(fs::read_dir("/proc")?
-        .flatten()
-        .any(|process| is_ours(&process.path(), us)))
+    for file in fs::read_dir("/proc")? {
+        let file = file?;
+        let is_process = file.file_name().as_encoded_bytes()[0].is_ascii_digit();
+        if is_process && is_ours(&file.path(), us)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// By the address of the page, with our mark: that is on its command line, and nobody else has it.
-pub(crate) fn is_ours(process: &Path, user: u32) -> bool {
+pub(crate) fn is_ours(process: &Path, user: u32) -> io::Result<bool> {
     let marked = format!("{PAGE}{MARK}");
-    fs::metadata(process).is_ok_and(|process| process.uid() == user)
-        && fs::read(process.join("cmdline")).is_ok_and(|line| {
-            line.split(|byte| *byte == 0)
-                .any(|arg| arg.starts_with(marked.as_bytes()))
-        })
+    let look = || {
+        Ok(fs::metadata(process)?.uid() == user
+            && fs::read(process.join("cmdline"))?
+                .split(|byte| *byte == 0)
+                .any(|arg| arg.starts_with(marked.as_bytes())))
+    };
+    // Most of what cannot be read here has just ended.
+    look().or_else(|e: io::Error| match process.try_exists() {
+        Ok(false) => Ok(false),
+        _ => Err(e),
+    })
 }
 
 impl Stremio {

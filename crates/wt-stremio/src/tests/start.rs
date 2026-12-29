@@ -127,16 +127,20 @@ async fn is_one_of_ours_open() {
         while fs::read(place.join("cmdline")).unwrap().is_empty() {
             tokio::task::yield_now().await;
         }
-        assert_eq!(is_ours(&place, us), ours, "{address}");
+        assert_eq!(is_ours(&place, us).unwrap(), ours, "{address}");
         // The other tests, and whoever runs them, may have one open too, so only this answer is certain.
         if ours {
             assert!(ours_is_open().unwrap());
         }
-        assert!(!is_ours(&place, us + 1), "of another user");
+        assert!(!is_ours(&place, us + 1).unwrap(), "of another user");
         drop(process.stdin.take());
         process.wait().await.unwrap();
-        assert!(!is_ours(&place, us), "it has ended");
+        assert!(!is_ours(&place, us).unwrap(), "it has ended");
     }
+    // Whoever asks before they delete its films must not take this for a no.
+    let strange = tempfile::tempdir().unwrap();
+    fs::create_dir(strange.path().join("cmdline")).unwrap();
+    assert!(is_ours(strange.path(), us).is_err());
 }
 
 #[tokio::test]

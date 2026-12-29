@@ -33,8 +33,8 @@ pub async fn uninstall(
     let places = wt_install::Places::of_the_user()?;
     let refused = |why: &str| format!("Nothing was removed: {why}");
     // Nobody can start the program from here on, not even while the question waits for its answer.
-    let door = match socket::role(&Places::of_the_user()?, true).await {
-        Ok(Role::Program(door)) => door,
+    let _lock = match socket::role(&Places::of_the_user()?, false).await {
+        Ok(Role::Nothing(lock)) => lock,
         Ok(_) => {
             return Err(refused(
                 "stremiowt-rs is running. This ends it: stremiowt-rs quit",
@@ -65,7 +65,5 @@ pub async fn uninstall(
     } else {
         Consent::NobodyThere
     };
-    let result = wt_install::uninstall(&places, everything, consent, &mut stdout());
-    door.close();
-    result
+    wt_install::uninstall(&places, everything, consent, &mut stdout())
 }

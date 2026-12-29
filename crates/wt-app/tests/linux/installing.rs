@@ -102,6 +102,7 @@ fn it_is_installed_used_and_removed() {
     let why = ana.is_refused("uninstall");
     assert!(why.contains("--yes"), "{why}");
     assert_eq!(ana.files(), before);
+    // Nothing that a command would wait for.
     assert!(!ana.socket().exists());
 
     let output = ana.installed("uninstall --yes").output().unwrap();
