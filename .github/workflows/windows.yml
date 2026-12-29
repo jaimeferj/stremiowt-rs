@@ -2,12 +2,22 @@
 name: Windows calls
 
 on:
-  push:
-    branches: [call-on-windows]
+  pull_request:
+    paths:
+      - "crates/wt-call/**"
+      - "crates/wt-app/src/call.rs"
+      - "crates/wt-app/src/windows/**"
+      - "crates/wt-app/tests/app/call.rs"
+      - "crates/wt-install/**"
+      - ".github/workflows/windows.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: windows-calls-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   CARGO_INCREMENTAL: 0
