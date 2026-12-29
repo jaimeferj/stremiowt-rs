@@ -50,6 +50,10 @@ impl Pictures {
         self.seen.borrow().frames.contains_key(&id)
     }
 
+    pub fn has_window(&self) -> bool {
+        self.seen.borrow().has_window()
+    }
+
     /// Each attempt needs its own acknowledgement: a late paint must not start a later camera.
     pub async fn preview(&self, id: EndpointId, frames: VideoFrames) {
         let previewed = Arc::new(Notify::new());
