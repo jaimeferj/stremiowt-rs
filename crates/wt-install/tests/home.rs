@@ -322,8 +322,11 @@ fn it_says_what_goes_and_waits_for_a_yes() {
         for file in [&format!("{DATA}/settings.json"), SERVER] {
             assert!(has(stays, file) && !has(goes, file), "{said}");
         }
-        assert!(stays.contains("films"), "{said}");
+        assert!(stays.contains("films") && stays.contains("server's settings"));
     }
+    let (_, said) = home.uninstall(true, Consent::Ask(&mut Cursor::new("n\n")));
+    assert!(said.contains("films") && said.contains("server's settings"));
+    assert!(!said.contains("This stays"), "{said}");
     let (result, _) = home.uninstall(false, Consent::NobodyThere);
     assert!(result.unwrap_err().contains("--yes"));
     assert_eq!(home.files(), all);
@@ -400,6 +403,56 @@ fn settings_next_to_the_films_stay() {
     home.install("the program").unwrap();
     home.uninstall(true, Consent::Given).0.unwrap();
     assert!(!home.has(SERVER) && !home.has(OURS[0]));
+}
+
+#[test]
+fn the_folder_of_the_server_stays_even_when_empty() {
+    let home = Home::new();
+    let data = home.path(SERVER).parent().unwrap().to_owned();
+    home.write(&format!("{SERVER}/stremiowt-rs.log"), "a log");
+    let places = Places::at(home.0.path(), &data);
+    uninstall(&places, false, Consent::Given, &mut Vec::new()).unwrap();
+    assert!(home.files().is_empty() && home.has(SERVER));
+}
+
+#[test]
+fn a_link_to_one_file_of_ours_stops_it() {
+    let settings = "server-settings.json";
+    for (link, file, always) in [
+        (
+            ".local/share/StremioWT/cloudflared",
+            format!("{DATA}/cloudflared"),
+            true,
+        ),
+        (
+            ".stremio-server/server-settings.json",
+            format!("{SERVER}/{settings}"),
+            false,
+        ),
+        (
+            ".var/app/com.stremio.Stremio/.stremio-server/server-settings.json",
+            format!("{SERVER}/{settings}"),
+            false,
+        ),
+    ] {
+        let home = Home::new();
+        home.install("the program").unwrap();
+        home.use_it();
+        fs::create_dir_all(home.path(link).parent().unwrap()).unwrap();
+        symlink(home.path(&file), home.path(link)).unwrap();
+        let before = home.files();
+        for everything in [true, false] {
+            let (result, _) = home.uninstall(everything, Consent::Given);
+            if everything || always {
+                let why = result.unwrap_err();
+                assert!(why.contains(&format!("{link} is a link")), "{why}");
+                assert_eq!(home.files(), before);
+            } else {
+                result.unwrap();
+            }
+            assert!(!home.read(link).is_empty());
+        }
+    }
 }
 
 #[test]
@@ -483,6 +536,24 @@ fn what_changes_while_it_asks_stays() {
     let (result, _) = home.uninstall(true, Consent::Ask(&mut answer));
     assert!(result.unwrap_err().contains("changed meanwhile"));
     assert!(home.has(&film));
+}
+
+#[test]
+fn a_folder_that_cannot_be_read_is_not_empty() {
+    // An administrator can read anything.
+    if fs::metadata("/proc/self").unwrap().uid() == 0 {
+        return;
+    }
+    let home = Home::new();
+    home.install("the program").unwrap();
+    let bin = home.path(".local/bin");
+    for everything in [false, true] {
+        fs::set_permissions(&bin, fs::Permissions::from_mode(0o000)).unwrap();
+        let (result, _) = home.uninstall(everything, Consent::Given);
+        fs::set_permissions(&bin, fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(result.unwrap_err().contains(".local/bin/stremiowt-rs"));
+        assert!(OURS.iter().all(|file| home.has(file)));
+    }
 }
 
 #[test]

@@ -72,8 +72,10 @@ pub fn uninstall(
     }
 
     let left: Vec<String> = goes.iter().filter_map(|path| remove(path).err()).collect();
-    // Ours, but it only goes when nothing is in it any more.
-    let _ = fs::remove_dir(&places.data);
+    // Ours, but it only goes when nothing is in it any more. An unusual `XDG_DATA_HOME` can make it the server's, which stays.
+    if places.data.canonicalize().ok() != places.server.canonicalize().ok() {
+        let _ = fs::remove_dir(&places.data);
+    }
     if left.is_empty() {
         say(out, "Removed.\n")
     } else {
@@ -108,13 +110,19 @@ impl Plan {
         // The menu entry first: if something fails later, no entry leads to nothing.
         let mut goes = Vec::new();
         for file in [&places.menu, &places.icon, &places.program()] {
-            goes.extend([file.clone(), unfinished(file)]);
+            for file in [file.clone(), unfinished(file)] {
+                if is_file(&file)? {
+                    goes.push(file);
+                }
+            }
         }
-        goes.retain(|path| is_file(path));
         let mut stays = Vec::new();
         if everything {
-            goes.extend(folders.iter().map(|folder| folder.to_path_buf()));
-            goes.retain(|path| path.symlink_metadata().is_ok());
+            for folder in folders {
+                if about(folder)?.is_some() {
+                    goes.push(folder.to_path_buf());
+                }
+            }
         } else if places.data.is_symlink() {
             // What it leads to may be somebody else's.
             stays.push(places.data.clone());
@@ -124,7 +132,7 @@ impl Plan {
                     for file in files {
                         let file = file.map_err(at(&places.data))?;
                         let is_known = MADE_AGAIN.iter().any(|name| file.file_name() == *name);
-                        if is_known && is_file(&file.path()) {
+                        if is_known && is_file(&file.path())? {
                             goes.push(file.path());
                         } else {
                             stays.push(file.path());
@@ -136,7 +144,7 @@ impl Plan {
             }
             stays.sort();
         }
-        if !everything && places.server.symlink_metadata().is_ok() {
+        if !everything && about(&places.server)?.is_some() {
             stays.push(places.server.clone());
         }
         let mut which = BTreeSet::new();
@@ -150,21 +158,31 @@ impl Plan {
 }
 
 /// A link into one of these folders of ours, where others have theirs, and that folder. Whoever made it, the original for
-/// instance, has files there.
+/// instance, has files there. It can be in place of their whole folder, or of one file in it.
 fn link_into(places: &Places, folders: &[&PathBuf]) -> Result<Option<(PathBuf, PathBuf)>, String> {
     // Where one of ours is itself a link, nothing behind it goes.
     let real = folders.iter().filter(|folder| !folder.is_symlink());
     let real: Vec<PathBuf> = real
         .filter_map(|folder| folder.canonicalize().ok())
         .collect();
-    for dir in &places.others {
-        let files = match fs::read_dir(dir) {
+    let mut dirs: Vec<(PathBuf, bool)> = Vec::new();
+    dirs.extend(places.others.iter().map(|dir| (dir.clone(), true)));
+    while let Some((dir, has_folders)) = dirs.pop() {
+        let files = match fs::read_dir(&dir) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
-            files => files.map_err(at(dir))?,
+            files => files.map_err(at(&dir))?,
         };
         for file in files {
-            let path = file.map_err(at(dir))?.path();
-            if !path.is_symlink() || [&places.data, &places.server].contains(&&path) {
+            let path = file.map_err(at(&dir))?.path();
+            if [&places.data, &places.server].contains(&&path) {
+                continue;
+            }
+            if !path.is_symlink() {
+                // The original's, Stremio's and its server's all have this in their name.
+                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                if has_folders && name.to_lowercase().contains("stremio") && path.is_dir() {
+                    dirs.push((path, false));
+                }
                 continue;
             }
             let Ok(to) = path.canonicalize() else {
@@ -179,8 +197,18 @@ fn link_into(places: &Places, folders: &[&PathBuf]) -> Result<Option<(PathBuf, P
 }
 
 /// We only put files at these places: a folder there is somebody else's.
-fn is_file(path: &Path) -> bool {
-    path.symlink_metadata().is_ok_and(|about| !about.is_dir())
+fn is_file(path: &Path) -> Result<bool, String> {
+    Ok(about(path)?.is_some_and(|about| !about.is_dir()))
+}
+
+/// Nothing if it is not there. Where we cannot look, it may be there.
+fn about(path: &Path) -> Result<Option<Metadata>, String> {
+    use io::ErrorKind::{NotADirectory, NotFound};
+    match path.symlink_metadata() {
+        Ok(about) => Ok(Some(about)),
+        Err(e) if [NotFound, NotADirectory].contains(&e.kind()) => Ok(None),
+        Err(e) => Err(failed(path, e)),
+    }
 }
 
 /// A link goes, and what it leads to stays.

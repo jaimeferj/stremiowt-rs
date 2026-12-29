@@ -1,9 +1,9 @@
 # On Linux, the program is one file that installs and removes itself
 
-- **Status:** accepted
+- **Status:** replaced by [On Linux, the program is one file that installs and removes itself, and films and settings stay unless everything has to go](uninstall-keeps-films-and-settings.md)
 - **Date:** 2026-12-29
 - **Decided by:** user and agent
-- **Built:** yes, on Linux; there is no file to download yet, it is built from the source
+- **Built:** yes, on Linux, and then changed as the new page says
 
 ## What the user asked
 
@@ -27,19 +27,14 @@ How to install and remove it is the agents' choice.
 ### Removing
 
 - **It first prints what goes and what stays, with the size, and asks.** Only a "yes" goes on. `--yes` answers beforehand. Where nobody can answer, as in a script, it changes nothing without `--yes`.
-- **What goes:** the three files, the log, the downloaded `cloudflared` and the list of genres.
-- **What stays, because the person made it:** the settings, how often the roulette was right, its list of films, and anything in our folder that we don't know. `--everything` removes these too.
-- **The folder of [our Stremio's server](own-stremio-next-to-others.md) also stays without `--everything`.** It holds films, up to about 2 GB, but also what the person set for that server in our Stremio, such as that limit. The command shows where it is and what it takes.
+- **What goes:** the three files, the log, the downloaded `cloudflared`, the list of genres, and the folder of [our Stremio's server](own-stremio-next-to-others.md). That folder holds films, up to about 2 GB unless the person changed the limit in Stremio.
+- **What stays, because the person made it:** the settings, how often the roulette was right, and its list of films. `--everything` removes these too. So does anything in our folder that we don't know.
 - **Not while it is in use.** It refuses while our program is running, and while our Stremio is still open, which can be long after our program ended. If it cannot find out, it refuses too. Our program cannot start while it is being removed.
-- **It keeps to what it showed.** If those files change while the question waits, or one more comes into a folder that goes, it removes nothing.
-- **It refuses where files of somebody else could go with ours.** That is when a link that is where the original, Stremio or its server have their folders leads into a folder of ours from which something would go: they may keep files there.
 - **It deletes by full name, never by pattern**, and nothing above our own two folders. Shared folders such as `~/.local/bin` stay, even when they are empty.
-- An empty file for [the one copy](one-copy-in-the-foreground.md) stays in `$XDG_RUNTIME_DIR`. The system empties that folder at logout.
 - Nothing of the original or of Stremio is touched, and the person's own Stremio keeps its films, login and settings.
 
 ## Set aside
 
-- **Removing the films without being asked for everything.** It was built like that first. The settings of that server went with them, and an unusual `XDG_DATA_HOME` or a link could put other files of the person there. A folder that stays cannot lose anything.
 - **A shell script, as the original has.** A second file to download and trust, and it could not ask our program whether it is in use.
 - **A Flatpak of our own.** It would have to start another Flatpak, which means leaving its sandbox, and that takes away most of its point.
 - **Packages for each distribution.** They need administrator rights, and one for every system.
@@ -48,9 +43,10 @@ How to install and remove it is the agents' choice.
 
 ## Not built or not tested
 
-- "Not while it is in use" looks at `$XDG_RUNTIME_DIR`, which is the same in all sessions of a person. Somebody who gives it another value by hand for one of them can start the program there while it is being removed. Only what they agreed to goes then, and the program that runs makes its folder again.
+- The two commands, and that they refuse while our program or our Stremio is open. The rest is tested in made-up homes, and
+  [next to the original's real installer](../SIDE-BY-SIDE.md#tried) in both orders.
 - A home folder with `%` in its name: some desktops do not start any program from there.
-- There is no file to download yet: `cargo run --release -p wt-app -- install` builds it and installs it. One built on a new system does not start on an older one, so where to build it has to be decided first.
+- There is no file to download yet. One built on a new system does not start on an older one, so where to build it has to be decided first.
 - Windows is decided apart, in [issue 2](https://github.com/jaimeferj/stremiowt-rs/issues/2).
 
 ## See also

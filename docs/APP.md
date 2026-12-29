@@ -30,7 +30,7 @@ stremiowt-rs install                  put itself in the person's home and menu, 
 stremiowt-rs uninstall [--yes] [--everything]   show what goes, ask, and take it away; not while the program or its Stremio is open
 ```
 
-The last two are decided in [one file that installs and removes itself](adr/install-from-one-file.md). They run where they are typed.
+The last two are decided in [one file that installs and removes itself](adr/uninstall-keeps-films-and-settings.md). They run where they are typed.
 
 One copy runs at a time and stays in the foreground. Any later command is handed to it over a Unix socket in `$XDG_RUNTIME_DIR` (only
 the user can open it), prints the answer and ends, with a non-zero code when it failed. `host` and `join` start the program if none is running.
