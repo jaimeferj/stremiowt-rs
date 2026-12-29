@@ -78,6 +78,7 @@ pub async fn knock(profile: &Path) -> Option<Socket> {
 
 /// Keeps our script in the page and talks with it, until the link is released. Never ends.
 pub async fn follow(shared: &Shared, script: &Script, profile: &Path) {
+    let mut coming = Coming::default();
     loop {
         if !shared.is_released()
             && let Some(socket) = knock(profile).await
@@ -90,9 +91,7 @@ pub async fn follow(shared: &Shared, script: &Script, profile: &Path) {
                 pages: VecDeque::new(),
                 page: None,
                 is_reloading: false,
-                was_there: false,
-                missed: 0,
-                pause: None,
+                coming: &mut coming,
                 talk: None,
             };
             if let Err(why) = session.run().await {
@@ -114,13 +113,19 @@ struct Session<'a> {
     page: Option<Attached>,
     /// The page is on its way out, because we said so.
     is_reloading: bool,
-    /// Stremio's page has come once. Until then Stremio asks for it again by itself, and ends with a message, one more for every
-    /// time that we would ask as well.
+    coming: &'a mut Coming,
+    talk: Option<Talk>,
+}
+
+/// How Stremio's page has come so far, for as long as Stremio is open.
+#[derive(Default)]
+struct Coming {
+    /// It has once. Until then Stremio asks for it again by itself, and ends with a message, one more for every time that we
+    /// would ask as well.
     was_there: bool,
-    /// How often in a row it did not come, and the seconds until we ask for it again. None are left after the last time.
+    /// How often in a row it did not, and the seconds until we ask for it again. None are left after the last time.
     missed: u32,
     pause: Option<u32>,
-    talk: Option<Talk>,
 }
 
 /// The page that we have the browser's leave to look into.
@@ -245,12 +250,12 @@ impl Session<'_> {
         }
         let result = answer.as_ref().and_then(|answer| answer.obj("result"));
         let has_ours = result.and_then(|result| result.get("value"));
-        if has_ours == Some(&Value::Null) && self.was_there {
+        if has_ours == Some(&Value::Null) && self.coming.was_there {
             return self.ask_again().await;
         }
         if has_ours == Some(&Value::Bool(false)) {
             self.is_reloading = true;
-            self.was_there = true;
+            self.coming.was_there = true;
             // A film can be open in a Stremio that was there before us.
             let again = format!("({STOPPED})().finally(() => location.reload())");
             let again = Msg::new().with("expression", again);
@@ -261,11 +266,11 @@ impl Session<'_> {
 
     /// Every second while Stremio's page is not there: nobody can load a page again in the app.
     async fn ask_again(&mut self) -> Result<(), Ended> {
-        match &mut self.pause {
+        match &mut self.coming.pause {
             None => {
-                let pause = pause_after(self.missed);
-                self.missed += 1;
-                self.pause = Some(pause);
+                let pause = pause_after(self.coming.missed);
+                self.coming.missed += 1;
+                self.coming.pause = Some(pause);
                 let what = match pause {
                     0 => "not asked for again".to_owned(),
                     _ => format!("asked for again in {pause} s"),
@@ -274,7 +279,7 @@ impl Session<'_> {
             }
             Some(0) => {}
             Some(1) => {
-                self.pause = None;
+                self.coming.pause = None;
                 self.is_reloading = true;
                 self.tell("Page.reload", Msg::new()).await?;
             }
@@ -384,9 +389,10 @@ impl Session<'_> {
     async fn said(&mut self, context: i64, text: &str) -> Result<(), Ended> {
         match text {
             "hello" | "hello again" => {
-                self.was_there = true;
-                self.missed = 0;
-                self.pause = None;
+                *self.coming = Coming {
+                    was_there: true,
+                    ..Coming::default()
+                };
                 if let Some((number, orders)) = self.shared.attach(text != "hello") {
                     self.talk = Some(Talk {
                         number,

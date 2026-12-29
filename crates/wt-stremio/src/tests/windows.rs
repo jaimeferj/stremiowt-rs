@@ -216,15 +216,15 @@ async fn a_page_that_did_not_come_is_asked_for_again() {
     let (log, _guard) = Log::start();
     let mut room = Room::on_windows().await;
     let home = room.page.run("location.hash").await;
-    // Without an answer, and with one from a server on the way.
-    for status in [0, 502] {
+    // Without an answer, and with one from a server on the way. Our connection to the browser may break in between.
+    for (status, and) in [(0, ""), (502, "; drop()")] {
         room.page.run("page.loads = 0").await;
         room.page
             .run(&format!("browser.status = {status}; location.reload()"))
             .await;
         assert_eq!(room.event().await, "detached false");
         room.page.until("page.loads === 2").await;
-        room.page.run("browser.status = 200").await;
+        room.page.run(&format!("browser.status = 200{and}")).await;
         assert_eq!(room.event().await, "attached");
         assert_eq!(room.page.run("page.loads").await, "3");
         assert_eq!(room.page.run("location.hash").await, home);
