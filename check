@@ -4,7 +4,7 @@
 #   ./check           a commit is ready: every test that needs neither Windows nor the original
 #   ./check pr        before a pull request, and on the result of a merge: also what the change can break elsewhere
 #   ./check plan      only says what `./check pr` would add, and why
-# To add something whatever has changed, name it: recorded, original, windows (then all of it) or beside.
+# To add something whatever has changed, name it: recorded, original, windows (then all of it), beside or call.
 # What has passed is not run again for the same commit. All that was said is in target/check/.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -15,7 +15,7 @@ declare -A why=()
 for word in "$@"; do
   case $word in
     edit | pr | plan | core) mode=$word ;;
-    recorded | original | windows | beside) why[$word]="you asked" ;;
+    recorded | original | windows | beside | call) why[$word]="you asked" ;;
     *) sed -n '2,8s/^# \?//p' check >&2; exit 2 ;;
   esac
 done
@@ -37,8 +37,11 @@ changed=$(git diff --name-only --no-renames -z "$base" | tr '\0' '\n')
 changed+=$'\n'$(others | tr '\0' '\n')
 crates=()
 for crate in $(sed -n 's|^crates/\([^/]*\)/.*|\1|p' <<< "$changed" | sort -u); do
-  [ ! -e "crates/$crate" ] || crates+=(-p "$crate")
+  [ "$crate" = wt-call ] || [ ! -e "crates/$crate" ] || crates+=(-p "$crate")
 done
+# Voice is apart from the workspace, with a lock file of its own and a thousand packages: only if it changed, or what it is built on.
+voice=$(sed -n '\,^crates/wt-\(call\|direct\)/,{p;q}' <<< "$changed")
+[ -z "$voice" ] || why[call]=${why[call]-$voice}
 
 notes=target/check
 start_notes() {
@@ -74,6 +77,7 @@ stage() {
 if [ "$mode" = edit ]; then
   start_notes
   stage fmt cargo fmt --all --check
+  [ -z "$voice" ] || echo "note  the voice program can break with $voice: ./check looks at that"
   [ ${#crates[@]} -gt 0 ] || exit 0
   # One crate is light enough to go beside something heavy.
   [ ${#crates[@]} = 2 ] || [ -n "${STREMIOWT_SLOT-}" ] || CHECK_STATE=$state exec interop/slot.sh ./check edit
@@ -97,7 +101,7 @@ if [ "$mode" != all ]; then
   need() { for kind; do why[$kind]=${why[$kind]-$file}; done; }
   while read -r file; do
     case $file in
-      '') ;;
+      '' | crates/wt-call/*) ;;
       crates/wt-install/* | crates/wt-app/src/installing.rs) need recorded beside windows ;;
       # What goes from one person to another, and what plays the rooms.
       crates/wt-protocol/* | crates/wt-session/* | crates/wt-relay/* | crates/wt-fast/* | crates/wt-roulette/* | \
@@ -115,7 +119,7 @@ if [ "$mode" != all ]; then
     esac
   done <<< "$changed"
 fi
-for kind in recorded beside windows original; do
+for kind in recorded beside windows original call; do
   if [ -n "${why[$kind]-}" ]; then echo "with  $kind: ${why[$kind]}"
   elif [ "$mode" != all ]; then echo "not   $kind: nothing changed that it checks"; fi
 done
@@ -123,6 +127,7 @@ done
 
 start_notes
 stage fmt cargo fmt --all --check
+[ -z "${why[call]-}" ] || stage call-fmt cargo fmt --manifest-path crates/wt-call/Cargo.toml --check
 if [ -e $notes/clippy.passed ] && [ -e $notes/build.passed ] && [ -e $notes/tests.passed ] && [ -e $notes/rooms.passed ]; then
   echo "ok    clippy, build, tests and rooms, already"
 else
@@ -145,6 +150,11 @@ heavy original-rooms interop/rooms.sh cs,rs rs,cs
 # A third person changes something only where there is one.
 mapfile -t three < <(awk '$1 == "ok" && $2 == "rs" && $4 > 2 { print "--only"; print $3 }' $notes/rooms.log)
 heavy original-three interop/rooms.sh "${three[@]}" rs,rs,cs
+
+apart=(--manifest-path crates/wt-call/Cargo.toml --target-dir target)
+heavy call-clippy cargo clippy --locked "${apart[@]}" --all-targets -- -D warnings
+heavy call-build cargo test --locked "${apart[@]}" --no-run
+heavy call-tests interop/sandbox.sh cargo test --offline "${apart[@]}"
 
 for log in $notes/*.failed; do
   [ ! -e "$log" ] || echo "note  this failed before, with nothing changed since: $log"
