@@ -1,0 +1,63 @@
+# What a room costs on the network, against the limits in crates/wt-bench/limits.json. See docs/BENCH.md.
+# The repository is private and its minutes are limited: Linux only, one job, and only when the code changes.
+name: Network use
+
+on:
+  pull_request:
+    paths: ["crates/**", "Cargo.*", ".github/workflows/network.yml"]
+  push:
+    branches: [main]
+    paths: ["crates/**", "Cargo.*", ".github/workflows/network.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: network-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal && rustup default stable && rustc --version > rustc.txt
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: network-${{ hashFiles('rustc.txt', 'Cargo.lock') }}
+      - run: cargo build --release --locked -p wt-bench
+      - run: target/release/wt-bench run > numbers.json
+      # The numbers of `main`, to show what changed. There are none the first time.
+      - uses: actions/cache/restore@v4
+        with:
+          path: main.json
+          key: network-main-${{ github.sha }}
+          restore-keys: network-main-
+      - name: Report
+        # Named, so that it has `pipefail`: without it the result would be the one of `tee`.
+        shell: bash
+        run: |
+          before=(); [ ! -f main.json ] || before=(main.json)
+          target/release/wt-bench report numbers.json crates/wt-bench/limits.json "${before[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: numbers
+          path: numbers.json
+          if-no-files-found: ignore
+      - if: github.ref == 'refs/heads/main'
+        run: cp numbers.json main.json
+      - if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v4
+        with:
+          path: main.json
+          key: network-main-${{ github.sha }}

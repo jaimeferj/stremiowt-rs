@@ -2,7 +2,9 @@
 
 `wt-bench` measures how much our program sends and receives, how often, and how fast a room reacts. It compares the
 numbers with `crates/wt-bench/limits.json` and fails when one is over its limit, so a change that makes the program
-heavier is seen before it goes in. Times have no limit: the report shows them, next to what they were before.
+heavier is seen before it goes in. GitHub runs it for each pull request that touches the code, and the tables are on the
+page of that run ([why, and what it costs](adr/network-limits.md)). Times have no limit: the report shows them, next to
+what they were before.
 
 ```sh
 cargo build --release -p wt-bench
