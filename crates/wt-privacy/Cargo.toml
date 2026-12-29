@@ -26,6 +26,7 @@ wt-protocol.workspace = true
 wt-relay.workspace = true
 wt-roulette.workspace = true
 wt-session.workspace = true
+wt-stremio.workspace = true
 async-trait.workspace = true
 reqwest.workspace = true
 tokio.workspace = true

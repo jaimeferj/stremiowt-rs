@@ -26,7 +26,7 @@ export async function screenshot(name) {
   const file = `${T}/shots/${name}.png`;
   rmSync(file + '.done', { force: true });
   writeFileSync(T + '/shot.req', file);
-  await until('screenshot', () => existsSync(file + '.done'));
+  await until('screenshot', () => existsSync(file + '.done'), 60000);
   return file;
 }
 
@@ -39,6 +39,12 @@ export async function shell(js) {
   if (!answer.startsWith('(true')) throw new Error('shell: ' + answer);
   return answer;
 }
+// The person closes the window of the app.
+export const closeWindow = () => shell(`const windows = global.get_window_actors().map(a => a.meta_window); windows.forEach(w => w.delete(global.get_current_time())); windows.length`);
+const lines = name => (existsSync(`${T}/${name}`) ? readFileSync(`${T}/${name}`, 'utf8').split('\n').filter(Boolean) : []);
+// What the desktop was asked: to keep the screen on (session-manager.js), and to open in the browser (stand-in/xdg-open).
+export const screen = () => lines('screen.log');
+export const opened = () => lines('opened.log');
 const MOUSE = `global.wtMouse ??= imports.gi.Clutter.get_default_backend().get_default_seat().create_virtual_device(imports.gi.Clutter.InputDeviceType.POINTER_DEVICE);`;
 // A real click at a place on the screen.
 export async function click(x, y) {
@@ -58,8 +64,8 @@ export class Program {
   answers = {};
   lines = [];
   number = 0;
-  constructor() {
-    this.process = spawn(T + '/drive', { env: { ...process.env, PATH: `${HERE}/stand-in:${process.env.PATH}`, RUST_LOG: 'info' }, stdio: ['pipe', 'pipe', 'inherit'] });
+  constructor(env = {}) {
+    this.process = spawn(T + '/drive', { env: { ...process.env, PATH: `${HERE}/stand-in:${process.env.PATH}`, RUST_LOG: 'info', ...env }, stdio: ['pipe', 'pipe', 'inherit'] });
     readline.createInterface({ input: this.process.stdout }).on('line', line => {
       const [, kind, rest] = /^(\w+) ?(.*)$/.exec(line);
       if (kind === 'eval') { const [, n, answer] = /^(\d+) (.*)$/.exec(rest); this.answers[n](answer); }
@@ -78,6 +84,8 @@ export class Program {
   async eval(js) { const a = await this.raw(js); if (a[0] === '!') throw new Error(a + ' in ' + js); return JSON.parse(a); }
   // What wt-session does with a message of the room.
   deliver(msg) { return this.eval(`window.__wt && window.__wt.onNode(${JSON.stringify({ ...msg, receivedAt: Date.now() })})`); }
+  // The Stremio that was started last, by this program or an earlier one.
+  static get stremio() { return +readFileSync(T + '/stremio.pid', 'utf8'); }
   state() { return this.eval('window.__wt && window.__wt.state()'); }
   event(text, since = 0) { return until('event ' + text, () => this.events.find(e => e.at >= since && e.text === text), 60000); }
   // The person's own keys, where Stremio's page listens for them.

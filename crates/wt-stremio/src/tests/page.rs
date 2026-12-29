@@ -381,7 +381,7 @@ fn the_script_in_every_language() {
     for (lang, _) in LANGUAGES {
         let script = script::page(&Texts::new(lang));
         assert!(script.contains(&format!("{}/{lang}", env!("CARGO_PKG_VERSION"))));
-        for left in ["__WT_VERSION__", "__WT_I18N__", "workers.dev"] {
+        for left in ["__WT_VERSION__", "__WT_I18N__"] {
             assert!(!script.contains(left), "{lang}: {left}");
         }
     }

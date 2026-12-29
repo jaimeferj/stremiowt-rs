@@ -2731,6 +2731,7 @@ dependencies = [
  "wt-relay",
  "wt-roulette",
  "wt-session",
+ "wt-stremio",
 ]
 
 [[package]]
