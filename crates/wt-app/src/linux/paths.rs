@@ -63,6 +63,17 @@ impl Places {
     }
 }
 
+#[cfg(test)]
+impl Places {
+    pub fn in_folder(dir: &Path) -> Places {
+        Places {
+            data: dir.join("share/stremiowt-rs"),
+            lock: dir.join("lock"),
+            socket: dir.join("socket"),
+        }
+    }
+}
+
 /// The person's full name and their login.
 pub async fn account() -> (Option<String>, Option<String>) {
     let login = ["USER", "LOGNAME"]
@@ -100,11 +111,7 @@ mod tests {
     #[test]
     fn the_data_folder_is_for_the_user_only() {
         let dir = tempfile::tempdir().unwrap();
-        let places = Places {
-            data: dir.path().join("share/stremiowt-rs"),
-            lock: dir.path().join("lock"),
-            socket: dir.path().join("socket"),
-        };
+        let places = Places::in_folder(dir.path());
         for _ in 0..2 {
             places.make_data_dir().unwrap();
             assert_eq!(places.data.metadata().unwrap().mode() & 0o777, 0o700);

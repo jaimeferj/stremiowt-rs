@@ -69,7 +69,7 @@ fn several_started_at_once_are_one() {
     assert!(all.remove(0).wait().unwrap().success());
 }
 
-/// `quit` answers when everything is over, so what comes next never meets the old one.
+/// `quit` answers when everything is over. What comes next may still meet the old one, and then takes its place.
 #[test]
 fn the_next_one_can_start_right_away() {
     let ana = Person::new("Ana");
