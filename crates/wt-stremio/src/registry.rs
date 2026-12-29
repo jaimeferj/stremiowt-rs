@@ -5,14 +5,14 @@ use std::path::{Path, PathBuf};
 use tracing::warn;
 use windows_registry::{CURRENT_USER, Key, LOCAL_MACHINE};
 
-use crate::launch::ANY_PORT;
-
 /// What Windows can uninstall. Programs of 32 bits have a list of their own.
 const INSTALLED: [&str; 2] = [
     r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
     r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall",
 ];
 const POLICY: &str = r"SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments";
+/// Ends what we write there, to know it again. The browser takes no notice of a word that it does not know.
+const OURS: &str = " --stremiowt-rs";
 
 /// The folders of the installed programs whose name starts with `name`.
 pub fn folders_of(name: &str) -> Vec<PathBuf> {
@@ -47,14 +47,11 @@ impl Policy {
         let program = exe.file_name()?.to_str()?.to_owned();
         let key = LOCAL_MACHINE.create(POLICY).ok()?;
         // One of ours can be left if the program was killed.
-        if key
-            .get_string(&program)
-            .is_ok_and(|theirs| !theirs.ends_with(ANY_PORT))
-        {
+        if key.get_type(&program).is_ok() && !is_ours(&key, &program) {
             warn!("somebody else's policy for Stremio's browser is left as it is");
             return None;
         }
-        if let Err(e) = key.set_string(&program, arguments) {
+        if let Err(e) = key.set_string(&program, format!("{arguments}{OURS}")) {
             warn!("no policy for Stremio's browser: {e}");
             return None;
         }
@@ -62,9 +59,16 @@ impl Policy {
     }
 }
 
+fn is_ours(key: &Key, program: &str) -> bool {
+    key.get_string(program)
+        .is_ok_and(|value| value.ends_with(OURS))
+}
+
 impl Drop for Policy {
     fn drop(&mut self) {
-        if let Err(e) = self.key.remove_value(&self.program) {
+        if is_ours(&self.key, &self.program)
+            && let Err(e) = self.key.remove_value(&self.program)
+        {
             warn!("the policy for Stremio's browser stays: {e}");
         }
     }

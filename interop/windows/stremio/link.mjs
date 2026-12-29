@@ -22,6 +22,7 @@ const PROFILE = `${APP}/${EXE}.WebView2/EBWebView`, POLICY = 'HKLM\\Software\\Po
 const policy = () => may('reg', 'query', POLICY, '/v', EXE);
 const stremios = () => wine('tasklist').split('\n').filter(line => line.startsWith(EXE)).length;
 const isOpen = () => existsSync(PROFILE + '/lockfile');
+const one = () => until('there is one Stremio', () => stremios() === 1); // a second one says goodbye by itself
 const closes = () => until('Stremio is gone', () => !isOpen() && !stremios(), 60000);
 // Without a window manager there is no cross, and the keys go to the window under the mouse.
 const cross = () => execFileSync('xdotool', ['mousemove', '640', '400', 'key', 'alt+F4']);
@@ -48,11 +49,12 @@ const seen = () => ask(`({ time: window.__t, hash: location.hash, script: !!wind
 const drawn = p => until('Stremio has drawn its page', () => p.eval('document.querySelectorAll("#app a").length > 5'), 60000);
 async function program() { const p = new Program(); await until('found', () => p.lines.includes('found')); return p; }
 
-console.log('\n--- a Stremio that is open without us');
-wine('reg', 'add', POLICY, '/v', EXE, '/t', 'REG_SZ', '/d', process.env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS, '/f');
+console.log('\n--- a Stremio that is open without us, with the port that the original StremioWT gives it');
+wine('reg', 'add', POLICY, '/v', EXE, '/t', 'REG_SZ', '/d', process.env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS + ' --remote-debugging-port=9333', '/f');
 spawn('wine', [EXE], { cwd: APP, stdio: 'ignore' });
 await until('it is open', isOpen, 120000);
 await sleep(10000);
+check((await fetch('http://127.0.0.1:9333/json')).ok, 'its port is open');
 let p = await program();
 check(await p.raw('1') === '!Detached', 'no page: detached at once');
 check(await p.ask('start') === 'start Err(AlreadyOpen)', 'it is not ours to use', p.lines.at(-1));
@@ -71,7 +73,7 @@ console.log(`      attached after ${(Date.now() - from) / 1000} s`);
 check(policy() === null, 'the policy is gone again', policy());
 check(await p.ask('start') === 'start Ok(())', 'started again, its window comes to the front', p.lines.at(-1));
 await sleep(3000);
-check(stremios() === 1, 'and there is one Stremio', stremios());
+await one();
 check(await p.eval('new Promise(r => setTimeout(r, 50, [1, "é", null]))').then(JSON.stringify) === '[1,"é",null]', 'a promise gives its value');
 check(await p.raw('nothing.here') === '!Script("nothing is not defined")', 'an error in the script', await p.raw('nothing.here'));
 check((await p.eval('"é".repeat(3000000)')).length === 3000000, 'a value of 6 MB');
@@ -114,7 +116,7 @@ check((await p.state())?.time > 3000 && !p.events.some(e => e.at > from && e.tex
 await screenshot('hidden');
 check(await p.ask('start') === 'start Ok(())', 'started again, the window is back', p.lines.at(-1));
 await sleep(3000);
-check(stremios() === 1, 'and there is one Stremio', stremios());
+await one();
 await screenshot('shown-again');
 await set(p, true);
 from = Date.now();
@@ -138,7 +140,7 @@ await ask(clock);
 check((await seen()).ours > 0, 'our things are in the page');
 await screenshot('killed-before');
 p.process.kill('SIGKILL');
-await sleep(8000);
+await sleep(9000);
 await screenshot('killed-after'); // to be looked at: the film, with nobody to keep the page transparent
 let then = await seen();
 check(then.ours === 0 && then.hash === player('a'), 'nothing of ours is seen any more, the film is still open', then);
@@ -152,7 +154,7 @@ p = await program();
 check(await p.ask('start') === 'start Ok(())', 'it takes over the Stremio of the one before', p.lines.at(-1));
 await p.event('attached');
 console.log(`      after ${(Date.now() - from) / 1000} s`);
-check(stremios() === 1, 'the same one', stremios());
+await one();
 await until('Stremio opens the film again', () => p.state());
 await sleep(4000);
 let film = await p.state();
@@ -161,7 +163,7 @@ await screenshot('taken-over');
 
 console.log('\n--- killed again: the page is loaded again once no film is open');
 p.process.kill('SIGKILL');
-await sleep(8000);
+await sleep(9000);
 check((await seen()).script, 'our script is still in the page');
 await ask(`location.hash = '#/'; 1`);
 await until('the page without it', async () => !(await seen().catch(() => ({ script: true }))).script);
