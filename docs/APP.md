@@ -112,7 +112,8 @@ copies when `done` is missing or false.
 
 ## Settings
 
-A JSON file in the data folder: `name`, `language`, `microphone` (local `id` and `name`, absent or null for the system default), and three addresses that are absent by default and never filled in by the program:
+A JSON file in the data folder: `name`, `language`, `microphone` (local `id` and `name`, absent or null for the system default),
+`preview` (see your own camera, absent for yes), `cameraWindows` ([the older way to show the cameras](CALLS.md#in-windows-of-their-own)), and three addresses that are absent by default and never filled in by the program:
 `shortCodeServer`, `gifServer`, `invitePage`. They are for somebody who runs a server of their own. The original's author has such a
 server, and it is [never to be used](adr/no-telemetry.md). Without `gifServer` the panel has no GIF search, and without `invitePage` the link
 opens the program itself.

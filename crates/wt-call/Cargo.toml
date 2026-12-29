@@ -28,6 +28,7 @@ iroh-live = { git = "https://github.com/n0-computer/iroh-live", rev = "f17a5d50"
 moq-ext-sources = { git = "https://github.com/n0-computer/iroh-live", rev = "f17a5d50", default-features = false }
 moq-ext-egui = { git = "https://github.com/n0-computer/iroh-live", rev = "f17a5d50" }
 eframe = { version = "0.37", default-features = false, features = ["default_fonts", "wgpu", "wayland", "x11"] }
+jpeg-encoder = "0.7"
 n0-future = "0.3"
 n0-watcher = "1.0"
 noq-proto = { version = "1.7", default-features = false }
@@ -43,6 +44,9 @@ moq-ext-publisher = { git = "https://github.com/n0-computer/iroh-live", rev = "f
 openh264-sys2 = "0.9.10"
 pulseaudio = "0.3.2"
 winit = { version = "0.30", default-features = false, features = ["x11"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["test-util"] }
 
 [build-dependencies]
 winresource = { version = "0.1", default-features = false }

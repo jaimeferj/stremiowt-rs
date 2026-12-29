@@ -35,6 +35,8 @@ const GONE_AFTER: Duration = Duration::from_secs(10);
 
 pub struct Way {
     pub endpoint: Endpoint,
+    /// Servers that can say what we look like from outside.
+    finders: Vec<RelayConfig>,
     relay: AtHost,
 }
 
@@ -77,14 +79,22 @@ impl Way {
                 builder = builder.bind_addr((ip, 0))?;
             }
         }
-        let endpoint = builder.bind().await?;
-        if !servers.is_empty() {
-            let _ = tokio::time::timeout(ASK_FOR, learn_address(&endpoint)).await;
-            for server in &servers {
-                endpoint.remove_relay(&server.url).await;
-            }
+        Ok(Way {
+            endpoint: builder.bind().await?,
+            finders: servers,
+            relay,
+        })
+    }
+
+    /// Before the first relay is set. It can take seconds, and our own camera need not wait for it.
+    pub async fn learn_address(&self) {
+        if self.finders.is_empty() {
+            return;
         }
-        Ok(Way { endpoint, relay })
+        let _ = tokio::time::timeout(ASK_FOR, learn_address(&self.endpoint)).await;
+        for finder in &self.finders {
+            self.endpoint.remove_relay(&finder.url).await;
+        }
     }
 
     /// From now on, whom we can't reach directly we reach through this relay, and so do they with us.

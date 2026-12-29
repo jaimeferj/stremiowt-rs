@@ -69,6 +69,8 @@ pub struct Call {
     pub microphones: Option<Box<Microphones>>,
     /// Whether the others can see us.
     pub camera: bool,
+    /// Why they cannot, if it is because of Stremio.
+    pub camera_hint: Option<&'static str>,
     /// Whether we see ourselves when the camera is on.
     pub preview: bool,
     /// Whether all the other cameras are shown.
@@ -274,6 +276,7 @@ impl Call {
             .with("mic", self.mic)
             .with("preview", self.preview)
             .with("camera", self.camera)
+            .with("cameraHint", self.camera_hint.map(|hint| texts.t(hint)))
             .with("hiddenCameras", self.has_hidden_cameras())
             .with("people", Value::Arr(people.collect()));
         let mut call = call;
@@ -305,7 +308,8 @@ impl Call {
             (Joined::Yes, false) => texts.t("toi, micro coupé"),
         };
         people.push(me);
-        people.extend(self.camera.then(|| texts.t("caméra activée")));
+        let is_on = self.camera && self.camera_hint.is_none();
+        people.extend(is_on.then(|| texts.t("caméra activée")));
         Some(format!("{}: {}", texts.t("Appel vocal"), people.join(", ")))
     }
 }
@@ -546,6 +550,8 @@ impl View {
                 let on = texts.t(if state.admin { "Oui" } else { "Non" });
                 lines.push(format!("{}: {on}", texts.t("Hébergeur admin")));
                 lines.extend(room.call.as_ref().and_then(|call| call.status(texts)));
+                let hint = room.call.as_ref().and_then(|call| call.camera_hint);
+                lines.extend(hint.map(|hint| texts.t(hint)));
                 lines.extend(room.lines(texts));
                 if room
                     .hosted
@@ -962,7 +968,7 @@ mod tests {
             json::write_msg(told.obj("call").unwrap()).unwrap()
         };
         let says = |call: &Call, text: &str| shown(call).status(&texts).iter().any(|l| l == text);
-        let start = r#"{"joined":"no","mic":false,"preview":false,"camera":false,"hiddenCameras":false,"people":[],"hint":"Your microphone"#;
+        let start = r#"{"joined":"no","mic":false,"preview":false,"camera":false,"cameraHint":null,"hiddenCameras":false,"people":[],"hint":"Your microphone"#;
         assert!(panel(&call).starts_with(start), "{}", panel(&call));
         assert!(panel(&call).contains("IP address"));
         call.shows_address = false;
@@ -983,7 +989,7 @@ mod tests {
         call.people.push(caller("Carla", Way::Relay, true));
         assert_eq!(
             panel(&call),
-            r#"{"joined":"yes","mic":false,"preview":false,"camera":false,"hiddenCameras":false,"people":[{"name":"Bea","lost":true,"talks":false,"camera":false},{"name":"Carla","lost":false,"talks":true,"camera":false}]}"#
+            r#"{"joined":"yes","mic":false,"preview":false,"camera":false,"cameraHint":null,"hiddenCameras":false,"people":[{"name":"Bea","lost":true,"talks":false,"camera":false},{"name":"Carla","lost":false,"talks":true,"camera":false}]}"#
         );
         assert!(says(&call, "Voice call: Bea, Carla, you, microphone off"));
         let status = json::write_msg(&shown(&call).status_json()).unwrap();
@@ -992,9 +998,9 @@ mod tests {
         ));
 
         call.people[1].camera = true;
-        assert!(panel(&call).contains(r#""camera":false,"hiddenCameras":true"#));
+        assert!(panel(&call).contains(r#""cameraHint":null,"hiddenCameras":true"#));
         (call.camera, call.has_window) = (true, true);
-        assert!(panel(&call).contains(r#""camera":true,"hiddenCameras":false"#));
+        assert!(panel(&call).contains(r#""camera":true,"cameraHint":null,"hiddenCameras":false"#));
         assert!(says(
             &call,
             "Voice call: Bea, Carla, you, microphone off, camera on"
