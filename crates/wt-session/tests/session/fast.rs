@@ -32,10 +32,10 @@ impl Someone {
     async fn polling() -> Self {
         let mut me = Someone::new("Invite", false, false).await;
         me.attach();
-        me.server.say_as("1; visit=a; last=1; ago=0", &[JOINED]);
+        me.server.say_as("2; visit=a; last=1; ago=0", &[JOINED]);
         assert_eq!(me.posted().await, INFO);
         assert_eq!(flow(me.server.posted()).await.0, NEED_SYNC);
-        assert_eq!(me.note().await, "1; turn=1");
+        assert_eq!(me.note().await, "2; turn=1");
         assert_eq!(me.note().await, "1;turn=2;visit=a;seen=1");
         settle().await;
         me.forget();
@@ -92,10 +92,10 @@ async fn an_original_relay_sees_one_header_once() {
     let mut me = Someone::new("Invite", false, false).await;
     me.server.open_sockets(true);
     me.attach();
-    assert_eq!(me.note().await, "1; turn=1");
+    assert_eq!(me.note().await, "2; turn=1");
     // One that cannot be reached yet may be one of ours.
     me.server.hang_up();
-    assert_eq!(flow(me.server.notes.recv()).await.0.unwrap(), "1; turn=2");
+    assert_eq!(flow(me.server.notes.recv()).await.0.unwrap(), "2; turn=2");
     me.server.say(&[JOINED]);
     for _ in 0..3 {
         assert_eq!(me.note().await, "");
@@ -112,9 +112,9 @@ async fn a_relay_of_ours_is_asked_for_a_websocket() {
     let mut me = Someone::new("Zoé", false, false).await;
     me.server.open_sockets(true);
     me.attach();
-    assert_eq!(me.note().await, "1; turn=1");
+    assert_eq!(me.note().await, "2; turn=1");
     let joined = JOINED.replace("Invite", "Zoé");
-    me.server.say_as("1; visit=a; last=1; ago=0", &[&joined]);
+    me.server.say_as("2; visit=a; last=1; ago=0", &[&joined]);
     assert_eq!(me.note().await, "1;turn=2;visit=a;seen=1");
     let mut stream = Stream::open(now(me.server.streams.recv()).await.unwrap()).await;
     let hello = &stream.hello;
@@ -126,6 +126,7 @@ async fn a_relay_of_ours_is_asked_for_a_websocket() {
         visit: Some(VISIT),
         turn: 3,
         seen: 1,
+        ..Place::default()
     };
     assert_eq!(hello.place, place);
 
@@ -200,7 +201,7 @@ async fn back_to_polls_when_the_stream_ends() {
         let post = (format!("1;visit=a;number={number}"), seek(number));
         assert_eq!(me.posted_as().await, post);
     }
-    me.server.say_as("1; visit=a; last=4; ago=0", &[&play(6)]);
+    me.server.say_as("2; visit=a; last=4; ago=0", &[&play(6)]);
     assert_eq!(me.shown().await, play(6));
     me.is_told_nothing().await;
     assert!(me.session.state().connected);
@@ -263,7 +264,7 @@ async fn a_stream_is_dead_when_a_beat_is_not_answered() {
 async fn a_websocket_that_does_not_open_is_tried_again_ever_later() {
     let mut me = Someone::new("Invite", false, false).await;
     me.attach();
-    me.server.say_as("1; visit=a; last=0", &[]);
+    me.server.say_as("2; visit=a; last=0", &[]);
     for wait in [0.0, 1.0, 5.0, 30.0] {
         let tried = async { while me.server.others.recv().await.unwrap() != "/fast" {} };
         let (_, after) = flow(tried).await;
@@ -294,7 +295,7 @@ async fn no_welcome_and_no_word() {
 async fn a_stream_handed_over_takes_over() {
     let mut me = Someone::with_streams(true).await;
     me.attach();
-    assert_eq!(me.note().await, "1; turn=1");
+    assert_eq!(me.note().await, "2; turn=1");
     let mut first = me.hand_over().await;
     let place = Place {
         turn: 2,
@@ -318,6 +319,7 @@ async fn a_stream_handed_over_takes_over() {
         visit: Some(VISIT),
         turn: 3,
         seen: 2,
+        ..Place::default()
     };
     assert_eq!(second.hello.place, place);
     while now(first.next(false)).await.is_some() {}
@@ -437,7 +439,7 @@ async fn what_was_said_in_an_earlier_visit_is_over() {
     drop(stream);
     me.page_says(&seek(1));
     assert_eq!(me.posted().await, seek(1));
-    me.server.say_as("1; visit=b; last=1; ago=0", &[JOINED]);
+    me.server.say_as("2; visit=b; last=1; ago=0", &[JOINED]);
     settle().await;
     me.page_says(&seek(2));
     let first = ("1;visit=b;number=1".to_owned(), seek(2));
@@ -458,7 +460,7 @@ async fn how_old_a_message_is_when_it_arrives() {
     };
     let mut me = Someone::polling().await;
     me.server
-        .say_as("1; visit=a; last=3; ago=20000,3000", &[&play(1), &play(2)]);
+        .say_as("2; visit=a; last=3; ago=20000,3000", &[&play(1), &play(2)]);
     assert!((20_000..21_000).contains(&received(&mut me).await));
     assert!((3_000..4_000).contains(&received(&mut me).await));
     drop(me);
@@ -487,7 +489,7 @@ async fn a_message_that_is_too_long_does_not_end_the_stream() {
         me.page_says(&long);
         me.page_says(&seek(2));
         assert_eq!(me.posted().await, seek(1));
-        me.server.say_as("1; visit=a; last=1; ago=0", &[JOINED]);
+        me.server.say_as("2; visit=a; last=1; ago=0", &[JOINED]);
         assert_eq!(flow(me.server.posted()).await.0, seek(2));
     }
 }
@@ -501,7 +503,7 @@ async fn a_message_that_cannot_be_read_does_not_hold_up_the_others() {
         format!(r#"{{"type":"seek","time":1,"deep":{open}{close},"from":"Hote"}}"#)
     };
     me.server.say_as(
-        "1; visit=a; last=4; ago=0,0,0",
+        "2; visit=a; last=4; ago=0,0,0",
         &[&deep(63), &deep(64), &play(1)],
     );
     assert_eq!(me.shown().await, deep(63));
@@ -515,8 +517,8 @@ async fn a_relay_that_knows_a_newer_version() {
     let mut me = Someone::with_streams(true).await;
     me.attach();
     me.server
-        .say_as("2; visit=a; last=1; ago=0; hat=9", &[JOINED]);
-    assert_eq!(me.note().await, "1; turn=1");
+        .say_as("3; visit=a; last=1; ago=0; hat=9", &[JOINED]);
+    assert_eq!(me.note().await, "2; turn=1");
     assert_eq!(me.note().await, "1;turn=2;visit=a;seen=1");
     let (here, mut there) = duplex(4096);
     me.hand.send(Box::new(here)).unwrap();
@@ -524,8 +526,8 @@ async fn a_relay_that_knows_a_newer_version() {
     while !hello.ends_with(b"}") {
         now(there.read_buf(&mut hello)).await.unwrap();
     }
-    assert!(hello[3..].starts_with(br#"{"fast":1,"#), "{hello:?}");
-    let welcome = br#"{"fast":2,"visit":"a","got":9,"time":5,"hat":true}"#;
+    assert!(hello[3..].starts_with(br#"{"fast":2,"#), "{hello:?}");
+    let welcome = br#"{"fast":3,"visit":"a","got":9,"time":5,"hat":true}"#;
     there.write_all(&[0, 0, welcome.len() as u8]).await.unwrap();
     there.write_all(welcome).await.unwrap();
     settle().await;
