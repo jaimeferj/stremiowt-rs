@@ -13,6 +13,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt, copy_bidirectional};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use tokio::time::{sleep, timeout};
+use wt_app::{Answer, App, Command, Desktop, Line, Options, Settings, Talk};
 use wt_fast::websocket;
 use wt_i18n::Texts;
 use wt_invite::{HostOptions, Invite, InviteError, ShortCodes};
@@ -21,11 +22,14 @@ use wt_privacy::{By, SERVICES, record};
 use wt_protocol::{Msg, Value};
 use wt_relay::{Relay, RelayConfig};
 use wt_roulette::{CATALOG, Roulette, RouletteConfig};
-use wt_session::{STREAMING_SERVER, Session, SessionConfig};
+use wt_session::{Session, SessionConfig};
+use wt_stremio::Link;
 
 const TUNNEL: &str = "https://quiet-fake-name.trycloudflare.com";
 const ROOM: &str = "A1B2C3";
 const FILM: &str = "tt0133093";
+/// Nobody listens there. The real one is the one of our own Stremio, see [`the_program`].
+const STREAMING_SERVER: &str = "http://127.0.0.1:1";
 
 fn run(scenario: impl Future<Output = ()>) {
     tokio::runtime::Runtime::new().unwrap().block_on(scenario);
@@ -173,6 +177,20 @@ async fn an_evening() {
     sleep(Duration::from_secs(7)).await;
     drop((far, host, guest));
 
+    the_program(&next).await;
+
+    // The link to Stremio, for somebody who is alone in the room. It starts no Stremio here: that one could be the person's own.
+    let (link, events) = Link::open(&Texts::new("en")).await.unwrap();
+    assert_eq!(link.eval("1").await, Err(PageError::Detached));
+    let asked = reqwest::get(format!(
+        "{}/{}/remove",
+        link.streaming_server(),
+        "a".repeat(40)
+    ));
+    assert!(asked.await.is_err(), "there is no Stremio to ask");
+    link.release().await;
+    drop((link, events));
+
     // Nothing that could tell one install from another is kept.
     let mut kept = Vec::new();
     list(data.path(), &mut kept);
@@ -181,6 +199,7 @@ async fn an_evening() {
         "genres.json",
         "roulette.json",
         "roulette-list.json",
+        "settings.json",
     ];
     kept.retain(|file| !known.contains(&file.file_name().unwrap().to_str().unwrap()));
     assert!(kept.is_empty(), "unknown files: {kept:?}");
@@ -213,6 +232,86 @@ async fn door(relay: u16) -> (String, Arc<Mutex<Vec<String>>>) {
         }
     });
     (address, asked)
+}
+
+/// All of it, with nothing set: `wt_stremio::Link` and the commands too. Only the terminal, the tray and the
+/// notifications are missing, which stay on this computer.
+async fn the_program(data: &Path) {
+    let texts = Texts::new("en");
+    let connected = wt_app::linux::connect(texts.clone()).await.unwrap();
+    let options = Options {
+        settings: Settings::load(&data.join("settings.json")),
+        texts,
+        user_name: Some("Ana".to_owned()),
+        data_dir: data.to_owned(),
+        port: 0,
+        streaming_server: connected.streaming_server,
+        catalog: CATALOG.to_owned(),
+        open_url: Arc::new(|url| panic!("nobody asked for {url}")),
+        open_room: Arc::new(|options, on_step| Box::pin(wt_invite::host_early(options, on_step))),
+        reach: |invite| invite.server.clone(),
+        patience: Duration::from_secs(1),
+    };
+    let (app, remote) = App::new(
+        options,
+        connected.stremio,
+        connected.page_events,
+        Arc::new(Nobody),
+        Talk::nobody(),
+    );
+    let program = tokio::spawn(app.run(Command::Open));
+    let types = async |command| {
+        let (talk, mut lines) = Talk::client();
+        remote.ask(command, talk);
+        let end = async {
+            loop {
+                match lines.recv().await {
+                    Some(Line::Say(_)) => {}
+                    Some(Line::Done(result)) => break result,
+                    None => panic!("no answer"),
+                }
+            }
+        };
+        timeout(Duration::from_secs(20), end).await.unwrap()
+    };
+    let join = |text: &str| Command::Join {
+        text: text.to_owned(),
+        name: Some("Ana B".to_owned()),
+    };
+    let host = |lan| Command::Host { name: None, lan };
+
+    types(host(false)).await.unwrap();
+    remote.tell(Command::CopyInvite);
+    types(Command::Controls(true)).await.unwrap();
+    types(Command::Status { json: false }).await.unwrap();
+    // Time to see whether friends can get in.
+    sleep(Duration::from_secs(3)).await;
+    types(Command::Leave).await.unwrap();
+    types(host(true)).await.unwrap_err();
+    types(join("WT-K7MQ-2X9F")).await.unwrap_err();
+    let invite = Invite {
+        server: TUNNEL.to_owned(),
+        room: ROOM.to_owned(),
+    };
+    types(join(&invite.code())).await.unwrap();
+    types(Command::Quit).await.unwrap();
+    program.await.unwrap().unwrap();
+}
+
+/// A desktop where nobody sees or answers anything.
+struct Nobody;
+
+#[async_trait]
+impl Desktop for Nobody {
+    async fn notify(&self, _: &str) {}
+
+    async fn ask(&self, _: &str, _: &[&str]) -> Answer {
+        Answer::Nobody
+    }
+
+    async fn copy(&self, _: &str) -> bool {
+        false
+    }
 }
 
 fn list(dir: &Path, files: &mut Vec<PathBuf>) {
@@ -286,7 +385,6 @@ impl Person {
             client_id: None,
             texts,
             gif_server: None,
-            // Nobody's Stremio: the sandbox has a 127.0.0.1 of its own.
             streaming_server: STREAMING_SERVER.to_owned(),
         };
         let (session, _) = Session::start(config, page.clone(), events, roulette);

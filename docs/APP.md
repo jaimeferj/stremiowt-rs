@@ -24,7 +24,7 @@ stremiowt-rs host [--name N] [--lan]  open a room
 stremiowt-rs join <invite> [--name N] join one; the invite is found anywhere in the text, as Invite::parse does
 stremiowt-rs controls on|off          "Host controls", for the host
 stremiowt-rs status [--json]          room, people, invite, controls, whether friends can get in yet
-stremiowt-rs leave
+stremiowt-rs leave                    leave the room, or give up opening it
 stremiowt-rs quit
 ```
 
@@ -42,6 +42,10 @@ Open Stremio again (when it is closed) / Leave the room / Quit. Only what makes 
   and our program never closes anyone's Stremio.
 - If a Stremio is already open at that moment, say once that the two share one profile and what can be lost (films added, how far a film got,
   add-ons, settings), and that closing one of the two avoids it. It is a notice, not a question.
+- If a Stremio of ours is still open from last time, start no other and do not close it: somebody may be watching in it. Say so in the
+  terminal, the tray and a notification, and go on without another click once it is closed. What was asked for meanwhile, `join` for
+  example, is done then. `quit` works meanwhile, and so does `leave` for what was asked for: the program then ends, or a Stremio that nobody
+  wants any more would open later. Only at the start of the program. If it cannot be found out, it goes to the log and Stremio starts.
 - Keep the screen on while a film is playing in it, and only then, and open its outside links in the browser. That Stremio cannot do either.
 - It closes while there is no room: the program ends too. In a room: the room goes on, as in the original, and a notification and the tray
   offer to open it again.
@@ -56,6 +60,7 @@ Open Stremio again (when it is closed) / Leave the room / Quit. Only what makes 
   show the same thing. Nothing sends `adminLocked` or calls `set_admin(true)` by itself.
 - Whether we are the host comes from `RoomState::is_host`, whether the room's relay runs here from holding the `HostedRoom`. They are the same people
   today and will not be later (issue #7), so neither is worked out from the other, nor from how the room was started.
+- A room that is still opening can be given up: in the panel ("Cancel"), in the tray and with `leave`.
 - `Fatal` ends the room and goes back to the start, with the reason in the panel.
 
 ## What the panel is told
@@ -68,6 +73,7 @@ Open Stremio again (when it is closed) / Leave the room / Quit. Only what makes 
 | `window` | not sent: the page hides the button that opens the original's window |
 | `code` | host only: the short code if there is one, otherwise the long one |
 | `link` | only if an invite page is configured. Without it the page offers the code alone |
+| `shortCodes`, `gifs` | only sent, as `true`, when the settings name a server for them. Without them the page has no GIF button and does not speak of 8 characters |
 | `notice` | in a room, a line under its status: "friends cannot get in yet, the address is still being set up", and so on |
 | `adminLocked`, `adminHint` | never sent |
 
@@ -80,6 +86,9 @@ A JSON file in the data folder: `name`, `language`, and three addresses that are
 `shortCodeServer`, `gifServer`, `invitePage`. They are for somebody who runs a server of their own. The original's author has such a
 server, and it is [never to be used](adr/short-codes-and-gifs-off.md). With none set, nothing is sent and the panel does not offer
 what depends on them.
+
+Without a `name`, the room sees [the first name in the computer's account](adr/default-name.md), else the login, else "Guest". A name typed in
+the panel or given with `--name` is written to `name`.
 
 ## Not in the first version
 

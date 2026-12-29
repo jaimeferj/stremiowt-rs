@@ -18,6 +18,7 @@ The original's names were read in its source, version 4.2.1 at `c29683a`. The na
 | Icon | in its data folder | `~/.local/share/icons/hicolor/scalable/apps/stremiowt-rs.svg` |
 | Data: settings, log, `cloudflared`, roulette | `~/.local/share/StremioWT/` | `~/.local/share/stremiowt-rs/` |
 | Exports | `StremioWT/` in the documents folder | none |
+| Libraries it unpacks | `~/.net/stremiowt/` | none |
 | Links | `stremiowt://` | none |
 | Service | `stremiowt-server.service` of the user, unless Stremio 4 is installed | none |
 | Only one copy | `instance.lock` in its data folder | `stremiowt-rs.lock` and `stremiowt-rs.sock` in `$XDG_RUNTIME_DIR` |
@@ -51,7 +52,7 @@ but it is not known yet whether both can have a room open at the same time.
 | **Port 8787**, for the room | Whoever is second takes a free one. The invite carries the port, so friends notice nothing | the same as the original, because people may have opened that port in a firewall. If they have, and both programs have a room without a tunnel, only friends of the first one get in |
 | **Port 9333** | The original takes over any page there that looks like Stremio's | opens no such port |
 | **Stremio's profile**: login, library, add-ons, settings | The original has a profile of its own. A normal Stremio shares ours, and [the last one to save wins](adr/own-stremio-next-to-others.md) | says so once |
-| **The streaming server's folder** | Two servers with one folder delete each other's films | has its own |
+| **The streaming server's folder** | Two servers with one folder delete each other's films | has its own. The first time, it copies the settings from the folder of the person's own Stremio, once, and never writes there. That app calls it `~/.stremio-server` too, but outside Flatpak it is `~/.var/app/com.stremio.Stremio/.stremio-server`, so the original's is not even read |
 | **The invite in the clipboard** | At its start, the original reads the clipboard and joins the invite it finds there, unless it made that invite. So an invite copied in ours, and then opening the original, takes the person into the same room twice | nothing: it is how the original works. Ours never reads the clipboard by itself |
 | **`stremiowt://` links** | They open the original | leaves them alone. The whole link can be pasted in our panel, or after `stremiowt-rs join` |
 | **Processes called `stremio`** | With Stremio 4, the original closes every process with that name before it starts its own. That should include ours | cannot avoid it. Our room goes on and offers to open Stremio again. Stremio 4 is not supported in ours |
@@ -59,7 +60,20 @@ but it is not known yet whether both can have a room open at the same time.
 
 Ours must never install anything called `stremio` either: the original takes `~/.local/bin/stremio` for Stremio 4.
 
+## Tried
+
+[`interop/side-by-side.sh`](INTEROP.md#next-to-each-other) installs both on a made-up computer, in both orders, and removes one of them. The
+original's installer, program, service and room are the real ones; of ours there is only installing and removing so far.
+
+- Installing and removing ours changes no file of the original, not even its date. Its links, service and rooms still work.
+- Installing and removing the original changes no file of ours.
+- With a room of the original open, ours can be installed and removed: nobody leaves the room, the service answers all the time, and more
+  people can join.
+- Removing the original in the way its README says leaves `~/.net/stremiowt/`, `~/.stremio-server/` and its line in `~/.config/mimeapps.list`.
+  Ours leaves them alone too.
+
 ## Not tried yet
 
-- Both programs really installed on one computer, and removing one of them. Next to do, in a sandbox.
+- Both programs running at the same time, each with its room and film. The original's streaming server and our Stremio have been tried
+  together.
 - Everything about Windows, and Stremio 4 on Linux.

@@ -39,7 +39,7 @@ impl Core {
         if let Some(previous) = previous.filter(|p| Some(p) != hash.as_ref()) {
             let request = self
                 .http
-                .get(format!("{}/{previous}/remove", self.streaming_server));
+                .get(&format!("{}/{previous}/remove", self.streaming_server));
             self.begin(async move { drop(request.send().await) });
         }
         let file = msg.get("idx").map_or(Ok(0), |v| v.to_i32())?;
@@ -85,13 +85,14 @@ impl Core {
             (hash, url)
         };
         let answer = timeout(STATS_TIMEOUT, async {
-            let answer = self.http.get(url).send().await?;
+            let answer = self.http.get(&url).send().await?;
             let ok = answer.status().is_success();
             Ok::<_, reqwest::Error>((ok, answer.text().await?))
         });
         let body = match answer.await {
             Err(_) => return Err("no answer in time".to_owned()),
-            Ok(Err(e)) => return Err(e.to_string()),
+            // The address lets whoever has it use Stremio's server.
+            Ok(Err(e)) => return Err(e.without_url().to_string()),
             Ok(Ok((false, _))) => return Ok(()),
             Ok(Ok((true, body))) => body,
         };

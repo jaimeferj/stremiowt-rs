@@ -22,6 +22,7 @@ use wt_protocol::{Msg, Value, json, page, room};
 
 use crate::SessionConfig;
 use crate::health::Torrent;
+use crate::http::Http;
 use crate::line::{Line, News, Post, Way};
 use crate::waiting::{WaitTurn, Waiting};
 
@@ -68,7 +69,7 @@ pub(crate) struct Core {
     pub texts: Texts,
     pub gif_server: Option<String>,
     pub streaming_server: String,
-    pub http: reqwest::Client,
+    pub http: Http,
     pub relay: Option<Arc<dyn RelayControl>>,
     pub wait_turn: tokio::sync::Mutex<WaitTurn>,
     state: Mutex<State>,
@@ -92,12 +93,7 @@ impl Core {
         if let Some(relay) = &config.relay {
             relay.set_host_id(&client_id);
         }
-        // HTTP/1.1 like the original. It also means a dead connection dies with the post that timed out on it;
-        // over HTTP/2 every later post would share it.
-        let http = reqwest::Client::builder()
-            .http1_only()
-            .build()
-            .expect("the HTTP client has no settings that can fail");
+        let http = Http::new();
         let (events, session_events) = mpsc::unbounded_channel();
         let (posts, post_queue) = mpsc::unbounded_channel();
         let (calls, call_queue) = mpsc::unbounded_channel();

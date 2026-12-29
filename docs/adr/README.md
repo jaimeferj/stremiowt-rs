@@ -20,8 +20,8 @@ None at the moment.
 
 | Decision | Who decided | Built |
 | --- | --- | --- |
-| [A new program in Rust, in its own repository, that uses the Stremio app and not Chromium](rust-version.md) | user and agent | partly: rooms, invites and the roulette; the link to Stremio and the program are on other branches |
-| [First the original's protocol, then the Stremio app, then everything new](order-of-work.md) | user and agent | partly: the first stage passes its comparison with the original, the second is being built |
+| [A new program in Rust, in its own repository, that uses the Stremio app and not Chromium](rust-version.md) | user and agent | yes, on Linux: the program itself, tried with the real Stremio app in a sandbox, not yet with a film and friends |
+| [First the original's protocol, then the Stremio app, then everything new](order-of-work.md) | user and agent | partly: the first stage passes its comparison with the original; of the second, the link to Stremio and the program are there on Linux, and nobody has watched a film with friends in it yet |
 | [The repository is private, the code is MIT, and GPL code stays apart](private-and-mit.md) | agent | yes |
 | [Speed and memory are measured first, and improved against numbers](performance.md) | user and agent | no |
 
@@ -30,7 +30,7 @@ None at the moment.
 | Decision | Who decided | Built |
 | --- | --- | --- |
 | [It speaks the original's protocol 3.6, odd cases included](same-protocol.md) | user and agent | yes, and compared in whole rooms with the original's code built for Linux |
-| [Everyone in the room can control playback, unless the host keeps it for themselves](guests-control-playback.md) | user and agent | partly: the room does it, also between ours and the original's, with the switch off, on and changed during a session; the switch itself comes with the program, on another branch |
+| [Everyone in the room can control playback, unless the host keeps it for themselves](guests-control-playback.md) | user and agent | partly: the room does it, also between ours and the original's, with the switch off, on and changed during a session; the switch is in the panel, the tray and the commands, on Linux |
 | [The host can pass their role to someone else in the room](pass-the-host.md) | user and agent | no |
 | [Between our own programs, the same messages travel a faster way](fast-protocol.md) | user and agent | partly: it works between our relay and our session; whole rooms, the limits in the automatic checks and a real tunnel are missing |
 
@@ -45,11 +45,15 @@ None at the moment.
 
 | Decision | Who decided | Built |
 | --- | --- | --- |
-| [No window: a panel inside Stremio, a tray icon and commands](no-window.md) | agent | no: being built on the branch `app` |
-| [It installs and runs next to the original StremioWT](next-to-the-original.md) | user and agent | no: being worked on in the branch `side-by-side` |
-| [On Linux, the program is one file that installs and removes itself](install-from-one-file.md) | user and agent | no: being built on the branch `side-by-side` |
-| [Our script gets into Stremio's own page through one added script tag](script-in-stremio-page.md) | agent | no: being built on the branch `stremio` |
-| [Our program opens a Stremio of its own, next to any other](own-stremio-next-to-others.md) | agent | no: tried with the real Stremio app in a sandbox, being built on the branch `stremio` |
+| [No window: a panel inside Stremio, a tray icon and commands](no-window.md) | agent | yes, on Linux |
+| [Our script gets into Stremio's own page through one added script tag](script-in-stremio-page.md) | agent | yes, on Linux |
+| [Our program opens a Stremio of its own, next to any other](own-stremio-next-to-others.md) | agent | yes, on Linux, and tried with the real Stremio app in a sandbox |
+| [One copy of the program runs, in the foreground, and the panel, the tray and the commands all go through it](one-copy-in-the-foreground.md) | agent | yes, on Linux; tried with the real Stremio app in a sandbox, without the Internet |
+| [Without a name of your own, the room sees your first name](default-name.md) | agent | yes, on Linux |
+| [It installs and runs next to the original StremioWT](next-to-the-original.md) | user and agent | partly: both can be installed and removed next to each other on Linux; running next to each other comes with the program, on another branch |
+| [On Linux, the program is one file that installs and removes itself](install-from-one-file.md) | user and agent | partly: installing and removing; the two commands come with the program, on another branch |
+| [If our program dies, the film goes on without us](film-goes-on-if-we-die.md) | agent | yes, on Linux |
+| [The screen stays on while a film plays, and for one minute after it stops](screen-on-while-a-film-plays.md) | agent | yes, on Linux; tried in a sandbox with GNOME's own service, not on a real desktop |
 | [Voice and camera run in our own program, without a browser](voice-without-a-browser.md) | user and agent | no |
 
 ### Privacy
@@ -57,7 +61,7 @@ None at the moment.
 | Decision | Who decided | Built |
 | --- | --- | --- |
 | [No telemetry, and nothing goes to the original author's servers](no-telemetry.md) | user and agent | yes, for what is on `main` |
-| [Short codes, GIF search and the invite page are off, and no server is built in](short-codes-and-gifs-off.md) | user and agent | partly: off on `main`; the settings come with the program, on another branch |
+| [Short codes, GIF search and the invite page are off, and no server is built in](short-codes-and-gifs-off.md) | user and agent | yes |
 
 ### Windows
 

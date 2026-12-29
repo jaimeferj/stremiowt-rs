@@ -7,6 +7,7 @@
 mod chat;
 mod core;
 mod health;
+mod http;
 mod inbox;
 mod line;
 mod ratings;
@@ -42,9 +43,6 @@ pub struct SessionConfig {
     /// Stremio's streaming server, asked how fast a torrent comes in. Tests must not use the real one.
     pub streaming_server: String,
 }
-
-/// The one Stremio's own streaming server listens on.
-pub const STREAMING_SERVER: &str = "http://127.0.0.1:11470";
 
 /// A session at work. Dropping it leaves the room: the relay notices once nobody has polled for 45 s.
 /// Its methods can be called from any thread.

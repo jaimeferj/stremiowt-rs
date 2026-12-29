@@ -46,6 +46,14 @@ fn is_the_chat(file: &Path, text: &str) -> bool {
     file == Path::new("crates/wt-session/src/chat.rs") && text == "StremioWT"
 }
 
+/// The first time, our streaming server copies its settings from the person's own Stremio, so theirs still count. It reads
+/// that one file, and nothing of ours writes in that folder.
+fn is_the_copy_of_the_settings(file: &Path, text: &str) -> bool {
+    file == Path::new("crates/wt-stremio/page/hook.mjs")
+        && text.contains("readFileSync(inside(homedir(), '.stremio-server/server-settings.json')")
+        && text.matches(".stremio-server").count() == 1
+}
+
 fn shipped_files() -> Vec<PathBuf> {
     let files = files();
     let ours: Vec<_> = files
@@ -82,6 +90,7 @@ fn ours_uses_no_name_and_no_port_of_the_originals() {
         for (line, text) in texts {
             if let Some(name) = theirs(&text)
                 && !is_the_chat(&file, &text)
+                && !is_the_copy_of_the_settings(&file, &text)
             {
                 found.push(format!("{}:{line}: {name}", file.display()));
             }
