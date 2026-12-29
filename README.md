@@ -1,6 +1,6 @@
 # stremiowt-rs
 
-Watch Stremio together on Linux, in your normal Stremio app. This is a Rust version of
+Watch Stremio together on Linux or Windows, in your normal Stremio app. This is a Rust version of
 [Stremio Watch Together](https://github.com/ilysay/stremio-watch-together) (StremioWT). It speaks the same protocol
 (3.6), so friends on StremioWT 4.2.x for Windows, Mac, Linux or Android can share a room with you.
 
@@ -59,35 +59,47 @@ have commands of their own: our script inside the page of the real Stremio, and 
 
 ## Install
 
-You need Linux, the [Stremio app from Flathub](https://flathub.org/apps/com.stremio.Stremio) and [Rust](https://rustup.rs). It goes
-into your home, without `sudo`, and can be there together with the original StremioWT: here is
-[how to try both at once](docs/SIDE-BY-SIDE.md#to-try-it-yourself).
+**[Download it](https://github.com/jaimeferj/stremiowt-rs/releases)** for Linux or Windows. Unpack everything and follow the `README.txt` inside.
+You can keep the original StremioWT installed. On Linux, here is [how to try both at once](docs/SIDE-BY-SIDE.md#to-try-it-yourself).
+
+- **On Linux** you need the [Stremio app from Flathub](https://flathub.org/apps/com.stremio.Stremio), and Ubuntu 22.04 or a system as new. In a terminal
+  in the unpacked folder, `./stremiowt-rs install` puts it into your home, without `sudo`. It is then in the menu of your desktop as "Watch Together
+  (stremiowt-rs)". If it is not there, or the command is not found, log out and in again: some systems only look into `~/.local/bin` if it was there at
+  login.
+- **On Windows** you need [Stremio 5](https://www.stremio.com/downloads). Close Stremio first, then open `stremiowt-rs.exe`. Windows may warn you because it is unsigned.
+  `.\stremiowt-rs.exe install`, in a terminal, puts it in the Start menu.
+- **To talk to each other** choose **Voice call** in the panel. Both downloads include `stremiowt-rs-call`; keep it next to the main program. Everybody
+  who wants to talk needs it, and so does whoever opens the room. Without it everything else works.
+- **To see each other** build it [from the source](#from-the-source). The downloads have voice only:
+  [we do not publish our own build of the codec](docs/adr/downloads-from-github.md#set-aside) that the cameras use on Linux. On Windows the camera needs
+  hardware support for H.264, and nobody has tested the pictures there yet.
+- **A newer version:** the same steps with the new download.
+- **To remove it:** `~/.local/bin/stremiowt-rs uninstall`, or Windows' list of installed apps. It shows what goes and asks. Your settings stay, and so does the folder
+  where our Stremio kept films to play them, which can be 2 GB. On Linux, `--everything` removes those too.
+
+### From the source
+
+On Linux, with [Rust](https://rustup.rs). The program for calls needs `sudo apt install pkg-config libasound2-dev nasm` on Ubuntu; other systems are in
+[docs/CALLS.md](docs/CALLS.md#building-it). Without its line everything but calls works.
 
 ```
 git clone https://github.com/jaimeferj/stremiowt-rs
 cd stremiowt-rs
+cargo build --release --manifest-path crates/wt-call/Cargo.toml --target-dir target
 cargo run --release -p wt-app -- install
 ```
 
-It is then in the menu of your desktop as "Watch Together (stremiowt-rs)". If it is not there, or the command is not found, log out and
-in again: some systems only look into `~/.local/bin` if it was there at login.
+For a newer version, `git pull` in that folder and the last two lines again. `windows/cargo.sh build --release -p wt-app` builds `stremiowt-rs.exe` from
+Linux, with Docker.
 
-- **To talk to each other** there is a second program. On Ubuntu, building it needs `sudo apt install pkg-config libasound2-dev nasm`;
-  other systems are in [docs/CALLS.md](docs/CALLS.md#building-it). Everybody who wants to talk needs it, and so does whoever opens the room. Without it
-  everything else works. Build it, and install again:
+For the Windows call program, use Rust with the MSVC toolchain and Visual Studio C++ Build Tools on Windows. In PowerShell, from the repository root:
 
-  ```
-  cargo build --release --manifest-path crates/wt-call/Cargo.toml --target-dir target
-  cargo run --release -p wt-app -- install
-  ```
+```powershell
+$env:RUSTFLAGS = '-C target-feature=+crt-static'
+cargo build --release --locked --manifest-path crates/wt-call/Cargo.toml
+```
 
-- **A newer version:** `git pull` in that folder, and the same commands again.
-- **To remove it:** `stremiowt-rs uninstall`. It shows what goes and asks. Your settings stay, and so does the folder where our Stremio kept
-  films to play them, which can be 2 GB. `--everything` removes those too.
-
-**On Windows** you need [Stremio 5](https://www.stremio.com/downloads). `windows/cargo.sh build --release -p wt-app` builds `stremiowt-rs.exe`
-from Linux, with Docker. For calls, put [stremiowt-rs-call.exe](docs/CALLS.md#on-windows) beside it before installing. The camera needs hardware
-support for H.264. In a terminal, `stremiowt-rs.exe install` puts the program in the Start menu. To remove it, use Windows' list of installed apps.
+Put `crates\wt-call\target\release\stremiowt-rs-call.exe` next to `stremiowt-rs.exe` before installing. If you downloaded the ZIP, just extract both files again.
 
 ## Use
 

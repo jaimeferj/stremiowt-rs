@@ -67,14 +67,15 @@ pub async fn failed(
 }
 
 /// What stands for each reason in every language: numbers of Linux and of Windows, and the libraries' own words.
+/// Windows has no text for some numbers. Then they come alone, without brackets.
 const REASONS: [(&str, &[&str]); 3] = [
     (
         "busy",
         &[
             "(os error 16)",
             "(os error -2004287478)", // AUDCLNT_E_DEVICE_IN_USE
-            "(0xC00D3704)", // MF_E_HW_MFT_FAILED_START_STREAMING, for a camera that another program has
-            "(0xC00D3EA3)", // MF_E_VIDEO_RECORDING_DEVICE_PREEMPTED
+            "0xC00D3704", // MF_E_HW_MFT_FAILED_START_STREAMING, for a camera that another program has
+            "0xC00D3EA3", // MF_E_VIDEO_RECORDING_DEVICE_PREEMPTED
         ],
     ),
     (
@@ -84,11 +85,11 @@ const REASONS: [(&str, &[&str]); 3] = [
             "(os error 19)",
             "no default input device",
             "(0 found)",
-            "(0xC00D3EA2)", // MF_E_VIDEO_RECORDING_DEVICE_INVALIDATED: pulled out
+            "0xC00D3EA2", // MF_E_VIDEO_RECORDING_DEVICE_INVALIDATED: pulled out
         ],
     ),
     // E_ACCESSDENIED, twice: the privacy settings of Windows.
-    ("blocked", &["(os error -2147024891)", "(0x80070005)"]),
+    ("blocked", &["(os error -2147024891)", "0x80070005"]),
 ];
 
 /// A reason the program can translate, or what the system says.
@@ -120,6 +121,7 @@ mod tests {
                 "blocked",
             ),
             ("activate camera: Acceso denegado. (0x80070005)", "blocked"),
+            ("read camera sample: 0xC00D3704", "busy"),
             ("camera index 0 out of range (0 found)", "missing"),
             ("Broken pipe (os error 32)", "Broken pipe (os error 32)"),
         ] {

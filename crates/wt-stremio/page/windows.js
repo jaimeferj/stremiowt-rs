@@ -1,13 +1,22 @@
 // What `bridge.js` needs in Stremio 5 for Windows: Chromium's debugging port in the shape of a WebSocket. `devtools.rs` is the other
 // end. The page calls one function and the program the other; both names are new in every run of the program.
 //
-//   from the page      hello | hello again | bye | whatever `bridge.js` says
+//   from the page      hello | hello again | up | bye | whatever `bridge.js` says
 //   from the program   welcome, the answer to both | beat, once a second | whatever `bridge.js` hears
 (() => {
   const say = window.__WT_SAY__;
   delete window.__WT_SAY__;
   let hear = null;
   window.__WT_HEAR__ = text => { if (hear) hear(text); };
+
+  // Stremio's page tells its app once that it is up. From then on the app does not ask again for a page that does not come, so the
+  // program has to.
+  const app = window.chrome.webview, post = app.postMessage;
+  let isUp = false;
+  app.postMessage = text => {
+    if (!isUp && String(text).includes('"app-ready"')) { isUp = true; say('up'); }
+    return post.call(app, text);
+  };
 
   // Nothing tells a page that the debugger is gone, so silence does. It is counted in our own seconds: a hidden page has longer ones.
   function dial(again) {
@@ -25,6 +34,7 @@
       if (text === 'welcome') { socket.readyState = 1; socket.onopen(); } else if (text !== 'beat') socket.onmessage({ data: text });
     };
     say(again ? 'hello again' : 'hello');
+    if (isUp) say('up'); // the program may be another one than the first time
     return socket;
   }
 
