@@ -41,16 +41,23 @@ pub enum Command {
     },
 }
 
-pub const HELP: &str = "\
+const ABOUT_CALLS: &str = "\
+stremiowt-rs call on|off               join or leave the room's voice call; the microphone starts off
+stremiowt-rs mic on|off                whether the others in the call hear you
+";
+
+/// Speaks of calls only where they can be made, like the panel and the menu.
+pub fn help(has_calls: bool) -> String {
+    let calls = if has_calls { ABOUT_CALLS } else { "" };
+    format!(
+        "\
 Watch together with the Stremio app: rooms that work with StremioWT.
 
 stremiowt-rs                           start; if it is already running, open Stremio again
 stremiowt-rs host [--name N] [--lan]   open a room (--lan: for the local network, without a tunnel)
 stremiowt-rs join <invite> [--name N]  join a room; the invite may be anywhere in the text
 stremiowt-rs controls on|off           \"Host controls\": only the host can play, pause and seek
-stremiowt-rs call on|off               join or leave the room's voice call; the microphone starts off
-stremiowt-rs mic on|off                whether the others in the call hear you
-stremiowt-rs pass [name]               ask someone to be the host; without a name, take the question back
+{calls}stremiowt-rs pass [name]               ask someone to be the host; without a name, take the question back
 stremiowt-rs accept|decline            the answer, when you are asked
 stremiowt-rs status [--json]           the room, who is in it, the invite
 stremiowt-rs leave                     leave the room, or give up opening it
@@ -61,8 +68,9 @@ The first one stays in the foreground, and the others talk to it. All of it is a
 stremiowt-rs install                   put this program in your home and in the menu, also over an older version
 stremiowt-rs uninstall [--yes] [--everything]
                                        show what would go, ask, and take it away (--yes: without asking;
-                                       --everything: settings and kept films too, not on Windows)
-";
+                                       --everything: settings and kept films too, not on Windows)"
+    )
+}
 
 /// What was typed in the terminal.
 #[derive(Clone, Debug, PartialEq)]
@@ -288,6 +296,7 @@ mod tests {
         }
         assert_eq!(parse("install"), Ok(Typed::Install));
         assert_eq!(parse("host --help"), Ok(Typed::Help));
+        assert!(help(true).contains("mic on|off") && !help(false).contains("voice call"));
         assert_eq!(parse("-V"), Ok(Typed::Version));
     }
 

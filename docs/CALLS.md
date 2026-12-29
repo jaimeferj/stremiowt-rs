@@ -19,7 +19,7 @@ in a room that was opened on Windows nobody can talk.
 - Friends with the original StremioWT stay in the room, and notice nothing. A room that one of them opened has no calls, because their computer has no relay
   for them.
 - If the call fails, the film goes on.
-- `stremiowt-rs-call` has to be in the same folder as `stremiowt-rs` when that starts. Without it the panel and the icon's menu say nothing of calls, and the rest works.
+- `stremiowt-rs-call` has to be in the same folder as `stremiowt-rs` when that starts. Without it the panel, the icon's menu and `--help` say nothing of calls, and the rest works.
 
 ## How it works
 
@@ -42,6 +42,9 @@ Two people in a room may have the same name, so people in the call are told apar
 over it: each person has one `id`, and as long as it is theirs nobody else can say `rs-call-here` or `rs-call-gone` for it. When they take another
 one or leave the room without a word, the server says `rs-call-gone` for them. It passes on `rs-call-relay` only from whoever opened the room. Somebody who has not said
 `rs-call-here` for 70 s is not in the call any more.
+
+Whoever leaves the room says so, but their program waits only a second for that to get through. If it does not, as when a computer is switched off,
+the others still see them in the room and in the call until the server notices, after 45 to 75 s. They are not heard any more from the start.
 
 Once somebody has left the call or the room, the server forgets their `id`, and anybody in the room may say it as their own. So a person in the room can
 let somebody back in who left, under their own name. That takes both of them, because only the one who left has the key. It helps nobody: a person in

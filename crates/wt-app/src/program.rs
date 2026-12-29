@@ -13,7 +13,7 @@ use wt_ports::PageEvent;
 use wt_protocol::{Msg, PROTOCOL_VERSION, json};
 
 use crate::app::{App, Options, Remote};
-use crate::command::{Command, HELP, Talk, Typed};
+use crate::command::{Command, Talk, Typed, help};
 use crate::only_one::{self, Door, Role, Stream};
 use crate::settings::Settings;
 use crate::stremio::Stremio;
@@ -84,7 +84,7 @@ pub fn run(
                 installing::uninstall(ours_is_open, yes, everything, is_read).await
             }
             Typed::Help => {
-                say(HELP.trim_end());
+                say(&help(crate::call::beside_us().is_ok()));
                 Ok(())
             }
             Typed::Version => {

@@ -73,8 +73,8 @@ Participants (untick someone to stop waiting for them) / Join or leave the call 
   tunnel fails and there is a door, the room opens anyway, and says that its invite is only for friends with this program.
 - **"Host controls" start off**, in every room, and the host can switch them in the panel, in the tray and with the command. All three always
   show the same thing. Nothing sends `adminLocked` or calls `set_admin(true)` by itself.
-- Whether we are the host comes from `RoomState::is_host`, whether the room's relay runs here from holding the `HostedRoom`. They are the same people
-  today and will not be later (issue #7), so neither is worked out from the other, nor from how the room was started.
+- Whether we are the host comes from `RoomState::is_host`, whether the room's relay runs here from holding the `HostedRoom`. Once the host was
+  [passed on](FAST.md#8-passing-the-host) these are two people, so neither is worked out from the other, nor from how the room was started.
 - A room that is still opening can be given up: in the panel ("Cancel"), in the tray and with `leave`.
 - `Fatal` ends the room and goes back to the start, with the reason in the panel.
 
@@ -86,7 +86,7 @@ Participants (untick someone to stop waiting for them) / Join or leave the call 
 |---|---|
 | `open` | true only the first time |
 | `window` | not sent: the page hides the button that opens the original's window |
-| `code` | host only: the short code if there is one, otherwise the long one |
+| `code` | only for whoever opened the room, also while somebody else is the host: the short code if there is one, otherwise the long one |
 | `link` | only if an invite page is configured. Without it the page offers the code alone |
 | `shortCodes`, `gifs` | only sent, as `true`, when the settings name a server for them. Without them the page has no GIF button and does not speak of 8 characters |
 | `notice` | in a room, lines under its status: "friends cannot get in yet, the address is still being set up", who can see whose IP address, and so on |
