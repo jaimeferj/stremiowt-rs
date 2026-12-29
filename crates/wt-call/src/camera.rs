@@ -17,6 +17,7 @@ use tokio::sync::watch;
 
 use crate::call::Wanted;
 use crate::codec::{self, Offers};
+use crate::memory::in_memory;
 use crate::own::{self, Own};
 use crate::pictures::Pictures;
 use crate::quality::{self, Rung, Uplink};
@@ -181,7 +182,12 @@ impl Own for Camera {
             Err(error) => return Some(own::why(&error)),
         };
         let format = source.format();
-        self.pictures.preview(self.node.id(), source.frames()).await;
+        let (frames, mut copying) = in_memory(source.frames());
+        // Nobody is seen without seeing themselves.
+        tokio::select! {
+            () = self.pictures.preview(self.node.id(), frames) => {}
+            why = copying.failed() => return Some(why),
+        }
         let mut status = self.broadcast.status();
         let mut tick = tokio::time::interval(LOOK_EVERY);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -259,6 +265,7 @@ impl Own for Camera {
                 changed = self.wanted.changed() => if changed.is_err() { return None; },
                 Ok(()) = self.offers.changed() => {}
                 changed = status.changed() => if changed.is_err() { return Some("the call is over".into()); },
+                why = copying.failed() => return Some(why),
                 _ = tick.tick(), if only.is_some() => {
                     if let Some((link, estimate)) = only.and_then(|id| self.link(id)) {
                         uplink.record(Instant::now(), link, estimate, settings.upload, ceiling, active);

@@ -18,6 +18,7 @@ use tokio::sync::watch as channel;
 
 use crate::call::Wanted;
 use crate::codec::{self, Codecs};
+use crate::memory::{Copying, in_memory};
 use crate::pictures::Pictures;
 use crate::quality::{self, Overload};
 use crate::sound::Speaker;
@@ -347,8 +348,9 @@ async fn listen_once(
     let mut path = None;
     let mut generation = 0;
     let mut hevc_failure = None;
-    // The attempt that ended without a decoder.
+    // The attempt that ended without a picture, and why. Better none than a black one that nobody explains. The voice goes on.
     let mut blind = None;
+    let mut trouble = None;
     let mut tick = tokio::time::interval(LOOK_EVERY);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
@@ -363,6 +365,7 @@ async fn listen_once(
         set(shared, Some(player.clone()));
         let mut showing = None;
         let mut last_error = None;
+        let mut copying = None;
         loop {
             let (camera, hevc) =
                 catalog
@@ -394,6 +397,7 @@ async fn listen_once(
                 && failure.as_ref().is_some_and(|error| has_no_decoder(error));
             if no_decoder {
                 blind = Some(retry);
+                trouble = Some("no-decoder");
             }
             let mut camera = viewer.offered(camera, Instant::now());
             if camera.is_none() {
@@ -430,14 +434,16 @@ async fn listen_once(
                 } else {
                     RenditionMode::Off
                 });
-                viewer.pictures.set(id, show.then(|| player.video_frames()));
+                let copies = show.then(|| in_memory(player.video_frames()));
+                let (frames, new) = copies.unzip();
+                viewer.pictures.set(id, frames);
+                copying = new;
                 showing = Some(show);
             }
-            // Better no picture than a black one that nobody explains. The voice goes on.
-            if no_decoder {
+            if let Some(error) = trouble.take() {
                 say(&Is::Pictures {
                     shown: viewer.pictures.has_window(),
-                    error: Some("no-decoder".into()),
+                    error: Some(error.to_owned()),
                 });
             }
             tokio::select! {
@@ -449,8 +455,21 @@ async fn listen_once(
                 Ok(_) = seen.wait_for(|seen| seen.are_wanted != requested || seen.retry != retry) => {}
                 Ok(()) = viewer.wanted.changed() => {}
                 _ = tick.tick() => {}
+                why = failed(&mut copying) => {
+                    tracing::error!(why, "can't copy the pictures from the graphics card");
+                    copying = None;
+                    blind = Some(retry);
+                    trouble = Some("no-copy");
+                }
             }
         }
+    }
+}
+
+async fn failed(copying: &mut Option<Copying>) -> String {
+    match copying {
+        Some(copying) => copying.failed().await,
+        None => std::future::pending().await,
     }
 }
 

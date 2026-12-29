@@ -6,6 +6,7 @@
 mod call;
 mod camera;
 mod codec;
+mod memory;
 mod microphones;
 mod own;
 mod person;
