@@ -63,7 +63,7 @@ interop/native/proof.sh both          # two of ours, each with a real Stremio
 interop/native/proof.sh requests      # the same two, where no WebSocket gets through; only when asked for
 interop/native/proof.sh pass          # the same two pass the role of the host on and back in the middle of a film; only when asked for
 interop/native/proof.sh numbers       # what we cost, and how far apart a film is: half an hour
-interop/windows/proof.sh              # four rooms with ours on Windows: with the original and with ours on Linux, each as the host once
+interop/windows/proof.sh              # six rooms with ours on Windows: with the original, and with ours on Linux
 ```
 
 - **Everybody has a computer of their own**, without a network: ours in the sandbox of `run.sh`, the original in
