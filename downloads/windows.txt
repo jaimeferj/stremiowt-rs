@@ -5,8 +5,8 @@ You need Stremio 5: https://www.stremio.com/downloads
 
 1. Take everything out of the .zip first: right click on it, "Extract All".
 2. Close Stremio first. Open stremiowt-rs.exe. Windows may warn you because the program is unsigned.
-3. Stremio opens with a Watch Together panel. Open a room there and send its invite to your friends, or paste the
-   invite you got.
+3. Stremio opens with a Watch Together panel. Open a room there and give your friends its short code, or type the
+   code you got. Friends with the original StremioWT need the long code, WT-..., which is in the panel too.
 
 To have it in the Start menu, open a terminal in this folder (right click on an empty place, "Open in Terminal"):
 
