@@ -18,6 +18,7 @@ The original's names were read in its source, version 4.2.1 at `c29683a`. The na
 | Icon | in its data folder | `~/.local/share/icons/hicolor/scalable/apps/stremiowt-rs.svg` |
 | Data: settings, log, `cloudflared`, roulette | `~/.local/share/StremioWT/` | `~/.local/share/stremiowt-rs/` |
 | Exports | `StremioWT/` in the documents folder | none |
+| Libraries it unpacks | `~/.net/stremiowt/` | none |
 | Links | `stremiowt://` | none |
 | Service | `stremiowt-server.service` of the user, unless Stremio 4 is installed | none |
 | Only one copy | `instance.lock` in its data folder | `stremiowt-rs.lock` and `stremiowt-rs.sock` in `$XDG_RUNTIME_DIR` |
@@ -59,7 +60,20 @@ but it is not known yet whether both can have a room open at the same time.
 
 Ours must never install anything called `stremio` either: the original takes `~/.local/bin/stremio` for Stremio 4.
 
+## Tried
+
+[`interop/side-by-side.sh`](INTEROP.md#next-to-each-other) installs both on a made-up computer, in both orders, and removes one of them. The
+original's installer, program, service and room are the real ones; of ours there is only installing and removing so far.
+
+- Installing and removing ours changes no file of the original, not even its date. Its links, service and rooms still work.
+- Installing and removing the original changes no file of ours.
+- With a room of the original open, ours can be installed and removed: nobody leaves the room, the service answers all the time, and more
+  people can join.
+- Removing the original in the way its README says leaves `~/.net/stremiowt/`, `~/.stremio-server/` and its line in `~/.config/mimeapps.list`.
+  Ours leaves them alone too.
+
 ## Not tried yet
 
-- Both programs really installed on one computer, and removing one of them. Next to do, in a sandbox.
+- Both programs running at the same time, each with its room and film. The original's streaming server and our Stremio have been tried
+  together.
 - Everything about Windows, and Stremio 4 on Linux.

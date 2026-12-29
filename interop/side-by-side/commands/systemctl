@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# A stand-in for systemd, which a sandbox does not have: what the original's installer and people who remove it ask of it.
+set -euo pipefail
+[ "$1" = --user ] || exit 1
+shift
+units=$HOME/.config/systemd/user
+of() { sed -n "s/^$1=//p" "$units/stremiowt-server.service"; }
+pid=/tmp/$(basename "$HOME").service
+case "$*" in
+  daemon-reload) ;;
+  "enable --now stremiowt-server.service")
+    mkdir -p "$units/default.target.wants"
+    ln -sf ../stremiowt-server.service "$units/default.target.wants/"
+    cd "$(of WorkingDirectory)"
+    # shellcheck disable=SC2046 # words
+    setsid $(of ExecStart) >"/opt/said/$(basename "$HOME")-service.log" 2>&1 </dev/null &
+    echo $! >"$pid" ;;
+  "disable --now stremiowt-server.service")
+    rm -f "$units/default.target.wants/stremiowt-server.service"
+    kill "$(cat "$pid")" ;;
+  *) echo "systemctl: not in this sandbox: $*" >&2; exit 1 ;;
+esac
