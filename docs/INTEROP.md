@@ -76,7 +76,8 @@ needs nothing. A refused address fails the scenario.
 
 Things that look like a failure and are not:
 
-- Two chat messages of one person within 700 ms: the second is lost. The program's own ("Mon Stremio s'est fermé…") count.
+- Two chat messages of one person within 700 ms: the second is lost. The program's own ("Mon Stremio s'est fermé…", and on
+  Windows its greeting in the test modes) count.
 - `need-sync` has no answer while the host's own player is loading. The `go` that follows puts everyone in place.
 - The host reads its page for the 5 s `sync` while a `go` is on its way there, and tells everyone `paused: true` right
   after it. The guests stop until the next `sync`. Both programs can do it.
@@ -102,7 +103,6 @@ interop/windows/room.sh host COMMAND…      # COMMAND hosts, says "INVITE WT-�
   `wine target/windows/x86_64-pc-windows-gnu/debug/….exe`. For ours on Linux, add `--target x86_64-unknown-linux-gnu` and run the file as it
   is; a program built outside may want a newer Linux than the container's. Its result is the script's.
 - **What everyone said** stays in `interop/out/windows/`: `host.log` and `guest.log`, or `ours.log`, with the original's own log at the end.
-- **A line too soon is lost.** The original drops a chat line within 700 ms of its last one, and in its test modes it greets whoever comes in.
 - **Each PC is a container with its own `127.0.0.1`**, so each has its own port 9333, with a stand-in for Stremio's page (`page.py`).
 - **The network between them leads nowhere**, not even to this machine, where a real room may be open. Before the original starts, `pc.sh`
   checks that there is no router, that the Internet does not answer and that its author's servers have no address, and refuses otherwise.

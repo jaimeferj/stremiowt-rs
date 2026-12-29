@@ -276,12 +276,12 @@ async fn together(
             }
             // The last `go`, and answers to whoever asked for the state.
             sleep(Duration::from_millis(1500)).await;
-            level(both)?;
+            level(both).await?;
         }
         book.step(&format!("{who} pauses, moves and plays"));
         leads.pause();
         follows.is("paused", |s| s.paused()).await?;
-        level(both)?;
+        level(both).await?;
         leads.seek(1_200_000.0);
         follows
             .is("at 20 min", |s| s.paused() && s.time() == 1_200_000.0)
@@ -291,7 +291,7 @@ async fn together(
             .is("playing again", |s| !s.paused() && s.time() > 1_200_000.0)
             .await?;
         sleep(Duration::from_millis(1000)).await;
-        level(both)?;
+        level(both).await?;
         // Whoever follows must not send it back.
         for kind in ["open", "pause", "seek", "play"] {
             let echo = format!(r#"{{"type":"{kind}",…"#);
@@ -305,11 +305,19 @@ async fn together(
     Ok(())
 }
 
-/// Both players are at about the same point.
-fn level(pages: [&Arc<FakePage>; 2]) -> Outcome {
-    let [a, b] = pages.map(|page| page.script(|s| s.time()));
-    if (a - b).abs() > 1100.0 {
-        return Err(format!("ours is at {a} ms and the original at {b} ms"));
+/// Both players do the same at about the same point. The host's `sync` can stop a guest right after a `go`, until the
+/// next one 5 s later: see docs/INTEROP.md.
+async fn level(pages: [&Arc<FakePage>; 2]) -> Outcome {
+    let mut now = pages.map(|page| page.script(|s| (s.paused(), s.time())));
+    for _ in 0..500 {
+        let [(a_paused, a), (b_paused, b)] = now;
+        if a_paused == b_paused && (a - b).abs() <= 1100.0 {
+            return Ok(());
+        }
+        sleep(Duration::from_millis(20)).await;
+        now = pages.map(|page| page.script(|s| (s.paused(), s.time())));
     }
-    Ok(())
+    Err(format!(
+        "ours and the original never were level: (paused, ms) {now:?}"
+    ))
 }
