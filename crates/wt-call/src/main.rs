@@ -5,6 +5,8 @@
 
 mod call;
 mod camera;
+mod controls;
+mod layout;
 mod own;
 mod person;
 mod pictures;

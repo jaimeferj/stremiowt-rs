@@ -1425,6 +1425,7 @@
     else if (!call.people.length) sec.append(make('div', 'wt-hint', T("Personne d'autre dans l'appel pour l'instant.")));
     sec.append(toggle('mic', T('Micro'), call.mic, true, on => send('mic', { on })));
     sec.append(toggle('camera', T('Caméra'), call.camera, true, on => send('camera', { on })));
+    sec.append(toggle('camera', T('Voir ma propre image'), call.preview, true, on => send('preview', { on })));
     if (call.hiddenCameras) sec.append(button('camera', T('Voir les caméras'), '', () => send('cameras')));
     sec.append(button('leave', T("Quitter l'appel"), 'danger', () => send('call', { on: false })));
     return sec;

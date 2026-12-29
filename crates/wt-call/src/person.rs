@@ -109,7 +109,7 @@ async fn listen_once(
                 pictures.set(id, has_camera.then(|| player.video_frames()));
             }
             // Pictures that nobody looks at are not sent.
-            let are_wanted = seen.borrow_and_update().are_wanted;
+            let are_wanted = seen.borrow_and_update().shown(id);
             player.set_rendition(match are_wanted {
                 true => RenditionMode::Auto,
                 false => RenditionMode::Off,
@@ -119,7 +119,7 @@ async fn listen_once(
                 // The loudspeaker appeared.
                 Ok(()) = speaker.changed() => break,
                 Ok(()) = catalog.changed() => {}
-                Ok(_) = seen.wait_for(|seen| seen.are_wanted != are_wanted) => {}
+                Ok(_) = seen.wait_for(|seen| seen.shown(id) != are_wanted) => {}
             }
         }
     }

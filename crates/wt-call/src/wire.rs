@@ -11,7 +11,7 @@ use tokio::sync::mpsc;
 #[serde(tag = "do", rename_all = "kebab-case")]
 pub enum Do {
     /// Always the first.
-    Join(Join),
+    Join(Box<Join>),
     /// Where the host's relay is now.
     Relay(Relay),
     /// Everybody else in the call. Nobody else is let in.
@@ -26,7 +26,10 @@ pub enum Do {
     Camera {
         on: bool,
     },
-    /// Show the window again.
+    Preview {
+        shown: bool,
+    },
+    /// Show the other pictures again.
     Pictures,
     /// The same as closing our input.
     Leave,
@@ -45,6 +48,11 @@ pub struct Join {
     /// What the window with the pictures is called, and what is written on our own.
     #[serde(default)]
     pub title: String,
+    #[serde(default)]
+    pub filming: String,
+    #[serde(default)]
+    pub hide: String,
+    pub places: Option<std::path::PathBuf>,
     #[serde(default)]
     pub name: String,
     /// For tests: a made-up sound instead of the microphone.
@@ -93,7 +101,10 @@ pub enum Is {
         on: bool,
         error: Option<String>,
     },
-    /// The window.
+    Preview {
+        shown: bool,
+    },
+    /// Whether all the other cameras are visible.
     Pictures {
         shown: bool,
         error: Option<String>,
