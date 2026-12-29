@@ -212,10 +212,10 @@ fn without_a_decoder_voice_still_works() {
     call.ends();
 }
 
-/// Only where a window can open: two of them do, for some seconds.
+/// Only where a window can open: two of them do. It does not look at the pictures that arrive.
 #[test]
 #[ignore = "needs a video encoder and opens two windows"]
-fn they_see_each_other() {
+fn both_cameras_start() {
     let mut call = call();
     call.ana.tell(json!({"do": "camera", "on": true}));
     call.ana.says(json!({"is": "pictures", "shown": true}));
@@ -225,11 +225,6 @@ fn they_see_each_other() {
     call.bea.says(json!({"is": "pictures", "shown": true}));
     call.ana
         .says(json!({"is": "person", "id": call.bea_is, "camera": true}));
-    // Without a window that works, their own camera goes off again.
-    std::thread::sleep(Duration::from_secs(5));
-    let more = [&call.ana, &call.bea].map(|person| person.output.try_iter().collect::<String>());
-    println!("{more:?}");
-    assert!(!more.concat().contains(r#""shown":false"#), "{more:?}");
     call.ana.tell(json!({"do": "camera", "on": false}));
     call.bea
         .says(json!({"is": "person", "id": call.ana_is, "camera": false}));

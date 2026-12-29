@@ -2,12 +2,22 @@
 name: Windows calls
 
 on:
-  push:
-    branches: [call-on-windows]
+  pull_request:
+    paths:
+      - "crates/wt-call/**"
+      - "crates/wt-app/src/call.rs"
+      - "crates/wt-app/src/windows/**"
+      - "crates/wt-app/tests/app/call.rs"
+      - "crates/wt-install/**"
+      - ".github/workflows/windows.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: windows-calls-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   CARGO_INCREMENTAL: 0
@@ -33,14 +43,14 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
-      - run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable && rustc --version > rustc.txt
+      - run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
+      # Cache downloaded crates only, never a program.
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            crates/wt-call/target
-          key: windows-mf-only-${{ hashFiles('crates/wt-call/rustc.txt', 'crates/wt-call/Cargo.lock') }}
+          key: windows-call-crates-${{ hashFiles('crates/wt-call/Cargo.lock') }}
       - name: No bundled OpenH264
         run: |
           cargo tree --locked --target x86_64-pc-windows-msvc --prefix none > tree.txt
@@ -65,7 +75,7 @@ jobs:
           persist-credentials: false
       - run: sudo apt-get update && sudo apt-get install -y libasound2-dev libxkbcommon-x11-0 nasm mesa-vulkan-drivers xvfb xauth
       - run: cargo test --release --locked
-      - run: xvfb-run -a cargo test --release --locked --test two_people -- --ignored --test-threads 1 they_hear_each_other they_see_each_other
+      - run: xvfb-run -a cargo test --release --locked --test two_people -- --ignored --test-threads 1 they_hear_each_other both_cameras_start
       - run: cargo clippy --release --locked --all-targets -- -D warnings
 
   app:
@@ -77,14 +87,13 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
-      - run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable && rustc --version > rustc.txt
+      - run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            target
-          key: windows-app-${{ hashFiles('rustc.txt', 'Cargo.lock') }}
+          key: windows-app-crates-${{ hashFiles('Cargo.lock') }}
       - run: cargo clippy --locked -p wt-install -p wt-app --all-targets -- -D warnings
       - run: cargo test --locked -p wt-app --lib
       - run: cargo test --locked -p wt-app --test app -- 'call::' --test-threads 1

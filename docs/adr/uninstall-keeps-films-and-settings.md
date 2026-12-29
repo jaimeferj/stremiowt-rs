@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-29
 - **Decided by:** user and agent
-- **Built:** yes, on Linux; there is no file to download yet, it is built from the source
+- **Built:** yes, on Linux
 
 ## What the user asked
 
@@ -56,7 +56,7 @@ itself, and it stops in more cases where it could take something that nobody agr
 - "Not while it is in use" looks at `$XDG_RUNTIME_DIR`, which is the same in all sessions of a person. Somebody who gives it another value by hand for one of them can start the program there while it is being removed. Only what they agreed to goes then, and the program that runs makes its folder again.
 - A link into our folders from anywhere else, or from deeper in the folders of the others, is not found. It then leads to nothing.
 - A home folder with `%` in its name: some desktops do not start any program from there.
-- There is no file to download yet: `cargo run --release -p wt-app -- install` builds it and installs it. One built on a new system does not start on an older one, so where to build it has to be decided first.
+- The [files to download](downloads-from-github.md) start on Ubuntu 22.04 and newer. On an older system it has to be built there.
 - Windows is decided apart, in [issue 2](https://github.com/jaimeferj/stremiowt-rs/issues/2).
 
 ## See also
