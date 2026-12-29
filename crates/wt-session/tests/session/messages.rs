@@ -282,3 +282,57 @@ async fn ratings_are_shared_and_averaged() {
     assert_eq!(me.news().await, heard("Zoe", "Le Film", 1.0, Some(3.0)));
     me.nothing_more().await;
 }
+
+/// Stremio hangs, and someone says 24 MB meanwhile.
+#[tokio::test(start_paused = true)]
+async fn a_page_that_does_not_keep_up_misses_messages() {
+    let mut me = Someone::guest().await;
+    let page = me.page.clone();
+    let frozen = page.frozen.lock().await;
+    let long = format!(r#"{{"type":"x","t":"{}","from":"Hote"}}"#, "<".repeat(8000));
+    me.server.say(&[long.as_str(); 500]);
+    me.server
+        .say(&[r#"{"type":"chat","text":"ça va ?","from":"Hote"}"#]);
+    me.news().await;
+    drop(frozen);
+    me.server
+        .say(&[r#"{"type":"play","time":1,"from":"Hote"}"#]);
+    let mut long = 0;
+    loop {
+        match me.shown().await {
+            shown if shown.contains(r#""play""#) => break,
+            shown => long += usize::from(shown.contains(r#""x""#)),
+        }
+    }
+    assert!((300..400).contains(&long), "{long}");
+}
+
+/// Stremio hangs, and someone asks a hundred times where the host is.
+#[tokio::test(start_paused = true)]
+async fn a_page_that_does_not_keep_up_is_not_asked_without_end() {
+    let mut me = Someone::host_of(&["Hote", "Invite"]).await;
+    *me.page.state.lock().unwrap() = Some(r#"{"paused":true,"time":12}"#.to_owned());
+    let page = me.page.clone();
+    let frozen = page.frozen.lock().await;
+    me.server
+        .say(&[r#"{"type":"need-sync","from":"Invite"}"#; 100]);
+    me.server
+        .say(&[r#"{"type":"chat","text":"t'es où ?","from":"Invite"}"#]);
+    me.news().await;
+    drop(frozen);
+    let sync = r#"{"paused":true,"time":12,"type":"sync","force":true}"#;
+    for _ in 0..20 {
+        assert_eq!(me.shown().await, "?state");
+        assert_eq!(me.posted().await, sync);
+    }
+    assert!(me.shown().await.contains(r#""chat""#));
+    // The last ones may have asked because of what the room did meanwhile.
+    assert_eq!(me.shown().await, "?state");
+    assert_eq!(me.posted().await, sync);
+    me.nothing_more().await;
+
+    // And once it answers again, so does the host.
+    me.server.say(&[r#"{"type":"need-sync","from":"Invite"}"#]);
+    assert_eq!(me.shown().await, "?state");
+    assert_eq!(me.posted().await, sync);
+}

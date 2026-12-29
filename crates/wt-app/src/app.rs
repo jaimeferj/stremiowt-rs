@@ -15,7 +15,7 @@ use tokio::time::sleep;
 use wt_i18n::Texts;
 use wt_invite::{HostOptions, HostedRoom, Invite, InviteError, ShortCodes, Step};
 use wt_ports::{BoxStream, Fatal, PageEvent, RelayControl, SessionEvent};
-use wt_protocol::{DEFAULT_NAME, Msg, PROTOCOL_VERSION, page};
+use wt_protocol::{DEFAULT_NAME, MAX_NAME, Msg, PROTOCOL_VERSION, page, text};
 use wt_roulette::{Roulette, RouletteConfig};
 use wt_session::{Session, SessionConfig};
 
@@ -178,6 +178,8 @@ struct Room {
     relay: Option<Ours>,
     /// Whether anybody can connect directly here: us to the relay, or friends to ours.
     direct: bool,
+    /// Before that nobody gets our invite: the relay keeps nothing for someone who has not been there, so the host would
+    /// not hear what the first friend does.
     was_connected: bool,
     _jobs: Vec<Job>,
 }
@@ -737,9 +739,7 @@ impl App {
     /// The link if there is one and it is wanted, else the code.
     fn copy_invite(&self, link: bool, say_so: bool) {
         let At::Room(room) = &self.at else { return };
-        let Some(Ours { hosted, .. }) = &room.relay else {
-            return;
-        };
+        let Some(hosted) = room.hosted() else { return };
         let link = hosted.link.as_deref().filter(|_| link);
         let text = link.unwrap_or(hosted.code()).to_owned();
         let copied = self.t("Code d'invitation copié : colle-le à tes amis.");
@@ -914,7 +914,11 @@ impl App {
         let (session, events) = Session::start(config, page.clone(), page_events, roulette);
 
         let code = invite.code();
-        let mut jobs = Vec::new();
+        let (report, patience) = (self.reporter(), options.patience);
+        let mut jobs = vec![Job::spawn(async move {
+            sleep(patience).await;
+            report(RoomNews::Late);
+        })];
         let relay = match ours {
             Some((opened, lan)) => {
                 let reachable = &opened.room.reachable;
@@ -940,14 +944,7 @@ impl App {
                     _open: opened,
                 })
             }
-            None => {
-                let (report, patience) = (self.reporter(), options.patience);
-                jobs.push(Job::spawn(async move {
-                    sleep(patience).await;
-                    report(RoomNews::Late);
-                }));
-                None
-            }
+            None => None,
         };
         self.at = At::Room(Box::new(Room {
             session,
@@ -1082,8 +1079,6 @@ impl App {
                 let invite = opened.room.invite.clone();
                 let opened = Box::new(opened);
                 self.enter(invite, Relay::Here { opened, lan });
-                self.tell_about_the_room();
-                self.answer(Ok(()));
             }
             RoomNews::Opened(Err(e)) => {
                 tracing::warn!("no room: {e}");
@@ -1116,34 +1111,42 @@ impl App {
                 self.answer(Err(why));
             }
             RoomNews::ShortCode(code) => {
-                self.tell(&format!("{}: {code}", self.t("Code d'invitation")));
-                if let Some(hosted) = self.hosted() {
-                    hosted.short_code = Some(code);
+                let Some((hosted, is_given)) = self.hosted() else {
+                    return;
+                };
+                hosted.short_code = Some(code.clone());
+                if is_given {
+                    self.tell(&format!("{}: {code}", self.t("Code d'invitation")));
                 }
             }
             RoomNews::Friends(friends) => {
                 let At::Room(room) = &mut self.at else { return };
-                let (direct, Some(ours)) = (room.direct, &mut room.relay) else {
-                    return;
-                };
-                if std::mem::replace(&mut ours.hosted.friends, friends) != friends {
+                let (direct, is_given) = (room.direct, room.was_connected);
+                let Some(ours) = &mut room.relay else { return };
+                if std::mem::replace(&mut ours.hosted.friends, friends) != friends && is_given {
                     let text = self.t(friends.text(direct));
                     self.tell(&text);
                     self.show(text);
                 }
             }
             RoomNews::Late => {
+                let At::Room(room) = &self.at else { return };
                 if self.waiting.is_some() {
-                    self.tell(&self.t("Toujours pas de réponse du salon. On continue d'essayer."));
+                    self.tell(&match &room.relay {
+                        // It is Stremio that is not there.
+                        Some(_) => view::room_line(&room.view(), &self.options.texts),
+                        None => self.t("Toujours pas de réponse du salon. On continue d'essayer."),
+                    });
                     self.answer(Ok(()));
                 }
             }
         }
     }
 
-    fn hosted(&mut self) -> Option<&mut Hosted> {
+    /// And whether the invite has been given.
+    fn hosted(&mut self) -> Option<(&mut Hosted, bool)> {
         match &mut self.at {
-            At::Room(room) => room.relay.as_mut().map(|ours| &mut ours.hosted),
+            At::Room(room) => Some((&mut room.relay.as_mut()?.hosted, room.was_connected)),
             _ => None,
         }
     }
@@ -1191,7 +1194,7 @@ impl App {
             Some(SessionEvent::State) => return self.on_room_state(),
             Some(SessionEvent::Fatal(Fatal::Version { host })) => self.options.texts.f(
                 "L'hôte utilise la version {0} de StremioWT, et ce programme parle la version {1}. Il faut la même des deux côtés.",
-                &[&host, PROTOCOL_VERSION],
+                &[&view::one_line(&host), PROTOCOL_VERSION],
             ),
             Some(SessionEvent::Fatal(Fatal::RoomFull)) => {
                 self.t("Ce salon est plein (20 personnes maximum).")
@@ -1224,26 +1227,15 @@ impl App {
         .await;
     }
 
-    /// What the person should know about the room: how friends get in, and who sees what.
-    fn tell_about_the_room(&self) {
-        if let At::Room(room) = &self.at {
-            for line in room.view().lines(&self.options.texts) {
-                self.tell(&line);
-            }
-        }
-    }
-
     fn on_room_state(&mut self) {
         let At::Room(room) = &mut self.at else { return };
         if !room.was_connected && room.session.state().connected {
             room.was_connected = true;
-            let (text, theirs) = (
-                view::room_line(&room.view(), &self.options.texts),
-                room.relay.is_none(),
-            );
-            self.tell(&text);
-            if theirs {
-                self.tell_about_the_room();
+            let room = room.view();
+            let texts = &self.options.texts;
+            let known = room.lines(texts);
+            for line in known.into_iter().chain([view::room_line(&room, texts)]) {
+                self.tell(&line);
             }
             self.answer(Ok(()));
         }
@@ -1251,10 +1243,16 @@ impl App {
 }
 
 impl Room {
+    /// What there is to give to friends, once they can be given it.
+    fn hosted(&self) -> Option<&Hosted> {
+        let ours = self.relay.as_ref().filter(|_| self.was_connected)?;
+        Some(&ours.hosted)
+    }
+
     fn view(&self) -> view::Room {
         view::Room {
             state: self.session.state(),
-            hosted: self.relay.as_ref().map(|ours| ours.hosted.clone()),
+            hosted: self.hosted().cloned(),
             direct: self.direct,
         }
     }
@@ -1263,7 +1261,8 @@ impl Room {
 fn name(options: &Options) -> String {
     let chosen = options.settings.name().or(options.user_name.as_deref());
     match chosen {
-        Some(name) => name.to_owned(),
+        // As the relay does it, which then knows us by the same name: one from the file can have any length.
+        Some(name) => text::cut_utf16(name, MAX_NAME).trim_end().to_owned(),
         None => options.texts.t(DEFAULT_NAME),
     }
 }

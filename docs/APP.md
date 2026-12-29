@@ -56,6 +56,8 @@ Participants (untick someone to stop waiting for them) / Open Stremio again (whe
 - `wt-app` owns the only stream of `PageEvent`. It handles the `panel` messages itself and passes everything else to the session
   of the moment, on a channel made for that session. A session that starts while the page is attached gets an `Attached` first.
 - Hosting: `wt_invite::host`, then a session on `local_server` with the relay as its `RelayControl`. The relay closes when its last `Arc` is dropped.
+  The invite is told, shown and copied from the moment the host has joined the room, which needs Stremio's page to be there. Before that the
+  relay keeps nothing for the host, who would not hear what a quick friend does.
 - Over the Internet, a door for [direct connections](DIRECT.md) opens at the same time (`opened.rs`), unless the settings say "always use the tunnel". If the
   tunnel fails and there is a door, the room opens anyway, and says that its invite is only for friends with this program.
 - **"Host controls" start off**, in every room, and the host can switch them in the panel, in the tray and with the command. All three always

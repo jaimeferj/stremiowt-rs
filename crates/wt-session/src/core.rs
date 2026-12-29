@@ -9,7 +9,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use async_trait::async_trait;
 use tokio::runtime::Handle;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot};
 use tokio::task::{AbortHandle, JoinSet};
 use tokio::time::{Instant, sleep};
 use tracing::{debug, info, warn};
@@ -18,16 +18,22 @@ use wt_ports::{
     Page, PageError, PageEvent, RelayControl, RoomPort, RoomState, RoulettePort, SessionEvent,
 };
 use wt_protocol::text::sort_names;
-use wt_protocol::{Msg, Value, json, page, room};
+use wt_protocol::{MAX_CLIENTS_PER_ROOM, Msg, Value, json, page, room};
 
 use crate::SessionConfig;
 use crate::health::Torrent;
 use crate::http::Http;
 use crate::line::{Line, News, Post, Way};
+use crate::subtitles::Shared;
 use crate::waiting::{WaitTurn, Waiting};
 
 const NEED_SYNC_AFTER: Duration = Duration::from_millis(300);
 const SYNC_EVERY: Duration = Duration::from_secs(5);
+/// Bytes of messages that may wait for the page. Someone in the room may say more than it can take, and the rest of the
+/// evening it would only fall further behind.
+const PAGE_SPACE: usize = 16 * 1024 * 1024;
+/// Answers to `need-sync` that may wait for the page. Everyone hears each of them, so whoever asks beyond that shares one.
+const SYNCS_ASKED: usize = MAX_CLIENTS_PER_ROOM;
 const LOST: &str = "Plus de connexion au salon depuis une minute. On continue d'essayer ; si ça dure, demande une nouvelle invitation à ton ami.";
 
 /// Why a message was dropped. The original drops one when reading it throws.
@@ -56,11 +62,32 @@ pub(crate) struct State {
     pub slow_shown: HashMap<String, Instant>,
     pub torrent: Torrent,
     pub waiting: Waiting,
+    pub subtitle: Option<Shared>,
+    /// The last `open` of the room, and its last `wait` or `go`, until our page has heard them.
+    unheard: Vec<Said>,
+    said: u64,
+    syncs_asked: usize,
+    /// Someone asked when there were [`SYNCS_ASKED`] already.
+    sync_again: bool,
 }
 
-struct PageCall {
+/// What our page must hear, also when it is away.
+#[derive(Clone)]
+struct Said {
+    number: u64,
+    is_open: bool,
     js: String,
-    reply: oneshot::Sender<Result<Value, PageError>>,
+}
+
+enum PageCall {
+    Eval {
+        js: String,
+        reply: oneshot::Sender<Result<Value, PageError>>,
+        _space: Option<OwnedSemaphorePermit>,
+    },
+    Say(Said, OwnedSemaphorePermit),
+    /// By the time it is its turn, the page may have heard it, or the room have said something newer.
+    SayAgain(Said),
 }
 
 pub(crate) struct Core {
@@ -76,7 +103,9 @@ pub(crate) struct Core {
     state: Mutex<State>,
     events: mpsc::UnboundedSender<SessionEvent>,
     posts: mpsc::UnboundedSender<Post>,
+    long_posts: mpsc::UnboundedSender<Post>,
     calls: mpsc::UnboundedSender<PageCall>,
+    page_space: Arc<Semaphore>,
     roulette: OnceLock<Arc<dyn RoulettePort>>,
     pub runtime: Handle,
     /// `None` once the session is over.
@@ -97,6 +126,7 @@ impl Core {
         let http = Http::new();
         let (events, session_events) = mpsc::unbounded_channel();
         let (posts, post_queue) = mpsc::unbounded_channel();
+        let (long_posts, long_queue) = mpsc::unbounded_channel();
         let (calls, call_queue) = mpsc::unbounded_channel();
         let (news_queue, news) = mpsc::unbounded_channel();
         let (go, joining) = oneshot::channel();
@@ -121,7 +151,9 @@ impl Core {
             state: Default::default(),
             events,
             posts,
+            long_posts,
             calls,
+            page_space: Arc::new(Semaphore::new(PAGE_SPACE)),
             roulette: OnceLock::new(),
             runtime: Handle::current(),
             tasks: Mutex::new(Some(JoinSet::new())),
@@ -131,8 +163,8 @@ impl Core {
             name: core.name.clone(),
         };
         let _ = core.roulette.set(roulette(Arc::new(port)));
-        core.begin(Line::new(way, joining, post_queue, news_queue).run());
-        core.begin(call_page(stremio, call_queue));
+        core.begin(Line::new(way, joining, post_queue, long_queue, news_queue).run());
+        core.begin(core.clone().call_page(stremio, call_queue));
         core.begin(core.clone().run(page_events, news, go));
         (core, session_events)
     }
@@ -171,12 +203,21 @@ impl Core {
 
     /// Queues a message for the room. The receiver ends when it was sent, refused or given up.
     pub fn post(&self, msg: &Msg) -> oneshot::Receiver<()> {
+        self.queue(&self.posts, msg)
+    }
+
+    /// The same beside the others, which do not wait for it: for what is long and in no hurry.
+    pub fn post_long(&self, msg: &Msg) -> oneshot::Receiver<()> {
+        self.queue(&self.long_posts, msg)
+    }
+
+    fn queue(&self, posts: &mpsc::UnboundedSender<Post>, msg: &Msg) -> oneshot::Receiver<()> {
         let (_done, sent) = oneshot::channel();
         let said = Instant::now();
         let kind = msg.kind().unwrap_or("?").to_owned();
         match json::write_msg(msg) {
             Ok(body) => {
-                let _ = self.posts.send(Post {
+                let _ = posts.send(Post {
                     kind,
                     body,
                     said,
@@ -191,15 +232,93 @@ impl Core {
     /// Everything for the page goes through one queue, questions included, so an answer always reflects
     /// what was sent before the question.
     pub fn eval(&self, js: String) -> oneshot::Receiver<Result<Value, PageError>> {
+        self.call(js, None)
+    }
+
+    fn call(
+        &self,
+        js: String,
+        _space: Option<OwnedSemaphorePermit>,
+    ) -> oneshot::Receiver<Result<Value, PageError>> {
         let (reply, answer) = oneshot::channel();
-        let _ = self.calls.send(PageCall { js, reply });
+        let _ = self.calls.send(PageCall::Eval { js, reply, _space });
         answer
     }
 
     pub fn to_page(&self, msg: &Msg) {
         match page::deliver(msg) {
-            Ok(js) => drop(self.eval(js)),
+            Ok(js) => {
+                if let Some(space) = self.space_for(&js) {
+                    drop(self.call(js, Some(space)));
+                }
+            }
             Err(e) => warn!("message for the page: {e}"),
+        }
+    }
+
+    /// `None` when too much waits for the page already.
+    fn space_for(&self, js: &str) -> Option<OwnedSemaphorePermit> {
+        let space = self.page_space.clone();
+        let space = space.try_acquire_many_owned(js.len() as u32).ok();
+        if space.is_none() {
+            warn!("message for the page dropped: too many wait");
+        }
+        space
+    }
+
+    /// The page can be away for a moment, or Stremio be closed. What the room says meanwhile about the film is made good by
+    /// the next `sync`, but nothing says again which film it is, or that the wait for someone is over. So those are said
+    /// until they are heard.
+    pub fn surely_to_page(&self, msg: &Msg) {
+        let js = match page::deliver(msg) {
+            Ok(js) => js,
+            Err(e) => return warn!("message for the page: {e}"),
+        };
+        let is_open = msg.kind() == Some("open");
+        let mut st = self.state();
+        st.said += 1;
+        let number = st.said;
+        #[rustfmt::skip]
+        let said = Said { number, is_open, js };
+        st.unheard.retain(|last| last.is_open != is_open);
+        st.unheard.push(said.clone());
+        // Before anybody else can say something newer, so that the page hears that one last.
+        if let Some(space) = self.space_for(&said.js) {
+            let _ = self.calls.send(PageCall::Say(said, space));
+        }
+    }
+
+    async fn call_page(
+        self: Arc<Self>,
+        stremio: Arc<dyn Page>,
+        mut queue: mpsc::UnboundedReceiver<PageCall>,
+    ) {
+        let eval = async |js: &str| {
+            let answer = stremio.eval(js).await;
+            if let Err(e) = &answer {
+                debug!("page: {e}");
+            }
+            answer
+        };
+        while let Some(call) = queue.recv().await {
+            let (said, _space) = match call {
+                PageCall::Eval { js, reply, _space } => {
+                    let _ = reply.send(eval(&js).await);
+                    continue;
+                }
+                PageCall::Say(said, space) => (said, Some(space)),
+                PageCall::SayAgain(said) => {
+                    let unheard = |last: &Said| last.number == said.number;
+                    if !self.state().unheard.iter().any(unheard) {
+                        continue;
+                    }
+                    (said, None)
+                }
+            };
+            if !matches!(eval(&said.js).await, Err(PageError::Detached)) {
+                let unheard = &mut self.state().unheard;
+                unheard.retain(|last| last.number != said.number);
+            }
         }
     }
 
@@ -281,7 +400,14 @@ impl Core {
                         self.push_status();
                         match go.take() {
                             Some(go) => drop(self.begin(self.clone().join(go))),
-                            None => self.stremio_back(),
+                            None => {
+                                let unheard = self.state().unheard.clone();
+                                for said in unheard {
+                                    let _ = self.calls.send(PageCall::SayAgain(said));
+                                }
+                                self.remind_page_of_subtitle();
+                                self.stremio_back();
+                            }
                         }
                     }
                     PageEvent::Detached { closed } => {
@@ -357,7 +483,31 @@ impl Core {
         }
     }
 
-    pub async fn send_sync(&self, force: bool) {
+    /// Someone asked where we are.
+    pub fn answer_need_sync(self: &Arc<Self>) {
+        {
+            let mut st = self.state();
+            if st.syncs_asked == SYNCS_ASKED {
+                st.sync_again = true;
+                return;
+            }
+            st.syncs_asked += 1;
+        }
+        let core = self.clone();
+        self.begin(async move {
+            loop {
+                core.send_sync(true).await;
+                let mut st = core.state();
+                // What the room did before they asked is ahead of a new question to the page, but not of the old ones.
+                if !std::mem::take(&mut st.sync_again) {
+                    st.syncs_asked -= 1;
+                    return;
+                }
+            }
+        });
+    }
+
+    async fn send_sync(&self, force: bool) {
         if let Some(state) = self.page_state().await {
             let _ = self.post(&room::sync(state, force)).await;
         }
@@ -384,16 +534,6 @@ impl Core {
             self.post(&room::need_sync());
         }
         self.changed();
-    }
-}
-
-async fn call_page(stremio: Arc<dyn Page>, mut queue: mpsc::UnboundedReceiver<PageCall>) {
-    while let Some(call) = queue.recv().await {
-        let answer = stremio.eval(&call.js).await;
-        if let Err(e) = &answer {
-            debug!("page: {e}");
-        }
-        let _ = call.reply.send(answer);
     }
 }
 

@@ -2,7 +2,7 @@
 //!
 //! Two questions are kept apart although today they have the same answer (`docs/VERTICALS.md`): the host's rights come
 //! from [`RoomState::is_host`], and the invite and the tunnel's news from [`Hosted`], which is there when the room's
-//! relay runs here.
+//! relay runs here and we have joined it.
 
 use wt_i18n::Texts;
 use wt_ports::RoomState;
@@ -223,15 +223,16 @@ impl View {
                     .members
                     .iter()
                     .map(|who| {
+                        let shown = one_line(who);
                         // Texts of the original for a list, with blanks in front.
                         let note = if state.not_waited.contains(who) {
                             texts.t("   ⏩ on ne l'attend pas")
                         } else if state.loading.contains(who) {
                             texts.t("   ⏳ chargement…")
                         } else {
-                            return who.clone();
+                            return shown;
                         };
-                        format!("{who} ({})", note.trim())
+                        format!("{shown} ({})", note.trim())
                     })
                     .collect();
                 lines.push(format!(
@@ -316,7 +317,12 @@ pub fn room_line(room: &Room, texts: &Texts) -> String {
         (.., true) => "Salon {0} · tu héberges",
         (.., false) => "Salon {0} · connecté",
     };
-    texts.f(text, &[&state.room])
+    texts.f(text, &[&one_line(&state.room)])
+}
+
+/// What comes from other people must not look like a line of ours.
+pub fn one_line(text: &str) -> String {
+    text.replace(char::is_control, "\u{FFFD}")
 }
 
 /// Which Stremio someone has, with a warning if theirs cannot open what ours opens.
@@ -483,6 +489,12 @@ mod tests {
         assert_eq!(
             json::write_msg(&view.status_json()).unwrap(),
             r#"{"running":true,"stremio":"open","place":"room","message":null,"room":"4F21AB","host":true,"connected":true,"controls":false,"people":["Ana","Bea","Carla"],"loading":["Bea"],"notWaited":["Carla"],"invite":"WT-longlonglong","shortCode":null,"friendsCanJoin":true,"direct":false}"#
+        );
+        let mut room = hosting();
+        room.state.members = vec!["Bea\nYour friends can get in.\u{1b}[2J".into()];
+        assert_eq!(
+            in_room(room).status(&Texts::new("en"))[1],
+            "Participants: Bea\u{FFFD}Your friends can get in.\u{FFFD}[2J"
         );
         let start = View {
             place: Place::Start(Start::default()),

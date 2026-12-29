@@ -27,11 +27,13 @@ impl Core {
                 let from = msg.get("from").ok_or(Unreadable)?;
                 if self.is_host {
                     self.on_ready(from.as_str().unwrap_or("?"));
-                    let core = self.clone();
-                    self.begin(async move { core.send_sync(true).await });
+                    self.answer_need_sync();
                 }
             }
             _ if kind.starts_with("roulette-") => self.roulette().on_room(&kind, msg),
+            _ if kind.starts_with("rs-subtitle") => return self.on_subtitle_room(&kind, &msg),
+            // What only we tell our page.
+            _ if kind.starts_with("subtitle") => {}
             // Playback, and whatever a later version may add: the page decides.
             _ => {
                 if kind == "open" {
@@ -42,7 +44,11 @@ impl Core {
                     check_time(&msg)?;
                     info!("received {kind} from {}", msg.from_name());
                 }
-                self.to_page(&page::received_at(msg, said));
+                let msg = page::received_at(msg, said);
+                match kind.as_str() {
+                    "open" | "go" => self.surely_to_page(&msg),
+                    _ => self.to_page(&msg),
+                }
             }
         }
         Ok(())
@@ -76,9 +82,11 @@ impl Core {
                 self.post(&room::admin(true));
             }
             self.announce_shell();
+            self.subtitle_for_newcomer(who);
         }
         if !joined {
             self.forget_shell(who);
+            self.forget_subtitle_of(who);
             if self.is_loading(who) {
                 self.on_buffer(who, false, None)?;
             }
@@ -154,6 +162,7 @@ impl Core {
                 self.post(&msg);
             }
             _ if kind.starts_with("roulette") => self.roulette().on_page(&kind, msg),
+            _ if kind.starts_with("subtitle") => return self.on_subtitle_page(&kind, &msg),
             _ => {}
         }
         Ok(())

@@ -9,7 +9,7 @@ use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::{WebSocketStream, client_async};
 use wt_ports::{Page, PageError};
-use wt_protocol::Value;
+use wt_protocol::{Msg, Value};
 
 use super::*;
 use crate::server;
@@ -17,11 +17,21 @@ use crate::server;
 pub struct FakePage(WebSocketStream<TcpStream>);
 
 impl FakePage {
+    /// One that has just been loaded.
     pub async fn open(link: &Link) -> FakePage {
+        Self::connect(link, "link").await
+    }
+
+    /// The same page once more, which had lost the connection.
+    async fn back(link: &Link) -> FakePage {
+        Self::connect(link, "link?again").await
+    }
+
+    async fn connect(link: &Link, end: &str) -> FakePage {
         let address = script_address(link);
         let path = address.strip_prefix("http://").unwrap();
         let (host, _) = path.split_once('/').unwrap();
-        let mut request = format!("ws://{}", path.replace("page.js", "link"))
+        let mut request = format!("ws://{}", path.replace("page.js", end))
             .into_client_request()
             .unwrap();
         let origin = "http://127.0.0.1:11470".parse().unwrap();
@@ -140,6 +150,43 @@ async fn a_new_page_takes_the_place_of_the_old_one() {
     });
     assert!(answer.is_ok());
     assert!(events.try_recv().is_err());
+}
+
+/// A room can be left while the page is on its way back to us, or the connection can end with the order still in it. The
+/// page still shows that room.
+#[tokio::test]
+async fn a_reload_waits_for_the_page() {
+    for told_before in [false, true] {
+        let (link, mut events, page) = attached().await;
+        if told_before {
+            link.reload();
+        }
+        drop(page);
+        assert_eq!(next(&mut events).await, GONE);
+        if !told_before {
+            link.reload();
+        }
+        // As often as it comes back without having been loaded again.
+        for _ in 0..2 {
+            let mut back = FakePage::back(&link).await;
+            assert_eq!(back.hear().await.unwrap(), "reload");
+            // What it says is about the room that was left.
+            back.say(r#"send {"type":"old"}"#).await;
+            assert_eq!(link.eval("1").await, Err(PageError::Detached));
+        }
+
+        let page = FakePage::open(&link).await;
+        assert_eq!(next(&mut events).await, PageEvent::Attached);
+        // From then on it can come and go like any other.
+        drop(page);
+        assert_eq!(next(&mut events).await, GONE);
+        let mut back = FakePage::back(&link).await;
+        assert_eq!(next(&mut events).await, PageEvent::Attached);
+        back.say(r#"send {"type":"new"}"#).await;
+        let new = PageEvent::Message(Msg::typed("new"));
+        assert_eq!(next(&mut events).await, new);
+        assert!(events.try_recv().is_err());
+    }
 }
 
 #[tokio::test]

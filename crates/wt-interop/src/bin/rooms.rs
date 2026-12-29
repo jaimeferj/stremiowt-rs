@@ -64,6 +64,10 @@ async fn main() -> ExitCode {
 
 /// Outside the sandbox there is a real Stremio, and a real Internet.
 fn alone() -> Result<(), String> {
+    // A file socket, which needs no network, and systemd-resolved looks up names outside for whoever asks there.
+    if std::path::Path::new("/run/systemd/resolve").exists() {
+        return Err("names can be looked up outside; start me with interop/rooms.sh".to_owned());
+    }
     let table = fs::read_to_string("/proc/net/dev").map_err(|e| format!("/proc/net/dev: {e}"))?;
     let names = table.lines().filter_map(|l| l.split_once(':'));
     match names.map(|(name, _)| name.trim()).find(|n| *n != "lo") {

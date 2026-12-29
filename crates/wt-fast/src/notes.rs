@@ -1,10 +1,20 @@
-//! The header that one of our apps adds to the requests of 3.6. The original reads no header but `Content-Length`.
+//! What one of our apps adds to the requests of 3.6. To find out who answers it is a header, because the original reads
+//! none but `Content-Length`. After that it is in the address. And the first line of what a relay of ours answers to
+//! its polls.
 
 use std::fmt;
 
 use crate::{VERSION, in_common};
 
 pub const HEADER: &str = "X-WT-Fast";
+/// The name of the same in the address of a request.
+pub const KEY: &str = "fast";
+
+/// A note as the last part of an address. Someone between the two may drop headers they do not know, and a poll
+/// without its numbers is one of 3.6: what it brings counts as arrived.
+pub fn in_address(note: &impl fmt::Display) -> String {
+    format!("&{KEY}={}", note.to_string().replace(' ', ""))
+}
 
 /// Where a guest is, on a poll and in the first frame of a stream.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -17,7 +27,7 @@ pub struct Place {
     pub seen: u32,
 }
 
-/// On the answer to a poll.
+/// Before the messages in the answer to a poll, each of which has a line of its own.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Answered {
     pub visit: u64,
@@ -36,7 +46,7 @@ pub struct Numbered {
     pub ago: u32,
 }
 
-/// Whether the header says that the other side is one of our apps.
+/// Whether the note says that the other side is one of our apps.
 pub fn is_ours(note: &str) -> bool {
     Fields::read(note).is_some()
 }
@@ -164,6 +174,8 @@ mod tests {
             ago: 1500,
         };
         assert_eq!(Numbered::read(&numbered.to_string()), Some(numbered));
+        assert_eq!(in_address(&later), "&fast=1;turn=7;visit=ab12;seen=57");
+        assert_eq!(Place::read("1;turn=7;visit=ab12;seen=57"), Some(later));
     }
 
     #[test]

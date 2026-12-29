@@ -2,7 +2,7 @@
 // one with our mark in its address, it answers for 127.0.0.1:11470 without taking that port, and it gives the server a folder of its
 // own. Whatever goes wrong here, Stremio must work as if we did not exist.
 import { ChildProcess } from 'node:child_process';
-import { accessSync, constants, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { accessSync, constants, existsSync, mkdirSync, promises, readFileSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import net from 'node:net';
 import { homedir } from 'node:os';
@@ -85,7 +85,9 @@ function addTag(req, res) {
 const emit = http.Server.prototype.emit;
 http.Server.prototype.emit = function (event, req, res) {
   try {
-    if (event === 'request' && req.method === 'GET' && req.url === `${PAGE}?wt=${MARK}`) addTag(req, res);
+    // The mark is no secret: everybody on this computer can see how the app was started. So the tag, which has one in it, is only for
+    // who comes through the proxy below, which knows whose connections it takes.
+    if (event === 'request' && req.method === 'GET' && req.url === `${PAGE}?wt=${MARK}` && req.socket.localPort === PROXY) addTag(req, res);
   } catch {}
   return emit.apply(this, arguments);
 };
@@ -196,8 +198,10 @@ function answer(req, res) {
     ...(via || to), path: via ? req.url : to.path, method: req.method, headers: [...passed(req), ...(via?.headers || [])],
     agent: false, insecureHTTPParser: true,
   }, got => {
-    res.writeHead(got.statusCode, got.statusMessage, got.rawHeaders);
-    got.on('error', () => res.destroy()).pipe(res);
+    got.on('error', () => res.destroy());
+    // Node reads more than it writes: a sign that is not allowed in a header is an error only here, and it would end the server.
+    try { res.writeHead(got.statusCode, got.statusMessage, got.rawHeaders); } catch { return res.destroy(); }
+    got.pipe(res);
   });
   // The app sees what it would see without us: a connection that fails.
   out.on('error', () => res.destroy());
@@ -243,9 +247,24 @@ const guarded = act => (req, to, head) => {
   to.on('error', () => to.destroy()); // one that nobody hears would end the server
   try { act(req, to, head); } catch { to.destroy(); }
 };
+// Everybody on this computer can reach 127.0.0.1, but only the person's own programs may use the proxy. `server.rs` does the same.
+async function isOurs({ remotePort }) {
+  const at = port => '0100007F:' + port.toString(16).toUpperCase().padStart(4, '0');
+  try {
+    const [, line] = (await promises.readFile('/proc/net/tcp', 'latin1')).split(`: ${at(remotePort)} ${at(PROXY)} `);
+    return +line.split(/\s+/)[4] === process.getuid();
+  } catch { return false; }
+}
 const proxy = new http.Server();
 proxy.on('request', guarded(answer)).on('connect', guarded(tunnel)).on('upgrade', guarded(upgrade));
-const open = () => listen.call(proxy, PROXY, '127.0.0.1');
-proxy.on('error', () => setTimeout(open, 500).unref());
-proxy.unref(); // the server ends when it would end without us
+// The proxy does not listen itself. Who knocks waits here, unheard, until we know who it is, and the films go on meanwhile.
+const door = new net.Server({ pauseOnConnect: true, allowHalfOpen: true, noDelay: true }, async socket => {
+  socket.on('error', () => socket.destroy());
+  if (!await isOurs(socket) || socket.destroyed) return socket.destroy();
+  proxy.emit('connection', socket);
+  socket.resume();
+});
+const open = () => { if (!door.listening) door.listen(PROXY, '127.0.0.1'); };
+door.on('error', () => setTimeout(open, 500).unref());
+door.unref(); // the server ends when it would end without us
 open();

@@ -1,5 +1,7 @@
 //! Stremio closing, coming back, or only reloading its page.
 
+use std::time::Duration;
+
 use wt_ports::SessionEvent;
 
 use crate::harness::*;
@@ -59,6 +61,112 @@ async fn a_page_that_reloads_is_told_the_status_and_nobody_else_anything() {
     assert!(!me.session.state().stremio_down);
     me.attach();
     assert!(me.shown().await.starts_with(r#"{"type":"status""#));
+    me.nothing_more().await;
+}
+
+/// Nothing says it again later: a `sync` is only about the position.
+#[tokio::test(start_paused = true)]
+async fn what_the_room_opens_meanwhile_is_opened_when_the_page_is_back() {
+    for closed in [false, true] {
+        let mut me = Someone::guest().await;
+        me.detach(closed);
+        if closed {
+            assert_eq!(me.posted().await, CLOSED);
+        }
+        let open = |n| format!(r##"{{"type":"open","hash":"#/player/s/a/k/{n}","from":"Hote"}}"##);
+        me.server.say(&[
+            &open(1),
+            &open(2),
+            r#"{"type":"pause","time":1,"from":"Hote"}"#,
+        ]);
+        pass(secs(1.0)).await;
+        assert!(me.log.try_recv().is_err());
+
+        me.attach();
+        assert!(me.shown().await.starts_with(r#"{"type":"status""#));
+        assert_eq!(me.shown().await, open(2));
+        if closed {
+            assert_eq!(me.posted().await, BACK);
+            assert!(me.shown().await.starts_with(r#"{"type":"chat""#));
+            assert_eq!(me.posted().await, r#"{"type":"need-sync"}"#);
+        }
+        me.nothing_more().await;
+
+        // Once is enough.
+        me.detach(false);
+        me.attach();
+        assert!(me.shown().await.starts_with(r#"{"type":"status""#));
+        me.nothing_more().await;
+    }
+}
+
+/// A page that hears an old `wait` after the `go` stays paused, and one that hears the `go` twice jumps back.
+#[tokio::test(start_paused = true)]
+async fn a_page_that_is_back_hears_only_what_it_has_not_heard() {
+    let shown = r#"{"type":"wait","names":["Bea"],"mine":false,"progress":{}}"#;
+    let go = r#"{"type":"go","paused":false,"time":5,"exact":true,"from":"Hote"}"#;
+    let mut me = Someone::guest().await;
+    *me.page.trip.lock().unwrap() = secs(1.0);
+    (me.server).say(&[r#"{"type":"wait","names":["Bea"],"progress":{}}"#, go]);
+    pass(secs(0.5)).await;
+    // While it is hearing the first of them.
+    me.detach(false);
+    me.attach();
+    pass(secs(5.0)).await;
+    assert_eq!(me.shown().await, shown);
+    assert_eq!(me.shown().await, go);
+    assert!(me.shown().await.starts_with(r#"{"type":"status""#));
+    *me.page.trip.lock().unwrap() = Duration::ZERO;
+    me.nothing_more().await;
+}
+
+/// The page would stay paused, or go on alone.
+#[tokio::test(start_paused = true)]
+async fn a_page_that_was_away_waits_and_goes_with_the_room() {
+    let wait = r#"{"type":"wait","names":["Bea"],"progress":{}}"#;
+    let shown = r#"{"type":"wait","names":["Bea"],"mine":false,"progress":{}}"#;
+    let go = r#"{"type":"go","paused":false,"time":5,"exact":true,"from":"Hote"}"#;
+    let mut me = Someone::guest().await;
+    me.server.say(&[wait]);
+    assert_eq!(me.shown().await, shown);
+    me.detach(false);
+    me.server.say(&[go]);
+    pass(secs(1.0)).await;
+    me.attach();
+    assert!(me.shown().await.starts_with(r#"{"type":"status""#));
+    assert_eq!(me.shown().await, go);
+    me.nothing_more().await;
+
+    // Of several only how it ended, and after the film it is about.
+    let open = r##"{"type":"open","hash":"#/player/s/a/k/1","from":"Hote"}"##;
+    me.detach(false);
+    me.server.say(&[go, open, wait]);
+    pass(secs(1.0)).await;
+    me.attach();
+    assert!(me.shown().await.starts_with(r#"{"type":"status""#));
+    assert_eq!(me.shown().await, open);
+    assert_eq!(me.shown().await, shown);
+    me.nothing_more().await;
+}
+
+/// It is the host's program that says so, but its own page can miss that all the same.
+#[tokio::test(start_paused = true)]
+async fn the_host_s_page_was_away_when_the_wait_ended() {
+    let mut me = Someone::host_of(&["Hote", "Invite"]).await;
+    me.server
+        .say(&[r#"{"type":"buffer","on":true,"from":"Invite"}"#]);
+    assert_eq!(me.shown().await, "?state");
+    assert!(me.posted().await.starts_with(r#"{"type":"wait""#));
+    assert!(me.shown().await.starts_with(r#"{"type":"wait""#));
+    me.detach(false);
+    me.server
+        .say(&[r#"{"type":"buffer","on":false,"time":5,"from":"Invite"}"#]);
+    let go = r#"{"type":"go","paused":false,"time":5,"exact":true}"#;
+    assert_eq!(me.posted().await, go);
+    pass(secs(1.0)).await;
+    me.attach();
+    assert!(me.shown().await.starts_with(r#"{"type":"status""#));
+    assert_eq!(me.shown().await, go);
     me.nothing_more().await;
 }
 

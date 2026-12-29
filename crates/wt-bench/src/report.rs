@@ -13,14 +13,19 @@ const SCHEMA: i32 = 1;
 pub const EVENING_PEOPLE: usize = 4;
 const EVENING: &str = "evening";
 
-/// What has a limit: its key, and its title in the table.
-const LIMITED: [(&str, &str); 5] = [
+/// What the table shows: its key, and its title there.
+const SHOWN: [(&str, &str); 5] = [
     ("bytes", "Bytes"),
     ("bursts", "Bursts"),
     ("connections", "Requests"),
     ("reaction", "Reaction, ms"),
     ("apart", "Apart, ms"),
 ];
+
+/// What has a limit. Times are only shown.
+fn limited() -> impl Iterator<Item = (&'static str, &'static str)> {
+    SHOWN.into_iter().take(3)
+}
 
 /// One situation in a room of one size. The first name is its id.
 #[derive(Debug)]
@@ -94,7 +99,7 @@ impl Numbers {
             let id = row.str("id").unwrap_or_default();
             let slack = if id.ends_with(EVENING) { 1.05 } else { 1.15 };
             let mut limit = Msg::new().with("id", id);
-            for (key, _) in LIMITED {
+            for (key, _) in limited() {
                 if let Some(value) = number(row, key) {
                     limit.set(key, (value * slack).ceil());
                 }
@@ -174,7 +179,7 @@ fn wrong(now: &Numbers, limits: &Numbers) -> Vec<String> {
             wrong.push(format!("{id}: has no limits"));
             continue;
         };
-        for (key, title) in LIMITED {
+        for (key, title) in limited() {
             match (number(row, key), number(limit, key)) {
                 (Some(value), Some(limit)) if value > limit => wrong.push(format!(
                     "{id}: {title} is {value}, over the limit of {limit}"
@@ -202,11 +207,11 @@ struct Beside {
 
 fn table(now: &Numbers, protocol: &str, beside: impl Fn(&str, &str) -> Beside) -> String {
     let mut table = String::from("| Situation | People |");
-    for (_, title) in LIMITED {
+    for (_, title) in SHOWN {
         let _ = write!(table, " {title} |");
     }
     table.push_str("\n|---|---:|");
-    table.push_str(&"---:|".repeat(LIMITED.len()));
+    table.push_str(&"---:|".repeat(SHOWN.len()));
     table.push('\n');
     for row in &now.0 {
         let id = row.str("id").unwrap_or_default();
@@ -215,7 +220,7 @@ fn table(now: &Numbers, protocol: &str, beside: impl Fn(&str, &str) -> Beside) -
         };
         let (what, people) = describe(rest);
         let _ = write!(table, "| {what} | {people} |");
-        for (key, _) in LIMITED {
+        for (key, _) in SHOWN {
             let _ = write!(table, " {} |", cell(number(row, key), beside(id, key)));
         }
         table.push('\n');
@@ -309,6 +314,18 @@ mod tests {
     }
 
     #[test]
+    fn a_slower_room_is_shown_and_passes() {
+        let slow = numbers(3000).write().replace(":90,", ":900,");
+        let (table, wrong) = compare(
+            &Numbers::read(&slow).unwrap(),
+            &numbers(3000).limits(),
+            Some(&numbers(3000)),
+        );
+        assert_eq!(wrong, [""; 0]);
+        assert!(table.contains("| 900 (+900 %) |"), "{table}");
+    }
+
+    #[test]
     fn a_tenth_more_everywhere_only_shows_in_the_evening() {
         let limits = numbers(3000).limits();
         let wrong = compare(&numbers(3300), &limits, None).1;
@@ -326,8 +343,8 @@ mod tests {
         // The other seven and the evening of this protocol, and all of the other's.
         let missing = 2 * (Situation::ALL.len() + 1) - 1;
         let wrong = compare(&few, &all.limits(), None).1;
-        // And four numbers of this one.
-        assert_eq!(wrong.len(), missing + 4, "{wrong:?}");
+        // And two numbers of this one.
+        assert_eq!(wrong.len(), missing + 2, "{wrong:?}");
         let wrong = compare(&all, &few.limits(), None).1;
         assert_eq!(
             wrong
