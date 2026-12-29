@@ -20,7 +20,7 @@ for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => {
 process.on('uncaughtException', e => { console.log('WRONG ' + e.stack); stopAll(); process.exit(1); });
 
 class Person {
-  events = []; // { at, what: 'film' | 'pause' | 'time', value }, and `jump` where the time is not what it should be
+  events = []; // { at, what: 'film' | 'clip' | 'pause' | 'time', value }, and `jump` where the time is not what it should be
   posted = []; heard = []; // { at, msg }: to the relay and from it, as far as we can see that
   log = [];
   faults = [];
@@ -34,7 +34,8 @@ class Person {
     this.process = spawn(program, args, { env: { ...process.env, ...env }, stdio: ['pipe', 'pipe', 'pipe'] });
     this.process.stderr.pipe(createWriteStream(this.dir + '/stderr.txt'));
     this.process.stdin.on('error', () => {});
-    this.gone = new Promise(end => this.process.on('exit', code => { this.code = code ?? -1; end(); }));
+    // Not `exit`: what it said last may still be on its way then.
+    this.gone = new Promise(end => this.process.on('close', code => { this.code = code ?? -1; end(); }));
     readline.createInterface({ input: this.process.stdout }).on('line', line => {
       let msg;
       try { msg = JSON.parse(line); } catch { return this.note(Date.now(), line); }
@@ -72,15 +73,21 @@ class Person {
   jumps(since) { return this.events.filter(e => e.at >= since && e.jump).map(e => e.jump); }
   get paused() { return this.#last.pause?.value; }
   get film() { return this.#last.film?.value ?? null; }
+  get clip() { return this.#last.clip?.value; } // what the player really has
   position() {
     const last = this.#last.time;
-    return last ? last.value + (this.paused ? 0 : Math.min(Date.now() - last.at, 1000)) : null;
+    return last ? last.value + (this.paused ? 0 : Math.min(Date.now() - last.at, 1000)) : NaN;
   }
+  // How far the film has come in the last two seconds, as the player told it. NaN: it told nothing.
+  came() { return this.#told(Date.now()) - this.#told(Date.now() - 2000); }
+  #told(at) { return this.events.findLast(e => e.what === 'time' && e.at <= at)?.value; }
+  get plays() { const came = this.came(); return this.paused === false && came > 1000 && came < 3000; }
   async ends() {
     if (!this.process) return;
     this.process.stdin.end();
     await Promise.race([this.gone, sleep(60000)]);
     if (this.code === undefined) { this.faults.push('did not end by itself'); this.kill(); }
+    else if (this.code) this.faults.push(`its computer ended with ${this.code}, see ${this.dir}/stderr.txt`);
   }
   // `timeout` in run.sh has a process group of its own and takes everything of the sandbox with it.
   kill() { if (this.process && this.code === undefined) { spawnSync('pkill', ['-TERM', '-P', String(this.process.pid)]); this.process.kill(); } }
@@ -108,6 +115,7 @@ export class Ours extends Person {
     if (ready) this.note(Date.now(), 'the computer is ready');
     for (const [when, what, value] of rows ?? []) {
       if (what === 'hash') this.event(when, 'film', film(value));
+      else if (what === 'path') { if (value) this.event(when, 'clip', /([ab])\.mp4$/.exec(value)?.[1] ?? value); }
       else if (what === 'pause') this.event(when, 'pause', value);
       else if (what === 'time-pos') { if (typeof value === 'number' && this.film) this.event(when, 'time', Math.round(value * 1000)); }
       else this.note(when, `${what} ${JSON.stringify(value)}`);
@@ -185,7 +193,8 @@ export class Original extends Person {
       if (/page +<-/.test(log)) try { this.#seen.push(JSON.parse(text)); } catch {}
     }
     if (hash === undefined) return;
-    this.event(at, 'film', film(hash));
+    // Its player has no clips: it plays what the address says.
+    for (const what of ['film', 'clip']) this.event(at, what, film(hash));
     this.event(at, 'pause', paused);
     if (time !== null) this.event(at, 'time', time);
   }
