@@ -345,6 +345,7 @@ async fn the_program(data: &Path) {
             })
         }),
         reach: str::to_owned,
+        call_program: Arc::new(|_| panic!("nobody calls")),
         patience: Duration::from_secs(1),
     };
     let (app, remote) = App::new(

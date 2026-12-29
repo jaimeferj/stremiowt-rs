@@ -31,7 +31,7 @@ The room says who is in the call, with messages that only our own programs know.
 | Type | From | Fields | |
 |---|---|---|---|
 | `rs-call-here` | anyone in the call | `id` | when they join, every 20 s, and after somebody new was heard |
-| `rs-call-gone` | the same | `id` | when they leave |
+| `rs-call-gone` | the same | | when they leave |
 | `rs-call-relay` | host | | the relay for calls is there |
 
 `id` is a public key in 64 hexadecimal digits, made for that one call. An `id` counts only if whoever sent it is in the room, and nobody else has it.
