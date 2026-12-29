@@ -1,10 +1,11 @@
 #!/bin/bash
-# interop/native/proof.sh [host] [guest] [both] [requests]: that stage 2 works. The program itself, as people get it, with the real Stremio,
+# interop/native/proof.sh [host] [guest] [both] [requests] [pass]: that stage 2 works. The program itself, as people get it, with the real Stremio,
 # in rooms with others; the first three parts without a name.
 #   host    ours hosts, and the guest has the original's program (its session in C#, with a player that keeps time)
 #   guest   the original hosts, and the guest has ours
 #   both    two of ours, each with a real Stremio of its own
 #   requests  the same two where no WebSocket gets through, so that they talk in numbered requests
+#   pass    the same two pass the role of the host to each other in the middle of a film
 # Or, by itself, one that measures, on a computer that does nothing else:
 #   numbers a film from its start to its end, with and without us (proof/numbers.mjs). About half an hour
 #   apart   three of ours, how far apart their players are after what a person does, and that nobody keeps a speed of ours

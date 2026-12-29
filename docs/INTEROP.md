@@ -61,6 +61,7 @@ interop/native/proof.sh host          # ours hosts, the original is the guest
 interop/native/proof.sh guest         # the original hosts, ours is the guest
 interop/native/proof.sh both          # two of ours, each with a real Stremio
 interop/native/proof.sh requests      # the same two, where no WebSocket gets through; only when asked for
+interop/native/proof.sh pass          # the same two pass the role of the host on and back in the middle of a film; only when asked for
 interop/native/proof.sh numbers       # what we cost, and how far apart a film is: half an hour
 interop/native/proof.sh apart         # how close three of ours stay after what a person does: six minutes
 ```

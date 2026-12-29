@@ -79,7 +79,7 @@ async function load(hash) {
     // What the person does goes the same way as in the app: Stremio's page tells the player, and our script sees it pass.
     person: (what, ...args) => player.webview.postMessage(JSON.stringify({ id: 0, type: 6, args: [what, args] })),
     click: (href, download) => { let app = true; const link = { href, hasAttribute: () => !!download }; window.tell('click', { target: { closest: () => link }, preventDefault: () => (app = false) }); return app; },
-    button: text => { const at = e => e.onclick && e.textContent.includes(text) ? e : e.children.map(at).find(Boolean); at(document.body).onclick({ stopPropagation() {} }); },
+    button: text => { const at = e => e.children.map(at).find(Boolean) || (e.onclick && e.textContent.includes(text) ? e : null); at(document.body).onclick({ stopPropagation() {} }); },
     drop: () => (windows ? browser.drop() : sockets.at(-1).close()), page, browser,
   });
   page.context.window = page.context.top = page.context;

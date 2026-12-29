@@ -51,6 +51,7 @@ The delay did not come from the network. The original corrects nobody who is les
 
 - **No version of this has run with the real Stremio app.** Only its player was tried, with the same commands and no room: it plays at exactly the speed it is told between 0.95 and 1.05, loses no more pictures than at its own speed in most tries (once 10 and once 11 of 240, on a busy computer), says where it is with every picture, and is right to a few milliseconds. Before the first release, real players have to show the first film, a pause, two guests next to each other, and that the player's answers are as exact as `isOurs` in `inject.js` needs.
 - **The sound was only looked at in a file**, not listened to: the pitch stays, and there is no hole when the speed changes. When it goes back to exactly 1, the sound skips by one or two samples, about 0.04 thousandths of a second.
+- **The role of the host moving while a gap is being closed.** As the code reads, whoever becomes the host finishes that correction, within about 10 s, and then follows nobody. The old host follows the new one like any guest.
 
 ## See also
 
