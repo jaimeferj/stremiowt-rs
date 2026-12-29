@@ -23,7 +23,9 @@ base64 = "0.22"
 iroh = { version = "=1.7.0", default-features = false, features = ["tls-ring", "unstable-net-report"] }
 iroh-relay = { version = "=1.7.0", default-features = false, features = ["server"] }
 # An early preview, so one exact commit.
-iroh-live = { git = "https://github.com/n0-computer/iroh-live", rev = "f17a5d50", default-features = false, features = ["crypto-ring", "aec", "pulseaudio"] }
+iroh-live = { git = "https://github.com/n0-computer/iroh-live", rev = "f17a5d50", default-features = false, features = ["crypto-ring", "aec", "pulseaudio", "render"] }
+moq-ext-egui = { git = "https://github.com/n0-computer/iroh-live", rev = "f17a5d50" }
+eframe = { version = "0.37", default-features = false, features = ["default_fonts", "wgpu", "wayland", "x11"] }
 n0-future = "0.3"
 n0-watcher = "1.0"
 noq-proto = { version = "1.7", default-features = false }
@@ -33,6 +35,14 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time",
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# Windows uses Media Foundation instead. Do not ship a copy of OpenH264 built from source.
+iroh-live = { git = "https://github.com/n0-computer/iroh-live", rev = "f17a5d50", default-features = false, features = ["openh264"] }
+winit = { version = "0.30", default-features = false, features = ["x11"] }
+
+[build-dependencies]
+winresource = { version = "0.1", default-features = false }
+
 [lints.rust]
 unsafe_code = "forbid"
 
@@ -40,7 +50,7 @@ unsafe_code = "forbid"
 debug = "line-tables-only"
 
 [profile.release]
-# Everything at once: 37 MB and not 52, for a few minutes more.
+# Optimize the program as a whole to keep it small, at the cost of a few minutes.
 lto = "fat"
 codegen-units = 1
 strip = true

@@ -1,6 +1,7 @@
 # Tests against the original
 
 "Identical" is shown by running the original C# code, not by reading it. .NET 9 SDK needed (`dotnet` or `~/.dotnet/dotnet`).
+[How we test](TESTS.md) says which of these runs when.
 
 ```
 interop/fetch-upstream.sh      # the original's source, at the pinned commit, in interop/upstream/
@@ -94,18 +95,18 @@ interop/windows/proof.sh              # six rooms with ours on Windows: with the
 window, and checks what every other page and window is told.
 
 ```
-interop/rooms.sh                      # the original on every side: the reference
-interop/rooms.sh cs,rs rs,cs          # host first; the last one stands for everyone after
-interop/rooms.sh rs rp                # only ours, half a minute for both; in rp no WebSocket gets through
-interop/rooms.sh --list               # the scenarios
+interop/slot.sh interop/rooms.sh              # the original on every side: the reference
+interop/slot.sh interop/rooms.sh cs,rs rs,cs  # host first; the last one stands for everyone after
+interop/rooms.sh rs rp                        # only ours, half a minute for both; in rp no WebSocket gets through
+interop/rooms.sh --list                       # the scenarios
 interop/rooms.sh --only host_controls cs,rs
-interop/rooms.sh rs,cs,rs             # an original between two of ours, for what only ours have
+interop/slot.sh interop/rooms.sh rs,cs,rs     # an original between two of ours, for what only ours have
 ```
 
 It ends with a count, and with 1 if something failed. `interop/out/rooms/<mix>/<scenario>/transcript.txt` has every message
 between everyone, with times. With an original in the room, most of the time goes in waiting, and `--jobs N` runs N
-scenarios at once (4). More than one such room is refused unless `STREMIOWT_SLOT` is set, because they keep the whole
-computer busy: whoever sets it has seen to it that nothing else heavy runs.
+scenarios at once (4). More than one such room is refused outside `interop/slot.sh`, because they keep the whole computer busy:
+see [one heavy job at a time](TESTS.md#one-heavy-job-at-a-time).
 
 **Where everyone runs ours, the time is made up** (`made_up.rs`): it jumps ahead as soon as nobody has anything left to
 do. Such a mix takes one core and no .NET, and a busy computer changes nothing in it. It cannot show what depends on real

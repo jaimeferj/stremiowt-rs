@@ -36,8 +36,7 @@ goes in a crate of its own; nothing in the table above may depend on it.
 - Files, folders, ports, links and locks get names of our own, never one of the original's: people have both programs. `SIDE-BY-SIDE.md`
   has the list, and a test in `wt-privacy` checks it.
 - Versions go in the root `Cargo.toml`. Prefer what is there to a new dependency.
-- `cargo fmt`, `cargo clippy --workspace --all-targets` without warnings, `cargo test --workspace` before a commit is ready.
-- `windows/cargo.sh` runs the same tests for Windows (see `WINDOWS.md`). Run it when you touch files, processes, sockets or dependencies.
+- `./check edit` before a commit. For a pull request, GitHub runs `./check pr`, which knows what else your change can break; see `TESTS.md`.
 - Comments and commits in English, short; a comment says why, not what. User-facing texts go through `wt-i18n`, keyed by the
   original French.
 - Host controls are off by default. See section 4 of `PROTOCOL.md`.

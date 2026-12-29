@@ -98,7 +98,7 @@ impl Room {
         Ok(person)
     }
 
-    fn people(&self) -> Vec<Arc<Person>> {
+    pub fn people(&self) -> Vec<Arc<Person>> {
         self.people.lock().unwrap().clone()
     }
 

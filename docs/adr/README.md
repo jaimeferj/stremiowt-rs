@@ -60,7 +60,7 @@ None at the moment.
 | [Without a name of your own, the room sees your first name](default-name.md) | agent | yes, on Linux |
 | [If our program dies, the film goes on without us](film-goes-on-if-we-die.md) | agent | yes, on Linux |
 | [The screen stays on while a film plays, and for one minute after it stops](screen-on-while-a-film-plays.md) | agent | yes, on Linux; tried in a sandbox with GNOME's own service, not on a real desktop |
-| [Voice and camera run in our own program, without a browser](voice-without-a-browser.md) | user and agent | partly: voice on Linux and Windows |
+| [Voice and camera run in our own program, without a browser](voice-without-a-browser.md) | user and agent | partly: voice and cameras on Linux and Windows; on Windows only voice and a missing video encoder tested |
 
 ### Privacy
 
@@ -73,6 +73,7 @@ None at the moment.
 
 | Decision | Who decided | Built |
 | --- | --- | --- |
+| [Windows uses its own H.264 encoder and decoder for calls](windows-calls.md) | user and agent | yes, tested with made-up sound in both directions and without a video encoder; pictures not yet seen on Windows |
 | [On Windows it is the same program, with a named pipe, an icon near the clock and no window of its own](windows-program.md) | agent | yes, tried under Wine only |
 | [On Windows too, the program is one file that installs and removes itself](windows-install.md) | agent | yes, tests under Wine and a Windows check of installation, help, version, voice and removal |
 | [It runs on Windows too](windows.md) | user and agent | yes, tried under Wine only |
@@ -87,8 +88,9 @@ None at the moment.
 | [Every feature has a decision record, and one index says what holds today](decision-records.md) | user and agent | yes |
 | [Each part is a crate built on its own branch, on the computer that has CPU to spare](one-crate-per-part.md) | user and agent | yes |
 | [Tests run sealed off from the Stremio and the room somebody may be using](tests-in-a-sandbox.md) | user and agent | yes |
-| [Most tests are small, whole rooms run on a made-up clock, and the real Stremio is tested only for a release](real-stremio-only-for-a-release.md) | user and agent | partly: the rooms on a made-up clock and the small films on Linux, not yet `./check` and the smoke test |
+| [Most tests are small, whole rooms run on a made-up clock, and the real Stremio is tested only for a release](real-stremio-only-for-a-release.md) | user and agent | partly: the rooms on a made-up clock, `./check` and the small films on Linux, not yet the smoke test |
 | [Every change is measured on the network, and one that costs more than its limit does not pass](network-limits.md) | user and agent | yes, and it has run on GitHub |
+| [GitHub runs the checks for each pull request and each push to main](check-on-github.md) | agent | yes, in the Check workflow |
 
 ## Proposed
 
