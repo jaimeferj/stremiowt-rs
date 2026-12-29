@@ -1,9 +1,13 @@
 //! What the person does here is not undone by what the host said before (`docs/adr/own-action-counts.md`).
 
-use super::page::Room;
+use std::time::Duration;
+
+use super::page::{FILM, Room};
 
 const REGULAR: &str = "type: 'sync', force: false";
 const NOTHING: &str = "[]";
+/// The script looks four times a second at what has changed.
+const LOOK: Duration = Duration::from_millis(400);
 
 /// How the film is, what the person does, and what the host still says about how it was.
 const CROSSING: [(&str, &str, &str); 3] = [
@@ -99,5 +103,34 @@ async fn under_host_controls_the_regular_message_brings_a_guest_back() {
         room.person_does(film, action).await;
         room.guest_does(&format!("{{{REGULAR}, {said}}}")).await;
         assert_ne!(room.told().await, NOTHING, "{action}");
+    }
+}
+
+/// Stremio changes the address first, and loads the film a moment later. Until then the player talks about the film before.
+#[tokio::test]
+async fn the_next_episode_does_not_get_the_time_of_the_last() {
+    for mut room in Room::both().await {
+        room.play_film().await;
+        room.page.run("player.tell('time-pos', 110)").await;
+        assert_eq!(room.event().await, "watched");
+        let next = FILM.replace("1%3A1", "1%3A2");
+        for way in ["", "#/", "#/detail/series/tt0000009"] {
+            if !way.is_empty() {
+                // Long enough for the script to see it, and the player does not say that its film is gone.
+                room.page.run(&format!("location.hash = '{way}'")).await;
+                tokio::time::sleep(LOOK).await;
+            }
+            room.page.run(&format!("location.hash = '{next}'")).await;
+            assert_eq!(room.eval("window.__wt.state()").await, "null", "{way}");
+            room.page.run("person('mpv-set-prop', 'pause', true)").await;
+            tokio::time::sleep(LOOK).await;
+            room.silence().await;
+        }
+        room.play(&next).await;
+        assert_eq!(room.event().await, "open");
+        room.page.until("window.__wt.state()").await;
+        let state = room.eval("window.__wt.state()").await;
+        assert!(state.contains(&next), "{state}");
+        assert!(!state.contains(r#""time":110000"#), "{state}");
     }
 }

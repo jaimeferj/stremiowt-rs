@@ -471,8 +471,15 @@ impl Script {
         Answer::Undefined
     }
 
+    /// The address is the next film's already, and the player still has the last one.
+    fn is_next_film(&self) -> bool {
+        self.ours
+            && self.shell == Shell::Five
+            && (self.loaded_key.as_ref()).is_some_and(|key| *key != video_key(&self.location))
+    }
+
     fn state(&self) -> Value {
-        if !self.is_playing_something() {
+        if !self.is_playing_something() || self.is_next_film() {
             return Value::Null;
         }
         let mut msg = self.ids();
@@ -647,7 +654,7 @@ impl Script {
 
     /// Whether a change made by the user goes to the others.
     fn shares_changes(&mut self) -> bool {
-        if self.version.is_none() || self.loading || !self.in_player() {
+        if self.version.is_none() || self.loading || !self.in_player() || self.is_next_film() {
             return false;
         }
         if self.admin_lock {
@@ -1096,7 +1103,7 @@ impl Script {
     }
 
     fn check_watched(&mut self) {
-        if !self.in_player() || self.loading {
+        if !self.in_player() || self.loading || self.is_next_film() {
             return;
         }
         let key = video_key(&self.location);

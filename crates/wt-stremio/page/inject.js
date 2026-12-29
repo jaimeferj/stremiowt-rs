@@ -56,6 +56,9 @@
   // Dernier épisode chargé dans ce lecteur : sous Stremio Web, un nouvel essai de lecture du même épisode
   // (par exemple après une erreur de décodage) ne doit pas être renvoyé aux autres comme une nouvelle ouverture.
   let loadedKey = null;
+  // stremiowt-rs: the address changes before the player loads its film. Until then the player still talks about the film before, and the
+  // room heard the next episode's address with the last one's time.
+  const isNextFilm = () => V5 && !WEB && loadedKey !== null && loadedKey !== videoKey(location.hash);
 
   // stremiowt-rs: the app shows the same page, but through its own server on 127.0.0.1.
   const FLATHUB = location.host === '127.0.0.1:11470' && location.pathname === '/proxy/d=https%3A%2F%2Fweb.stremio.com/';
@@ -150,7 +153,7 @@
 
   W.state = () => {
     const d = device();
-    if (!inPlayer() || !isReady(d) || loading) return null;
+    if (!inPlayer() || !isReady(d) || loading || isNextFilm()) return null;
     return Object.assign(ids(), { paused: !!d.paused, time: d.now || d.time || 0, length: d.length || 0 }); // stremiowt-rs: `d.now`
   };
 
@@ -184,7 +187,7 @@
       if (!applying && !wasFollowing) { if (adminLock) blocked(); else toNode(Object.assign({ type: 'open', private: privateSource }, ids())); }
       return;
     }
-    if (ev !== 'mpv-set-prop' || applying || loading || !inPlayer()) return;
+    if (ev !== 'mpv-set-prop' || applying || loading || !inPlayer() || isNextFilm()) return;
     if (args[0] !== 'pause' && args[0] !== 'time-pos') return;
     stood = null; // stremiowt-rs
     if (adminLock) return blocked();
@@ -843,7 +846,7 @@
   }
 
   function checkWatched() {
-    if (!inPlayer() || loading) return;
+    if (!inPlayer() || loading || isNextFilm()) return;
     const parts = videoKey(location.hash).split('/');
     if ((parts[2] !== 'movie' && parts[2] !== 'series') || !/^tt\d+$/.test(parts[3] || '')) return;
     const key = videoKey(location.hash);
@@ -888,7 +891,7 @@
     recoverPlayerError();
     checkWatched();
     updateBackdrop();
-    if (!inPlayer()) { loading = false; loadedKey = null; return; }
+    if (!inPlayer()) { loading = false; loadedKey = ''; return; }
     if (!loading) return;
     const d = device();
     if (!isReady(d)) return;

@@ -294,6 +294,23 @@ fn a_regular_message_on_its_way_undoes_nothing_with_our_own_script() {
     }
 }
 
+/// Stremio changes the address first, and loads the film a moment later.
+#[test]
+fn the_next_film_does_not_get_the_time_of_the_last_with_our_own_script() {
+    for ours in [false, true] {
+        let mut page = Page::playing(Shell::Five, V5);
+        page.script.ours = ours;
+        page.script
+            .go(page.now, &V5.replace("tt0111161", "tt0068646"));
+        page.now += 10;
+        let state = (page.script).eval(page.now, "window.__wt && window.__wt.state()");
+        assert_eq!(state == Answer::Value("null".into()), ours, "{state:?}");
+        page.later(3000);
+        let state = (page.script).eval(page.now, "window.__wt && window.__wt.state()");
+        assert_ne!(state, Answer::Value("null".into()));
+    }
+}
+
 #[test]
 fn everyone_waits_and_goes_on_together() {
     let mut page = Page::playing(Shell::Four, FILM);
