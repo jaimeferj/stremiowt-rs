@@ -68,7 +68,7 @@ interop/native/proof.sh numbers       # what we cost, and how far apart a film i
   step is wrong, everything that both said since then is printed, and `log.txt` always has all of it.
 - **`numbers`** (`proof/numbers.mjs`) plays a film of four minutes in full HD, from its start to its end: Stremio alone and
   Stremio with ours, twice each and in turns, and then two of ours together, into the next episode. mpv counts the pictures, the
-  kernel the time and memory of every program. Only for a computer that does nothing else. There is no sound in the sandbox.
+  kernel the time and memory of every program. Only for a computer that does nothing else. The sound is decoded, but not heard.
 
 ## Rooms
 
