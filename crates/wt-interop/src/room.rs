@@ -24,9 +24,7 @@ pub struct Room {
 
 impl Room {
     pub async fn new(tools: &Tools, scenario: &str, mix: &[Side]) -> Outcome<Arc<Self>> {
-        let mut book = Book::new();
-        book.clock = mix.iter().all(|side| *side == Side::Rs);
-        let book = Arc::new(book);
+        let book = Arc::new(Book::of_a_room());
         let mocks = Mocks::start(&book).await?;
         let place = Place {
             book,
@@ -92,10 +90,12 @@ impl Room {
     pub async fn prepare(&self, who: impl Into<Who>) -> Outcome<Arc<Person>> {
         let who = who.into();
         let people = self.people();
-        let side = self.mix.get(people.len()).or(self.mix.last()).copied();
+        let side = self.mix.get(people.len()).or(self.mix.last());
+        let side = side.copied().unwrap_or(Side::Cs);
         self.step(&format!("{} comes", who.name));
+        self.place.book.comes(side);
         let host = people.first().map(|host| (host.side, host.relay));
-        let person = Person::start(&self.place, who, side.unwrap_or(Side::Cs), host).await?;
+        let person = Person::start(&self.place, who, side, host).await?;
         self.people.lock().unwrap().push(person.clone());
         Ok(person)
     }
