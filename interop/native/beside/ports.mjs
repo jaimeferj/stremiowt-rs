@@ -4,7 +4,7 @@ import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { copyFileSync, existsSync, readFileSync, statSync } from 'node:fs';
 import { FILM, T, asked, closeAll, forget, other, ours, play, say, service, shot, sleep, until, viewer } from './lib.mjs';
 
 let wrong = 0;
@@ -20,7 +20,12 @@ async function plays(app, film = FILM) {
   const from = await seconds(app);
   await sleep(3000);
   const to = await seconds(app);
-  check(`${app.name} plays`, started && to > from, `${from} s, then ${to} s`);
+  const ok = started && to > from;
+  check(`${app.name} plays`, ok, `${from} s, then ${to} s`);
+  if (ok) return;
+  say('the page:', JSON.stringify(await app.run('document.body.innerText.slice(0, 300)')));
+  await shot(`${app.name}-stuck`);
+  copyFileSync(`${T}/${app.name}.log`, `${T}/${app.name}-stuck.log`);
 }
 const askedOnly = (name, path) => {
   const who = [...new Set(asked().filter(line => line.includes(path)).map(line => line.split(' ')[0]))];
