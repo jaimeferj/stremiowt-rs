@@ -5,6 +5,7 @@ mod controls;
 mod direct;
 mod ending;
 mod fake;
+mod host;
 mod rooms;
 mod stremio;
 
