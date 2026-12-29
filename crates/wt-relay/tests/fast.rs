@@ -647,7 +647,7 @@ async fn a_websocket_only_for_our_app() {
     assert_eq!(
         head,
         format!(
-            "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {key}\r\nX-WT-Fast: 1\r\n\r\n"
+            "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {key}\r\nX-WT-Fast: 2\r\n\r\n"
         )
     );
     let mut new = Guest::new("new");

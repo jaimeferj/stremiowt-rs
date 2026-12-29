@@ -42,7 +42,7 @@ scenarios! {
                 // The original never says so. We ask once, and go on in the address if the relay is ours, too.
                 let (wanted, numbers) = match n {
                     0 => ((person.side != Side::Cs).then_some("2; turn=1"), false),
-                    _ if stream => (Some("1"), false),
+                    _ if stream => (Some("2"), false),
                     _ => (None, person.fast),
                 };
                 let (line, numbered) = match line.split_once("&fast=2;") {

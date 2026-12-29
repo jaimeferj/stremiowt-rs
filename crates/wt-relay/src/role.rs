@@ -556,6 +556,9 @@ mod tests {
         let mut room = Room::of(&["home", "bea"]);
         room.says("home", r#"{"type":"host-ask","to":"bea"}"#);
         room.says("bea", r#"{"type":"host-answer","yes":true}"#);
+        room.hears("bea");
+        room.rooms
+            .confirm("ROOM", "bea", &room.places["bea"].0, u32::MAX);
         for _ in 0..300 {
             room.says("home", "{}");
         }

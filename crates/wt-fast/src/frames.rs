@@ -482,7 +482,7 @@ mod tests {
     #[test]
     fn a_newer_version_is_understood() {
         let hello = |fast| {
-            format!(r#"{{"fast":{fast},"room":"R","id":"i","name":"n","turn":1,"hat":[1]}}"#)
+            format!(r#"{{"fast":{fast},"v":"3.6","room":"R","id":"i","name":"n","turn":1,"hat":[1]}}"#)
         };
         for (theirs, both) in [(1, 1), (VERSION, VERSION), (VERSION + 1, VERSION)] {
             let hello = read_hello(hello(theirs).as_bytes()).unwrap();
