@@ -3,9 +3,9 @@
 - **Status:** accepted
 - **Date:** 2026-12-29
 - **Decided by:** agent
-- **Built:** no: being built on the branch `app-windows`
+- **Built:** yes, tried under Wine only
 
-The same commands and the same rules as [on Linux](install-from-one-file.md). This page is about what differs.
+The same commands and the same rules as [on Linux](uninstall-keeps-films-and-settings.md). This page is about what differs.
 
 ## What the agent chose
 
@@ -14,7 +14,8 @@ The same commands and the same rules as [on Linux](install-from-one-file.md). Th
 - **Removing it from that list asks in a small window**, with the same text as in the terminal: what goes, what stays.
 - **Installing over one that is running works.** Windows does not let anybody replace the file of a running program, but it can be renamed. The old one goes the next time something is installed or removed.
 - **The program can remove itself.** Windows does not allow that directly either, so a copy in the folder for temporary files waits until it has ended, deletes it, and goes too. The crate `self-replace` does this.
-- **Stremio may stay open** while ours is removed. It is the person's normal Stremio, and unlike on Linux nothing of ours is in its folders.
+- **Stremio may stay open** while ours is removed. It is the person's normal Stremio, and unlike on Linux nothing of ours stays in its folders.
+- **There is no `--everything`.** On Linux it takes the whole data folder, after making sure that no link leads from there to somebody else's files. Windows has more kinds of links, and the Wine of the daily tests makes none, so nobody could show that it would be safe. Settings and what the roulette remembers stay, and it says where. That folder can be deleted by hand: `%LOCALAPPDATA%\stremiowt-rs`.
 
 ## Set aside
 
@@ -24,6 +25,7 @@ The same commands and the same rules as [on Linux](install-from-one-file.md). Th
 ## Not built or not tested
 
 - **SmartScreen warns about programs that nobody has signed**, and ours is not signed. The same goes for some antivirus programs. Neither can be seen under Wine.
+- What happens if somebody replaces one of our folders with a link to another: the test for it (`links_between_our_folder_and_theirs`) waits for a real Windows.
 - There is no file to download yet.
 
 ## See also

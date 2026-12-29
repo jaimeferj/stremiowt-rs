@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-29
 - **Decided by:** agent
-- **Built:** no: being built on the branch `app-windows`
+- **Built:** yes, tried under Wine only
 
 The user asked for Windows ([quotes](windows.md)). How the program does there what it does [on Linux](one-copy-in-the-foreground.md) is the agent's choice.
 
