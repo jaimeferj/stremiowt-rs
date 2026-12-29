@@ -9,9 +9,11 @@ use wt_protocol::text::sort_names;
 use wt_protocol::{Msg, Value, page, room};
 
 use crate::core::{Core, Unreadable, unix_ms};
+use crate::meeting::LineUp;
 
 #[derive(Default)]
 pub(crate) struct Waiting {
+    pub line_up: Option<LineUp>,
     pub buffering: BTreeSet<String>,
     /// Who has not loaded the video someone else just opened. Without this the opener would start alone.
     opening: BTreeSet<String>,
@@ -31,12 +33,22 @@ pub(crate) struct Waiting {
 
 impl Waiting {
     fn is_loading(&self, who: &str) -> bool {
-        self.buffering.contains(who) || self.opening.contains(who)
+        self.buffering.contains(who)
+            || self.opening.contains(who)
+            || self
+                .line_up
+                .as_ref()
+                .is_some_and(|l| l.pending.contains(who))
     }
 
     /// Those the host does not wait for included, as in the original's window.
     pub fn loading(&self) -> Vec<String> {
-        self.buffering.union(&self.opening).cloned().collect()
+        let mut names = self.buffering.clone();
+        names.extend(self.opening.iter().cloned());
+        if let Some(line) = &self.line_up {
+            names.extend(line.pending.iter().cloned());
+        }
+        names.into_iter().collect()
     }
 
     /// Someone is waited for, or was until just now.
@@ -57,6 +69,7 @@ impl Waiting {
 
     /// The host said `go`. If the role comes to us now, there is nobody to wait for.
     fn over(&mut self) {
+        self.line_up = None;
         self.now = false;
         self.resume_at = None;
         self.opening.clear();
@@ -129,6 +142,11 @@ impl Core {
             } else {
                 let waited = w.buffering.remove(who) && w.now && !w.not_waited.contains(who);
                 w.opening.remove(who);
+                if msg.is_none()
+                    && let Some(line) = &mut w.line_up
+                {
+                    line.pending.remove(who);
+                }
                 w.progress.remove(who);
                 if let Some(v) = msg.and_then(|m| m.get("time")) {
                     let time = v.to_f64()?;
@@ -156,6 +174,8 @@ impl Core {
             if st.waiting.opened_key.as_ref() == Some(&key) {
                 st.waiting.opening.remove(who);
             } else {
+                st.waiting.line_up = None;
+                st.waiting.resume_at = None;
                 st.waiting.opening = st.members.iter().filter(|m| *m != who).cloned().collect();
                 st.waiting.opened_key = Some(key);
             }
@@ -228,21 +248,55 @@ impl Core {
                 turn.shown = Some(shown);
             }
         } else if waiting {
-            let (from, paused_before) = {
-                let mut st = self.state();
-                st.waiting.now = false;
-                (st.waiting.resume_at.take(), st.waiting.paused_before)
-            };
             let state = self.page_state().await;
-            if !self.is_host() {
-                return;
+            let (go, timed) = {
+                let mut st = self.state();
+                if !st.is_host || !st.waiting.waited_for().0.is_empty() {
+                    return;
+                }
+                let mut go = room::go(
+                    st.waiting.paused_before,
+                    state.as_ref(),
+                    st.waiting.resume_at,
+                );
+                let time = go.get("time").and_then(|v| v.to_f64().ok());
+                let timed = st.clock.host.is_some() && !st.waiting.paused_before && state.is_some();
+                if timed && let Some(time) = time {
+                    if let Some(line) = st.waiting.line_up.take() {
+                        go.set("time", line.time);
+                    } else {
+                        let line = LineUp {
+                            id: i64::from(rand::random::<u32>()),
+                            time,
+                            pending: st
+                                .members
+                                .iter()
+                                .filter(|n| !st.waiting.not_waited.contains(*n))
+                                .cloned()
+                                .collect(),
+                        };
+                        let request = line.request();
+                        st.waiting.line_up = Some(line);
+                        drop(st);
+                        self.post(&request);
+                        self.to_page(&request);
+                        self.look_who_loads();
+                        self.changed();
+                        return;
+                    }
+                }
+                st.waiting.over();
+                (go, timed && time.is_some())
+            };
+            if timed {
+                self.announce(go);
+            } else {
+                let _ = self.post(&go).await;
+                if !self.is_host() {
+                    return;
+                }
+                self.surely_to_page(&page::received_at(go, unix_ms()));
             }
-            let go = room::go(paused_before, state.as_ref(), from);
-            let _ = self.post(&go).await;
-            if !self.is_host() {
-                return;
-            }
-            self.surely_to_page(&page::received_at(go, unix_ms()));
             turn.shown = None;
         }
     }

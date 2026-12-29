@@ -66,6 +66,7 @@ pub(crate) struct State {
     pub slow_shown: HashMap<String, Instant>,
     pub torrent: Torrent,
     pub waiting: Waiting,
+    pub clock: crate::meeting::Agreement,
     pub subtitle: Option<Shared>,
     /// The last `open` of the room, and its last `wait` or `go`, until our page has heard them.
     unheard: Vec<Said>,
@@ -469,7 +470,13 @@ impl Core {
     pub fn push_status(&self) {
         let status = {
             let st = self.state();
-            page::status(&self.room, st.connected, &st.members, st.admin, st.is_host)
+            let mut status =
+                page::status(&self.room, st.connected, &st.members, st.admin, st.is_host);
+            if let Some(host) = &st.clock.host {
+                status.set("rsClock", host);
+                status.set("me", &self.name);
+            }
+            status
         };
         self.to_page(&status);
         self.changed();
@@ -519,6 +526,8 @@ impl Core {
                 Some(event) = page_events.recv() => match event {
                     PageEvent::Attached => {
                         self.push_status();
+                        let prepare = self.state().waiting.line_up.as_ref().map(|line| line.request());
+                        if let Some(prepare) = prepare { self.to_page(&prepare); }
                         match go.take() {
                             Some(go) => drop(self.begin(self.clone().join(go))),
                             None => {
@@ -546,6 +555,7 @@ impl Core {
                     }
                 },
                 Some(news) = news.recv() => match news {
+                    News::Clock(trip) => self.on_trip(trip),
                     News::Messages(messages) => self.on_answer(messages),
                     News::Failed(why) => {
                         warn!("room: {why}");
@@ -641,8 +651,22 @@ impl Core {
     }
 
     async fn send_sync(&self, force: bool) {
+        // Never attach a newer receipt to an older answer from the page.
+        let before = self.state().clock.revision;
         if let Some(state) = self.page_state().await {
-            let _ = self.post(&room::sync(state, force)).await;
+            let mut sync = room::sync(state, force);
+            let sent = {
+                let st = self.state();
+                if !st.is_host || st.clock.revision != before {
+                    return;
+                }
+                if st.clock.host.is_some() {
+                    sync.set("rsClock", Msg::new().with("heard", st.clock.heard.clone()));
+                }
+                drop(st);
+                self.post(&sync)
+            };
+            let _ = sent.await;
         }
     }
 

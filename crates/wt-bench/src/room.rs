@@ -60,7 +60,6 @@ impl FakePage {
         let (events, received) = mpsc::unbounded_channel();
         let mut script = Script::new(Shell::Five, 0);
         script.install_plain("wt-bench");
-        script.ours = true;
         let _ = events.send(PageEvent::Attached);
         let page = Self {
             script: Mutex::new(script),

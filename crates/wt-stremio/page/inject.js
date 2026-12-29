@@ -21,9 +21,9 @@
   const PLAYING_EPS = 40; // two guests, one on each side of the host, are twice as far from each other
   const CLOSE_MS = 10000;
   const CLOSE_MOST = 0.05;
-  // What the host says up to so long after an action of ours may be from before it heard of it: sending one takes up to 10 s. Until then
-  // only the original's limits count.
-  const HEARD_MS = 11500;
+  let clockHost = null, me = null, serial = Date.now() * 1000, action = null;
+  let preparing = null, scheduled = null, measuring = null, holding = false;
+  let trend = 0, lastHold = -Infinity;
   const CROSSING_MS = 1500; // at first it does nothing at all: most likely the two crossed on their way (docs/adr/own-action-counts.md)
   const PICTURE_MS = 100; // the longest that a picture stays, in a film that plays
 
@@ -160,6 +160,7 @@
   W.state = () => {
     const d = device();
     if (!inPlayer() || !isReady(d) || loading || isNextFilm()) return null;
+    if (holding || scheduled !== null) return null;
     return Object.assign(ids(), { paused: !!d.paused, time: d.now || d.time || 0, length: d.length || 0 }); // stremiowt-rs: `d.now`
   };
 
@@ -176,6 +177,8 @@
       // Stremio Web relance parfois le chargement du même épisode (autre format, nouvel essai) : rien de nouveau
       // à partager, et un lien vide ne veut pas dire « source privée ».
       if (WEB && loadedKey === videoKey(h) && inPlayer()) { debug('nouvel essai de lecture de ' + videoKey(h) + ' (non partagé)'); loading = true; readyAt = 0; return; }
+      cancelStart(false);
+      action = null;
       loading = true; readyAt = 0; held = false;
       stood = null; // stremiowt-rs
       loadedKey = videoKey(h);
@@ -197,11 +200,14 @@
     if (args[0] !== 'pause' && args[0] !== 'time-pos') return;
     stood = null; // stremiowt-rs
     if (adminLock) return blocked();
-    acted = steady(); // stremiowt-rs
+    cancelStart(args[0] !== 'pause');
+    acted = steady();
+    const number = {};
+    if (clockHost !== null && me !== clockHost) number.rsClock = action = ++serial;
     if (args[0] === 'pause') held = false;
     const d = device();
-    if (args[0] === 'pause') toNode(Object.assign({ type: args[1] ? 'pause' : 'play', time: (d && d.time) || 0 }, ids()));
-    else toNode(Object.assign({ type: 'seek', time: args[1] * 1000, paused: !!(d && d.paused) }, ids()));
+    if (args[0] === 'pause') toNode(Object.assign({ type: args[1] ? 'pause' : 'play', time: (d && d.time) || 0 }, ids(), number));
+    else toNode(Object.assign({ type: 'seek', time: args[1] * 1000, paused: !!(d && d.paused) }, ids(), number));
   }
 
   let resyncTimer = null;
@@ -216,7 +222,7 @@
   }
   // stremiowt-rs: what the person did just before may already have been refused, and nobody tells this page.
   function lock(on) {
-    if (on && !adminLock && steady() < acted + CROSSING_MS) { acted = -Infinity; askWhere(); }
+    if (on && !adminLock && (action !== null || steady() < acted + CROSSING_MS)) { action = null; acted = -Infinity; askWhere(); }
     adminLock = on;
   }
 
@@ -300,7 +306,7 @@
       reset: () => { ownSpeed(); host = null; props = {}; ready = false; loadedTo = null; ofOldPlace = false; movedAt = -Infinity; },
       // stremiowt-rs: what follows is ours, up to `install`.
       check,
-      quiet: ownSpeed,
+      quiet: ownSpeed, close,
       person(name, value) {
         if (name === 'speed' && value > 0) { speed = value; until = 0; }
         else if (name === 'pause' || name === 'time-pos') { ownSpeed(); host = null; }
@@ -316,7 +322,17 @@
         // make up for, and such a host is not followed. One that is a little slow or fast is, for as long as it lasts.
         const passed = said.at - before.at, gained = said.time - before.time - speed * passed;
         if (Math.abs(gained) > CLOSE_MOST * speed * passed + PLAYING_EPS) return ownSpeed();
-        close(said.time + speed * (steady() - said.at) - dev.now);
+        const gap = said.time + speed * (steady() - said.at) - dev.now;
+        if (clockHost !== null && speed === 1 && !msg.force && dev.state === 3 && !dev.jumping) {
+          const sign = Math.abs(gap) > PLAYING_EPS ? Math.sign(gap) : 0;
+          trend = sign && Math.sign(trend) === sign ? trend + sign : sign;
+          if (sign && Math.abs(trend) < 3 && Math.abs(gap) <= 2000) return;
+          if (Math.abs(gap) > SEEK_EPS_EXACT && Math.abs(gap) <= SEEK_EPS_SYNC && steady() - lastHold >= 60000) {
+            if (gap > 0) toNode({ type: 'rs-clock', what: 'gap', time: dev.now });
+            else if (now() - msg.receivedAt < -gap) return hold(-gap);
+          }
+        }
+        close(gap);
       },
       install() {
         const wv = window.chrome && window.chrome.webview;
@@ -348,7 +364,7 @@
           return listen(type, told.get(listener), ...more);
         };
         wv.removeEventListener = (type, listener, ...more) => unlisten(type, type === 'message' && told.get(listener) || listener, ...more);
-        window.addEventListener('pagehide', ownSpeed);
+        window.addEventListener('pagehide', () => { cancelStart(true); ownSpeed(); });
         wv.__wtHooked = true;
       },
     };
@@ -426,7 +442,7 @@
     // Départ après une attente : tout le monde est en pause sur ce qu'il a chargé, on se cale au plus près.
     // stremiowt-rs: nobody sees a jump in a pause. Only once to one place: not every film has a picture there. One that is about to play
     // is late after a jump, by up to half a second. So a gap below that is for the speed.
-    const near = V5 && !WEB && !early(msg, HEARD_MS);
+    const near = V5 && !WEB && (clockHost !== null || !early(msg, CROSSING_MS));
     const eps = near && paused && target !== stood ? STANDING_EPS
       : msg.exact || (near && msg.timed && d.paused && !paused) ? SEEK_EPS_EXACT : msg.type === 'sync' && !msg.force ? SEEK_EPS_SYNC : SEEK_EPS_FORCED;
     // En retard sur l'hôte sans avoir chargé la suite : sauter en avant viderait notre réserve et couperait aussitôt.
@@ -441,7 +457,10 @@
     try {
       if (typeof target === 'number' && Math.abs((d.time || 0) - target) > eps) d.time = Math.max(0, Math.min(target, d.length - 1000));
       if (!!d.paused !== paused) d.paused = paused;
-      if (near) { stood = paused ? target : null; mpv.follow(msg); } // stremiowt-rs
+      if (near) { stood = paused ? target : null; mpv.follow(msg); }
+      if (clockHost !== null && me === clockHost && Number.isSafeInteger(msg.rsClock) && ['play', 'pause', 'seek'].includes(msg.type)) {
+        toNode({ type: 'rs-applied', from: msg.from, number: msg.rsClock });
+      }
     } finally { applying = false; }
   }
 
@@ -484,6 +503,60 @@
     if (!inPlayer() || !isReady(d) || d.paused) return;
     applying = true;
     try { d.paused = true; held = true; } finally { applying = false; }
+  }
+
+  // stremiowt-rs: a private hold never becomes the room's pause, even in a snapshot taken during it.
+  function cancelStart(resume) {
+    clearTimeout(scheduled);
+    clearTimeout(measuring);
+    scheduled = measuring = preparing = null;
+    trend = 0;
+    if (resume && holding && held && inPlayer() && isReady(device())) { device().paused = false; held = false; }
+    holding = false;
+  }
+  function hold(ms) {
+    if (holding || !inPlayer() || !isReady(device()) || device().paused) return;
+    lastHold = steady();
+    silentPause();
+    holding = true;
+    scheduled = setTimeout(() => cancelStart(true), ms);
+  }
+  function lineUp() {
+    const d = device();
+    if (!preparing || !inPlayer() || loading || !isReady(d) || d.jumping || d.state === 2 || fill) return;
+    silentPause();
+    const { id, time, since } = preparing;
+    if (Math.abs(d.time - time) > 100) {
+      d.time = time;
+      preparing.since = steady();
+      return;
+    }
+    const need = Math.min(3000, Math.max(0, d.length - d.time));
+    if (typeof d.ahead === 'number' ? d.ahead < need : steady() - since < need) return;
+    preparing = null;
+    toNode({ type: 'rs-clock', what: 'ready', id, time: d.time });
+  }
+  function startAt(msg) {
+    const { lead, trip } = msg.rsClock, d = device();
+    const at = saidAt(msg) + lead, left = at - steady();
+    if (msg.type === 'go') {
+      silentPause();
+      const play = () => {
+        scheduled = null;
+        if (!inPlayer() || !isReady(d) || loading || waiting || waitedFor) return;
+        held = false;
+        d.paused = false;
+        if (V5 && !WEB) mpv.close(msg.time + steady() - at - d.time);
+      };
+      if (left > 0) scheduled = setTimeout(play, left); else play();
+    } else {
+      const ahead = d.now - msg.time + left;
+      if (ahead > PLAYING_EPS && ahead <= SEEK_EPS_SYNC && !d.paused && steady() - lastHold >= 60000) hold(ahead);
+    }
+    measuring = setTimeout(() => {
+      const gap = Math.round((d.now || d.time) - msg.time - (steady() - at));
+      debug('start lead_ms=' + lead + ' longest_trip_ms=' + trip + ' gap_ms=' + gap);
+    }, Math.max(0, left + 1000));
   }
 
   const ALLOWED_GIF = /^https:\/\/(media\d?\.giphy\.com|i\.giphy\.com|media\.tenor\.com|c\.tenor\.com)\/[^\s"'<>]+$/i;
@@ -632,6 +705,7 @@
   // stremiowt-rs: the program ended without a goodbye. Its film goes on, so the page cannot be reloaded yet (bridge.js does it once
   // no film is open). Until then nothing of ours may be seen, hold the film or act on it.
   W.quiet = () => {
+    cancelStart(false);
     const resume = held && inPlayer() && isReady(device());
     gone = true;
     adminLock = waiting = waitedFor = W.inRoom = panelOpen = false;
@@ -676,7 +750,16 @@
     if (msg.type === 'roulette-react') return floatEmoji(msg.e, msg.from);
     if (msg.type === 'roulette-feedback-ask') return rouletteFeedback(msg.name);
     if (msg.type === 'roulette-list') return rouletteListUpdate(msg);
+    if (msg.type === 'rs-clock') {
+      if (clockHost === null) return;
+      if (msg.what === 'prepare') {
+        preparing = { ...msg, since: steady() };
+        lineUp();
+      } else if (msg.what === 'meet' && msg.rsClock && V5 && !WEB && !waiting && !waitedFor && isReady(device()) && !loading) startAt(msg);
+      return;
+    }
     if (msg.type === 'wait') {
+      if (scheduled !== null) cancelStart(true);
       const pct = n => msg.progress && msg.progress[n] > 0 ? n + ' ' + msg.progress[n] + ' %' : n;
       if (msg.mine) {
         // C'est nous qu'on attend : pas de pause tant que la vidéo charge (la pause de réserve vient après, voir fill).
@@ -696,6 +779,8 @@
       return;
     }
     if (msg.type === 'go') {
+      cancelStart(false);
+      action = null;
       clearTimeout(waitTimer);
       waiting = false;
       waitedFor = false;
@@ -706,6 +791,7 @@
       if (!inPlayer()) return;
       const go = { type: 'sync', force: true, exact: !!msg.exact, time: msg.time, paused: !!msg.paused, timed: msg.timed, receivedAt: msg.receivedAt, film: videoKey(location.hash) };
       if (loading || !isReady(device())) { pending = go; return; }
+      if (clockHost !== null && msg.rsClock && !msg.paused && Number.isFinite(msg.time)) return startAt(msg);
       applyState(go);
       return;
     }
@@ -716,7 +802,8 @@
     }
     if (typeof msg.hash === 'string' && msg.hash.indexOf('#/player/') !== 0) return;
     if (msg.type === 'open') {
-      pending = null;
+      cancelStart(true);
+      action = pending = null;
       const opened = openHash(msg);
       if (opened === 'player') toast(T('{0} a lancé une vidéo', msg.from));
       else if (opened === 'detail') showChooseSource(msg.from);
@@ -725,7 +812,10 @@
     }
     if (!['play', 'pause', 'seek', 'sync'].includes(msg.type)) return;
     // stremiowt-rs: this would undo it until the next one (docs/adr/own-action-counts.md).
-    if (!msg.force && early(msg, CROSSING_MS)) return;
+    if (msg.type !== 'sync') cancelStart(true);
+    else if (clockHost !== null) {
+      if (scheduled !== null || preparing || waiting || (action !== null && msg.rsClock?.heard?.[me] !== action)) return;
+    } else if (!msg.force && early(msg, CROSSING_MS)) return;
     // Pendant qu'on nous attend, la synchro régulière de l'hôte (en pause, plus loin) nous mettait en pause en pleine
     // coupure, puis nous faisait sauter hors de ce qui était chargé. On la reprend au signal de départ.
     if (msg.type === 'sync' && (waitedFor || fill) && (!msg.hash || sameVideo(msg.hash, location.hash))) return;
@@ -938,6 +1028,7 @@
     hook();
     hookPlayer();
     mpv.check(); // stremiowt-rs
+    if (preparing) lineUp();
     reportBuffering();
     recoverPlayerError();
     checkWatched();
@@ -1010,6 +1101,15 @@
     window.addEventListener(ev, () => { if (box && (idle || inPlayer())) wake(); }, { capture: true, passive: true });
   function setStatus(s) {
     ensureUi();
+    const host = s.connected && typeof s.rsClock === 'string' ? s.rsClock : null;
+    if (clockHost !== host) {
+      cancelStart(true);
+      mpv.quiet();
+      action = null;
+      clockHost = host;
+      me = s.me;
+      lastHold = -Infinity;
+    }
     lock(!!s.admin && !s.host);
     if (s.host) mpv.quiet(); // stremiowt-rs: the others follow this film now
     roomSize = s.connected ? (s.members || []).length : 0;

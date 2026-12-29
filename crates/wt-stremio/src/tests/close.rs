@@ -476,48 +476,44 @@ async fn without_our_program_stremio_hears_of_its_own_speeds() {
     assert_eq!(room.page.run("heard").await, "[1,1.25]");
 }
 
-/// The host may have said it before it heard of what the person did, which can take as long as sending it may. Until then nothing happens
-/// that the original would not do.
 #[tokio::test]
-async fn the_persons_own_action_comes_first() {
+async fn only_the_acknowledgement_of_my_latest_action_counts() {
     let mut room = Room::new().await;
     room.at_one_minute().await;
-    room.page
-        .run("person('mpv-set-prop', 'time-pos', 60)")
+    room.guest_does("{type:'status', connected:true, members:['A','B'], me:'B', rsClock:'A'}")
         .await;
-    room.told().await;
-    assert_eq!(room.host_is(500).await, NOTHING);
-    // It answers somebody who has just joined, and everybody hears that.
-    assert_eq!(
-        room.host_says(500, "timed: true, force: true").await,
-        NOTHING
-    );
-    room.plays_on(11_000, 11_000).await;
-    assert_eq!(room.host_is(500).await, NOTHING);
-    room.plays_on(600, 600).await;
-    assert_eq!(room.host_is(500).await, speed("1.05"));
-
-    // The host goes on, so this film does too, from where it stands.
-    let pause = "person('mpv-set-prop', 'pause', true)";
-    room.page.run(pause).await;
-    room.page.run("skip(1600)").await;
-    room.told().await;
-    let plays = r#"[["mpv-set-prop","pause",false]]"#;
-    assert_eq!(room.host_is(1600).await, plays);
-    assert_eq!(room.host_is(1600).await, NOTHING);
-
-    room.page.run(pause).await;
-    room.told().await;
-    let paused = |force: bool| {
-        format!(
-            "{{type: 'sync', force: {force}, paused: true, time: player.props['time-pos'] * 1000 + 900}}"
-        )
-    };
-    for force in [false, true] {
-        room.guest_does(&paused(force)).await;
-        assert_eq!(room.told().await, NOTHING, "{force}");
+    let mut last = 0;
+    for seconds in [60, 90] {
+        room.page
+            .run(&format!("person('mpv-set-prop', 'time-pos', {seconds})"))
+            .await;
+        let msg = room.says("seek").await;
+        let number = msg.get("rsClock").unwrap().to_f64().unwrap() as i64;
+        assert!(number > last);
+        room.told().await;
+        let update = |n| format!("timed:true, force:true, rsClock:{{heard:{{B:{n}, A:{number}}}}}");
+        if last == 0 {
+            room.page.run("skip(20000)").await;
+        }
+        assert_eq!(room.host_says(500, &update(last)).await, NOTHING);
+        assert_eq!(room.host_says(500, &update(number)).await, speed("1.05"));
+        assert_eq!(room.host_says(-500, &update(last)).await, NOTHING);
+        last = number;
     }
-    room.page.run("skip(11_600)").await;
-    room.guest_does(&paused(false)).await;
-    assert!(room.told().await.contains("time-pos"));
+}
+
+#[tokio::test]
+async fn the_host_answers_only_after_applying_a_guests_change() {
+    let mut room = Room::new().await;
+    room.at_one_minute().await;
+    room.guest_does(
+        "{type:'status', connected:true, host:true, members:['A','B'], me:'A', rsClock:'A'}",
+    )
+    .await;
+    room.guest_does("{type:'pause', time:60200, from:'B', rsClock:4}")
+        .await;
+    let reply = room.says("rs-applied").await;
+    assert_eq!(reply.str("from"), Some("B"));
+    assert_eq!(reply.get("number").unwrap().to_f64().unwrap(), 4.0);
+    assert_eq!(room.eval("window.__wt.state().paused").await, "true");
 }

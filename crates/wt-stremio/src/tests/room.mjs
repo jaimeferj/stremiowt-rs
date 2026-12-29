@@ -34,7 +34,7 @@ class Clock {
 // seconds of film come in per second. `cuts` are the times at which nothing comes, as [from, to].
 const STEP_MS = 10, PICTURE_MS = 40, SAYS_LOADED_MS = 250, STANDS_AT = 400, GOES_ON_AT = 1460, LENGTH = 7200e3, MEMORY = 150e3;
 class Player {
-  skipped = 0; replayed = 0;
+  skipped = 0; replayed = 0; speed = 1;
   at = 0; paused = false; loaded = false; jumping = false; short = false; stalls = [];
   #from = 0; #to = 0; #heard = new Set();
   constructor(clock, { line = 20, cuts = [], opens = 100 }) { Object.assign(this, { clock, line, cuts, opens }); }
@@ -45,7 +45,7 @@ class Player {
     const { ms } = this.clock, comes = !this.cuts.some(([from, to]) => ms >= from && ms < to);
     if (comes) this.#to = Math.max(this.#to, Math.min(this.#to + this.line * STEP_MS, LENGTH, this.at + MEMORY));
     if (this.jumping && this.ahead >= 100) this.tells('seeking', (this.jumping = false));
-    if (this.plays) this.at += STEP_MS;
+    if (this.plays) this.at += STEP_MS * this.speed;
     if (this.plays && this.ahead <= STANDS_AT && this.#to < LENGTH) { this.stalls.push(ms); this.tells('paused-for-cache', (this.short = true)); }
     if (this.short && this.ahead >= GOES_ON_AT) this.tells('paused-for-cache', (this.short = false));
     if (this.plays && ms % PICTURE_MS === 0) this.tells('time-pos', this.at / 1000);
@@ -53,6 +53,7 @@ class Player {
     if (comes && ms % SAYS_LOADED_MS === 130) this.tells('demuxer-cache-time', this.#to / 1000);
   }
   #set = {
+    speed: v => { this.speed = v; this.tells('speed', v); },
     pause: v => { this.paused = v; this.tells('pause', v); },
     'time-pos': v => {
       this.skipped += Math.max(0, v * 1000 - this.at);
@@ -245,7 +246,37 @@ function afterJump({ fresh, again }) {
   return { sent };
 }
 
+function together({ delay, lead }) {
+  const clock = new Clock(), ready = [], logs = [], starts = [], reserves = [];
+  const members = ['A', 'B', 'C'];
+  const pages = members.map((me, i) => new Page(clock, { line: i ? 1.15 : 5, opens: i * 500 + 100 }, msg => {
+    if (msg.what === 'ready') {
+      ready.push([i, msg.id, msg.time]);
+      reserves.push(pages[i].player.ahead);
+    }
+    if (msg.type === 'debug' && msg.text.includes('gap_ms=')) logs.push(msg.text);
+  }));
+  pages.forEach((page, i) => {
+    page.hears({ type: 'status', connected: true, host: !i, me: members[i], rsClock: 'A', members });
+    page.opens(FILM);
+  });
+  clock.runs(3000);
+  for (const page of pages) {
+    page.hears({ type: 'wait', mine: true, names: ['toi'] });
+    page.hears({ type: 'rs-clock', what: 'prepare', time: 2000, id: 8 });
+  }
+  while (ready.length < pages.length && clock.ms < 12000) clock.runs(10);
+  const sent = clock.ms;
+  pages.forEach((page, i) => clock.in(delay[i], () => page.hears({ type: 'go', time: 2000, receivedAt: DAY + sent, rsClock: { id: 9, lead, trip: 80 } })));
+  for (let ms = 0; ms < lead + 1100; ms++) {
+    clock.runs(1);
+    pages.forEach((p, i) => { if (p.player.plays && starts[i] === undefined) starts[i] = clock.ms - sent; });
+  }
+  const at = pages.map(p => p.player.at);
+  return { starts, ready, logs, reserves, apart: Math.max(...at) - Math.min(...at) };
+}
+
 for await (const line of readline.createInterface({ input: process.stdin })) {
   const test = JSON.parse(line);
-  console.log(JSON.stringify(test.jump ? afterJump(test) : reserve(test)));
+  console.log(JSON.stringify(test.delay ? together(test) : test.jump ? afterJump(test) : reserve(test)));
 }

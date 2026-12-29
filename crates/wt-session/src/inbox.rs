@@ -13,13 +13,22 @@ use crate::core::{Core, Unreadable};
 use crate::line::When;
 
 impl Core {
-    pub fn on_room(self: &Arc<Self>, msg: Msg, said: When) -> Result<(), Unreadable> {
+    pub fn on_room(self: &Arc<Self>, mut msg: Msg, said: When) -> Result<(), Unreadable> {
         if let Some(is) = HostIs::read(&msg) {
+            let host = (said.known && msg.flag("rsClock")).then(|| is.who.clone());
             self.on_host_is(is);
+            self.agree(host);
             return Ok(());
         }
         let kind = msg.kind().unwrap_or("").to_owned();
+        if !said.known || self.state().clock.host.is_none() {
+            msg.remove("rsClock");
+            if kind == "rs-clock" {
+                return Ok(());
+            }
+        }
         match kind.as_str() {
+            "rs-clock" => self.clock_message(&msg, said),
             "presence" => return self.on_presence(&msg),
             "info" => self.on_shell_info(msg.str("from"), msg.str("shell")),
             "chat" => self.on_chat(&msg),
@@ -48,6 +57,9 @@ impl Core {
                 match kind.as_str() {
                     "open" => self.on_open(msg.from_name(), &msg),
                     "go" => {
+                        if !self.accept_start(&msg) {
+                            return Ok(());
+                        }
                         self.on_go();
                         // It says where everyone is.
                         self.host_answered();
@@ -61,8 +73,9 @@ impl Core {
                     info!("received {kind} from {}", msg.from_name());
                 }
                 // Only then the page can tell a small gap to the host from the way of the message. We say so, not the sender.
-                let msg = if said.known || msg.get("timed").is_some() {
-                    msg.with("timed", said.known)
+                let timed = said.known && (kind != "sync" || self.state().clock.host.is_some());
+                let msg = if timed || msg.get("timed").is_some() {
+                    msg.with("timed", timed)
                 } else {
                     msg
                 };
@@ -154,9 +167,11 @@ impl Core {
         self.changed();
     }
 
-    pub fn on_page(self: &Arc<Self>, msg: Msg) -> Result<(), Unreadable> {
+    pub fn on_page(self: &Arc<Self>, mut msg: Msg) -> Result<(), Unreadable> {
         let kind = msg.kind().unwrap_or("").to_owned();
         match kind.as_str() {
+            "rs-applied" => self.applied(&msg),
+            "rs-clock" => self.page_clock(msg),
             "debug" => debug!("page: {}", msg.str("text").unwrap_or("")),
             "torrent" => return self.on_torrent(&msg),
             "chat" => {
@@ -192,6 +207,9 @@ impl Core {
             }
             "play" | "pause" | "seek" => {
                 check_time(&msg)?;
+                if self.state().clock.host.is_none() {
+                    msg.remove("rsClock");
+                }
                 self.post(&msg);
             }
             "need-sync" => {

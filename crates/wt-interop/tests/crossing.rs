@@ -116,6 +116,25 @@ async fn pauses(side: Side, far: u64) -> Outcome<(usize, Vec<i64>)> {
         bea.page.play();
         ana.page.is("playing", |s| !s.paused()).await?;
     }
+    let fast = matches!(side, Side::Rs);
+    let posts = ana.tap.posts().ever("…");
+    let actions = bea.tap.posts().ever("…");
+    for (messages, expected) in [
+        (&posts, "\"what\":\"prepare\""),
+        (&posts, "\"lead\":"),
+        (&actions, "\"what\":\"ready\""),
+        (&actions, "\"what\":\"ack\""),
+        (&actions, "\"rsClock\":"),
+        (&posts, "\"heard\":{\"Bea\":"),
+    ] {
+        assert_eq!(
+            messages.iter().any(|m| m.contains(expected)),
+            fast,
+            "{}: {expected}, first messages: {:?}",
+            side.name(),
+            &messages[..messages.len().min(12)]
+        );
+    }
     room.empty().await;
     Ok((crossed, undone))
 }

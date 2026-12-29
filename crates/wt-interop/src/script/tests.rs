@@ -209,6 +209,7 @@ fn our_own_script_closes_a_small_gap() {
         says(&page.later(ms), &[]);
         page.script.time() - from
     };
+    page.script.ours = false;
     // The original's script does not, nor does ours without knowing when it was said.
     hears(&mut page, 400.0, false, r#""timed":true,"#);
     assert_eq!(advances(&mut page, 5000), 5000.0);
@@ -260,23 +261,11 @@ fn our_own_script_closes_a_small_gap() {
     assert_eq!(advances(&mut page, 1000).round(), 1050.0);
     play(&mut page, 450.0, r#""timed":true,"#);
     assert_eq!(advances(&mut page, 5000).round(), 5000.0);
-    // What the host says in answer to somebody else may be from before our own jump.
-    let to = page.script.time();
-    page.script.seek(page.now, to);
-    page.later(0);
-    for ms in [11_000, 600] {
-        hears(&mut page, 500.0, false, r#""timed":true,"force":true,"#);
-        assert_eq!(advances(&mut page, ms).round(), ms as f64);
-    }
-    hears(&mut page, 500.0, false, r#""timed":true,"force":true,"#);
-    assert_eq!(advances(&mut page, 1000).round(), 1050.0);
-    // It goes on because it has not heard of our pause, and then this film does too, without a jump.
+    // Without an agreement, only the short crossing protection applies.
     page.script.pause(page.now, true);
     page.later(1600);
-    let at = page.script.time();
-    hears(&mut page, 1600.0, false, r#""timed":true,"#);
-    assert_eq!((page.script.time(), page.script.paused()), (at, false));
-    assert_eq!(advances(&mut page, 11_000).round(), 11_000.0);
+    hears(&mut page, 0.0, false, "");
+    assert!(!page.script.paused());
     // The host is somebody whom the others follow.
     hears(&mut page, 500.0, false, r#""timed":true,"#);
     assert_eq!(advances(&mut page, 1000).round(), 1050.0);
