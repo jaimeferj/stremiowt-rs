@@ -16,6 +16,7 @@ use tokio::sync::mpsc;
 use tokio::task::yield_now;
 use tokio::time::{Instant, advance};
 use wt_fast::websocket::WebSocket;
+use wt_interop::script::video_key;
 use wt_ports::{Page, PageError, PageEvent, RelayControl, RoomPort};
 use wt_protocol::{Msg, Value};
 use wt_relay::{Relay, RelayConfig, Timings};
@@ -92,13 +93,15 @@ struct QuickPage {
     born: Instant,
 }
 
+pub fn with_source(msg: Msg, source: &str) -> Msg {
+    msg.with("hash", video_key(source)).with("v5", source)
+}
+
 /// What the page says about a film that has been playing for this long.
 pub fn playing_for(time: Duration) -> Msg {
     // Real players do not stop at whole milliseconds, and those digits travel too.
     let time = (1_234_567_089 + time.as_millis() as i64 * 1000) as f64 / 1000.0;
-    Msg::new()
-        .with("hash", FILM)
-        .with("v5", true)
+    with_source(Msg::new(), FILM)
         .with("paused", false)
         .with("time", time)
         .with("length", 8_520_512.0)

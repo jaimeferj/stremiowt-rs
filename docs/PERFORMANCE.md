@@ -2,7 +2,7 @@
 
 `interop/performance.sh` measures the whole program as it is released: its size, how fast it starts, its memory, how much
 processor it uses, how often it wakes up, and how long a pause takes to reach the others. The aims, and the rule that nothing is
-changed without a number, are in [the decision](adr/performance.md).
+changed without a number, are in [the decision](adr/message-costs.md).
 
 Only the size check is required. To see the bytes and processor time of each message in seconds, run
 [`wt-bench messages`](BENCH.md#what-one-message-costs) instead.
@@ -18,7 +18,7 @@ It needs `unshare`, `ip`, `strip` and `dbus-daemon`. **The computer should have 
 the beginning and at the end, and says so when it was too much. A second table puts the numbers next to the aims.
 
 **The size has a limit: 25 MB**, 25,000,000 bytes without the names of functions. Above it the script fails, also with `--size`. It was 15 MB
-until direct connections came in; [the decision](adr/performance.md) says why. The other numbers have no limit, because they depend on what else
+until direct connections came in; [the decision](adr/message-costs.md) says why. The other numbers have no limit, because they depend on what else
 the computer does.
 
 ## How it measures

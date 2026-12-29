@@ -5,13 +5,14 @@ use std::time::Duration;
 
 use rand::{Rng, SeedableRng, rngs::StdRng};
 use wt_fast::host::{Kept, ToRelay};
+use wt_interop::script::video_key;
 use wt_protocol::room::{Subtitle, SubtitleSource};
 use wt_protocol::{Msg, json, room};
 
 use crate::clock::unix_ms;
 use crate::report::grouped;
 use crate::room::{FILM, NAMES, Protocol};
-use crate::turns::{Act, Cost, Room, median, playing_for};
+use crate::turns::{Act, Cost, Room, median, playing_for, with_source};
 
 /// New rooms, so that one with bad luck does not count.
 const ROOMS: usize = 20;
@@ -103,7 +104,7 @@ fn hex(dice: &mut StdRng, digits: usize) -> String {
 /// The message as it is said, and what makes the program say it. The contents are others each time, as in a real room:
 /// a stream makes little of what it has seen before.
 fn example(kind: &str, last: usize, number: usize, dice: &mut StdRng) -> (Msg, Act) {
-    let film = |msg: Msg| msg.with("hash", FILM).with("v5", true);
+    let film = |msg| with_source(msg, FILM);
     // Somewhere in the film, in milliseconds, with the digits that a real player gives.
     let time = dice.random_range(1_000_000_000..7_000_000_000_u64) as f64 / 1000.0;
     let from_page = |msg: Msg| (msg.clone(), Act::Page(msg));
@@ -123,12 +124,7 @@ fn example(kind: &str, last: usize, number: usize, dice: &mut StdRng) -> (Msg, A
         "open" => {
             let other = FILM.replace(&"a".repeat(40), &hex(dice, 40));
             let other = other.replace("tt0111161", &format!("tt{:07}", 100_000 + number));
-            from_page(
-                Msg::typed(kind)
-                    .with("private", false)
-                    .with("hash", other)
-                    .with("v5", true),
-            )
+            from_page(with_source(Msg::typed(kind).with("private", false), &other))
         }
         "buffer on" => {
             let progress = dice.random_range(10..100);
@@ -159,7 +155,7 @@ fn example(kind: &str, last: usize, number: usize, dice: &mut StdRng) -> (Msg, A
                 id: subtitle_id(),
                 seq: unix_ms() / 1000 + number as i64,
                 by: NAMES[1].to_owned(),
-                video: FILM.to_owned(),
+                video: video_key(FILM),
                 length: 8_520_512.0,
                 name: "OpenSubtitles v3".to_owned(),
                 lang: "spa".to_owned(),
@@ -447,6 +443,23 @@ pub fn table() -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_source_is_shared_as_on_the_page() {
+        use wt_interop::script::{Answer, Script, Shell};
+
+        let mut page = Script::new(Shell::Five, 0);
+        page.install_plain("wt-bench");
+        page.go(0, FILM);
+        let Answer::Value(state) = page.eval(10_000, "window.__wt && window.__wt.state()") else {
+            panic!("the player has no state");
+        };
+        let state = json::parse_msg(&state).unwrap().unwrap();
+        let sample = playing_for(Duration::ZERO);
+        for field in ["hash", "v5"] {
+            assert_eq!(sample.str(field), state.str(field));
+        }
+    }
 
     #[test]
     fn every_message_arrives_and_is_the_one_we_think() {
