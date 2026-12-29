@@ -132,7 +132,7 @@ debugging port of the browser in the app: [why, and who else can use it](adr/win
 - It asks for port 0 in `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`. The browser picks a free one and writes it to `DevToolsActivePort` in its profile. A
   file left from last time is deleted first.
 - `start` returns when the browser answers there, after a minute at most. It is `AlreadyOpen` if Stremio says goodbye at once, as a second one
-  does, and there is no port. If there is one, an earlier run of ours has left it open and we go on with it.
+  does, and there is no port. If there is one, most likely left open by an earlier run of ours, we go on with it.
 - Closing the window ends Stremio, or only hides it if the person has set it so. It has ended when its process, the browser's `lockfile` and the
   port are all gone.
 
@@ -140,7 +140,8 @@ debugging port of the browser in the app: [why, and who else can use it](adr/win
 
 - `Page.addScriptToEvaluateOnNewDocument` puts the script before the page's own ones. If the page was there first, it is loaded again, once.
 - `Runtime.addBinding` gives the page a function to call us with, and `Runtime.evaluate` calls one in the page. Both names are random and new in
-  every run, and the script takes the first one away before the page's own scripts can see it.
+  every run, and the script takes the first one away before the page's own scripts can see it. When a debugger connects again it is there for a
+  moment. That is against accidents, not against Stremio's own scripts: those can do all that ours can.
 - `Emulation.setDefaultBackgroundColorOverride` keeps the page transparent, at once and every three seconds. The film is behind the page.
 
 `page/windows.js` makes a WebSocket out of that for `page/bridge.js`. A page is not told when a debugger leaves, so the program sends a beat every
