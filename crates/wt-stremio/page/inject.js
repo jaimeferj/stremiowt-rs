@@ -2038,7 +2038,9 @@
     }
   }
 
-  const posterUrl = f => f && f.poster && /^https:\/\//.test(f.poster) ? f.poster.replace(/["\\]/g, '') : null;
+  // stremiowt-rs: only from where Stremio's catalogue keeps them. The original takes any address, and somebody else in the room can choose it.
+  const ALLOWED_POSTER = /^https:\/\/[a-z\d-]+\.metahub\.space\/[^\s"'<>\\]+$/i;
+  const posterUrl = f => f && ALLOWED_POSTER.test(f.poster) ? f.poster : null;
   function rouletteCard(f, mystery) {
     const c = make('div', 'wt-r-card' + (mystery ? ' mys' : ''));
     if (!mystery && posterUrl(f)) c.style.backgroundImage = 'url("' + posterUrl(f) + '")';
