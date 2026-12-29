@@ -3,6 +3,9 @@
 //!
 //! Its rooms are safe to open anywhere: `--lan` ones are on this computer only, and the others need a `cloudflared` in
 //! the data folder, so nothing is downloaded.
+//!
+//! With `REAL_INTERNET=1` they go through a real tunnel and real meeting servers instead. That is for trying by hand
+//! what `docs/DIRECT.md` says, with an `XDG_DATA_HOME` and an `XDG_RUNTIME_DIR` for each person.
 
 #[cfg(target_os = "linux")]
 #[path = "../tests/app/fake.rs"]
@@ -38,6 +41,9 @@ fn main() -> std::process::ExitCode {
         options.port = 0;
         options.catalog = "http://127.0.0.1:1".to_owned();
         options.open_url = Arc::new(|url| panic!("no browser here: {url}"));
+        if std::env::var_os("REAL_INTERNET").is_some() {
+            return;
+        }
         // There are no servers for them here, and nobody outside may hear of this.
         options.direct = Arc::new(|_| None);
         options.reach = |address| address.replace(&ADDRESS.to_string(), "127.0.0.1");

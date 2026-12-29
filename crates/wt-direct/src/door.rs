@@ -17,8 +17,9 @@ use crate::{DirectError, MeetingServer, PATIENCE, Settings};
 /// A room has 20 people, and someone may come back before their old connection is given up.
 const MAX_CONNECTIONS: usize = 40;
 
-/// How long the meeting servers have to show which one is the nearest.
-const NEAREST: Duration = Duration::from_secs(4);
+/// How long the meeting servers have to show which one is the nearest. iroh compares them for 3 seconds when one of them
+/// doesn't answer, and says so a little later.
+const NEAREST: Duration = Duration::from_secs(6);
 
 /// How long the home router may take to open a port.
 const ROUTER: Duration = Duration::from_secs(3);

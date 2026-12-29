@@ -222,6 +222,8 @@ async fn the_tray() {
             "Quit",
         ]
     };
+    icon.shows(&start("[ ] Always use the tunnel")).await;
+    icon.click("[ ] Always use the tunnel").await;
     icon.shows(&start("[x] Always use the tunnel")).await;
     icon.click("Host a room").await;
     let in_room = |controls: &'static str| {

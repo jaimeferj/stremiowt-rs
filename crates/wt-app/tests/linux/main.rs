@@ -115,14 +115,9 @@ impl Person {
         (running, status.str("invite").unwrap().to_owned())
     }
 
-    /// Rooms with a tunnel need this. Without the setting they would ask the free meeting servers too.
+    /// Rooms with a tunnel need this.
     fn has_cloudflared(&self) {
         fs::create_dir_all(self.data()).unwrap();
-        fs::write(
-            self.data().join("settings.json"),
-            r#"{"alwaysTunnel":true}"#,
-        )
-        .unwrap();
         let fake = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/linux/cloudflared.sh");
         symlink(fake, self.data().join("cloudflared")).unwrap();
     }
