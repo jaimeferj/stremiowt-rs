@@ -392,7 +392,8 @@ async fn a_full_room() {
     let ana = Person::start("Ana", "host").await;
     ana.is_with(1).await;
     let invite = ana.invite().await;
-    let Invite { server, room } = Invite::parse(&invite).unwrap();
+    let Invite { server, room, .. } = Invite::parse(&invite).unwrap();
+    let server = server.unwrap();
     let port: u16 = server.rsplit(':').next().unwrap().parse().unwrap();
     for id in 1..20 {
         let mut guest = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
@@ -510,7 +511,8 @@ async fn short_codes_and_a_page_for_friends_if_the_settings_say_so() {
     ana.terminal_says(room.str("code").unwrap()).await;
 
     // And back into an invite.
-    let Invite { server, room } = Invite::parse(&long).unwrap();
+    let Invite { server, room, .. } = Invite::parse(&long).unwrap();
+    let server = server.unwrap();
     let codes = Web::start("200 OK", format!(r#"{{"s":"{server}","r":"{room}"}}"#)).await;
     let unknown = Web::start("404 Not Found", "").await;
     for (server, works) in [(&unknown, false), (&codes, true)] {

@@ -62,6 +62,12 @@ pub const SERVICES: &[Service] = &[
         why: "the room itself: the address of the host's tunnel",
     },
     Service {
+        host: "*.relay.n0.iroh.link",
+        path: "",
+        by: By::App,
+        why: "iroh's free servers, where two of our programs find each other",
+    },
+    Service {
         host: "v3-cinemeta.strem.io",
         path: "",
         by: By::App,

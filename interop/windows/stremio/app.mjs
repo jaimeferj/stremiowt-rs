@@ -81,6 +81,26 @@ check(said.status === 0 && status().controls, 'controls on', said.out + said.err
 said = types('status');
 console.log(said.out);
 screenshot('app-2-room');
+
+console.log('--- the friend is the host for a while');
+const clicks = msg => friend.stdin.write(JSON.stringify({ type: 'panel', ...msg }) + '\n');
+await until('a friend who can be the host', () => status().canHost?.join() === 'Bea');
+said = types('pass', 'Bea');
+check(said.status === 0, 'pass Bea', said.out + said.err);
+now = await until('her yes', () => { clicks({ action: 'answer-host', yes: true }); const now = status(); return now.host === false && now; });
+check(now.hostName === 'Bea' && now.controls && now.invite, 'Bea is the host, and the room stays here', JSON.stringify(now));
+said = types('controls', 'off');
+check(said.status === 1 && status().controls, 'only she decides about the controls', said.out + said.err);
+screenshot('app-2-friend-is-host');
+clicks({ action: 'pass-host', to: 'Ana' });
+await until('her question', () => status().asksMe);
+await sleep(1000);
+screenshot('app-2-question');
+said = types('accept');
+check(said.status === 0, 'accept', said.out + said.err);
+now = await until('the role is back', () => { const now = status(); return now.host && now; });
+check(now.hostName === 'Ana' && now.controls && now.people.length === 2, 'and back, with everyone still there', JSON.stringify(now));
+
 said = types('leave');
 check(said.status === 0 && status().place === 'start', 'leave', said.out + said.err);
 wine(['taskkill', '/F', '/IM', 'without-stremio.exe']);
@@ -91,16 +111,22 @@ screenshot('app-3-icon');
 // Without a taskbar, Wine puts the icons in a small window. Ours came first, before Stremio's.
 const visible = () => xdotool('search', '--onlyvisible', '--name', '.*').split('\n')
   .map(id => Object.fromEntries(xdotool('getwindowgeometry', '--shell', id).split('\n').map(line => line.split('='))));
-async function last_but_quit(picture) {
+// The last line before "Quit", or `above` lines higher.
+async function before_quit(picture, above = 0) {
   xdotool('mousemove', 13, 39, 'click', 3);
   const menu = await until('the menu', () => visible().find(w => w.X === '13' && w.Y === '39'), 10000);
   await sleep(500);
   screenshot(picture);
-  xdotool('mousemove', 60, 39 + Number(menu.HEIGHT) - 36, 'click', 1);
+  xdotool('mousemove', 60, 39 + Number(menu.HEIGHT) - 36 - 18 * above, 'click', 1);
 }
-await last_but_quit('app-3-menu');
+const always_tunnel = () => { try { return JSON.parse(readFileSync(DATA + '/settings.json', 'utf8')).alwaysTunnel; } catch { return undefined; } };
+await before_quit('app-3-menu-tick');
+check(await until('the tick', () => always_tunnel() === true), 'its menu turns "always use the tunnel" on');
+await before_quit('app-3-menu-ticked');
+check(await until('no tick', () => always_tunnel() === false), 'and off again');
+await before_quit('app-3-menu', 1);
 check(await until('a room from the menu', () => status().people?.length === 1), 'its menu opens a room');
-await last_but_quit('app-3-menu-room');
+await before_quit('app-3-menu-room');
 check(await until('the start', () => status().place === 'start'), 'and leaves it');
 
 console.log('--- a newer version, while the old one runs');

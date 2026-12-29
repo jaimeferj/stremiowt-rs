@@ -23,6 +23,7 @@ use Role::*;
 const CRATES: &[(&str, Role)] = &[
     ("wt-app", Recorded),
     ("wt-bench", NotShipped),
+    ("wt-direct", Recorded),
     ("wt-fast", Recorded),
     ("wt-i18n", Quiet),
     ("wt-install", Quiet),
@@ -357,7 +358,7 @@ fn the_page_has_no_other_way_out() {
             "await fetch(url, { signal: AbortSignal.timeout(FETCH_MS) })",
         ),
         (1, "new WebSocket(address + (again ? '?again' : ''))"),
-        (1, "fetch(SCRIPT, { headers: hello"),
+        (1, "fetch(SCRIPT, { headers:"),
         (1, "<script crossorigin src=\"${SCRIPT}\">"),
         // Other sites, which Stremio opens: ours opens none.
         (1, "const open = window.open;"),

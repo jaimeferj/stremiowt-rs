@@ -27,7 +27,7 @@ Asked whether the test container may install WebView2, which comes with Microsof
 
 ## Not built or not tested
 
-- The daily tests use a stand-in page. The real Stremio 5 runs in [a step of its own](windows-real-stremio.md), not yet in a room.
+- The daily tests use a stand-in page. The real Stremio 5 runs in [a step of its own](windows-real-stremio.md), also in rooms.
 - The original's own Windows program runs there and enters rooms ([how](../INTEROP.md#on-windows)), also with our session and relay, but
   with Wine's .NET instead of Microsoft's and with stand-in pages. Not yet with our whole program.
 - The other comparisons with the original run on Linux only. Whom the program contacts [is recorded there](no-telemetry.md) too.

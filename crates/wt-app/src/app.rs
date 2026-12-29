@@ -11,20 +11,23 @@ use std::time::Duration;
 use futures_util::future::BoxFuture;
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
-use tokio::time::sleep;
+use tokio::time::{sleep, timeout};
 use wt_i18n::Texts;
 use wt_invite::{HostOptions, HostedRoom, Invite, InviteError, ShortCodes, Step};
-use wt_ports::{Fatal, PageEvent, RelayControl, SessionEvent};
+use wt_ports::{BoxStream, Fatal, PageEvent, RelayControl, SessionEvent};
 use wt_protocol::{DEFAULT_NAME, MAX_NAME, Msg, PROTOCOL_VERSION, page, text};
 use wt_roulette::{Roulette, RouletteConfig};
 use wt_session::{Session, SessionConfig};
 
 use crate::command::{Command, Talk};
 use crate::desktop::{Answer, Desktop};
+use crate::opened::{self, Opened};
 use crate::page::{Offers, RoomPage, keep_panel};
 use crate::settings::Settings;
 use crate::stremio::Stremio;
-use crate::view::{self, Friends, Hosted, Place, Start, StremioIs, View};
+use crate::view::{
+    self, Friends, Hosted, NO_ANSWER_YET, Place, SOON_HOST, Start, StremioIs, View, WHO_CAN,
+};
 
 /// Opens a room and says what it is busy with. [`wt_invite::host_early`], except in tests.
 pub type OpenRoom = Arc<
@@ -35,6 +38,9 @@ pub type OpenRoom = Arc<
         + Send
         + Sync,
 >;
+
+/// How to connect directly, or `None` for not at all. [`Settings::direct`], except in tests.
+pub type Direct = Arc<dyn Fn(&Settings) -> Option<wt_direct::Settings> + Send + Sync>;
 
 pub struct Options {
     pub settings: Settings,
@@ -49,8 +55,10 @@ pub struct Options {
     pub catalog: String,
     pub open_url: Arc<dyn Fn(&str) + Send + Sync>,
     pub open_room: OpenRoom,
-    /// Where to find the relay of an invite. Its own address, except in tests: they have no local network.
-    pub reach: fn(&Invite) -> String,
+    pub direct: Direct,
+    /// Where to find the relay with this address in an invite. Right there, except in tests: they have no local
+    /// network.
+    pub reach: fn(&str) -> String,
     /// How long `join` waits for the room before it leaves the terminal.
     pub patience: Duration,
 }
@@ -118,7 +126,7 @@ enum News {
 
 enum RoomNews {
     Step(Step),
-    Opened(Result<HostedRoom, InviteError>),
+    Opened(Result<Opened, InviteError>),
     /// The invite this short code stands for.
     Found(String, Result<Invite, InviteError>),
     /// The short code of our own room.
@@ -151,6 +159,16 @@ enum At {
     Room(Box<Room>),
 }
 
+/// Where the relay of a room is that we enter.
+enum Relay {
+    Here {
+        opened: Box<Opened>,
+        lan: bool,
+    },
+    /// At a friend's. These are the direct connections to it, if the invite and our settings allow any.
+    There(Option<mpsc::UnboundedReceiver<BoxStream>>),
+}
+
 struct Room {
     session: Session,
     events: mpsc::UnboundedReceiver<SessionEvent>,
@@ -160,6 +178,8 @@ struct Room {
     came_with: String,
     /// Only if the relay runs here. Not the same as being the host: see [`view`].
     relay: Option<Ours>,
+    /// Whether anybody can connect directly here: us to the relay, or friends to ours.
+    direct: bool,
     /// Before that nobody gets our invite: the relay keeps nothing for someone who has not been there, so the host would
     /// not hear what the first friend does.
     was_connected: bool,
@@ -167,8 +187,7 @@ struct Room {
 }
 
 struct Ours {
-    /// Dropping it closes the room for everybody.
-    _open: HostedRoom,
+    _open: Box<Opened>,
     hosted: Hosted,
 }
 
@@ -190,6 +209,9 @@ const IS_CLOSED: &str = "Stremio a été fermé. Fin du Watch Together.";
 const LOOK_EVERY: Duration = Duration::from_secs(1);
 /// The original gives up after about as long.
 const ATTACHES_WITHIN: Duration = Duration::from_secs(60);
+
+/// How long leaving may take because of a relay that does not answer.
+const GIVES_BACK_WITHIN: Duration = Duration::from_secs(1);
 
 pub struct App {
     options: Options,
@@ -247,6 +269,7 @@ impl App {
         let (news_in, news) = mpsc::unbounded_channel();
         let (view, seen) = watch::channel(View {
             name: name(&options),
+            always_tunnel: options.settings.always_tunnel(),
             stremio: StremioIs::Starting,
             place: Place::Start(Start::default()),
         });
@@ -366,7 +389,7 @@ impl App {
         match std::mem::replace(&mut self.at, At::Start(Start::default())) {
             At::Start(_) => {}
             At::Opening { job, .. } => job.stop().await,
-            At::Room(room) => drop(room),
+            At::Room(room) => go(room).await,
         }
         if let Some(launch) = self.launch.take() {
             launch.stop().await;
@@ -432,6 +455,7 @@ impl App {
     fn publish(&self) {
         let view = View {
             name: name(&self.options),
+            always_tunnel: self.options.settings.always_tunnel(),
             stremio: match self.link {
                 Link::Waiting => StremioIs::Waiting,
                 Link::Preparing | Link::Started => StremioIs::Starting,
@@ -592,6 +616,8 @@ impl App {
                 name: Some(text("name")),
             },
             "admin" => Command::Controls(msg.flag("on")),
+            "pass-host" => Command::PassHost(Some(text("to")).filter(|to| !to.is_empty())),
+            "answer-host" => Command::AnswerHost(msg.flag("yes")),
             "leave" => Command::Leave,
             // It has the click browsers ask for, so it usually can do it by itself.
             "copy-link" | "copy-code" if !msg.flag("done") => {
@@ -649,6 +675,20 @@ impl App {
                 }
                 talk.done(result);
             }
+            Command::PassHost(to) => {
+                let result = self.pass_host(to.as_deref());
+                if let (Ok(()), Some(to)) = (&result, &to) {
+                    talk.say(self.options.texts.f(NO_ANSWER_YET, &[to]));
+                }
+                talk.done(result);
+            }
+            Command::AnswerHost(yes) => {
+                let result = self.answer_host(yes);
+                if result.is_ok() && yes {
+                    talk.say(self.t(SOON_HOST));
+                }
+                talk.done(result);
+            }
             Command::Status { json } => {
                 self.publish();
                 let view = self.remote.view.borrow().clone();
@@ -690,6 +730,10 @@ impl App {
                 self.ending = Some(Ok(()));
             }
             Command::CopyInvite => self.copy_invite(true, true),
+            Command::AlwaysTunnel(on) => {
+                self.options.settings.set_always_tunnel(on);
+                talk.done(Ok(()));
+            }
             Command::WaitFor { who, on } => {
                 if let At::Room(room) = &self.at {
                     let state = room.session.state();
@@ -710,6 +754,36 @@ impl App {
             return Err(self.t("Seul l'hôte peut changer ça."));
         }
         room.session.set_admin(on);
+        Ok(())
+    }
+
+    fn pass_host(&self, to: Option<&str>) -> Result<(), String> {
+        let At::Room(room) = &self.at else {
+            return Err(self.t(NO_ROOM));
+        };
+        let state = room.session.state();
+        if !state.is_host {
+            return Err(self.t("Seul l'hôte peut changer ça."));
+        }
+        let can = |name: &str| {
+            let role = state.role.as_ref();
+            role.is_some_and(|role| role.can.iter().any(|can| can == name))
+        };
+        if to.is_some_and(|to| !can(to)) {
+            return Err(self.t(WHO_CAN));
+        }
+        room.session.pass_host(to);
+        Ok(())
+    }
+
+    fn answer_host(&self, yes: bool) -> Result<(), String> {
+        let At::Room(room) = &self.at else {
+            return Err(self.t(NO_ROOM));
+        };
+        if !(room.session.state().role).is_some_and(|role| role.asks_me) {
+            return Err(self.t("Personne ne te propose de devenir l'hôte."));
+        }
+        room.session.answer_host(yes);
         Ok(())
     }
 
@@ -749,15 +823,18 @@ impl App {
         self.take_name(name);
         self.waiting = Some(talk);
         self.visit += 1;
+        let port = self.options.port;
         let options = HostOptions {
             lan,
-            port: self.options.port,
+            port,
             data_dir: self.options.data_dir.clone(),
         };
         let report = self.reporter();
         let on_step = report.clone();
         let opening =
             (self.options.open_room)(options, Box::new(move |step| on_step(RoomNews::Step(step))));
+        // On a local network there is nothing to go around.
+        let direct = (self.options.direct)(&self.options.settings).filter(|_| !lan);
         let message = self.t(if lan {
             "Création du salon…"
         } else {
@@ -767,23 +844,37 @@ impl App {
         self.at = At::Opening {
             message,
             lan,
-            job: Job::spawn(async move { report(RoomNews::Opened(opening.await)) }),
+            job: Job::spawn(async move {
+                report(RoomNews::Opened(opened::open(opening, direct, port).await));
+            }),
         };
     }
 
     fn join(&mut self, text: &str, name: Option<String>, talk: Talk) {
         let short = || ShortCodes::find(text, false).or_else(|| ShortCodes::find(text, true));
         if let Some(invite) = Invite::parse(text) {
+            let direct = self.reach(&invite);
+            if invite.server.is_none() && direct.is_none() {
+                let why = match self.options.settings.always_tunnel() {
+                    true => self.options.texts.f(
+                        "Cette invitation ne marche que par une connexion directe, et « {0} » est coché. Décoche-le dans le menu de l'icône, ou demande à ton ami d'ouvrir un autre salon.",
+                        &[&self.t(view::ALWAYS_TUNNEL)],
+                    ),
+                    false => self.t(
+                        "Cette invitation ne marche que par une connexion directe, et ce n'est pas possible ici. Demande à ton ami d'ouvrir un autre salon.",
+                    ),
+                };
+                return self.refuse(why, text, &talk);
+            }
             self.take_name(name);
             self.waiting = Some(talk);
-            self.enter(invite, None);
+            self.enter(invite, Relay::There(direct));
         } else if let Some(code) = short() {
             let Some(server) = self.options.settings.short_code_server() else {
-                return self.refuse(
+                let why = self.t(
                     "Les codes courts ne marchent pas ici : demande à ton ami le lien d'invitation, ou le code qui commence par WT-.",
-                    text,
-                    &talk,
                 );
+                return self.refuse(why, text, &talk);
             };
             let codes = ShortCodes {
                 server: server.to_owned(),
@@ -801,17 +892,13 @@ impl App {
                 }),
             };
         } else {
-            self.refuse(
-                "Ce code n'est pas valide : il doit commencer par WT-",
-                text,
-                &talk,
-            );
+            let why = self.t("Ce code n'est pas valide : il doit commencer par WT-");
+            self.refuse(why, text, &talk);
         }
     }
 
     /// An invite that is no use. The panel shows it only if it was typed there.
-    fn refuse(&mut self, why: &str, text: &str, talk: &Talk) {
-        let why = self.t(why);
+    fn refuse(&mut self, why: String, text: &str, talk: &Talk) {
         if talk.is_nobody() {
             self.at = At::Start(Start {
                 error: Some(why.clone()),
@@ -827,8 +914,14 @@ impl App {
         }
     }
 
-    /// Starts the session. `open` is the room if its relay runs here.
-    fn enter(&mut self, invite: Invite, open: Option<(HostedRoom, bool)>) {
+    /// Direct connections to the relay this invite leads to.
+    fn reach(&self, invite: &Invite) -> Option<mpsc::UnboundedReceiver<BoxStream>> {
+        let settings = (self.options.direct)(&self.options.settings)?;
+        wt_direct::reach(invite.direct.as_ref()?, &settings, invite.server.is_none())
+    }
+
+    /// Starts the session.
+    fn enter(&mut self, invite: Invite, relay: Relay) {
         self.visit += 1;
         let options = &self.options;
         let page = RoomPage::new(self.stremio.page());
@@ -839,17 +932,25 @@ impl App {
                 let _ = to_session.send(PageEvent::Message(torrent));
             }
         }
+        let (ours, streams) = match relay {
+            Relay::Here { opened, lan } => (Some((opened, lan)), None),
+            Relay::There(streams) => (None, streams),
+        };
+        let direct = match &ours {
+            Some((opened, _)) => opened.door.is_some(),
+            None => streams.is_some(),
+        };
         let config = SessionConfig {
-            server: Some(match &open {
-                Some((open, _)) => open.local_server.clone(),
-                None => (options.reach)(&invite),
-            }),
-            streams: None,
+            server: match &ours {
+                Some((opened, _)) => Some(opened.room.local_server.clone()),
+                None => invite.server.as_deref().map(options.reach),
+            },
+            streams,
             room: invite.room.clone(),
             name: name(options),
-            relay: open
+            relay: ours
                 .as_ref()
-                .map(|(open, _)| open.relay.clone() as Arc<dyn RelayControl>),
+                .map(|(opened, _)| opened.room.relay.clone() as Arc<dyn RelayControl>),
             client_id: None,
             texts: options.texts.clone(),
             gif_server: options.settings.gif_server().map(str::to_owned),
@@ -869,23 +970,29 @@ impl App {
             sleep(patience).await;
             report(RoomNews::Late);
         })];
-        let relay = match open {
-            Some((open, lan)) => {
-                jobs.push(self.watch_friends(open.reachable.clone()));
-                jobs.extend(self.register(&invite));
-                let welcome = *open.reachable.borrow();
+        let relay = match ours {
+            Some((opened, lan)) => {
+                let reachable = &opened.room.reachable;
+                // Without an address nothing changes, and a short code would stand for nothing.
+                if invite.server.is_some() {
+                    jobs.push(self.watch_friends(reachable.clone()));
+                    jobs.extend(self.register(&invite));
+                }
+                // After the job has begun to watch, which misses no change this way.
+                let friends = match (&invite.server, *reachable.borrow()) {
+                    (None, _) => Friends::OnlyDirect,
+                    (_, true) => Friends::Welcome,
+                    (_, false) => Friends::NotYet,
+                };
                 Some(Ours {
                     hosted: Hosted {
                         invite: code.clone(),
                         short_code: None,
                         link: (options.settings.invite_page()).map(|page| format!("{page}#{code}")),
                         lan,
-                        friends: match welcome {
-                            true => Friends::Welcome,
-                            false => Friends::NotYet,
-                        },
+                        friends,
                     },
-                    _open: open,
+                    _open: opened,
                 })
             }
             None => None,
@@ -897,6 +1004,7 @@ impl App {
             page,
             came_with: code,
             relay,
+            direct,
             was_connected: false,
             _jobs: jobs,
         }));
@@ -942,7 +1050,7 @@ impl App {
         match std::mem::replace(&mut self.at, At::Start(start)) {
             At::Start(_) => return,
             At::Opening { job, .. } => return job.stop().await,
-            At::Room(room) => drop(room),
+            At::Room(room) => go(room).await,
         }
         self.offer = None;
         self.page_ready = false;
@@ -1017,9 +1125,11 @@ impl App {
     fn on_room_news(&mut self, news: RoomNews) {
         match news {
             RoomNews::Step(step) => self.on_step(step),
-            RoomNews::Opened(Ok(open)) => {
+            RoomNews::Opened(Ok(opened)) => {
                 let lan = matches!(self.at, At::Opening { lan: true, .. });
-                self.enter(open.invite.clone(), Some((open, lan)));
+                let invite = opened.room.invite.clone();
+                let opened = Box::new(opened);
+                self.enter(invite, Relay::Here { opened, lan });
             }
             RoomNews::Opened(Err(e)) => {
                 tracing::warn!("no room: {e}");
@@ -1030,7 +1140,10 @@ impl App {
                 });
                 self.answer(Err(why));
             }
-            RoomNews::Found(_, Ok(invite)) => self.enter(invite, None),
+            RoomNews::Found(_, Ok(invite)) => {
+                // A short code only knows the address.
+                self.enter(invite, Relay::There(None));
+            }
             RoomNews::Found(code, Err(e)) => {
                 let why = match e {
                     InviteError::Unknown => self.options.texts.f(
@@ -1058,15 +1171,11 @@ impl App {
                 }
             }
             RoomNews::Friends(friends) => {
-                let Some((hosted, is_given)) = self.hosted() else {
-                    return;
-                };
-                if std::mem::replace(&mut hosted.friends, friends) != friends && is_given {
-                    let text = self.t(match friends {
-                        Friends::Welcome => view::WELCOME,
-                        Friends::NotYet => view::NOT_YET,
-                        Friends::Lost => view::LOST,
-                    });
+                let At::Room(room) = &mut self.at else { return };
+                let (direct, is_given) = (room.direct, room.was_connected);
+                let Some(ours) = &mut room.relay else { return };
+                if std::mem::replace(&mut ours.hosted.friends, friends) != friends && is_given {
+                    let text = self.t(friends.text(direct));
                     self.tell(&text);
                     self.show(text);
                 }
@@ -1141,6 +1250,9 @@ impl App {
             Some(SessionEvent::Fatal(Fatal::RoomFull)) => {
                 self.t("Ce salon est plein (20 personnes maximum).")
             }
+            Some(SessionEvent::Fatal(Fatal::Unreachable)) => self.t(
+                "Impossible de joindre le salon. Demande une nouvelle invitation à ton ami, puis réessaie.",
+            ),
             // The panel shows the chat by itself, and there is no window for ratings.
             Some(_) => return,
             None => {
@@ -1172,8 +1284,8 @@ impl App {
             room.was_connected = true;
             let room = room.view();
             let texts = &self.options.texts;
-            let invite = room.hosted.iter().flat_map(|hosted| hosted.lines(texts));
-            for line in invite.chain([view::room_line(&room, texts)]) {
+            let known = room.lines(texts);
+            for line in known.into_iter().chain([view::room_line(&room, texts)]) {
                 self.tell(&line);
             }
             self.answer(Ok(()));
@@ -1192,8 +1304,14 @@ impl Room {
         view::Room {
             state: self.session.state(),
             hosted: self.hosted().cloned(),
+            direct: self.direct,
         }
     }
+}
+
+/// Leaves. A host elsewhere gives the role back first, or the others would be without a host until the relay notices.
+async fn go(room: Box<Room>) {
+    let _ = timeout(GIVES_BACK_WITHIN, room.session.give_back()).await;
 }
 
 fn name(options: &Options) -> String {

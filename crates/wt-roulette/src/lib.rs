@@ -88,6 +88,14 @@ impl RoulettePort for Roulette {
     fn on_watched(&self, imdb: &str) {
         self.0.film_watched(imdb);
     }
+
+    fn hand_over(&self) -> Option<Vec<String>> {
+        self.0.hand_over()
+    }
+
+    fn take_over(&self, refused: &[String]) {
+        self.0.take_over(refused);
+    }
 }
 
 fn log_dropped(kind: &str, handled: Result<(), Failure>) {

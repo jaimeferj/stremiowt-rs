@@ -3,6 +3,7 @@
 
 mod bus;
 mod hook;
+mod host;
 mod link;
 mod page;
 mod start;

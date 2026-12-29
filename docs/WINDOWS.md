@@ -38,6 +38,11 @@ its page changes. The daily tests don't need it.
 `interop/windows/link.sh` tries [our link](STREMIO.md#on-windows) there, in about ten minutes: starting Stremio, a film that both sides act on, leaving a
 room, closing and quitting Stremio, and our program dying in the middle of the film. The part with the film is the same test as on Linux.
 
+`interop/windows/proof.sh` puts `stremiowt-rs.exe` and this Stremio in a room with the original's program, and then with ours on Linux, each as the host
+once, in about four minutes a room. Both play, pause, jump and open episodes. With the host controls on, the guest cannot pause or jump, and the host
+pauses and plays; with them off again, the guest does. In two more rooms ours on Windows and ours on Linux pass the role of the host to each other in
+the middle of the film. It needs what the [same rooms on Linux](INTEROP.md#the-whole-program) need.
+
 **Shown:** the app starts, plays through its own streaming server and mpv, and does what its page is asked to. **Not shown:** how smooth the film is, its
 sound, the graphics card, a login. It is WebView2 without a graphics card: Wine 11 lacks a part of DirectComposition, so the browser's process for
 drawing ends every few seconds and is started again.
@@ -45,8 +50,9 @@ drawing ends every few seconds and is started again.
 ## The program
 
 `interop/windows/app.sh` builds `stremiowt-rs.exe` and uses it there as a person would, with the real Stremio 5: installing it, starting it from the Start
-menu, a room with a friend, the icon and its menu, ending it in every way Windows has, a newer version, and removing it from the list of installed apps.
-Pictures of each step are in `interop/out/windows/stremio/app-*.png`. The tunnel is a stand-in, and nobody watches a film in it.
+menu, a room with a friend who is the host for a while, the icon and its menu, ending it in every way Windows has, a newer version, and removing it from
+the list of installed apps.
+Pictures of each step are in `interop/out/windows/stremio/app-*.png`. The tunnel is a stand-in, and nobody watches a film in it: that is `proof.sh`.
 
 ## What passing there means
 
@@ -81,7 +87,7 @@ machines for instance. The reason to do so would be a library that only comes fo
 
 - `cloudflared` ends with us through a job object, not `setpriv` (`wt-invite/src/tunnel/windows.rs`).
 - Programs we start get our open sockets unless told otherwise. Rust says so for listeners, not for the connections they accept: any code that
-  accepts connections has to do what `keep_from_programs` does in `wt-relay`.
+  accepts connections has to do what `keep_from_programs` does in `wt-relay`. iroh (`wt-direct`) accepts none, and the sockets it opens are already kept.
 - The workspace forbids `unsafe`, so Windows calls go through crates that wrap them: `win32job`, `netdev`, `socket2`.
 
 ## Reaching Stremio 5's page

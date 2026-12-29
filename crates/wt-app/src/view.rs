@@ -11,6 +11,8 @@ use wt_protocol::{Msg, Value};
 #[derive(Clone, Debug, PartialEq)]
 pub struct View {
     pub name: String,
+    /// No direct connections, from the next room on.
+    pub always_tunnel: bool,
     pub stremio: StremioIs,
     pub place: Place,
 }
@@ -45,6 +47,8 @@ pub struct Start {
 pub struct Room {
     pub state: RoomState,
     pub hosted: Option<Hosted>,
+    /// Whether the relay and its guests can connect directly, and then see each other's IP address.
+    pub direct: bool,
 }
 
 /// The room's relay runs here, so the invite is ours to give.
@@ -67,26 +71,135 @@ pub enum Friends {
     Welcome,
     /// The tunnel is gone.
     Lost,
+    /// There never was a tunnel, so the invite has no address, and only our own program can use it.
+    OnlyDirect,
+}
+
+impl Friends {
+    pub fn text(self, direct: bool) -> &'static str {
+        match (self, direct) {
+            (Friends::NotYet, false) => NOT_YET,
+            (Friends::NotYet, true) => NOT_YET_FOR_ALL,
+            (Friends::Welcome, _) => WELCOME,
+            (Friends::Lost, false) => LOST,
+            (Friends::Lost, true) => LOST_FOR_SOME,
+            (Friends::OnlyDirect, _) => ONLY_DIRECT,
+        }
+    }
 }
 
 impl Hosted {
+    /// The one to give to a friend.
     pub fn code(&self) -> &str {
-        self.short_code.as_deref().unwrap_or(&self.invite)
+        self.short().unwrap_or(&self.invite)
     }
 
-    fn notice(&self) -> Option<&'static str> {
-        match self.friends {
-            Friends::NotYet => Some(NOT_YET),
-            Friends::Lost => Some(LOST),
-            Friends::Welcome if self.lan => Some("Mode réseau local uniquement."),
-            Friends::Welcome => None,
+    /// The short code stands for the address alone, so it is worth nothing once that leads nowhere.
+    fn short(&self) -> Option<&str> {
+        let short = self.short_code.as_deref();
+        short.filter(|_| self.friends != Friends::Lost)
+    }
+}
+
+impl Room {
+    /// Whether friends can get in. `None` if the invite is not ours to give.
+    fn friends(&self, texts: &Texts) -> Option<String> {
+        let hosted = self.hosted.as_ref()?;
+        Some(texts.t(match hosted.friends {
+            Friends::Welcome if hosted.lan => "Mode réseau local uniquement.",
+            friends => friends.text(self.direct),
+        }))
+    }
+
+    /// Who sees whose IP address.
+    fn addresses(&self, texts: &Texts) -> Option<String> {
+        (self.direct).then(|| texts.f(ADDRESSES, &[&texts.t(ALWAYS_TUNNEL)]))
+    }
+
+    /// What the panel says about the room. That friends can get in needs no words there.
+    fn notice(&self, texts: &Texts) -> Option<String> {
+        let all_is_well = |hosted: &Hosted| hosted.friends == Friends::Welcome && !hosted.lan;
+        let friends = match &self.hosted {
+            Some(hosted) if !all_is_well(hosted) => self.friends(texts),
+            _ => None,
+        };
+        let stays = self.stays_here().map(|notice| texts.t(notice));
+        let all = [stays, friends, self.addresses(texts)];
+        let all: Vec<String> = all.into_iter().flatten().collect();
+        (!all.is_empty()).then(|| all.join(" "))
+    }
+
+    /// The invite, if it is ours to give, and what is to be known about the room.
+    pub fn lines(&self, texts: &Texts) -> Vec<String> {
+        let mut lines = Vec::new();
+        if let Some(hosted) = &self.hosted {
+            let name = texts.t("Code d'invitation");
+            if let Some(short) = hosted.short() {
+                lines.push(format!("{name}: {short}"));
+            }
+            lines.push(format!("{name}: {}", hosted.invite));
+            lines.extend(hosted.link.clone());
         }
+        lines.extend(self.friends(texts));
+        lines.extend(self.addresses(texts));
+        lines
+    }
+}
+
+impl Room {
+    /// The role can move to someone else, and the room stays with us.
+    fn stays_here(&self) -> Option<&'static str> {
+        (self.hosted.is_some() && !self.state.is_host).then_some(STAYS_HERE)
+    }
+
+    /// Who the host is unless it is us, and whether that is about to change.
+    fn role(&self, texts: &Texts) -> Vec<String> {
+        let Some(role) = &self.state.role else {
+            return Vec::new();
+        };
+        let mut lines = Vec::new();
+        if !self.state.is_host {
+            lines.push(texts.f(IS_HOST, &[&one_line(&role.host)]));
+        }
+        if role.asks_me && role.yes {
+            lines.push(texts.t(SOON_HOST));
+        } else if role.asks_me {
+            lines.push(texts.f(ASKS_YOU, &[&one_line(&role.host)]));
+        }
+        if let Some(asked) = &role.asked {
+            let text = if role.yes { SAID_YES } else { NO_ANSWER_YET };
+            lines.push(texts.f(text, &[&one_line(asked)]));
+        }
+        lines
     }
 }
 
 pub const NOT_YET: &str = "Tes amis ne peuvent pas encore entrer : l'adresse du salon se met en place. Ça peut prendre quelques minutes.";
 pub const WELCOME: &str = "Tes amis peuvent entrer.";
+/// For whoever opened the room, while someone else is the host.
+pub const STAYS_HERE: &str =
+    "Le salon s'arrête si tu le quittes, même si quelqu'un d'autre est l'hôte.";
 pub const LOST: &str = "L'accès Internet du salon s'est arrêté : plus personne ne peut entrer. Quitte le salon et ouvres-en un autre.";
+
+// With direct connections it matters which program a friend has: ours is stremiowt-rs, and the original StremioWT. They
+// are not promised to work: some networks allow none.
+pub const NOT_YET_FOR_ALL: &str = "Tes amis qui ont stremiowt-rs peuvent déjà essayer d'entrer. Pour ceux qui ont StremioWT, l'adresse du salon se met en place : ça peut prendre quelques minutes.";
+pub const LOST_FOR_SOME: &str = "L'accès Internet du salon s'est arrêté : seuls tes amis qui ont stremiowt-rs peuvent encore essayer d'entrer. Pour les autres, quitte le salon et ouvres-en un autre.";
+pub const ONLY_DIRECT: &str = "L'accès Internet du salon n'a pas pu s'ouvrir : cette invitation ne marche que pour tes amis qui ont stremiowt-rs, pas StremioWT. Pour les autres, quitte le salon et ouvres-en un autre.";
+
+/// `{0}` is [`ALWAYS_TUNNEL`].
+pub const ADDRESSES: &str = "Les connexions directes sont activées : celui qui a ouvert le salon et chacun de ses amis peuvent voir l'adresse IP l'un de l'autre. Pour cacher la tienne quand tu ouvres un salon, coche d'abord « {0} » dans le menu de l'icône.";
+pub const ALWAYS_TUNNEL: &str = "Toujours passer par le tunnel";
+
+// Passing the host. `{0}` is a name.
+pub const IS_HOST: &str = "{0} est l'hôte maintenant.";
+pub const ASKS_YOU: &str = "{0} te propose de devenir l'hôte.";
+pub const SOON_HOST: &str = "Tu deviens l'hôte dès que plus rien d'autre n'est en cours.";
+pub const NO_ANSWER_YET: &str = "En attente de la réponse de {0}…";
+pub const SAID_YES: &str =
+    "{0} a dit oui : le changement se fait dès que plus rien d'autre n'est en cours.";
+pub const WHO_CAN: &str =
+    "Pour devenir l'hôte, il faut avoir stremiowt-rs, et un nom que personne d'autre n'a ici.";
 
 impl View {
     pub fn room(&self) -> Option<&Room> {
@@ -123,14 +236,23 @@ impl View {
                     .with("connected", room.state.connected)
                     .with("admin", room.state.admin)
                     .with("members", members);
+                if let Some(role) = &room.state.role {
+                    state = state
+                        .with("names", room.state.members.as_slice())
+                        .with("hostName", role.host.as_str())
+                        .with("asksMe", role.asks_me)
+                        .with("canHost", role.can.as_slice())
+                        .with("asked", role.asked.clone())
+                        .with("yes", role.yes);
+                }
                 if let Some(hosted) = &room.hosted {
                     state.set("code", hosted.code());
                     if let Some(link) = &hosted.link {
                         state.set("link", link);
                     }
-                    if let Some(notice) = hosted.notice() {
-                        state.set("notice", texts.t(notice));
-                    }
+                }
+                if let Some(notice) = room.notice(texts) {
+                    state.set("notice", notice);
                 }
                 state
             }
@@ -149,6 +271,7 @@ impl View {
             Place::Room(room) => {
                 let state = &room.state;
                 lines.push(room_line(room, texts));
+                lines.extend(room.role(texts));
                 let people: Vec<String> = state
                     .members
                     .iter()
@@ -172,9 +295,8 @@ impl View {
                 ));
                 let on = texts.t(if state.admin { "Oui" } else { "Non" });
                 lines.push(format!("{}: {on}", texts.t("Hébergeur admin")));
-                if let Some(hosted) = &room.hosted {
-                    lines.extend(hosted.lines(texts));
-                }
+                lines.extend(room.lines(texts));
+                lines.extend(room.stays_here().map(|notice| texts.t(notice)));
             }
         }
         match self.stremio {
@@ -189,6 +311,7 @@ impl View {
     pub fn status_json(&self) -> Msg {
         let state = self.room().map(|room| &room.state);
         let hosted = self.room().and_then(|room| room.hosted.as_ref());
+        let role = state.and_then(|state| state.role.as_ref());
         let names = |list: fn(&RoomState) -> &Vec<String>| match state {
             Some(state) => Value::from(list(state).as_slice()),
             None => Value::Arr(Vec::new()),
@@ -222,36 +345,28 @@ impl View {
             )
             .with("room", state.map(|s| s.room.clone()))
             .with("host", state.map(|s| s.is_host))
+            .with("hostName", role.map(|role| role.host.clone()))
+            .with("asksMe", role.map(|role| role.asks_me))
+            .with("asked", role.and_then(|role| role.asked.clone()))
+            .with("saidYes", role.map(|role| role.yes))
+            .with("canHost", role.map_or(&[][..], |role| role.can.as_slice()))
             .with("connected", state.map(|s| s.connected))
             .with("controls", state.map(|s| s.admin))
             .with("people", names(|s| &s.members))
             .with("loading", names(|s| &s.loading))
             .with("notWaited", names(|s| &s.not_waited))
             .with("invite", hosted.map(|h| h.invite.clone()))
-            .with("shortCode", hosted.and_then(|h| h.short_code.clone()))
+            .with("shortCode", hosted.and_then(Hosted::short))
             .with(
                 "friendsCanJoin",
                 hosted.map(|h| h.friends == Friends::Welcome),
             )
+            .with("direct", self.room().map(|room| room.direct))
     }
 }
 
 pub const STARTING: &str = "Lancement de Stremio en mode Watch Together…";
 pub const WAITING: &str = "Le Stremio de la dernière fois est encore ouvert. La suite se fait toute seule dès qu'il est fermé.";
-
-impl Hosted {
-    /// The invite and what is to be known about it.
-    pub fn lines(&self, texts: &Texts) -> Vec<String> {
-        let mut lines = Vec::new();
-        if let Some(short) = &self.short_code {
-            lines.push(format!("{}: {short}", texts.t("Code d'invitation")));
-        }
-        lines.push(format!("{}: {}", texts.t("Code d'invitation"), self.invite));
-        lines.extend(self.link.clone());
-        lines.push(texts.t(self.notice().unwrap_or(WELCOME)));
-        lines
-    }
-}
 
 /// "Room 4F21AB · you are hosting", and so on.
 pub fn room_line(room: &Room, texts: &Texts) -> String {
@@ -290,6 +405,7 @@ fn shell_note(state: &RoomState, who: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use wt_ports::Role;
     use wt_protocol::json;
 
     use super::*;
@@ -314,6 +430,7 @@ mod tests {
                 lan: false,
                 friends: Friends::Welcome,
             }),
+            direct: false,
         }
     }
 
@@ -321,6 +438,7 @@ mod tests {
         View {
             name: "Ana".into(),
             stremio: StremioIs::Open,
+            always_tunnel: false,
             place: Place::Room(Box::new(room)),
         }
     }
@@ -334,6 +452,7 @@ mod tests {
         let mut view = View {
             name: "Ana".into(),
             stremio: StremioIs::Open,
+            always_tunnel: false,
             place: Place::Start(Start::default()),
         };
         assert_eq!(
@@ -385,6 +504,17 @@ mod tests {
         assert_eq!(told.str("code"), Some("K7MQ2X9F"));
         assert!(told.str("link").unwrap().ends_with("#WT-longlonglong"));
         assert_eq!(told.str("notice"), Some(NOT_YET));
+
+        // The short code is for the tunnel, and only the invite knows the other way.
+        room.direct = true;
+        room.hosted.as_mut().unwrap().friends = Friends::Lost;
+        let view = in_room(room);
+        let told = view.panel(&Texts::new("fr"));
+        assert_eq!(told.str("code"), Some("WT-longlonglong"));
+        assert_eq!(view.status_json().str("shortCode"), None);
+        assert!(!view.status(&Texts::new("fr")).join("").contains("K7MQ"));
+        let notice = told.str("notice").unwrap();
+        assert!(notice.starts_with(LOST_FOR_SOME) && notice.contains("adresse IP"));
     }
 
     /// Issue #7: the role can move to someone else while the relay stays.
@@ -392,13 +522,73 @@ mod tests {
     fn being_the_host_and_having_the_relay_are_two_things() {
         let mut gave_it_away = hosting();
         gave_it_away.state.is_host = false;
-        let told = in_room(gave_it_away).panel(&Texts::new("en"));
+        let view = in_room(gave_it_away);
+        let told = view.panel(&Texts::new("fr"));
         assert!(!told.flag("host") && told.contains("code"));
+        assert_eq!(told.str("notice"), Some(STAYS_HERE));
+        assert!(
+            view.status(&Texts::new("fr"))
+                .contains(&STAYS_HERE.to_owned())
+        );
 
         let mut was_given_it = hosting();
         was_given_it.hosted = None;
         let told = in_room(was_given_it).panel(&Texts::new("en"));
-        assert!(told.flag("host") && !told.contains("code"));
+        assert!(told.flag("host") && !told.contains("code") && !told.contains("notice"));
+    }
+
+    #[test]
+    fn who_the_host_is_and_who_will_be() {
+        let lines = |is_host: bool, role: Role| {
+            let mut room = hosting();
+            room.state.is_host = is_host;
+            room.state.role = Some(role);
+            let mut lines = in_room(room).status(&Texts::new("en"));
+            let end = lines.iter().position(|l| l.starts_with("Participants"));
+            lines.drain(1..end.unwrap()).collect::<Vec<_>>()
+        };
+        let role = Role {
+            host: "Ana".into(),
+            can: vec!["Bea".into()],
+            ..Role::default()
+        };
+        assert!(lines(true, role.clone()).is_empty());
+        let asked = Role {
+            asked: Some("Bea".into()),
+            ..role.clone()
+        };
+        assert_eq!(lines(true, asked.clone()), ["Waiting for Bea to answer…"]);
+        let yes = Role { yes: true, ..asked };
+        assert_eq!(
+            lines(true, yes),
+            ["Bea said yes: the change happens as soon as nothing else is going on."]
+        );
+        let bea = Role {
+            host: "Bea\u{1b}[2J".into(),
+            asks_me: true,
+            ..Role::default()
+        };
+        assert_eq!(
+            lines(false, bea.clone()),
+            [
+                "Bea\u{FFFD}[2J is the host now.",
+                "Bea\u{FFFD}[2J asks you to be the host."
+            ]
+        );
+        assert_eq!(
+            lines(false, Role { yes: true, ..bea })[1],
+            "You become the host as soon as nothing else is going on."
+        );
+
+        let mut room = hosting();
+        room.state.role = Some(role);
+        let view = in_room(room);
+        assert!(panel(&view).contains(
+            r#""names":["Ana","Bea","Carla"],"hostName":"Ana","asksMe":false,"canHost":["Bea"],"asked":null,"yes":false"#
+        ));
+        assert!(json::write_msg(&view.status_json()).unwrap().contains(
+            r#""hostName":"Ana","asksMe":false,"asked":null,"saidYes":false,"canHost":["Bea"]"#
+        ));
     }
 
     #[test]
@@ -419,7 +609,7 @@ mod tests {
         );
         assert_eq!(
             json::write_msg(&view.status_json()).unwrap(),
-            r#"{"running":true,"stremio":"open","place":"room","message":null,"room":"4F21AB","host":true,"connected":true,"controls":false,"people":["Ana","Bea","Carla"],"loading":["Bea"],"notWaited":["Carla"],"invite":"WT-longlonglong","shortCode":null,"friendsCanJoin":true}"#
+            r#"{"running":true,"stremio":"open","place":"room","message":null,"room":"4F21AB","host":true,"hostName":null,"asksMe":null,"asked":null,"saidYes":null,"canHost":[],"connected":true,"controls":false,"people":["Ana","Bea","Carla"],"loading":["Bea"],"notWaited":["Carla"],"invite":"WT-longlonglong","shortCode":null,"friendsCanJoin":true,"direct":false}"#
         );
         let mut room = hosting();
         room.state.members = vec!["Bea\nYour friends can get in.\u{1b}[2J".into()];
@@ -433,7 +623,7 @@ mod tests {
         };
         assert_eq!(
             json::write_msg(&start.status_json()).unwrap(),
-            r#"{"running":true,"stremio":"open","place":"start","message":null,"room":null,"host":null,"connected":null,"controls":null,"people":[],"loading":[],"notWaited":[],"invite":null,"shortCode":null,"friendsCanJoin":null}"#
+            r#"{"running":true,"stremio":"open","place":"start","message":null,"room":null,"host":null,"hostName":null,"asksMe":null,"asked":null,"saidYes":null,"canHost":[],"connected":null,"controls":null,"people":[],"loading":[],"notWaited":[],"invite":null,"shortCode":null,"friendsCanJoin":null,"direct":null}"#
         );
     }
 }
