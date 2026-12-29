@@ -31,21 +31,23 @@ These are all the outside services. Each of them sees your IP address, as any se
 | `*.trycloudflare.com` | while you host over the Internet, or are in such a room | everything in the room passes through Cloudflare: names, chat, ratings, what you watch and where you are in it, stream addresses, and the text of [a subtitle that someone shares](docs/SUBTITLES.md), if others do not have it |
 | `*.argotunnel.com` | while you host over the Internet; `cloudflared` contacts it | the same, from the host's side |
 | `sentry.io` | when `cloudflared` fails; it has no option against it | Cloudflare's own error report about `cloudflared` |
-| `v3-cinemeta.strem.io` | when the roulette is used | which genres, years and films it asks for. It is Stremio's catalogue |
+| `v3-cinemeta.strem.io`, which redirects to `cinemeta-catalogs.strem.io` | when the roulette is used, or a film is looked up for the room's list; Stremio's page asks it too | which genres, years and films, and what you type in that search. It is Stremio's catalogue |
+| `*.metahub.space` | when the roulette or the room's list shows a film's poster; Stremio's page loads it | which film. It is where Stremio's catalogue keeps its posters |
 | `*.giphy.com`, `*.tenor.com` | when a GIF is shown in the chat; Stremio's page loads it | which GIF |
 | `www.youtube.com` | when you ask for a trailer; it opens in your browser | which trailer |
 | `web.stremio.com` | when Stremio opens. It is the page Stremio always shows, with or without this program | what it gets from any Stremio |
 | `*.stremio.com` | never by itself: a message names its download page | |
 
-- **Film posters** in the roulette and the room's list are loaded from the address that comes with the film. In a room, that
-  address can come from someone else in it.
+- **A picture with an address anywhere else is not loaded**, whoever in the room sent it. Where those services themselves may send
+  a request on to is not checked. A film that someone opens for the room does come from wherever its stream is.
 - **On a local network** there is no tunnel: guests talk to the host directly.
 - **Short codes and GIF search are off.** Both need a server, none is built in, and without one they send nothing. If you set
   one, short codes send it the room's address and code, and GIF search what you type.
 - What Stremio and its add-ons contact is up to them.
 
 `crates/wt-privacy` checks this with `cargo test`: it reads the code we ship, and runs a host and a guest without a network
-to see whom they try to reach. That part needs Linux, `bwrap` and `strace`.
+to see whom they try to reach. That part needs Linux, `bwrap` and `strace`. What our script contacts inside Stremio's page is
+recorded in the real app, with a command of its own: see [the decision](docs/adr/no-telemetry.md).
 
 ## Install
 
