@@ -7,6 +7,7 @@ export class Stremio {
   refuses = false;
   hangs = false;    // nothing of the add-ons ever finishes loading
   then = null;      // what the person does the moment one has loaded, once
+  isDrawn = true;
   #listeners = {};
   #video = { current: null };
 
@@ -79,6 +80,6 @@ export class Stremio {
     // A class keeps its state in the same place, and it is no list of hooks.
     const player = { tag: 0, memoizedState: hooks('x', this.#video, null, [menu, []]) };
     const current = { tag: 3, memoizedState: { element: {} }, child: { tag: 1, memoizedState: { next: 1 }, child: { tag: 5, memoizedState: null, sibling: player } } };
-    return { __reactContainer$x: { stateNode: { current } } };
+    return { childElementCount: +this.isDrawn, __reactContainer$x: { stateNode: { current } } };
   }
 }

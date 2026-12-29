@@ -11,6 +11,10 @@ export class Browser {
   held = null;
   /** What a page is answered with. Without any, the browser shows a page of its own. */
   status = 200;
+  /** What it does when it is asked for the page again: 'refuse', or 'wait' for `come`. */
+  mood = null;
+  /** How often it was. */
+  asked = 0;
 
   constructor(run) { this.run = run; this.#forget(); }
 
@@ -21,7 +25,7 @@ export class Browser {
   load(page) {
     this.#page = page;
     const responseStatus = this.status;
-    page.performance = { ...page.performance, getEntriesByType: () => [{ responseStatus }] };
+    page.performance = { ...page.performance, timeOrigin: 1.5e12 + this.#context, getEntriesByType: () => [{ responseStatus }] };
     if (!responseStatus) page.location.origin = 'null';
     this.#context += 7;
     if (this.hasContexts) this.#tell('Runtime.executionContextsCleared', {});
@@ -75,6 +79,7 @@ export class Browser {
   }
 
   drop() { this.#socket.destroy(); }
+  come() { this.#page.location.reload(); }
   release() { const orders = this.held; this.held = null; orders.forEach(order => order()); }
 
   #send(socket, message) {
@@ -108,7 +113,11 @@ export class Browser {
         try { return answer({ result: params.returnByValue ? { value: this.run(params.expression) } : (this.run(params.expression), {}) }); }
         catch (e) { return answer({ result: {}, exceptionDetails: { text: String(e) } }); }
       }
-      case 'Page.reload': this.#page.location.reload(); return answer({});
+      case 'Page.reload':
+        this.asked++;
+        if (this.mood === 'refuse') return refuse('Not now');
+        if (this.mood !== 'wait') this.come();
+        return answer({});
       case 'Page.enable': case 'Emulation.setDefaultBackgroundColorOverride': return answer({});
       default: return refuse(`'${method}' wasn't found`);
     }

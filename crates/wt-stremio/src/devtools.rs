@@ -25,13 +25,15 @@ use crate::script::{self, STOPPED};
 const PAGE: &str = include_str!("../page/windows.js");
 /// Whether a document is Stremio's page. If it did not come, the browser puts one of its own there, or shows what a server on the way
 /// has said, with its status.
-const IS_STREMIO: &str = "location.origin === 'https://web.stremio.com' && !(performance.getEntriesByType('navigation')[0]?.responseStatus >= 500)";
+const IS_STREMIO: &str = "location.origin + '/' === 'https://web.stremio.com/' && !(performance.getEntriesByType('navigation')[0]?.responseStatus >= 500)";
 /// The browser writes it into its profile once it listens, and leaves it there when it ends.
 pub const PORT_FILE: &str = "DevToolsActivePort";
 
 const KNOCK_WITHIN: Duration = Duration::from_secs(2);
 const ANSWER_WITHIN: Duration = Duration::from_secs(30);
 const RETRY: Duration = Duration::from_millis(500);
+/// How many seconds a page that was asked for has to come. A slow one is not to be asked for twice: that would end the first try.
+const COMES_WITHIN: u32 = 60;
 const MAX_MESSAGE: usize = 64 << 20;
 
 type Socket = WebSocketStream<TcpStream>;
@@ -90,7 +92,6 @@ pub async fn follow(shared: &Shared, script: &Script, profile: &Path) {
                 last_number: 0,
                 pages: VecDeque::new(),
                 page: None,
-                is_reloading: false,
                 coming: &mut coming,
                 talk: None,
             };
@@ -111,21 +112,36 @@ struct Session<'a> {
     /// The pages there are. Stremio has one.
     pages: VecDeque<String>,
     page: Option<Attached>,
-    /// The page is on its way out, because we said so.
-    is_reloading: bool,
     coming: &'a mut Coming,
     talk: Option<Talk>,
 }
 
-/// How Stremio's page has come so far, for as long as Stremio is open.
+/// How Stremio's page has come so far, for as long as Stremio is open. The connection to its browser may break in between.
 #[derive(Default)]
-struct Coming {
-    /// It has once. Until then Stremio asks for it again by itself, and ends with a message, one more for every time that we
-    /// would ask as well.
-    was_there: bool,
-    /// How often in a row it did not, and the seconds until we ask for it again. None are left after the last time.
-    missed: u32,
-    pause: Option<u32>,
+pub struct Coming {
+    /// It has told its app once that it is up. Until then the app asks for it again by itself, and ends with a message, one more
+    /// for every time that we would ask as well.
+    pub was_up: bool,
+    /// How often in a row it did not come, and the seconds until we ask for it again. None are left after the last time.
+    pub missed: u32,
+    pub pause: Option<u32>,
+    /// It was asked for: the document that was there then, and for how many seconds that one has been there since.
+    pub asked: Option<(String, u32)>,
+}
+
+impl Coming {
+    /// Whether this document is only there until the next one comes. To be asked once a second.
+    pub fn is_leaving(&mut self, document: &str) -> bool {
+        if let Some((old, seconds)) = &mut self.asked
+            && old == document
+            && *seconds < COMES_WITHIN
+        {
+            *seconds += 1;
+            return true;
+        }
+        self.asked = None;
+        false
+    }
 }
 
 /// The page that we have the browser's leave to look into.
@@ -210,7 +226,6 @@ impl Session<'_> {
         };
         let session = session.to_owned();
         self.page = Some(Attached { target, session });
-        self.is_reloading = false;
         self.tell("Page.enable", Msg::new()).await?;
         self.tell("Runtime.enable", Msg::new()).await?;
         let name = Msg::new().with("name", self.script.say.clone());
@@ -231,41 +246,54 @@ impl Session<'_> {
             .await
     }
 
-    /// Stremio's page was there before our script was: it is loaded again. That is so after joining a Stremio that is open,
-    /// and it can be so after a start.
+    /// Looks at the document that has not said hello. If it is Stremio's page and was there before our script, it is loaded
+    /// again. That is so after joining a Stremio that is open, and it can be so after a start.
     async fn check(&mut self) -> Result<(), Ended> {
-        if self.is_reloading {
-            return Ok(());
-        }
         // A new connection puts the function back that our script had taken away.
         let (say, hear) = (&self.script.say, &self.script.hear);
-        let has_ours =
-            format!("{IS_STREMIO} ? !!window.{hear} && (delete window.{say}, true) : null");
+        // A page that shows something has told its app that it is up, or does so in the same moment.
+        let look = format!(
+            "(() => {{
+                const document = String(performance.timeOrigin);
+                const status = performance.getEntriesByType('navigation')[0]?.responseStatus;
+                if (!({IS_STREMIO})) return {{ document, status, is: 'another' }};
+                if (window.{hear}) return delete window.{say}, {{ document, is: 'ours' }};
+                return {{ document, is: window.document.getElementById('app')?.childElementCount ? 'up' : 'new' }};
+            }})()"
+        );
         let question = Msg::new()
-            .with("expression", has_ours)
+            .with("expression", look)
             .with("returnByValue", true);
         let answer = self.call("Runtime.evaluate", question).await?;
-        if self.page.is_none() || self.talk.is_some() {
+        // Much can have happened until the answer came.
+        if self.page.is_none() || self.talk.is_some() || self.shared.is_released() {
             return Ok(());
         }
         let result = answer.as_ref().and_then(|answer| answer.obj("result"));
-        let has_ours = result.and_then(|result| result.get("value"));
-        if has_ours == Some(&Value::Null) && self.coming.was_there {
-            return self.ask_again().await;
+        let Some(seen) = result.and_then(|result| result.obj("value")) else {
+            return Ok(());
+        };
+        let document = seen.str("document").unwrap_or_default();
+        if self.coming.is_leaving(document) {
+            return Ok(());
         }
-        if has_ours == Some(&Value::Bool(false)) {
-            self.is_reloading = true;
-            self.coming.was_there = true;
-            // A film can be open in a Stremio that was there before us.
-            let again = format!("({STOPPED})().finally(() => location.reload())");
-            let again = Msg::new().with("expression", again);
-            self.tell("Runtime.evaluate", again).await?;
+        match seen.str("is") {
+            Some("another") if self.coming.was_up => {
+                self.missed(document, whole(seen, "status")).await
+            }
+            Some(is @ ("up" | "new")) => {
+                self.coming.was_up |= is == "up";
+                // A film can be open in a Stremio that was there before us.
+                let again = format!("({STOPPED})().finally(() => location.reload())");
+                let again = Msg::new().with("expression", again);
+                self.ask_again("Runtime.evaluate", again, document).await
+            }
+            _ => Ok(()),
         }
-        Ok(())
     }
 
     /// Every second while Stremio's page is not there: nobody can load a page again in the app.
-    async fn ask_again(&mut self) -> Result<(), Ended> {
+    async fn missed(&mut self, document: &str, status: Option<i64>) -> Result<(), Ended> {
         match &mut self.coming.pause {
             None => {
                 let pause = pause_after(self.coming.missed);
@@ -275,15 +303,28 @@ impl Session<'_> {
                     0 => "not asked for again".to_owned(),
                     _ => format!("asked for again in {pause} s"),
                 };
-                warn!("Stremio's page did not come ({what})");
+                let status = match status {
+                    None | Some(0) => "no answer".to_owned(),
+                    Some(status) => status.to_string(),
+                };
+                warn!("Stremio's page did not come ({status}, {what})");
             }
             Some(0) => {}
             Some(1) => {
                 self.coming.pause = None;
-                self.is_reloading = true;
-                self.tell("Page.reload", Msg::new()).await?;
+                self.ask_again("Page.reload", Msg::new(), document).await?;
             }
             Some(pause) => *pause -= 1,
+        }
+        Ok(())
+    }
+
+    /// Has the page loaded again in the place of this document.
+    async fn ask_again(&mut self, how: &str, what: Msg, document: &str) -> Result<(), Ended> {
+        // Written down first: if the connection breaks now, the browser may have heard it.
+        self.coming.asked = Some((document.to_owned(), 0));
+        if self.call(how, what).await?.is_none() {
+            self.coming.asked = None;
         }
         Ok(())
     }
@@ -362,10 +403,7 @@ impl Session<'_> {
                     self.page_left();
                 }
             }
-            "Runtime.executionContextsCleared" => {
-                self.is_reloading = false;
-                self.page_left();
-            }
+            "Runtime.executionContextsCleared" => self.page_left(),
             "Runtime.executionContextDestroyed" => {
                 let gone = whole(params, "executionContextId");
                 if self.talk.as_ref().is_some_and(|t| Some(t.context) == gone) {
@@ -390,7 +428,7 @@ impl Session<'_> {
         match text {
             "hello" | "hello again" => {
                 *self.coming = Coming {
-                    was_there: true,
+                    was_up: self.coming.was_up,
                     ..Coming::default()
                 };
                 if let Some((number, orders)) = self.shared.attach(text != "hello") {
@@ -402,6 +440,7 @@ impl Session<'_> {
                     self.order("welcome").await?;
                 }
             }
+            "up" => self.coming.was_up = true,
             "bye" => self.page_left(),
             text => {
                 if let Some(talk) = self.talk.as_ref().filter(|t| t.context == context) {

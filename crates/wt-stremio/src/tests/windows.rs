@@ -12,7 +12,7 @@ use wt_ports::{Page, PageError};
 use super::hook::Log;
 use super::page::{FILM, Room};
 use super::*;
-use crate::devtools::{Script, pause_after};
+use crate::devtools::{Coming, Script, pause_after};
 use crate::launch::{Stremio, StremioError};
 
 /// A folder with a Stremio 5. Files in it say what state it is in.
@@ -87,16 +87,35 @@ impl Room {
     }
 
     async fn join(place: Place, page: Node) -> Room {
+        let mut room = Self::start(place, page).await;
+        assert_eq!(room.event().await, "attached");
+        room
+    }
+
+    async fn start(place: Place, page: Node) -> Room {
         let (link, events) = link_on(no_desktop()).await;
         place.stremio().start_with(&link, script()).await.unwrap();
-        let mut room = Room {
+        Room {
             link,
             events,
             page,
             place: Some(place),
+        }
+    }
+
+    /// The page loads again, and this is what it is answered with.
+    async fn loads(&mut self, status: u32) {
+        let load = format!("browser.status = {status}; location.reload()");
+        self.page.run(&load).await;
+        let event = match status {
+            200 => "attached",
+            _ => "detached false",
         };
-        assert_eq!(room.event().await, "attached");
-        room
+        assert_eq!(self.event().await, event);
+    }
+
+    async fn asked(&mut self) -> String {
+        self.page.run("browser.asked").await
     }
 }
 
@@ -218,38 +237,116 @@ async fn a_page_that_did_not_come_is_asked_for_again() {
     let home = room.page.run("location.hash").await;
     // Without an answer, and with one from a server on the way. Our connection to the browser may break in between.
     for (status, and) in [(0, ""), (502, "; drop()")] {
-        room.page.run("page.loads = 0").await;
-        room.page
-            .run(&format!("browser.status = {status}; location.reload()"))
-            .await;
-        assert_eq!(room.event().await, "detached false");
-        room.page.until("page.loads === 2").await;
+        room.page.run("browser.asked = 0").await;
+        room.loads(status).await;
+        room.page.until("browser.asked === 1").await;
         room.page.run(&format!("browser.status = 200{and}")).await;
         assert_eq!(room.event().await, "attached");
-        assert_eq!(room.page.run("page.loads").await, "3");
+        assert_eq!(room.asked().await, "2");
         assert_eq!(room.page.run("location.hash").await, home);
     }
     let lines = log.text();
-    for pause in ["1 s", "2 s"] {
-        let line = format!("Stremio's page did not come (asked for again in {pause})");
-        assert_eq!(lines.matches(&line).count(), 2, "{lines}");
+    for status in ["no answer", "502"] {
+        for pause in [1, 2] {
+            let line =
+                format!("Stremio's page did not come ({status}, asked for again in {pause} s)");
+            assert_eq!(lines.matches(&line).count(), 1, "{line}\n{lines}");
+        }
     }
 }
 
-/// Stremio does it by itself then, and would show one message more for every time that we ask.
+/// Stremio does it by itself until its page has said that it is up, and would show one message more for every time that we ask.
 #[tokio::test]
-async fn a_page_that_was_never_there_is_left_to_stremio() {
+async fn a_page_that_was_not_up_yet_is_left_to_stremio() {
     let (log, _guard) = Log::start();
     let place = Place::new(&[]);
     let mut page = place.page().await;
     page.run("browser.status = 0; location.reload()").await;
-    let (link, mut events) = link_on(no_desktop()).await;
-    place.stremio().start_with(&link, script()).await.unwrap();
-    tokio::time::sleep(Duration::from_secs(3)).await;
-    assert_eq!(page.run("page.loads").await, "2");
+    let mut room = Room::start(place, page).await;
+    // First nothing has come. Then the document has, and the network is gone before the rest of the page is there.
+    for _ in 0..2 {
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        assert_eq!(room.asked().await, "0");
+        room.loads(200).await;
+        room.loads(0).await;
+    }
     assert!(!log.text().contains("did not come"), "{}", log.text());
-    page.run("browser.status = 200; location.reload()").await;
-    assert_eq!(next(&mut events).await, PageEvent::Attached);
+    room.loads(200).await;
+    room.page.run("person('app-ready')").await;
+    room.loads(0).await;
+    room.page.until("browser.asked === 1").await;
+}
+
+/// It was there before our script, so nobody has heard it say that it is up. What it shows tells.
+#[tokio::test]
+async fn a_page_that_was_there_before_us() {
+    for is_drawn in [false, true] {
+        let place = Place::new(&[]);
+        let mut page = place.page().await;
+        let away = format!("stremio.isDrawn = {is_drawn}; browser.status = 0");
+        page.run(&away).await;
+        let mut room = Room::start(place, page).await;
+        room.page.until("page.loads === 2").await;
+        if is_drawn {
+            room.page.until("browser.asked === 1").await;
+        } else {
+            tokio::time::sleep(Duration::from_secs(3)).await;
+            assert_eq!(room.asked().await, "0");
+        }
+    }
+}
+
+/// The answer takes longer than the next pause, and our connection to the browser breaks meanwhile.
+#[tokio::test]
+async fn a_page_on_its_way_is_not_asked_for_twice() {
+    let mut room = Room::on_windows().await;
+    room.page.run("browser.mood = 'wait'").await;
+    room.loads(0).await;
+    room.page.until("browser.asked === 1").await;
+    room.page.run("drop()").await;
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    assert_eq!(room.asked().await, "1");
+    room.loads(200).await;
+}
+
+#[tokio::test]
+async fn a_browser_that_refuses_is_asked_again() {
+    let mut room = Room::on_windows().await;
+    room.page.run("browser.mood = 'refuse'").await;
+    room.loads(0).await;
+    room.page.until("browser.asked === 1").await;
+    room.page
+        .run("browser.mood = null; browser.status = 200")
+        .await;
+    assert_eq!(room.event().await, "attached");
+    assert_eq!(room.asked().await, "2");
+}
+
+/// The program leaves in the very second in which it would ask.
+#[tokio::test]
+async fn nobody_asks_after_the_release() {
+    let (log, _guard) = Log::start();
+    let mut room = Room::on_windows().await;
+    room.loads(0).await;
+    log.wait_for("asked for again in 1 s").await;
+    room.page.run("browser.held = []; 0").await;
+    room.page.until("browser.held.length > 0").await;
+    room.link.release().await;
+    room.page.run("browser.release()").await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(room.asked().await, "0");
+}
+
+#[test]
+fn a_page_that_never_comes_is_not_waited_for_for_ever() {
+    let asked = || Coming {
+        asked: Some(("the old one".to_owned(), 0)),
+        ..Coming::default()
+    };
+    let mut coming = asked();
+    let seconds = (0..100).take_while(|_| coming.is_leaving("the old one"));
+    assert_eq!(seconds.count(), 60);
+    assert!(!asked().is_leaving("a new one"));
 }
 
 #[test]
