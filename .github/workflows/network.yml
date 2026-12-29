@@ -1,5 +1,5 @@
 # What a room costs on the network, against the limits in crates/wt-bench/limits.json. See docs/BENCH.md.
-# The repository is private and its minutes are limited: Linux only, one job, and only when the code changes.
+# Linux only, one job, and only when the code changes.
 name: Network use
 
 on:

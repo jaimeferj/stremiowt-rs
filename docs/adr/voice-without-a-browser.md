@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-29
 - **Decided by:** user and agent
-- **Built:** partly: voice and cameras, on Linux
+- **Built:** partly: voice on Linux and Windows, cameras on Linux
 
 The rule for the window and for closing it is [replaced by one for each picture](camera-pictures.md).
 
@@ -33,7 +33,7 @@ Before that, and still valid:
 
 ## What the agent chose
 
-- **The crates of `iroh-live` make the calls** (MIT or Apache-2.0, which [fit ours](private-and-mit.md)). They open the microphone and the camera, take the echo out, and send and play sound and pictures. They only do calls and cannot open a web page: that this is not a "browser engine" is the agent's reading of the user's words. Three agents from two companies compared it with the other candidate, first on paper and then with test calls, and all three chose it.
+- **The crates of `iroh-live` make the calls** (MIT or Apache-2.0, which [fit ours](public-repository.md)). They open the microphone and the camera, take the echo out, and send and play sound and pictures. They only do calls and cannot open a web page: that this is not a "browser engine" is the agent's reading of the user's words. Three agents from two companies compared it with the other candidate, first on paper and then with test calls, and all three chose it.
 - **The call is a program of its own, `stremiowt-rs-call`,** next to ours and never downloaded. It starts when somebody joins the call and ends with it. If it fails, the film and the room carry on.
 - **People connect directly.** When that fails, the call goes through a relay on the host's computer and out through [the host's tunnel](tunnel-per-host.md). The relay is iroh's own, in the same `stremiowt-rs-call`. It runs only while there is a call, even if the host is not in it. When [the host passes the role](pass-the-host.md), it stays where it is, like the room, and the call goes on.
 - **The room says who is in the call.** Our programs send each other messages that begin with `rs-call`, and only accept calls from people named there. There is no link or code for a call that somebody could pass on. The original ignores these messages, so [the protocol 3.6 does not change](same-protocol.md) and friends with the original stay in the room without voice.
@@ -73,8 +73,7 @@ Before that, and still valid:
 - If both talk without a pause from the first second, the echo canceller cuts holes into both for about ten seconds. When they take turns, it does not.
 - With the ready-made app: through a real Cloudflare tunnel with two and four people, and between Linux and its Windows version under Wine, with a
   test picture and a test tone.
-- **Windows.** The program for calls is not built for it yet. `stremiowt-rs` works there without: it shows nothing of calls, and in a room that was
-  opened on Windows nobody can talk. The parts it is made of do work: the ready-made app above is made of them.
+- **Windows.** The [download checks](downloads-from-github.md) start a local relay and two copies of the helper with test tones, before and after installation. No real microphone or Stremio is involved. Cameras are not built there yet.
 - **Not tested, because it needs people:** a real Windows 11, real microphones, speakers and cameras, two real homes, and whether the window stays above a
   film that fills the screen of a real desktop.
 - The film's sound comes from another program, so the echo canceller does not know it. In a simulation some of the film stayed audible to the others,

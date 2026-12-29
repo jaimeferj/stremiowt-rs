@@ -5,7 +5,7 @@ use std::fs::{self, Metadata};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
-use crate::system;
+use crate::{CALL, system};
 
 /// A file being written, next to where it will be.
 pub fn unfinished(file: &Path) -> PathBuf {
@@ -110,6 +110,18 @@ pub fn say(out: &mut dyn Write, text: &str) -> Result<(), String> {
     out.write_all(text.as_bytes())
         .and_then(|()| out.flush())
         .map_err(|e| e.to_string())
+}
+
+/// For the person, when only the rest was installed. `call` is where the program for calls would be.
+pub fn without_calls(call: &Path) -> String {
+    let what = if call.symlink_metadata().is_ok() {
+        "Still the old"
+    } else {
+        "Not"
+    };
+    format!(
+        "{what} {CALL}, the program for calls: it was not next to this one. The README says how to build it.\n"
+    )
 }
 
 pub fn at(file: &Path) -> impl Fn(io::Error) -> String + '_ {
