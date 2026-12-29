@@ -6,6 +6,7 @@ mod paths;
 mod socket;
 mod tray;
 
+use std::env;
 use std::fs::{File, Permissions};
 use std::io::{self, IsTerminal, stderr, stdin, stdout};
 use std::os::fd::{AsFd, BorrowedFd};
@@ -14,7 +15,7 @@ use std::process::Stdio;
 
 use tokio::process::Command;
 use tokio::signal::unix::{Signal, SignalKind, signal};
-use wt_install::Program;
+use wt_install::{CALL, Program};
 
 pub use desktop::{SystemDesktop, open_url};
 pub use paths::{Places, account};
@@ -35,8 +36,10 @@ pub fn is_read(_args: &mut Vec<String>) -> bool {
 
 /// What `install` puts in its place.
 pub fn this_program() -> io::Result<Program<'static>> {
+    let call = env::current_exe().map(|us| us.with_file_name(CALL)).ok();
     Ok(Program {
         file: "/proc/self/exe".as_ref(),
+        call: call.filter(|call| call.is_file()),
         icon: include_str!("../../linux/stremiowt-rs.svg"),
         menu: include_str!("../../linux/stremiowt-rs.desktop"),
     })

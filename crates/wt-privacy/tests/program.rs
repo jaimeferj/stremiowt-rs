@@ -96,7 +96,7 @@ fn an_evening() {
     // when the person logs out.
     let known = [
         home.join("opened"),
-        home.join(".local/share/applications/mimeinfo.cache"),
+        home.join("data/applications/mimeinfo.cache"),
         person.runtime.join("stremiowt-rs.lock"),
     ];
     left.retain(|file| !known.contains(file));

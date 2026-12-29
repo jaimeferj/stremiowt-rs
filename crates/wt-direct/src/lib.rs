@@ -21,6 +21,7 @@ use std::time::Duration;
 use iroh::RelayUrl;
 
 pub use door::Door;
+pub use endpoint::{SystemNames, addresses};
 pub use reach::reach;
 
 /// What both sides speak to agree that they are ours. A change that old apps don't understand gets a new number.
@@ -79,6 +80,10 @@ impl MeetingServer {
             udp_port: iroh_relay::defaults::DEFAULT_RELAY_QUIC_PORT,
             certificate: None,
         })
+    }
+
+    pub fn url(&self) -> &str {
+        self.url.as_str()
     }
 }
 

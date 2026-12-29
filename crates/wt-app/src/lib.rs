@@ -6,6 +6,7 @@
 //! `windows`, which have the same names; the rest calls it `system`.
 
 mod app;
+mod call;
 mod clipboard;
 pub mod command;
 pub mod desktop;
@@ -33,6 +34,7 @@ use linux as system;
 use windows as system;
 
 pub use app::{App, OpenRoom, Options, Remote, Request};
+pub use call::{CallProgram, Part, Program};
 pub use command::{Command, Line, Talk};
 pub use desktop::{Answer, Desktop};
 pub use program::{Connected, Connection, run};

@@ -25,5 +25,7 @@ pub use uninstall::{Consent, uninstall, yes_in};
 
 /// All our files have it, and nothing of the original does.
 const NAME: &str = "stremiowt-rs";
+/// The program for calls. Ours looks for it next to itself.
+pub const CALL: &str = "stremiowt-rs-call";
 /// The folders of the original. We only look there for links into ours.
 const THEIRS: [&str; 2] = ["StremioWT", "stremiowt"];

@@ -39,6 +39,7 @@ impl Core {
                 }
             }
             _ if kind.starts_with("roulette-") => self.roulette().on_room(&kind, msg),
+            _ if kind.starts_with("rs-call") => self.emit(SessionEvent::Call(msg)),
             _ if kind.starts_with("rs-subtitle") => return self.on_subtitle_room(&kind, &msg),
             // What only we tell our page.
             _ if kind.starts_with("subtitle") => {}
@@ -70,6 +71,10 @@ impl Core {
     }
 
     fn on_presence(self: &Arc<Self>, msg: &Msg) -> Result<(), Unreadable> {
+        // The relay says who sent something. Its own have nobody there, so somebody in the room made this one up.
+        if msg.get("from").is_some() {
+            return Ok(());
+        }
         let members = match msg.get("members").ok_or(Unreadable)? {
             Value::Arr(names) => names
                 .iter()

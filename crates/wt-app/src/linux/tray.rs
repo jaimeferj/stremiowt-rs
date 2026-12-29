@@ -13,9 +13,10 @@ use crate::view::View;
 pub async fn show(texts: Texts, remote: Remote) {
     let mut views = remote.view.clone();
     let view = views.borrow_and_update().clone();
+    let mut shown = menu::items(&view, &texts);
     let tray = Tray {
         view,
-        texts,
+        texts: texts.clone(),
         tell: Box::new(move |command| remote.tell(command)),
     };
     let tray = match tray.assume_sni_available(true).spawn().await {
@@ -24,6 +25,12 @@ pub async fn show(texts: Texts, remote: Remote) {
     };
     while views.changed().await.is_ok() {
         let view = views.borrow_and_update().clone();
+        // Who talks in the call changes all the time, and an open menu would be drawn again each time.
+        let items = menu::items(&view, &texts);
+        if items == shown {
+            continue;
+        }
+        shown = items;
         tray.update(|tray| tray.view = view).await;
     }
     tray.shutdown().await;

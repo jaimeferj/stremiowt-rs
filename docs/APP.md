@@ -25,7 +25,9 @@ stremiowt-rs join <invite> [--name N] join one: a short code alone, or a link or
 stremiowt-rs controls on|off          "Host controls", for the host
 stremiowt-rs pass [name]              ask that person to be the host; without a name, take the question back
 stremiowt-rs accept | decline         answer that question
-stremiowt-rs status [--json]          room, people, invite, controls, whether friends can get in yet
+stremiowt-rs call on|off              join or leave the voice call of the room
+stremiowt-rs mic on|off               your microphone in it
+stremiowt-rs status [--json]          room, people, invite, controls, call, whether friends can get in yet
 stremiowt-rs leave                    leave the room, or give up opening it
 stremiowt-rs quit
 stremiowt-rs install                  put itself in the person's home and menu, also over an older version
@@ -47,7 +49,7 @@ the black window, and says in a small window what it would print. More in [the p
 ## Tray menu
 
 Host a room / Always use the tunnel (a tick, while in no room: it counts for the next one) / Copy the invite / Host controls (a tick, for the host) /
-Participants (untick someone to stop waiting for them) / Open Stremio again (when it is closed) / Leave the room / Quit. Only what makes sense at that moment.
+Participants (untick someone to stop waiting for them) / Join or leave the call / Microphone (a tick, in the call) / Open Stremio again (when it is closed) / Leave the room / Quit. Only what makes sense at that moment.
 
 ## Stremio
 
@@ -75,8 +77,8 @@ Participants (untick someone to stop waiting for them) / Open Stremio again (whe
   tunnel fails and there is a door, the room opens anyway, and says that its invite is only for friends with this program.
 - **"Host controls" start off**, in every room, and the host can switch them in the panel, in the tray and with the command. All three always
   show the same thing. Nothing sends `adminLocked` or calls `set_admin(true)` by itself.
-- Whether we are the host comes from `RoomState::is_host`, whether the room's relay runs here from holding the `HostedRoom`. They are the same people
-  today and will not be later (issue #7), so neither is worked out from the other, nor from how the room was started.
+- Whether we are the host comes from `RoomState::is_host`, whether the room's relay runs here from holding the `HostedRoom`. Once the host was
+  [passed on](FAST.md#8-passing-the-host) these are two people, so neither is worked out from the other, nor from how the room was started.
 - **The short code** comes after the room, and the room never waits for it. While it is not there, or when the lookup does not answer, the
   panel has the long code and one sentence about it, and the program goes on trying (`wt_invite::lookup::Record`). Leaving empties the record.
 - A room that is still opening can be given up: in the panel ("Cancel"), in the tray and with `leave`.
@@ -90,14 +92,15 @@ Participants (untick someone to stop waiting for them) / Open Stremio again (whe
 |---|---|
 | `open` | true only the first time |
 | `window` | not sent: the page hides the button that opens the original's window |
-| `code` | host only: the short code if there is one, otherwise the long one |
-| `longCode` | host only: always the long one, for a friend with the original |
-| `link` | host only: `stremiowt-rs://join/` and the short code, or the long one until there is a short one. With an invite page, the address of that page |
-| `hasPage` | host only: whether `link` is that page, which also helps friends without any program |
-| `codeNote` | host only: why there is no short code yet, in one sentence |
+| `code` | only for whoever opened the room, also while somebody else is the host: the short code if there is one, otherwise the long one |
+| `longCode` | with `code`: always the long one, for a friend with the original |
+| `link` | with `code`: `stremiowt-rs://join/` and the short code, or the long one until there is a short one. With an invite page, the address of that page |
+| `hasPage` | with `code`: whether `link` is that page, which also helps friends without any program |
+| `codeNote` | with `code`: why there is no short code yet, in one sentence |
 | `asks` | at the start: whether `invite` came from a link, so that the panel asks before it joins |
 | `shortCodes`, `gifs` | only sent, as `true`, when they are there: short codes unless the settings turn them off, GIFs when the settings name a server. Without them the page has no GIF button and does not speak of short codes |
 | `notice` | in a room, lines under its status: "friends cannot get in yet, the address is still being set up", who can see whose IP address, and so on |
+| `call` | in a room that can have one: `joined` (`no`, `joining`, `yes`), `mic`, `people` (`name`, `lost`, `talks`) and `hint`, what to know before joining. See [CALLS.md](CALLS.md) |
 | `adminLocked`, `adminHint` | never sent |
 
 `copy-link` and `copy-code`: the page copies by itself, because it has the click that browsers ask for, and says `"done": true`. The program only

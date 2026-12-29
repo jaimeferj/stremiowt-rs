@@ -13,7 +13,7 @@ The original's names were read in its source, version 4.2.1 at `c29683a`. The na
 
 | | The original | Ours |
 |---|---|---|
-| Program | `~/.local/bin/stremiowt`, `~/.local/bin/stremiowt-launch` | `~/.local/bin/stremiowt-rs` |
+| Program | `~/.local/bin/stremiowt`, `~/.local/bin/stremiowt-launch` | `~/.local/bin/stremiowt-rs`, and `~/.local/bin/stremiowt-rs-call` for calls |
 | Menu entry | `~/.local/share/applications/stremiowt.desktop`, "Stremio Watch Together" | `~/.local/share/applications/stremiowt-rs.desktop`, "Watch Together (stremiowt-rs)" |
 | Icon | in its data folder | `~/.local/share/icons/hicolor/scalable/apps/stremiowt-rs.svg` |
 | Data: settings, log, `cloudflared`, roulette | `~/.local/share/StremioWT/` | `~/.local/share/stremiowt-rs/` |

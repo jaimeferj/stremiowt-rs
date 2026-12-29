@@ -393,6 +393,7 @@ async fn the_program(data: &Path) {
         }),
         lookup: LOOKUP.to_owned(),
         reach: str::to_owned,
+        call_program: Ok(Arc::new(|_| panic!("nobody calls"))),
         patience: Duration::from_secs(1),
     };
     let (app, remote) = App::new(
