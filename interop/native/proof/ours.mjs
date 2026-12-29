@@ -84,6 +84,8 @@ const does = {
   async open_panel() { if (!await panel()) await press('#wt-fab'); await until('the panel', panel); },
   async close_panel() { if (await panel()) await press('#wt-fab'); await until('no panel', async () => !await panel()); },
   press: ({ selector, text }) => press(selector, text),
+  // The film goes on somewhere else, and our script does not see it: it only looks at what sets a property.
+  shift: ({ by }) => mpv('seek', String(by / 1000), 'relative+exact'),
   keys: ({ names, held }) => keys(names, held),
   open: ({ film }) => app.ask(`location.hash = ${JSON.stringify(player(film))}`),
   screenshot: ({ as }) => screenshot(as),

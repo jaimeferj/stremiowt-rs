@@ -1,0 +1,77 @@
+// Part `apart` of ../proof.sh. A room of three of ours, for how far apart their players are after everything that a person does, and
+// how long it takes until they are close again. Measured from outside of our script, by what each mpv says and when.
+import { writeFileSync } from 'node:fs';
+import { loadavg } from 'node:os';
+import { BASE, Ours, sleep, until } from './computers.mjs';
+import { check, clear, evidence, goHome, say, verdict } from './judge.mjs';
+
+const PART = 'apart', LOOK = +(process.env.LOOK ?? 30000), CLOSE = 100, AT = [1, 3, 5, 10, 15, 20, 25];
+const middle = list => list.toSorted((a, b) => a - b)[Math.floor(list.length / 2)];
+const least = (list, share) => list.toSorted((a, b) => a - b)[Math.min(list.length - 1, Math.floor(list.length * share))];
+
+// Where somebody's film is against the clock: the middle of what mpv said within half a second around then. One time alone may be a
+// picture old, or late on its way.
+function against(person, at) {
+  const told = person.events.filter(e => e.what === 'time' && Math.abs(e.at - at) <= 500).map(e => e.value - e.at);
+  return told.length > 5 ? middle(told) : NaN;
+}
+
+const rows = [], close = [];
+let people = [];
+const frames = () => Promise.all(people.map(p => p.do('frames')));
+// Looks for a while after `act`, and says how far apart every two of them are.
+async function look(what, act, { ms = LOOK } = {}) {
+  await act();
+  const since = Date.now(), before = await frames();
+  await sleep(ms + 1500);
+  const after = await frames();
+  say(`\n=== ${what}`);
+  for (const [one, other] of [[0, 1], [0, 2], [1, 2]].filter(([, b]) => people[b])) {
+    const [a, b] = [people[one], people[other]], gaps = [];
+    for (let t = 500; t <= ms; t += 250) gaps.push([t, Math.round(against(a, since + t) - against(b, since + t))]);
+    const known = gaps.filter(([, by]) => !Number.isNaN(by)), last = known.findLast(([, by]) => Math.abs(by) >= CLOSE);
+    const at = AT.filter(s => s * 1000 <= ms).map(s => gaps.find(([t]) => t === s * 1000)[1]), from = last ? last[0] + 250 : 0;
+    say(`      ${a.name.padEnd(5)} before ${b.name.padEnd(5)} ${at.map(by => String(by).padStart(6)).join('')} ms after ${AT.join(', ')} s; ${from >= ms ? 'never under' : `after ${(from / 1000).toFixed(1)} s for good under`} ${CLOSE} ms`);
+    rows.push(...gaps.map(row => [what, a.name, b.name, ...row]));
+    close.push({ what, pair: `${a.name}-${b.name}`, from: from >= ms ? null : from });
+  }
+  for (const [i, p] of people.entries()) {
+    // A second around a moment against the second around the next one: another speed of ours comes to 60 ms at most, a jump to more.
+    const jumps = [];
+    for (let t = 500; t + 1100 <= ms; t += 100) { const by = Math.round(against(p, since + t + 1100) - against(p, since + t)); if (Math.abs(by) > 150) { jumps.push(by); t += 1100; } }
+    const dropped = after[i].late + after[i].undecoded - before[i].late - before[i].undecoded;
+    if (dropped > 0 || jumps.length) say(`      ${p.name}: ${dropped} pictures dropped of ${after[i].shown - before[i].shown}; jumps by ${jumps.join(', ') || 0} ms`);
+  }
+  check(people.every(p => p.plays), 'all of them play', people.map(p => [p.name, p.paused, p.came()]));
+}
+const together = (...names) => until('all are in the room', async () => (await Promise.all(people.map(p => p.isWith(...names)))).every(Boolean), 60000);
+const plays = () => until('all play', () => people.every(p => p.film === 'a' && p.plays), 60000);
+
+clear(PART);
+try {
+  const host = new Ours('Eva', PART), guest = new Ours('Fran', PART), late = new Ours('Gus', PART);
+  people = [host, guest];
+  const room = await host.hosts();
+  await guest.joins(room, host.file);
+  await together('Eva', 'Fran');
+  await look('the host opens a film, and it begins when both have it', async () => { await host.open('a'); await plays(); });
+  await late.joins(room, host.file);
+  people.push(late);
+  await together('Eva', 'Fran', 'Gus');
+  await look('one more has come while the film plays', plays);
+  await look('the host pauses for three seconds', async () => { await host.pause(); await sleep(3000); await host.play(); });
+  await look('the host goes ten seconds on', () => host.on());
+  await look('a guest goes ten seconds on', () => guest.on());
+  await look('a guest pauses for three seconds', async () => { await guest.pause(); await sleep(3000); await guest.play(); });
+  await look('the host goes to the middle', () => host.middle());
+  // As after a jump that took long. Our script does not see this one, so nobody follows.
+  await look('one guest falls 700 ms back, the other gets 700 ms ahead', () => Promise.all([guest.do('shift', { by: -700 }), late.do('shift', { by: 700 })]), { ms: 2 * LOOK });
+  await look('one guest falls 2 s back', () => guest.do('shift', { by: -2000 }), { ms: 2 * LOOK });
+  const settled = rows.filter(([, , , t, by]) => t >= 20000 && !Number.isNaN(by)).map(row => Math.abs(row[4]));
+  say(`\n      from 20 s after each: half of the time under ${least(settled, .5)} ms, 95 % under ${least(settled, .95)} ms, at most ${Math.max(...settled)} ms`);
+  check(!process.env.STRICT || close.every(({ from }) => from !== null && from <= 25000), `everybody is within ${CLOSE} ms of everybody after 25 s at the latest`, close.filter(({ from }) => from === null || from > 25000));
+  say(`      load of the computer: ${loadavg()[0].toFixed(1)}`);
+} catch (e) { check(false, 'came to an end: ' + e.stack, null); evidence(people, Date.now() - 20000); }
+writeFileSync(`${BASE}/${PART}/apart.csv`, 'what,one,other,ms after,one before other in ms\n' + rows.map(([what, ...row]) => [`"${what}"`, ...row].join()).join('\n') + '\n');
+await goHome('room', PART, people);
+verdict();
