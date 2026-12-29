@@ -140,3 +140,5 @@ What it does not show:
 - **Its window.** These are the original's test modes. The normal window stopped at start, because the container has no fonts; nobody has
   tried again with them.
 - **The tunnel**, a real Stremio, and anything else that Wine cannot show ([WINDOWS.md](WINDOWS.md)).
+
+`interop/windows/stremio.sh` has nothing of the original in it: it runs the real Stremio 5, see [WINDOWS.md](WINDOWS.md#stremio-5-itself).

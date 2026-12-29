@@ -20,6 +20,25 @@ windows/cargo.sh build --release                                     .exe files,
 - It uses two processors only while the original `stremiowt` is running, so as not to disturb a film.
 - To remove it all: `docker image rm stremiowt-windows; docker volume rm stremiowt-windows-cargo; rm -r target/windows`.
 
+## Stremio 5 itself
+
+`interop/windows/stremio.sh` runs the real Stremio 5 (`stremio-shell-ng` 5.0.31) under Wine, in a container of its own, for when something in the link to
+its page changes. The daily tests don't need it.
+
+- The first time takes about a quarter of an hour and 4.5 GB. It downloads Stremio and Microsoft's WebView2 from their makers and checks them.
+  WebView2 comes with Microsoft's licence. **Never publish the image**, neither licence allows it.
+- Then two minutes, half of them for Stremio to start. A test reaches the page through the debugging port, opens a film made on the spot, and reads
+  the clock, pauses, jumps to another place and plays. `interop/out/windows/stremio/film.png` shows it.
+- The container has no network. One address leads outside, `web.stremio.com`, where the app gets its page. Everything else fails to connect, so
+  there are no add-ons, no film posters, no login and nothing for the original author's servers.
+- The profile is new each time, and the host's ports are not used.
+- `interop/windows/stremio.sh COMMAND…` runs a command there instead, with the way to `web.stremio.com` and the film ready.
+- To remove it: `docker image rm stremiowt-stremio-windows`.
+
+**Shown:** the app starts, plays through its own streaming server and mpv, and does what its page is asked to. **Not shown:** how smooth the film is, its
+sound, the graphics card, a login. It is WebView2 without a graphics card: Wine 11 lacks a part of DirectComposition, so the browser's process for
+drawing ends every few seconds and is started again.
+
 ## What passing there means
 
 [Wine](https://www.winehq.org) runs Windows programs on Linux. It is not Windows.
@@ -55,8 +74,8 @@ machines for instance. The reason to do so would be a library that only comes fo
 
 ## Reaching Stremio 5's page
 
-From reading the app's source (`stremio-shell-ng` 5.0.31, at `350cdae`) and the original's (`StremioApp.cs`). **None of it has been run yet**:
-that is [issue 11](https://github.com/jaimeferj/stremiowt-rs/issues/11). Stremio 4 is not supported.
+From reading the app's source (`stremio-shell-ng` 5.0.31, at `350cdae`) and the original's (`StremioApp.cs`), and from trying it under Wine with
+`interop/windows/stremio.sh`. Stremio 4 is not supported.
 
 How the app works:
 
@@ -64,12 +83,14 @@ How the app works:
   On Linux the page comes through that local server; here it does not, and the login belongs to `https://web.stremio.com`.
 - One instance for each Windows user. Starting it again only hands over the link and ends, so options and variables given then are ignored:
   Stremio has to be closed first.
+- The window's cross only hides it. It ends from its icon next to the clock, and `lockfile` in its browser's profile is there until then.
+  `DevToolsActivePort` stays behind, with the number of last time.
 - mpv draws the film behind a transparent page.
 
 | Route | |
 |---|---|
 | **Debugging port**: start Stremio with `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333` | What the original does. While Stremio is open, every program on that PC can use the port. |
-| The same with port `0` | To be tried in issue 11. Chromium picks a free port and writes it to the file `DevToolsActivePort`, so nothing collides with the original, which wants 9333. |
+| The same with port `0`, **chosen** | Works under Wine. Chromium picks a free port and writes it to the file `DevToolsActivePort` in its profile, so nothing collides with the original, which wants 9333. [Why, and who else can use it](adr/windows-debugging-port.md). |
 | **One script tag, as on Linux** | Does not work as it is: no local server is between the app and the page. `--webui-url` with the server's proxy would bring it back, but it is another address: a second login and separate settings. |
 | A fork of the app (GPL-3.0) | A second Stremio to install and keep up to date. |
 
@@ -78,4 +99,4 @@ What the original had to learn about the port, for whoever builds this:
 - Connecting a debugger turns the page's background white, which hides the film. It asks for a transparent one again every 3 s
   (`Emulation.setDefaultBackgroundColorOverride`), and reloads the page when it leaves.
 - As administrator, WebView2 ignores the variable. The original writes a policy for the whole machine while Stremio starts, then removes it.
-- It closes an open Stremio by force. We ask first.
+- It closes an open Stremio by force. We don't: the person is told to close it.
