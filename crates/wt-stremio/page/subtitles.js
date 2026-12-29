@@ -84,7 +84,11 @@
 
   // Gives the key of the subtitle once Stremio shows it, or null. Either one of the list, or a new `file` with its contents.
   async function show(key, file, data) {
-    if (key && inUse() === key) return key;
+    if (key && inUse() === key) {
+      // Stremio keeps one chosen that did not load, and passes over a second click on it. The lines it has ready show that it did load.
+      if (key[0] === 'i' || (video().state.extraSubtitlesPreview || []).length) return key;
+      choose('');
+    }
     const v = video();
     let loaded = null;
     const is = track => !!track && 'x' + track.id === key;
@@ -122,8 +126,8 @@
   const tidy = text => text.replace(/^﻿/, '').split(/\r\n|\r|\n/).map(line => line.trimEnd()).join('\n').replace(/\n{3,}/g, '\n\n').trim();
   function format(text) {
     if (text.includes('\0')) return null;
-    if (/^[ \t]*\[(Script Info|V4\+? Styles|Events)\]/im.test(text)) return /^[ \t]*Dialogue[ \t]*:[^,\n]*,[ \t]*\d+:\d{2}:\d{2}[.:]\d+[ \t]*,/im.test(text) ? 'ass' : null;
-    if (!/^[ \t]*(\d+:)?\d{1,2}:\d{2}[,.]\d{1,3}[ \t]*-->/m.test(text)) return null;
+    if (/^[ \t]*\[(Script Info|V4\+? Styles|Events)\]/im.test(text)) return /^[ \t]*Dialogue[ \t]*:[^,\n]*(,[ \t]*\d+:\d{2}:\d{2}[.:]\d+[ \t]*){2},/im.test(text) ? 'ass' : null;
+    if (!/^[ \t]*(\d+:)?\d{1,2}:\d{2}[,.]\d{1,3}[ \t]*-->[ \t]*(\d+:)?\d{1,2}:\d{2}[,.]\d/m.test(text)) return null;
     return /^WEBVTT(\s|$)/.test(text) ? 'vtt' : 'srt';
   }
   const bytes = text => new TextEncoder().encode(text);
@@ -143,11 +147,11 @@
   }
 
   // An address is never told to anybody: it may hold the key of an account. Not even as a hash, which lets others try keys.
-  const clean = text => typeof text === 'string' && !/(:|%(25)*3a)(\/|%(25)*2f){2}/i.test(text) ? text.replace(/\p{Cc}/gu, '').trim() : '';
+  const clean = text => typeof text === 'string' && !/(\/|%(25)*2f){2}/i.test(text) ? text.replace(/\p{Cc}/gu, '').trim() : '';
   // A few digits to find it in the list of someone with the same add-on.
   async function itemHash(track) {
-    const id = clean(track.addonSubtitleId);
-    return id ? (await sha256([track.origin, id, track.lang].join('\n'))).slice(0, 4) : undefined;
+    const parts = [track.origin, track.addonSubtitleId, track.lang].map(clean);
+    return parts.every(Boolean) ? (await sha256(parts.join('\n'))).slice(0, 4) : undefined;
   }
   const title = track => ([track.filename, track.label, track.addonTransportUrl && track.origin].map(clean).find(Boolean) || '').replace(/\.(srt|vtt|ass|ssa|sub|txt)$/i, '').slice(0, 80);
   const language = track => track.local ? '' : clean(track.lang).slice(0, 20);
@@ -277,9 +281,19 @@
   }
 
   const received = new WeakMap(); // for each film, how many files Stremio got from here
+  const hashes = new WeakMap();   // of the files Stremio has, by their contents: each is read once
   async function fromList(my, still, remember, stream) {
-    const same = async track => { for await (const text of texts(track)) if (await sha256(text) === my.textHash) return text; };
-    // First each one's own list, as the user asked. The hash only says where to look, the contents decide.
+    const same = async track => {
+      const { buffer } = track;
+      if (hashes.has(buffer) && hashes.get(buffer) !== my.textHash) return;
+      for await (const text of texts(track)) {
+        const hash = await sha256(text);
+        if (buffer) hashes.set(buffer, hash);
+        if (hash === my.textHash) return text;
+      }
+    };
+    // First each one's own list, as the user asked. The hash only says where to look, or else the name. The contents decide.
+    const like = async track => my.itemHash ? await itemHash(track) === my.itemHash : title(track) === my.name && language(track) === my.lang;
     const seen = new Set();
     for (;;) {
       const files = [], items = [];
@@ -287,16 +301,15 @@
         if (seen.has(key)) continue;
         seen.add(key);
         if (track.buffer) files.push({ key, track });
-        else if (my.itemHash && await itemHash(track) === my.itemHash) items.push({ key, track });
+        else if (items.length < CANDIDATES && await like(track)) items.push({ key, track, contents: same(track) });
       }
-      const found = [...files, ...items.slice(0, CANDIDATES)];
-      const contents = await Promise.all(found.map(f => same(f.track)));
-      for (const [i, text] of contents.entries()) {
+      // The add-ons are asked at once, and files read one by one: those can be many.
+      for (const { key, track, contents = same(track) } of [...files, ...items]) {
+        const text = await contents;
         if (text === undefined) continue;
         if (!still()) return null;
         remember();
-        const key = await show(found[i].key);
-        if (key) return { how: found[i].track.buffer ? 'file' : 'list', key, text };
+        if (await show(key)) return { how: track.buffer ? 'file' : 'list', key, text };
       }
       if (!still()) return null;
       if (!listing()) break;

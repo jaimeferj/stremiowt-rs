@@ -13,7 +13,7 @@ export class Stremio {
   open(inside = []) {
     const on = (name, f) => (this.#listeners[name] ??= new Set()).add(f), off = (name, f) => this.#listeners[name]?.delete(f);
     this.#video.current = { containerRef: { current: {} }, events: { on, off }, addLocalSubtitles: (...file) => this.#add(...file),
-      state: { stream: {}, subtitlesTracks: inside, selectedSubtitlesTrackId: null, extraSubtitlesTracks: [], selectedExtraSubtitlesTrackId: null } };
+      state: { stream: {}, subtitlesTracks: inside, selectedSubtitlesTrackId: null, extraSubtitlesTracks: [], selectedExtraSubtitlesTrackId: null, extraSubtitlesPreview: [] } };
   }
   close() { this.#video.current = null; }
   get #state() { return this.#video.current.state; }
@@ -21,7 +21,7 @@ export class Stremio {
   #set(change) { this.#video.current = { ...this.#video.current, state: { ...this.#state, ...change } }; }
   #emit(name, what) { this.#listeners[name]?.forEach(f => f(what)); }
 
-  get inUse() { return this.#state.selectedExtraSubtitlesTrackId ?? this.#state.selectedSubtitlesTrackId; }
+  get inUse() { const s = this.#video.current?.state; return s && (s.selectedExtraSubtitlesTrackId ?? s.selectedSubtitlesTrackId); }
   // Files the person dropped, or that the script gave.
   get local() { return this.#state.extraSubtitlesTracks.map(t => [t.filename, new TextDecoder().decode(t.buffer)]); }
 
@@ -29,7 +29,8 @@ export class Stremio {
   // As a click in the menu.
   pick(track) {
     this.picks.push(track ? track.id : null);
-    this.#set({ selectedSubtitlesTrackId: null, selectedExtraSubtitlesTrackId: track ? track.id : null });
+    if (track && track.id === this.inUse) return; // also when it did not load
+    this.#set({ selectedSubtitlesTrackId: null, selectedExtraSubtitlesTrackId: track ? track.id : null, extraSubtitlesPreview: [] });
     if (track) setTimeout(() => this.#load(track));
   }
   pickInside(track) {
@@ -37,8 +38,11 @@ export class Stremio {
     this.#set({ selectedSubtitlesTrackId: track.id, selectedExtraSubtitlesTrackId: null });
   }
   #load(track) {
-    if (this.hangs && !track.buffer) return;
-    if (!this.refuses && (track.buffer || track.url in this.files)) return this.#emit('extraSubtitlesTrackLoaded', track);
+    if (this.inUse !== track.id || (this.hangs && !track.buffer)) return;
+    if (!this.refuses && (track.buffer || track.url in this.files)) {
+      this.#set({ extraSubtitlesPreview: [{}] });
+      return this.#emit('extraSubtitlesTrackLoaded', track);
+    }
     // It stays chosen, with nothing on the screen.
     this.#emit('error', { code: 70, track });
   }
@@ -51,11 +55,11 @@ export class Stremio {
   }
 
   // One subtitle of an add-on, as Stremio lists it. Its own server gives it as VTT, `original` is what the add-on has.
-  listed({ id, lang = 'eng', addon = 'https://key-of-an-account@subs.example/manifest.json', vtt, original = vtt, ass = false }) {
+  listed({ id, lang = 'eng', origin = 'Subs', addon = 'https://key-of-an-account@subs.example/manifest.json', vtt, original = vtt, ass = false }) {
     const from = `https://subs.example/key-of-an-account/${id}`, url = 'http://127.0.0.1:11470/subtitles.vtt?from=' + encodeURIComponent(from);
     if (vtt != null) this.files[url] = vtt;
     if (original != null) this.files[from] = original;
-    return { id: `${addon}_${id}`, lang, url, addonSubtitleId: id, addonTransportUrl: addon, origin: 'Subs', label: from, fallbackUrl: from, ass };
+    return { id: `${addon}_${id}`, lang, url, addonSubtitleId: id, addonTransportUrl: addon, origin, label: from, fallbackUrl: from, ass };
   }
 
   fetch = async address => {

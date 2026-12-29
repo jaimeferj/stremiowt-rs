@@ -25,12 +25,12 @@ Nothing here waits for anything: the film goes on in all cases.
 ## Finding the same subtitle
 
 - `itemHash`: the first 16 bits of the SHA-256 of the add-on's name, the subtitle's id in it, and the language. Left out for a file from disk, and
-  for an add-on whose ids are addresses.
+  when one of the three is an address.
 - `textHash`: the whole SHA-256 of the text as UTF-8, without a mark at the start, blanks at the end of lines, or more than one empty line in a
   row.
 
-The short one only says which of the list to read, four at most each time the list grows. Files that Stremio already has are all compared. The text
-decides. The page keeps looking until 6 s after the film is ready, because add-ons answer late.
+The short one only says which of the list to read, four at most each time the list grows. Without it, those with the same name and language are
+read. Files that Stremio already has are all compared, and each is read once. The text decides. The page keeps looking until 6 s after the film is ready, because add-ons answer late.
 
 There is no hash of the subtitle's address. It may hold the key of somebody's account, and others could try keys until the hash is the same.
 
@@ -82,11 +82,11 @@ The room keeps only the last subtitle, and only in the memory of our programs.
 
 ## What comes from others is not trusted
 
-- **No address goes out or in**, not even as a hash. A name with `://` in it, also when it is written with `%`, is left out, in the page and again
+- **No address goes out or in**, not even as a hash. A name with `//` in it, also when it is written with `%`, is left out, in the page and again
   in the session.
 - **What only our session says to our page** (`subtitle-text` and the others) is dropped when it comes from the room.
 - **1 MiB of text at most**, counted while it is unpacked.
-- **Only SRT, VTT and ASS**, recognised by their contents and not by their name: there has to be a line with times in it.
+- **Only SRT, VTT and ASS**, recognised by their contents and not by their name: there has to be a line with both its times.
 - **20 files for each film at most.** Stremio keeps every file until the film is closed, and has no way to remove one.
 - **The page checks the text against `textHash`** before Stremio sees it. The session gives a text to others only after its own page has used it.
 - **Long runs of blanks are taken out**: a search in the text can take minutes on those.
@@ -99,7 +99,8 @@ Stremio changes them, sharing says that Stremio did not accept it and nothing el
 
 - Stremio chooses a subtitle by itself when a film opens: one inside the video in the app's language if there is one, and that is what "back to
   mine" goes back to.
-- It keeps a subtitle selected that did not load. The script looks at its events, and puts the one before back.
+- It keeps a subtitle selected that did not load, and passes over a second click on it. The script looks at its events, and puts the one before
+  back. When the one in use is the room's already, `extraSubtitlesPreview` shows whether it loaded. If that is empty it is chosen again.
 - ASS is shown when it comes from an add-on or from the room; Stremio does not take it from a file dropped on the film.
 
 ## The tests

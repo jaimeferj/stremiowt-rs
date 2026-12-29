@@ -195,6 +195,27 @@ async fn the_same_one_in_their_own_list() {
 }
 
 #[tokio::test]
+async fn an_add_on_with_addresses_for_names() {
+    for of in [
+        "id: 'https://subs.example/key/7'",
+        "id: '7', origin: '//subs.example/key'",
+        "id: '7', lang: '%2F%2fsubs.example/key'",
+    ] {
+        let mut room = Room::watching("", &format!("stremio.listed({{{of}, vtt: '{VTT}'}})")).await;
+        room.run("stremio.pick(stremio.lists[0])").await;
+        room.click("Use my").await;
+        let msg = room.says("subtitle-share").await;
+        assert_eq!(msg.get("itemHash"), None, "{of}");
+        assert!(!json::write_msg(&msg).unwrap().contains("key"), "{of}");
+        // It is found all the same.
+        room.run("stremio.pick(null)").await;
+        room.gets(&announced(&msg)).await;
+        assert_eq!(room.says("subtitle-done").await.str("how"), Some("list"));
+        room.silence().await;
+    }
+}
+
+#[tokio::test]
 async fn the_file_when_it_is_in_no_list() {
     let mut msg = shared("7", VTT).await;
     msg.set("length", 60_000);
@@ -247,8 +268,12 @@ async fn the_file_when_it_is_in_no_list() {
 #[tokio::test]
 async fn the_file_when_their_add_on_does_not_give_it() {
     let msg = shared("7", VTT).await;
-    // To us, or to Stremio.
-    for trouble in ["stremio.files = {}", "stremio.hangs = true"] {
+    // To us, or to Stremio, or they had chosen it before and saw nothing.
+    for trouble in [
+        "stremio.files = {}",
+        "stremio.hangs = true",
+        "stremio.hangs = true; stremio.pick(stremio.lists[0])",
+    ] {
         let mut room = Room::watching("", &listed("7", VTT)).await;
         room.run(trouble).await;
         room.gets(&msg).await;
@@ -334,7 +359,8 @@ async fn what_is_no_subtitle_is_not_used() {
             true,
         ),
         (r"'WEBVTT\n\nNOTE no time -->'".into(), true),
-        (r"'[Events]\nDialogue: nothing to say'".into(), true),
+        (r"'WEBVTT\n\n00:01.000 --> garbage'".into(), true),
+        (r"'[Events]\nDialogue: 0,0:00:01.00,garbage'".into(), true),
         (format!("'{SRT}\\n\\n\\n\\n'"), true),
         (format!("'{SRT}\\0'"), true),
         (format!("'{SRT}' + 'x'.repeat(1 << 20)"), true),

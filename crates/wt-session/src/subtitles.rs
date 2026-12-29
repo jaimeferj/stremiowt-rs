@@ -257,7 +257,7 @@ impl Core {
         let to = msg.str("to");
         // Only when it is said again can it be someone else's.
         let by = to.and(msg.str("by")).unwrap_or(msg.from_name());
-        let mut what = read(msg, id.to_owned(), name(by, 32))?;
+        let mut what = read(msg, id.to_owned(), cut_utf16(by, 32))?;
         what.seq = msg.get("seq").ok_or(Unreadable)?.to_f64()? as i64;
         if what.seq > unix_ms() / 1000 + CLOCKS_DIFFER {
             return Err(Unreadable);
@@ -535,11 +535,7 @@ fn name(text: &str, max: usize) -> String {
     while plain.contains("%25") {
         plain = plain.replace("%25", "%");
     }
-    if plain
-        .replace("%3a", ":")
-        .replace("%2f", "/")
-        .contains("://")
-    {
+    if plain.replace("%2f", "/").contains("//") {
         return String::new();
     }
     text
@@ -633,6 +629,7 @@ mod tests {
             "https://user:key@a.example/s.srt",
             "https%3A%2f%2Fuser:key@a.example",
             "https%25253A%252F/a.example",
+            "//a.example/key/s.srt",
         ] {
             assert_eq!(name(address, 80), "");
         }

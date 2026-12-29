@@ -170,7 +170,7 @@ await sleep(1500);
 await ana.share();
 const { inside } = await ana.uses();
 check(!!await until('Bruno has it', async () => (await bruno.uses()).inside === inside), 'Bruno gets the same one', inside);
-check((await bruno.notice()).startsWith('Ana shared a subtitle: Spanish · Two'), 'by its name', await bruno.notice());
+check(await until('the notice', async () => (await bruno.notice())?.startsWith('Ana shared a subtitle: Spanish · Two')), 'by its name', await bruno.notice());
 check(!about('-part').length, 'no file was sent');
 await screenshot('subtitles-inside');
 
