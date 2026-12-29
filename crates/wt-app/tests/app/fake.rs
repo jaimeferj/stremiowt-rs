@@ -226,6 +226,8 @@ impl Page for FakeStremio {
             "window.__wt && window.__wt.duration ? window.__wt.duration() : 0" => {
                 Ok(Value::Double(0.0))
             }
+            // The pictures of a call: how wide each is shown.
+            _ if js.starts_with("window.__wt && window.__wt.cameras ?") => Ok(Value::Int(426)),
             _ => panic!("the page has no such thing: {js}"),
         }
     }

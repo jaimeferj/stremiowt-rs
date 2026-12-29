@@ -104,6 +104,7 @@ fn in_room(room: &Room, texts: &Texts) -> Vec<Item> {
                 call.camera,
                 Command::Camera(!call.camera),
             ));
+            items.extend(call.camera_hint.map(|hint| Item::Line(texts.t(hint))));
             items.push(Item::Tick(
                 texts.t("Voir ma propre image"),
                 call.preview,
@@ -274,6 +275,7 @@ mod tests {
                 mic,
                 microphones: None,
                 camera: false,
+                camera_hint: None,
                 quality: None,
                 has_window: false,
                 preview: true,

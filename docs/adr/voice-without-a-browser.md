@@ -5,7 +5,7 @@
 - **Decided by:** user and agent
 - **Built:** partly: voice and cameras on Linux and Windows; on Windows only voice and a missing video encoder tested
 
-The rule for the window and for closing it is [replaced by one for each picture](camera-pictures.md).
+The rule for the window and for closing it is [replaced by one for each picture](camera-pictures.md), and the window itself by [pictures inside Stremio's](cameras-in-stremio.md).
 
 No browser is the user's decision. The rest is the agents'.
 

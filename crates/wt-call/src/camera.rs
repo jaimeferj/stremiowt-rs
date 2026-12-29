@@ -1,7 +1,8 @@
-//! Our own camera. Sending the picture and looking at it are independent.
+//! Our own camera. Sending the picture and looking at it are independent, but it only films while Stremio shows the
+//! picture, or at least the sign that the camera is on.
 
 use std::collections::BTreeSet;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use iroh::EndpointId;
 use iroh_live::Node;
@@ -10,18 +11,20 @@ use iroh_live::media::video::encode::Codec;
 use iroh_live::media::video::{FrameRate, Size, capture};
 use iroh_live::media::{
     Error, LocalBroadcast, NetworkSample, OpenOptions, PublishStatus, Rate, RenditionState,
-    SlotState, VideoEncoding, VideoFormat, VideoRendition, VideoSource, VideoSourceSpec,
+    SlotState, VideoEncoding, VideoFormat, VideoFrames, VideoRendition, VideoSource,
+    VideoSourceSpec,
 };
 use n0_watcher::Watcher;
 use tokio::sync::watch;
+use tokio::time::{Instant, timeout_at};
 
 use crate::call::Wanted;
 use crate::codec::{self, Offers};
-use crate::memory::in_memory;
+use crate::memory::{Copying, in_memory};
 use crate::own::{self, Own};
 use crate::pictures::Pictures;
 use crate::quality::{self, Rung, Uplink};
-use crate::wire::{Is, Quality, say};
+use crate::wire::{Is, Join, Quality, say};
 
 /// How often the connection is looked at. The library measures it as often.
 const LOOK_EVERY: Duration = Duration::from_millis(200);
@@ -100,36 +103,57 @@ fn encoding(plan: &Plan, source: VideoFormat) -> VideoEncoding {
     }))
 }
 
+/// How long Stremio may take to show the sign, and then the first picture. The program waits 10 seconds for both.
+const SHOWN_WITHIN: Duration = Duration::from_secs(4);
+
+/// How long our camera may be closed because Stremio shows nothing, and still open again by itself.
+const AWAY: Duration = Duration::from_secs(60);
+
 pub struct Camera {
     node: Node,
     broadcast: LocalBroadcast,
+    /// For tests.
     made_up: Option<VideoSourceSpec>,
     pictures: Pictures,
+    on_page: bool,
     wanted: watch::Receiver<Wanted>,
     offers: watch::Receiver<Offers>,
 }
 
 impl Camera {
-    /// `made_up` is a picture for tests, instead of the camera.
     pub fn new(
         node: Node,
         broadcast: LocalBroadcast,
         pictures: Pictures,
-        made_up: Option<&str>,
+        join: &Join,
         wanted: watch::Receiver<Wanted>,
         offers: watch::Receiver<Offers>,
     ) -> Result<Self, ParseSpecError> {
         Ok(Self {
             node,
             broadcast,
-            made_up: made_up.map(str::parse).transpose()?,
+            made_up: join.picture.as_deref().map(str::parse).transpose()?,
             pictures,
+            on_page: join.windows.is_none(),
             wanted,
             offers,
         })
     }
 
-    async fn open(&self, settings: Quality) -> Result<VideoSource, Error> {
+    /// Shows our picture, or without `frames` only the sign, and waits until it was seen.
+    async fn is_seen(&self, frames: Option<VideoFrames>, until: Instant) -> bool {
+        let turn = self.pictures.film(self.node.id(), frames);
+        let seen = self.pictures.seen(turn);
+        if self.on_page {
+            return timeout_at(until, seen).await.is_ok();
+        }
+        // The first window can take long to open. The person may stop it at any time.
+        seen.await;
+        true
+    }
+
+    async fn open(&self) -> Result<VideoSource, Error> {
+        let settings = self.wanted.borrow().quality;
         let source = match &self.made_up {
             Some(picture) => picture.clone(),
             None => VideoSourceSpec::Camera(best().await),
@@ -160,46 +184,11 @@ impl Camera {
         let estimate = session.moq().stats().estimated_send_rate;
         Some((sample, estimate.map(Rate::as_bps)))
     }
-}
 
-/// The camera with the largest picture, or `None` for the system's first. Many laptops have a second one that only sees
-/// infrared, to recognise a face, and either can be the first.
-async fn best() -> Option<String> {
-    let mut best = None;
-    let mut largest = 0;
-    for camera in capture::cameras().await.unwrap_or_default() {
-        let modes = capture::camera_modes(Some(&camera.id))
-            .await
-            .unwrap_or_default();
-        let size = modes
-            .iter()
-            .map(|mode| u64::from(mode.width) * u64::from(mode.height))
-            .max();
-        if let Some(size) = size.filter(|size| *size > largest) {
-            largest = size;
-            best = Some(camera.id);
-        }
-    }
-    best
-}
-
-impl Own for Camera {
-    async fn run(&mut self, _: Option<&str>) -> Option<String> {
-        let (settings, people) = self.wanted();
-        if quality::send(settings, people.len()).is_empty() {
-            return Some("budget".into());
-        }
-        let source = match self.open(settings).await {
-            Ok(opened) => opened,
-            Err(error) => return Some(own::why(&error)),
-        };
+    /// Sends it, as large as the settings and the connection allow, until that ends. Nobody is seen without seeing
+    /// themselves, so it also ends with the `copying` for our own picture.
+    async fn send(&mut self, source: VideoSource, mut copying: Copying) -> Option<String> {
         let format = source.format();
-        let (frames, mut copying) = in_memory(source.frames());
-        // Nobody is seen without seeing themselves.
-        tokio::select! {
-            () = self.pictures.before_sending(self.node.id(), frames) => {}
-            why = copying.failed() => return Some(why),
-        }
         let mut status = self.broadcast.status();
         let mut tick = tokio::time::interval(LOOK_EVERY);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -280,10 +269,73 @@ impl Own for Camera {
                 why = copying.failed() => return Some(why),
                 _ = tick.tick(), if only.is_some() => {
                     if let Some((link, estimate)) = only.and_then(|id| self.link(id)) {
-                        uplink.record(Instant::now(), link, estimate, settings.upload, ceiling, active);
+                        uplink.record(Instant::now().into_std(), link, estimate, settings.upload, ceiling, active);
                     }
                 }
             }
+        }
+    }
+}
+
+/// The camera with the largest picture, or `None` for the system's first. Many laptops have a second one that only sees
+/// infrared, to recognise a face, and either can be the first.
+async fn best() -> Option<String> {
+    let mut best = None;
+    let mut largest = 0;
+    for camera in capture::cameras().await.unwrap_or_default() {
+        let modes = capture::camera_modes(Some(&camera.id))
+            .await
+            .unwrap_or_default();
+        let size = modes
+            .iter()
+            .map(|mode| u64::from(mode.width) * u64::from(mode.height))
+            .max();
+        if let Some(size) = size.filter(|size| *size > largest) {
+            largest = size;
+            best = Some(camera.id);
+        }
+    }
+    best
+}
+
+impl Own for Camera {
+    async fn run(&mut self, _: Option<&str>) -> Option<String> {
+        self.pictures.want(true);
+        let pictures = self.pictures.clone();
+        // The time for the sign goes on while the picture is tried again. Or a page that only shows the sign would open the
+        // camera for ever.
+        let mut until = Instant::now() + SHOWN_WITHIN;
+        loop {
+            let (settings, people) = self.wanted();
+            if quality::send(settings, people.len()).is_empty() {
+                return Some("budget".into());
+            }
+            // The sign is there before the camera opens.
+            if self.on_page && !self.is_seen(None, until).await {
+                return Some("unseen".into());
+            }
+            let source = match self.open().await {
+                Ok(opened) => opened,
+                Err(error) => return Some(own::why(&error)),
+            };
+            let (frames, mut copying) = in_memory(source.frames());
+            let is_seen = tokio::select! {
+                is_seen = self.is_seen(Some(frames), Instant::now() + SHOWN_WITHIN) => is_seen,
+                why = copying.failed() => return Some(why),
+            };
+            if !is_seen {
+                continue;
+            }
+            tokio::select! {
+                why = self.send(source, copying) => return why,
+                () = pictures.unseen() => self.broadcast.clear_video(),
+            }
+            until = Instant::now() + AWAY;
+            say(&Is::Camera {
+                on: true,
+                paused: true,
+                error: None,
+            });
         }
     }
 
@@ -293,7 +345,8 @@ impl Own for Camera {
     }
 
     fn say(on: bool, _: Option<&str>, error: Option<String>) {
-        say(&Is::Camera { on, error });
+        let paused = false;
+        say(&Is::Camera { on, paused, error });
     }
 }
 

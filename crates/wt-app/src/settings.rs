@@ -1,4 +1,4 @@
-//! The settings file. The program itself writes the name, `microphone`, `alwaysTunnel` and `callQuality`.
+//! The settings file. The program itself writes the name, `microphone`, `preview`, `alwaysTunnel` and `callQuality`.
 
 use std::fs::{self, File};
 use std::io::{self, Write};
@@ -90,8 +90,8 @@ impl CallLimits {
     }
 }
 
-/// A JSON object: `name`, `microphone`, `language`, `shortCodeServer`, `gifServer`, `invitePage`, `alwaysTunnel`, `meetingServers`,
-/// `openPort`, `shortCodes`, `callQuality`. Keys we do not know are kept.
+/// A JSON object: `name`, `microphone`, `preview`, `cameraWindows`, `language`, `shortCodeServer`, `gifServer`, `invitePage`,
+/// `alwaysTunnel`, `meetingServers`, `openPort`, `shortCodes`, `callQuality`. Keys we do not know are kept.
 ///
 /// The three addresses are for somebody who runs a server of their own. They are only there if the person wrote them,
 /// and what depends on a missing one is off and not offered. The next three are about direct connections, which are on
@@ -162,6 +162,20 @@ impl Settings {
     pub(crate) fn set_microphone(&mut self, mic: Option<&Input>) {
         let mic = mic.map(|d| Msg::new().with("id", &d.id).with("name", &d.name));
         self.keep("microphone", mic.into());
+    }
+
+    /// Whether we see ourselves in a call when our camera is on.
+    pub(crate) fn preview(&self) -> bool {
+        self.all.get("preview") != Some(&Value::Bool(false))
+    }
+
+    pub(crate) fn set_preview(&mut self, on: bool) {
+        self.keep("preview", on.into());
+    }
+
+    /// The cameras in windows of their own instead of on Stremio's page: the way back if that does not work for somebody.
+    pub(crate) fn camera_windows(&self) -> bool {
+        self.all.flag("cameraWindows")
     }
 
     pub fn language(&self) -> Option<&str> {
@@ -487,8 +501,11 @@ mod tests {
         assert_eq!(settings.microphone(), Some(input));
         assert!(!settings.short_codes() && settings.always_tunnel());
         settings.set_microphone(None);
+        assert!(settings.preview());
+        settings.set_preview(false);
         let settings = Settings::load(&file);
         assert_eq!(settings.microphone(), None);
+        assert!(!settings.preview());
         assert_eq!(settings.name(), Some("Ana"));
         assert!(!settings.short_codes() && settings.always_tunnel());
     }

@@ -18,14 +18,16 @@ Everybody who wants to join a call needs that program, and so does whoever opens
   The choice stays on this computer for future calls. Change it while talking or while muted. If a chosen microphone goes away, you stay in the
   call with the microphone off. Plug it back in or choose another, then turn the microphone on yourself.
 - **Only people who can be seen in the room** and who joined the call can hear and see you.
-- Each camera has [its own window](adr/camera-pictures.md) above the film. Turn your camera on or choose **Show the cameras** to see them.
+- The cameras are [inside Stremio's window](adr/cameras-in-stremio.md), above the film, also in full screen. Turn your camera on or choose **Show the cameras** to see them.
   Drag a picture to move it. Pull a corner to resize it. Close someone else's picture to stop receiving it. **Show the cameras** brings it back.
-  While you have pictures open, somebody else's new camera opens too. Otherwise nothing opens on its own.
+  While you look at pictures, somebody else's new camera shows up too. Otherwise nothing shows up on its own.
 - **The crossed-out eye hides your picture only for you.** Use **Show my own picture** or `stremiowt-rs camera preview on|off` to change that.
-  [Closing your own window](adr/hide-or-stop.md) with Alt+F4 turns your camera off.
-  Positions, sizes and whether to show your own picture are saved in `camera-pictures.json`, not the names or identifiers of the people in the call.
-- **To stop sending, turn Camera off.** While it is on, a red dot stays on the pictures. If you hide them all, the sign stays on its own.
-  Closing that sign turns your camera off. Nothing is sent until the program has drawn your picture or, if you hid it, the sign.
+  Stremio's page remembers the positions and sizes, and the settings whether to show your own picture. Neither keeps the names or identifiers of the people in the call.
+- **To stop sending, turn Camera off.** While it is on, a red dot stays on your picture. If you hide that, the sign stays on its own.
+  Closing that sign turns your camera off. Nothing is sent until Stremio has drawn your picture or, if you hid it, the sign.
+- **Your camera is shown in Stremio, so Stremio has to be open.** While it cannot show it, for example when you minimize it, your camera is paused and
+  the panel says so. It opens again by itself when Stremio is back within a minute, unless you turned it off meanwhile.
+  After that it stays off until you turn it on. The voices go on.
 - **For a slow connection**, start with the call panel's targets of 256 kbit/s up and 256 kbit/s down, and at most 240p for your camera.
   Lower the upload if your picture interferes with speech. If the film stalls when you watch others, lower the download or untick **Receive cameras**.
   Choose **Off** for the resolution to disable your own camera. The choices are saved on this computer. They never turn on your microphone or camera.
@@ -38,7 +40,6 @@ Everybody who wants to join a call needs that program, and so does whoever opens
   smallest one is too much for 6 seconds, your camera turns off and the voice goes on. For now this works only in a call of two.
 - If your upload target cannot fit a picture for everyone, your camera turns off. Raise the target or wait for fewer people, then turn it on again.
   **Show the cameras** retries incoming video after a sustained slowdown. If even voice may exceed your target, the panel warns you rather than cutting people off.
-- Each picture has its person's name on it. The window has letters for European languages only: a name in Chinese, Hindi, Arabic or Bengali shows as squares.
 - **The people in the call can see each other's IP address**, except with "Always use the tunnel" in the icon's menu. The panel says so before you
   join. The computer that opened the room sees every address either way: see [direct connections](DIRECT.md#with-real-servers).
 - **Use headphones.** Without them your microphone also hears the film. The echo filter knows the voices, but not the film, which comes from another
@@ -106,7 +107,9 @@ In a room with friends only on direct connections, because its tunnel failed, th
 ### The two programs
 
 They tell each other everything in lines of JSON, on the input and output of `stremiowt-rs-call`. The words are in `crates/wt-call/src/wire.rs`. Closing its
-input ends it. `STREMIOWT_CALL_LOG=debug` makes it write what it does to the terminal of `stremiowt-rs`; that includes people's addresses.
+input ends it. The pictures go the same way: `stremiowt-rs-call` says `picture` with a JPEG. `stremiowt-rs` hands it to Stremio's page
+(`cameras.js`) and answers `drawn` with the width it has there, or 0 if nobody can see it. Only then comes the next, sized to that width rounded up to
+16 pixels at a time, never wider than the original. `STREMIOWT_CALL_LOG=debug` makes it write what it does to the terminal of `stremiowt-rs`; that includes people's addresses.
 
 It has to be in the same folder as `stremiowt-rs`.
 
@@ -187,6 +190,12 @@ If nothing can write H.264, the camera does not turn on and the panel says why. 
 
 The settings are under `callQuality` in `settings.json`, not in room messages: `upload`, `download`, `height` (0 means off), `fps`, `bitrate` (0 means by
 resolution), `hevc`, `adaptive` and `receive`. [Why they are like this](adr/camera-tuning.md).
+
+#### In windows of their own
+
+Until somebody has seen the pictures inside Stremio on a real Windows computer, the older way is still there. Write `"cameraWindows": true` in the
+[settings](APP.md#settings) and start the program again. Then each camera has [its own window](adr/camera-pictures.md) that asks to stay above the film.
+[Closing your own](adr/hide-or-stop.md) with Alt+F4 turns your camera off. These windows have letters for European languages only, and keep their places in `camera-pictures.json`.
 
 ## Building it
 

@@ -15,6 +15,7 @@ mod person;
 mod pictures;
 mod quality;
 mod relay;
+mod show;
 mod sound;
 mod way;
 mod window;

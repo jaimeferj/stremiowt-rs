@@ -1421,6 +1421,10 @@
   // Le panneau s'ouvre à côté du bouton : en dessous s'il est en haut de l'écran, au-dessus sinon,
   // aligné sur son bord droit s'il est à droite. Sans position choisie, aux places habituelles.
   function placePanel() {
+    movePanel();
+    if (W.cameras) W.cameras.arrange(); // stremiowt-rs: the panel would cover the pictures of a call
+  }
+  function movePanel() {
     if (!panelEl || panelEl.style.display === 'none') return;
     const player = inPlayer();
     Object.assign(panelEl.style, { top: '', bottom: '', left: '', right: '', maxHeight: '' });
@@ -1547,6 +1551,7 @@
     microphoneChoices(sec, call);
     const quality = call.quality;
     sec.append(toggle('camera', T('Caméra'), call.camera, !quality || quality.height > 0 || call.camera, on => send('camera', { on })));
+    if (call.cameraHint) sec.append(make('div', 'wt-hint', call.cameraHint));
     sec.append(toggle('camera', T('Voir ma propre image'), call.preview, true, on => send('preview', { on })));
     if (quality) callQuality(sec, quality);
     if (call.hiddenCameras) sec.append(button('camera', T('Voir les caméras'), '', () => send('cameras')));

@@ -22,7 +22,7 @@ use crate::pictures::Pictures;
 use crate::sound::{self, Microphone};
 use crate::way::Way;
 use crate::wire::{self, Do, Is, Join, Quality, Relay, say};
-use crate::{microphones, own};
+use crate::{microphones, own, show};
 
 /// How long saying goodbye may take.
 const GOODBYE: Duration = Duration::from_secs(1);
@@ -55,6 +55,11 @@ pub async fn run(pictures: Pictures) -> Result<(), Box<dyn Error + Send + Sync>>
     let me = key.public();
     let join = *join;
     pictures.start(&join, me);
+    let on_page = join.windows.is_none();
+    let _shown = on_page.then(|| {
+        let shown = tokio::spawn(show::follow(pictures.clone()));
+        AbortOnDropHandle::new(shown)
+    });
     say(&Is::Ready {
         id: me.to_string(),
         quality: true,
@@ -97,6 +102,8 @@ pub async fn run(pictures: Pictures) -> Result<(), Box<dyn Error + Send + Sync>>
             }
             Some(Do::Preview { shown }) => pictures.preview(shown),
             Some(Do::Pictures) => pictures.want(true),
+            Some(Do::Close { of }) => pictures.close(of),
+            Some(Do::Drawn { id, width }) => pictures.answer(id, width),
             Some(Do::Quality(quality)) => {
                 if quality.height == 0 {
                     pictures.camera.send_replace(None);
@@ -132,10 +139,7 @@ async fn follow(
     pictures: Pictures,
 ) -> Result<(), Box<dyn Error + Send + Sync>> {
     let mut leaving = wanted.clone();
-    let way = tokio::select! {
-        way = Way::open(&join, key) => way?,
-        () = async { while leaving.changed().await.is_ok() {} } => return Ok(()),
-    };
+    let way = Way::open(&join, key).await?;
     // Whoever is not in the call can neither connect nor hear.
     let known = Watchable::new(BTreeSet::<EndpointId>::new());
     let layout = LiveLayout::default();
@@ -177,7 +181,7 @@ async fn follow(
         node.clone(),
         ours.clone(),
         pictures.clone(),
-        join.picture.as_deref(),
+        &join,
         wanted.clone(),
         codecs.follow(),
     )?;
@@ -186,7 +190,11 @@ async fn follow(
     let mut relay = None;
     let mut people = BTreeMap::new();
     let downloads = person::Downloads::default();
-    loop {
+    let mut here = tokio::select! {
+        () = way.learn_address() => true,
+        () = async { while leaving.changed().await.is_ok() {} } => false,
+    };
+    while here {
         let now = wanted.borrow_and_update().clone();
         if let Some((count, new)) = now.relay.filter(|(count, _)| relay != Some(*count)) {
             way.set_relay(&new).await?;
@@ -218,9 +226,7 @@ async fn follow(
             });
         }
         mic.send_if_modified(|on| std::mem::replace(on, now.mic.clone()) != now.mic);
-        if wanted.changed().await.is_err() {
-            break;
-        }
+        here = wanted.changed().await.is_ok();
     }
     ours.clear_audio();
     ours.clear_video();
