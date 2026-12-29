@@ -17,6 +17,7 @@ use winsafe::{CoCreateInstance, CoInitializeEx, IPersistFile, IShellLink, IUnkno
 use wt_install::{Consent, Places, Program, install, uninstall};
 
 const PROGRAM: &str = r"Local\Programs\stremiowt-rs\stremiowt-rs.exe";
+const CALL: &str = r"Local\Programs\stremiowt-rs\stremiowt-rs-call.exe";
 const MENU: &str =
     r"Roaming\Microsoft\Windows\Start Menu\Programs\Watch Together (stremiowt-rs).lnk";
 const DATA: &str = r"Local\stremiowt-rs";
@@ -73,16 +74,27 @@ impl Home {
     }
 
     fn install(&self, content: impl AsRef<[u8]>) -> Result<String, String> {
-        let file = self.path("downloaded.exe");
+        self.install_with(content, None)
+    }
+
+    fn install_with(
+        &self,
+        content: impl AsRef<[u8]>,
+        call: Option<&[u8]>,
+    ) -> Result<String, String> {
+        let (file, call_file) = (self.path("downloaded.exe"), self.path("call.exe"));
         fs::write(&file, content).unwrap();
-        let said = self.install_from(&file);
+        fs::write(&call_file, call.unwrap_or_default()).unwrap();
+        let said = self.install_from(&file, call.map(|_| call_file.as_path()));
         fs::remove_file(file).unwrap();
+        fs::remove_file(call_file).unwrap();
         said
     }
 
-    fn install_from(&self, file: &Path) -> Result<String, String> {
+    fn install_from(&self, file: &Path, call: Option<&Path>) -> Result<String, String> {
         let program = Program {
             file: file.to_owned(),
+            call: call.map(Path::to_owned),
         };
         let mut out = Vec::new();
         install(&self.places(), &program, &mut out)?;
@@ -202,9 +214,35 @@ fn a_newer_one_takes_its_place() {
 
     // From where it is, which mends the rest.
     fs::remove_file(home.path(MENU)).unwrap();
-    home.install_from(&home.path(PROGRAM)).unwrap();
+    home.install_from(&home.path(PROGRAM), None).unwrap();
     assert_eq!(home.ours(), set(&[PROGRAM, MENU]));
     assert_eq!(fs::read(home.path(PROGRAM)).unwrap(), b"the newer one");
+}
+
+#[test]
+fn the_program_for_calls_comes_and_goes_with_it() {
+    let home = Home::new();
+    let said = home.install("the program").unwrap();
+    assert!(said.contains("Not stremiowt-rs-call"), "{said}");
+
+    let said = home.install_with("the program", Some(&[0; 5000])).unwrap();
+    assert!(
+        said.contains(home.path(CALL).to_str().unwrap()) && !said.contains("The README"),
+        "{said}"
+    );
+    assert_eq!(home.ours(), set(&[PROGRAM, CALL, MENU]));
+    let entry = CURRENT_USER.open(format!(r"{}\stremiowt-rs", home.list));
+    assert_eq!(entry.unwrap().get_u32("EstimatedSize").unwrap(), 5);
+
+    // From where they are.
+    let (program, call) = (home.path(PROGRAM), home.path(CALL));
+    home.install_from(&program, Some(&call)).unwrap();
+    assert_eq!(fs::read(&call).unwrap(), [0; 5000]);
+
+    let said = home.install("newer").unwrap();
+    assert!(said.contains("Still the old stremiowt-rs-call"), "{said}");
+    home.uninstall(false, Consent::Given).0.unwrap();
+    assert_eq!(home.ours(), set(&[]));
 }
 
 /// Windows does not let anybody write or remove the file of a program that is running.

@@ -13,9 +13,9 @@ use windows_registry::CURRENT_USER;
 use winsafe::prelude::*;
 use winsafe::{CoCreateInstance, CoInitializeEx, IPersistFile, IShellLink, IUnknown, co};
 
-use crate::files::{about, at, failed, put, remove_if_there, say, unfinished, with};
+use crate::files::{about, at, failed, put, remove_if_there, say, unfinished, with, without_calls};
 use crate::uninstall::Thing;
-use crate::{NAME, THEIRS};
+use crate::{CALL, NAME, THEIRS};
 
 pub const CLOUDFLARED: &str = "cloudflared.exe";
 
@@ -37,6 +37,8 @@ const INSTALLED: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall";
 #[derive(Clone, Debug)]
 pub struct Places {
     program: PathBuf,
+    /// Next to it, the one for calls.
+    call: PathBuf,
     /// Settings, log, `cloudflared` and the roulette's files.
     data: PathBuf,
     menu: PathBuf,
@@ -68,11 +70,10 @@ impl Places {
         let stremio = roaming.join("stremio");
         // The original's two names are one for Windows.
         let theirs = [local.join(THEIRS[0]), stremio.join("stremio-server")];
+        let programs = local.join("Programs").join(NAME);
         Places {
-            program: local
-                .join("Programs")
-                .join(NAME)
-                .join(format!("{NAME}.exe")),
+            program: programs.join(format!("{NAME}.exe")),
+            call: programs.join(format!("{CALL}.exe")),
             data: local.join(NAME),
             menu: roaming
                 .join(r"Microsoft\Windows\Start Menu\Programs")
@@ -172,6 +173,9 @@ impl Places {
         let mut things = Thing::files([
             unfinished(&self.menu),
             self.menu.clone(),
+            old(&self.call),
+            unfinished(&self.call),
+            self.call.clone(),
             old(&self.program),
             unfinished(&self.program),
             self.program.clone(),
@@ -222,6 +226,8 @@ fn folder_of(file: &Path) -> &Path {
 /// What gets installed.
 pub struct Program {
     pub file: PathBuf,
+    /// The one for calls. It is built apart, and without it all the rest works.
+    pub call: Option<PathBuf>,
 }
 
 /// Also puts a newer version in the place of an older one.
@@ -229,18 +235,24 @@ pub fn install(places: &Places, program: &Program, out: &mut dyn Write) -> Resul
     places.program_folder_is_ours()?;
     let target = &places.program;
     let update = target.symlink_metadata().is_ok();
-    // From the last time. One that still runs stays.
-    let _ = remove_if_there(&old(target));
-
-    if !is_the_same(&program.file, target) {
-        let file = File::open(&program.file).map_err(at(&program.file))?;
-        put(target, file, 0)?;
-        let _ = remove_if_there(&old(target));
+    if let Some(call) = &program.call {
+        put_program(call, &places.call)?;
     }
+    put_program(&program.file, target)?;
     add_to_the_list(places).map_err(|e| format!("{}: {}", places.entry, e.message()))?;
     // Last: a menu entry never leads to something that is not there yet.
     put_shortcut(&places.menu, target)?;
-    say(out, &report(places, update))
+    say(out, &report(places, update, program.call.is_some()))
+}
+
+fn put_program(file: &Path, target: &Path) -> Result<(), String> {
+    // From the last time. One that still runs stays.
+    let _ = remove_if_there(&old(target));
+    if !is_the_same(file, target) {
+        put(target, File::open(file).map_err(at(file))?, 0)?;
+        let _ = remove_if_there(&old(target));
+    }
+    Ok(())
 }
 
 /// A link to a file is another file.
@@ -249,7 +261,7 @@ fn is_the_same(one: &Path, other: &Path) -> bool {
         && matches!((one.canonicalize(), other.canonicalize()), (Ok(one), Ok(other)) if one == other)
 }
 
-fn report(places: &Places, update: bool) -> String {
+fn report(places: &Places, update: bool, with_calls: bool) -> String {
     let program = places.program.display();
     let mut text = if update {
         "Installed again. If it is running, that is still the old one: quit it and start it again.\n"
@@ -258,8 +270,14 @@ fn report(places: &Places, update: bool) -> String {
         format!("Installed. It is in the Start menu, as \"{TITLE}\".\n")
     };
     text += "These are its files:\n";
-    for file in [&places.program, &places.menu] {
+    for file in [&places.program, &places.menu]
+        .into_iter()
+        .chain(with_calls.then_some(&places.call))
+    {
         text += &format!("  {}\n", file.display());
+    }
+    if !with_calls {
+        text += &without_calls(&places.call);
     }
     text += &format!("In a terminal: & \"{program}\" --help\n");
     text + "To remove it: the list of installed apps in Windows' settings, or the same command with uninstall\n"
@@ -281,7 +299,8 @@ fn add_to_the_list(places: &Places) -> windows_registry::Result<()> {
     entry.set_string("QuietUninstallString", format!("{uninstall} --yes"))?;
     entry.set_u32("NoModify", 1)?;
     entry.set_u32("NoRepair", 1)?;
-    let size = places.program.metadata().map_or(0, |about| about.len());
+    let size = |program: &Path| program.metadata().map_or(0, |about| about.len());
+    let size = size(&places.program) + size(&places.call);
     entry.set_u32(
         "EstimatedSize",
         size.div_ceil(1024).try_into().unwrap_or(u32::MAX),
