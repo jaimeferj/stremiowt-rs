@@ -205,8 +205,9 @@ Times are milliseconds. `hash` is Stremio's address (`#/player/…`); `v5` is th
 - After a stall Stremio Web, and in our program also mpv in Stremio 5, can [load a reserve](adr/reserve-after-a-stall.md)
   while waited for. This uses the same `progress` and `time` as the original. The host can stop waiting for a person
   or wait again in the panel. No timeout makes that choice.
-- The 5 s `sync` can read the host's page while a `go` is on its way there. It then says `paused: true`, and guests stop
-  until the next one.
+- The original can read the host's page for a `sync` while a `go` is on its way there. It then says `paused: true`, and
+  guests stop until the next one, or for good if they jump before it. With a `wait` it is the other way round: they play on.
+  Ours reads the page again once it has heard the `wait` or `go`.
 - It can also cross a guest's `pause`, `play` or `seek`. That guest then does as it says, against everyone else, until
   the next one.
 - A page whose player is already paused by a `wait` does not report that it lacks data itself.
