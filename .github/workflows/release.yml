@@ -6,7 +6,6 @@ name: Downloads
 on:
   push:
     tags: ["v*"]
-    branches: [downloads] # only while this is tried
   pull_request:
     paths: [".github/workflows/release.yml", "downloads/**", "windows/**"]
   workflow_dispatch:

@@ -1,6 +1,6 @@
 # stremiowt-rs
 
-Watch Stremio together on Linux, in your normal Stremio app. This is a Rust version of
+Watch Stremio together on Linux or Windows, in your normal Stremio app. This is a Rust version of
 [Stremio Watch Together](https://github.com/ilysay/stremio-watch-together) (StremioWT). It speaks the same protocol
 (3.6), so friends on StremioWT 4.2.x for Windows, Mac, Linux or Android can share a room with you.
 
@@ -88,6 +88,15 @@ cargo run --release -p wt-app -- install
 
 For a newer version, `git pull` in that folder and the last two lines again. `windows/cargo.sh build --release -p wt-app` builds `stremiowt-rs.exe` from
 Linux, with Docker.
+
+For the Windows call program, use Rust with the MSVC toolchain and Visual Studio C++ Build Tools on Windows. In PowerShell, from the repository root:
+
+```powershell
+$env:RUSTFLAGS = '-C target-feature=+crt-static'
+cargo build --release --locked --manifest-path crates/wt-call/Cargo.toml
+```
+
+Put `crates\wt-call\target\release\stremiowt-rs-call.exe` next to `stremiowt-rs.exe` before installing. If you downloaded the ZIP, just extract both files again.
 
 ## Use
 
