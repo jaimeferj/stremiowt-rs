@@ -1,16 +1,20 @@
 // The real crate with the real app, with a film really playing: see film.sh.
-import { Program, app, check, click, clipboard, done, episode, player, screenshot, sleep, until } from './stremio.mjs';
+import { rmSync } from 'node:fs';
+import { Program, app, check, click, clipboard, closeWindow, done, episode, opened, player, screen, screenshot, sleep, until } from './stremio.mjs';
 
+rmSync(process.env.T + '/opened.log', { force: true });
 let p = new Program();
 await until('found', () => p.lines.includes('found'));
 
 console.log('\n--- attach, eval, reload');
-check(await p.ask('presence') === 'presence Closed', 'Stremio is closed');
+check(await p.ask('presence') === 'presence Closed' && await p.ask('ours') === 'ours Ok(false)', 'Stremio is closed');
 check(await p.raw('1') === '!Detached', 'no page yet: detached at once');
 await p.ask('start');
 await p.event('attached');
-check(await p.ask('presence') === 'presence Open', 'Stremio is open');
-check((await p.ask('start')).includes('AlreadyOpen'), 'it is not started twice');
+check(await p.ask('ours') === 'ours Ok(true)', 'ours is open');
+check(await p.ask('presence') === 'presence Closed', 'and it does not count as another one');
+const first = Program.stremio;
+check(await p.ask('start') === 'start Ok(())' && Program.stremio === first, 'it is not started twice');
 check(await p.eval('new Promise(r => setTimeout(r, 50, [1, "é", null]))').then(JSON.stringify) === '[1,"é",null]', 'a promise gives its value');
 check(await p.raw('nothing.here') === `!Script("Can't find variable: nothing")`, 'an error in the script', await p.raw('nothing.here'));
 check((await p.eval('"é".repeat(3000000)')).length === 3000000, 'a value of 6 MB');
@@ -30,7 +34,7 @@ await p.eval(`window.addEventListener('mousedown', e => { window.__at = [e.clien
 const room = { mode: 'room', connected: true, room: 'abc123', host: true, admin: false, members: ['Ana', 'Bruno · Stremio 5'] };
 await p.eval(`window.__wt.panel({ mode: 'idle', name: 'Ana', open: true })`);
 const buttons = () => p.eval(`[...document.querySelectorAll('#wt-panel button')].map(b => b.textContent.trim()).filter(Boolean)`);
-check(await p.eval(`!document.querySelector('#wt-panel [title="StremioWT"]')`), 'no button for a window we do not have');
+check(await p.eval(`!document.querySelector('#wt-panel [title="stremiowt-rs"]')`), 'no button for a window we do not have');
 await p.eval(`window.__wt.panel(${JSON.stringify({ ...room, code: 'K7MQ2X9F' })})`);
 check(!/invit/i.test(await buttons()), 'without an address for the invitation, no button for it', await buttons());
 const LINK = 'https://example.org/j#WT-secret';
@@ -62,6 +66,23 @@ from = Date.now();
 p.say('reload');
 await p.event('attached', from);
 
+console.log('\n--- links to other sites');
+await until('Stremio has drawn its page', () => p.eval('document.querySelectorAll("#app a").length > 5'));
+await p.eval(`location.hash = '#/settings/help'`);
+// The first link to another site that the person can see, wherever Stremio has it now.
+const link = await until('a link', () => p.eval(`(() => { for (const a of document.querySelectorAll('a[href^="http"]')) { if (new URL(a.href).origin === location.origin) continue;
+  a.scrollIntoView({ block: 'center' }); const r = a.getBoundingClientRect(), at = [r.left + r.width / 2, r.top + r.height / 2]; if (r.width && a.contains(document.elementFromPoint(...at))) return [a.href, ...at]; } return null; })()`));
+await click(Math.round(link[1] + left), Math.round(link[2] + top));
+await until('the browser', () => opened().length);
+check(opened().join() === link[0], 'a click on a link opens it in the browser', opened());
+await p.eval(`window.open('https://example.org/a?b#c', '_blank') || 1`);
+await p.eval(`window.open('file:///etc/passwd') || 1`);
+await sleep(1000);
+check(opened().slice(1).join() === 'https://example.org/a?b#c', 'what Stremio opens itself too, but only sites', opened().slice(1));
+check(p.events.every(e => e.at < from || !e.text || e.text === 'attached' || e.text === 'detached false'), 'and Stremio stays where it was');
+await p.eval(`location.hash = '#/'`);
+check(!screen().length, 'without a film the screen may go dark', screen());
+
 console.log('\n--- a film');
 // What the app's player does, from what it tells the page.
 const watch = () => p.eval(`(() => { const log = window.__log = []; chrome.webview.addEventListener('message', e => { try {
@@ -89,6 +110,7 @@ let r = await act(go(player('a')), 6000);
 check(r.sent.length === 1 && r.sent[0].type === 'open' && r.sent[0].hash === episode('a') && r.sent[0].v5 === player('a'), 'person opens an episode: one message', r.sent.map(m => m.type));
 check(r.state && !r.state.paused && r.state.length === 120000 && r.state.time > 2000, 'it plays', r.state?.time);
 await screenshot('film');
+check(screen().join() === 'on stremiowt-rs: A film is playing (8)', 'the screen stays on', screen());
 
 console.log('\n--- guests act on it');
 const film = name => ({ hash: episode(name), v5: player(name) });
@@ -127,10 +149,12 @@ await tells('space', key(' ', 'Space'), 'pause', r => r.state.paused);
 await tells('space', key(' ', 'Space'), 'play', r => !r.state.paused);
 await tells('right', key('ArrowRight'), 'seek', r => r.jumps.length === 1 && near(r.sent[0].time, r.jumps[0]));
 await tells('left', key('ArrowLeft'), 'seek', r => r.jumps.length === 1 && near(r.sent[0].time, r.jumps[0]));
+check(screen().length === 1, 'the screen has stayed on all the time', screen());
 await go('#/')();
 await sleep(2000);
 await tells('the other episode', go(player('a')), 'open', r => r.sent[0].hash === episode('a') && r.state?.hash === episode('a'), 6000);
-await tells('"next episode" in the player', key('N', 'KeyN', true), 'open', r => r.sent[0].hash === episode('b') && same(r.paths, ['b.mp4']) && r.state?.hash === episode('b'), 6000);
+// What it plays may be told twice, because our script asks again: see mpv-observe-prop in inject.js.
+await tells('"next episode" in the player', key('N', 'KeyN', true), 'open', r => r.sent[0].hash === episode('b') && r.paths.length && r.paths.every(path => path === 'b.mp4') && r.state?.hash === episode('b'), 6000);
 
 console.log('\n--- only the host may act');
 await p.deliver({ type: 'status', ...room, host: false, admin: true });
@@ -153,12 +177,15 @@ r = await p.state();
 check(r.hash === episode('b') && r.time > 55000 && r.time < 70000, 'the page is new, and Stremio itself goes on with the film', r.time);
 await screenshot('after-reload');
 
-console.log('\n--- closing Stremio through its own action, and opening it again');
+console.log('\n--- the person closes the window, and Stremio is opened again');
+check(screen().length === 1, 'the screen is still kept on', screen());
 from = Date.now();
-check(await p.ask('quit') === 'quit Ok(())', 'it closes', p.lines.at(-1));
+await closeWindow();
 await p.event('detached true', from);
-check(await p.ask('presence') === 'presence Closed', 'nothing of it is left');
+check(await p.ask('ours') === 'ours Ok(false)', 'nothing of it is left');
 check(await p.raw('1') === '!Detached', 'detached at once');
+await sleep(500);
+check(screen().slice(1).join() === 'off', 'the screen may go dark at once', screen().slice(1));
 from = Date.now();
 check(await p.ask('start') === 'start Ok(())', 'it starts again', p.lines.at(-1));
 await p.event('attached', from);
@@ -168,6 +195,7 @@ console.log('\n--- our program is killed in the middle of the film');
 await until('Stremio has drawn its page', () => p.eval('document.querySelectorAll("#app a").length > 5'));
 await go(player('a'))();
 await until('it plays', async () => (await p.state())?.time > 1000);
+await until('the screen is kept on', () => screen().length === 3);
 await p.deliver({ type: 'status', ...room, host: false, admin: true });
 await p.eval(`window.__wt.panel(${JSON.stringify(room)})`);
 await p.deliver({ type: 'wait', names: ['Bruno'] });
@@ -180,7 +208,9 @@ await app.ask(`chrome.webview.addEventListener('message', e => { try { const [ev
 check((await seen()).ours > 0, 'our things are in the page');
 await screenshot('killed-before');
 p.process.kill('SIGKILL');
-await sleep(5000);
+await sleep(1000);
+check(screen().slice(3).join() === 'off', 'the desktop has forgotten our wish', screen().slice(2));
+await sleep(4000);
 let then = await seen();
 check(then.ours === 0 && then.hash === player('a'), 'nothing of ours is seen any more, the film is still open', then);
 await sleep(3000);
@@ -194,8 +224,10 @@ await screenshot('killed-clean');
 console.log('\n--- a new run of our program, and a goodbye');
 p = new Program();
 await until('found', () => p.lines.includes('found'));
-check(await p.ask('presence') === 'presence Open', 'Stremio is still open');
-check(await p.ask('quit') === 'quit Ok(())', 'it closes', p.lines.at(-1));
+check(await p.ask('ours') === 'ours Ok(true)', 'it sees that the Stremio of the one before is still open');
+process.kill(Program.stremio);
+await until('it closes', async () => await p.ask('ours') === 'ours Ok(false)');
+check(true, 'and that it is closed');
 await p.ask('start');
 await p.event('attached');
 await until('Stremio has drawn its page', () => p.eval('document.querySelectorAll("#app a").length > 5'));
@@ -209,6 +241,6 @@ await p.event('detached false', from);
 check(await app.ends(3000), 'the page is loaded again');
 await sleep(5000);
 check(!p.events.some(e => e.at > from && e.text === 'attached'), 'without us');
-check(await p.ask('presence') === 'presence Open', 'Stremio stays open');
+check(await p.ask('ours') === 'ours Ok(true)', 'Stremio stays open');
 await screenshot('released'); // to be looked at: the film, without our button
 done();
