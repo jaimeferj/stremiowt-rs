@@ -15,6 +15,12 @@ const LOAD_QUIET_MS: i64 = 1500;
 const SEEK_EPS_FORCED: f64 = 1000.0;
 const SEEK_EPS_SYNC: f64 = 2500.0;
 const SEEK_EPS_EXACT: f64 = 300.0;
+// Ours, see [`Script::stays_close`].
+const STANDING_EPS: f64 = 50.0;
+const PLAYING_EPS: f64 = 80.0;
+const CLOSE_MS: f64 = 10_000.0;
+const CLOSE_MOST: f64 = 0.05;
+const HEARD_MS: i64 = 1500;
 const REOPEN_GUARD_MS: i64 = 10_000;
 const BUFFER_REPORT_MS: i64 = 800;
 const FILL_MARGINS: [f64; 4] = [3000.0, 8000.0, 15_000.0, 30_000.0];
@@ -71,6 +77,8 @@ struct Device {
     stalled: bool,
     /// Loaded beyond the current position; only Stremio Web can tell.
     ahead: f64,
+    /// How much faster than normal the film plays.
+    faster: f64,
 }
 
 impl Device {
@@ -78,7 +86,7 @@ impl Device {
         if self.length <= 0.0 || self.paused || self.stalled {
             return self.at;
         }
-        (self.at + (now - self.since) as f64).min(self.length)
+        (self.at + (now - self.since) as f64 * (1.0 + self.faster)).min(self.length)
     }
 
     fn set(&mut self, now: i64, change: impl FnOnce(&mut Self)) {
@@ -106,6 +114,7 @@ struct Order {
     paused: bool,
     time: Option<f64>,
     received_at: f64,
+    timed: bool,
 }
 
 impl Order {
@@ -117,6 +126,7 @@ impl Order {
             paused: truthy(msg.get("paused")),
             time: number(msg.get("time")),
             received_at: number(msg.get("receivedAt")).unwrap_or(0.0),
+            timed: truthy(msg.get("timed")),
         }
     }
 }
@@ -155,6 +165,8 @@ pub struct Script {
     pub load_ms: i64,
     /// Whether a source that is no torrent is a file on this computer: for a room with a real Stremio, which plays such files.
     pub local_files: bool,
+    /// Our own script, and not the original's: it closes small gaps too, as in `docs/adr/stay-close.md`.
+    pub stays_close: bool,
     /// What Stremio remembers as watched: the JSON the original's history script would return.
     pub history: String,
     /// Expressions the page did not understand. A test should end with none.
@@ -199,6 +211,13 @@ pub struct Script {
     navigate: Option<(i64, String, String)>,
     resync_at: Option<i64>,
     wheel_stops: Option<(i64, Value)>,
+
+    // Ours. The person's own speed is always 1 here.
+    acted: i64,
+    stood: Option<f64>,
+    until: Option<f64>,
+    /// Where the host's film was, and when.
+    host: Option<(f64, f64)>,
 }
 
 impl Script {
@@ -208,6 +227,7 @@ impl Script {
             length: 7_200_000.0,
             load_ms: 200,
             local_files: false,
+            stays_close: false,
             history: "[]".to_owned(),
             unknown: Vec::new(),
             version: None,
@@ -246,6 +266,10 @@ impl Script {
             navigate: None,
             resync_at: None,
             wheel_stops: None,
+            acted: i64::MIN / 2,
+            stood: None,
+            until: None,
+            host: None,
         }
     }
 
@@ -255,6 +279,7 @@ impl Script {
         self.length = old.length;
         self.load_ms = old.load_ms;
         self.local_files = old.local_files;
+        self.stays_close = old.stays_close;
         self.history = old.history;
         self.unknown = old.unknown;
         self.said = old.said;
@@ -334,10 +359,12 @@ impl Script {
         let ours = |(v, at): (bool, i64)| self.now - at < OURS_MS && v == paused;
         let ignored = self.shell == Shell::Web
             && (self.want_paused.is_some_and(ours) || self.now < self.quiet_until);
+        self.on_own_action();
         self.device.set(self.now, |d| d.paused = paused);
         if ignored || !self.shares_changes() {
             return;
         }
+        self.acted = self.now;
         let kind = if paused { "pause" } else { "play" };
         let time = self.time();
         self.say_with_ids(Msg::typed(kind).with("time", time));
@@ -351,10 +378,12 @@ impl Script {
         let ours = |(v, at): (f64, i64)| self.now - at < OURS_MS && (v - to).abs() < 1500.0;
         let ignored = self.shell == Shell::Web
             && (self.want_time.is_some_and(ours) || self.now < self.quiet_until);
+        self.on_own_action();
         self.device.set(self.now, |d| d.at = to);
         if ignored || !self.shares_changes() {
             return;
         }
+        self.acted = self.now;
         let paused = self.device.paused;
         self.say_with_ids(Msg::typed("seek").with("time", to).with("paused", paused));
     }
@@ -461,6 +490,9 @@ impl Script {
     }
 
     fn step(&mut self) {
+        if (self.until).is_some_and(|until| self.now as f64 >= until || self.device.state() != 3) {
+            self.own_speed();
+        }
         if let Some((_, key, target)) = self.navigate.take_if(|(at, ..)| self.now >= *at)
             && self.remote_open_key.as_ref() == Some(&key)
         {
@@ -665,12 +697,14 @@ impl Script {
     }
 
     fn set_device_time(&mut self, to: f64) {
+        self.own_speed();
         self.quiet_until = self.now + QUIET_MS;
         self.want_time = Some((to, self.now));
         self.device.set(self.now, |d| d.at = to);
     }
 
     fn set_device_paused(&mut self, paused: bool) {
+        self.own_speed();
         self.quiet_until = self.now + QUIET_MS;
         self.want_paused = Some((paused, self.now));
         self.device.set(self.now, |d| d.paused = paused);
@@ -689,7 +723,10 @@ impl Script {
             0.0
         };
         let target = order.time.map(|t| t + late);
+        let early = easy && order.received_at < (self.acted + HEARD_MS) as f64;
+        let near = self.stays_close && self.shell == Shell::Five && !early;
         let eps = match order {
+            _ if near && paused && target != self.stood => STANDING_EPS,
             o if o.exact => SEEK_EPS_EXACT,
             _ if easy => SEEK_EPS_SYNC,
             _ => SEEK_EPS_FORCED,
@@ -712,6 +749,54 @@ impl Script {
         if self.device.paused != paused {
             self.set_device_paused(paused);
         }
+        if near {
+            self.stood = target.filter(|_| paused);
+            self.follow(order, paused);
+        }
+    }
+
+    // What `mpv` does in our script.
+
+    fn own_speed(&mut self) {
+        if self.until.take().is_some() {
+            self.device.set(self.now, |d| d.faster = 0.0);
+        }
+    }
+
+    fn on_own_action(&mut self) {
+        self.own_speed();
+        self.host = None;
+        self.stood = None;
+    }
+
+    fn follow(&mut self, order: &Order, paused: bool) {
+        let time = order.time.filter(|_| order.timed && !paused);
+        let Some(time) = time.filter(|_| order.kind == "sync") else {
+            self.host = None;
+            return;
+        };
+        let (before, at) = (self.host)
+            .replace((time, order.received_at))
+            .unwrap_or((time, order.received_at));
+        let passed = order.received_at - at;
+        if (time - before - passed).abs() > 0.1 * passed + PLAYING_EPS {
+            return self.own_speed();
+        }
+        self.close(time + self.now as f64 - order.received_at - self.time());
+    }
+
+    fn close(&mut self, gap: f64) {
+        let left = self.until.map(|until| until - self.now as f64);
+        if left.is_some_and(|left| (gap - self.device.faster * left).abs() <= PLAYING_EPS) {
+            return;
+        }
+        if gap.abs() <= PLAYING_EPS || self.device.state() != 3 {
+            return self.own_speed();
+        }
+        let faster = (gap / CLOSE_MS).clamp(-CLOSE_MOST, CLOSE_MOST);
+        let faster = (faster * 1000.0).round() / 1000.0;
+        self.device.set(self.now, |d| d.faster = faster);
+        self.until = Some(self.now as f64 + gap / faster);
     }
 
     fn open_hash(&mut self, msg: &Msg, force: bool) -> Opened {

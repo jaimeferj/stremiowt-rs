@@ -167,6 +167,43 @@ fn an_unforced_sync_moves_only_who_is_far() {
     says(&page.later(0), &[]);
 }
 
+/// The page itself is tested in `wt-stremio`. Here only that the model does the same.
+#[test]
+fn our_own_script_closes_a_small_gap() {
+    let mut page = Page::playing(Shell::Five, V5);
+    let hears = |page: &mut Page, ahead: f64, paused: bool, more: &str| {
+        let time = page.script.time() + ahead;
+        page.hears(&format!(
+            r##"{{"type":"sync","hash":"#/player/movie/tt0111161/tt0111161","paused":{paused},"time":{time},"force":false,{more}"receivedAt":{}}}"##,
+            page.now
+        ));
+    };
+    let advances = |page: &mut Page, ms: i64| {
+        let from = page.script.time();
+        says(&page.later(ms), &[]);
+        page.script.time() - from
+    };
+    // The original's script does not, nor does ours without knowing when it was said.
+    hears(&mut page, 400.0, false, r#""timed":true,"#);
+    assert_eq!(advances(&mut page, 5000), 5000.0);
+    page.script.stays_close = true;
+    hears(&mut page, 400.0, false, "");
+    assert_eq!(advances(&mut page, 5000), 5000.0);
+
+    hears(&mut page, 400.0, false, r#""timed":true,"#);
+    assert_eq!(advances(&mut page, 5000).round(), 5200.0);
+    // On its way, so nothing changes.
+    hears(&mut page, 200.0, false, r#""timed":true,"#);
+    assert_eq!(advances(&mut page, 15_000).round(), 15_200.0);
+    // The host is behind, and pauses.
+    hears(&mut page, -900.0, false, r#""timed":true,"#);
+    assert_eq!(advances(&mut page, 1000).round(), 950.0);
+    let at = page.script.time();
+    hears(&mut page, -850.0, true, "");
+    assert_eq!(page.script.time(), at - 850.0);
+    assert_eq!(advances(&mut page, 1000), 0.0);
+}
+
 #[test]
 fn everyone_waits_and_goes_on_together() {
     let mut page = Page::playing(Shell::Four, FILM);

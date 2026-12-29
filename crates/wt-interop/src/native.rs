@@ -64,7 +64,10 @@ impl NativePage {
         if !answer.starts_with("HTTP/1.1 200 ") {
             return Err("the program does not give its script".to_owned());
         }
-        page.script(|s| s.install_plain("native"));
+        page.script(|s| {
+            s.install_plain("native");
+            s.stays_close = true;
+        });
 
         let link = script
             .replace("http://", "ws://")

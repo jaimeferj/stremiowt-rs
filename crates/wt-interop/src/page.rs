@@ -199,7 +199,9 @@ impl FakePage {
     pub fn eval(&self, js: &str) -> Answer {
         self.state.with(|script, now| {
             if let Some(msg) = message_in(js) {
-                self.state.heard.add(msg);
+                // `timed` is only between our program and our own script. What is on record is compared with what the original
+                // says to its page.
+                self.state.heard.add(&msg.replace(r#","timed":true"#, ""));
             }
             script.eval(now, js)
         })
