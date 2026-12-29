@@ -4,94 +4,134 @@ use wt_i18n::{LANGUAGES, Texts};
 use wt_ports::{Page, PageError};
 use wt_protocol::{Msg, json, page as to_page};
 
+use super::windows::Place;
 use super::*;
 use crate::desktop::Desktop;
-use crate::script;
+use crate::devtools::Script;
 
 type Awake = tokio::sync::watch::Receiver<Vec<(u32, String)>>;
 
-const FILM: &str = "#/player/source/addon/addon/series/tt0000009/tt0000009%3A1%3A1";
+pub const FILM: &str = "#/player/source/addon/addon/series/tt0000009/tt0000009%3A1%3A1";
 
-struct Room {
-    link: Link,
-    events: mpsc::UnboundedReceiver<PageEvent>,
-    page: Node,
+pub struct Room {
+    pub link: Link,
+    pub events: mpsc::UnboundedReceiver<PageEvent>,
+    pub page: Node,
+    /// Where Stremio is, if it is the one for Windows.
+    pub place: Option<Place>,
 }
 
 impl Room {
-    async fn new() -> Room {
+    pub async fn new() -> Room {
         Self::on(no_desktop()).await
+    }
+
+    /// The script does the same in Stremio for Windows.
+    async fn both() -> [Room; 2] {
+        [Self::new().await, Self::on_windows().await]
     }
 
     async fn on(desktop: Desktop) -> Room {
         let (link, events) = link_on(desktop).await;
         let page = Node::start("page.mjs", &script_address(&link), "");
-        let mut room = Room { link, events, page };
+        let mut room = Room {
+            link,
+            events,
+            page,
+            place: None,
+        };
         assert_eq!(room.event().await, "attached");
         room
     }
 
     /// The next one, in short. Only the film: not the log, the question for the panel's state, how loading goes.
-    async fn event(&mut self) -> String {
-        loop {
-            match next(&mut self.events).await {
-                PageEvent::Attached => return "attached".into(),
-                PageEvent::Detached { closed } => return format!("detached {closed}"),
-                PageEvent::Message(msg)
-                    if matches!(msg.kind(), Some("debug" | "torrent" | "panel" | "buffer")) => {}
-                PageEvent::Message(msg) => {
-                    let what = ["time", "paused"].map(|key| msg.get(key).cloned());
-                    let mut text = msg.kind().unwrap_or_default().to_owned();
-                    for value in what.into_iter().flatten() {
-                        text += " ";
-                        text += &json::write(&value).unwrap();
-                    }
-                    return text;
+    pub async fn event(&mut self) -> String {
+        match self.whole_event().await {
+            PageEvent::Attached => "attached".into(),
+            PageEvent::Detached { closed } => format!("detached {closed}"),
+            PageEvent::Message(msg) => {
+                let what = ["time", "paused"].map(|key| msg.get(key).cloned());
+                let mut text = msg.kind().unwrap_or_default().to_owned();
+                for value in what.into_iter().flatten() {
+                    text += " ";
+                    text += &json::write(&value).unwrap();
                 }
+                text
             }
         }
     }
 
+    async fn whole_event(&mut self) -> PageEvent {
+        loop {
+            match next(&mut self.events).await {
+                PageEvent::Message(msg)
+                    if matches!(msg.kind(), Some("debug" | "torrent" | "panel" | "buffer")) => {}
+                event => return event,
+            }
+        }
+    }
+
+    /// The next message, which has to be of this kind.
+    pub async fn says(&mut self, kind: &str) -> Msg {
+        let PageEvent::Message(msg) = self.whole_event().await else {
+            panic!("not a message, wanted {kind}");
+        };
+        assert_eq!(msg.kind(), Some(kind));
+        msg
+    }
+
     /// Nothing more comes: what the page says to a question is behind all it said before.
-    async fn silence(&mut self) {
+    pub async fn silence(&mut self) {
         let asked = "window.__wtSend('{\"type\":\"asked\"}')";
         self.link.eval(asked).await.unwrap();
         assert_eq!(self.event().await, "asked");
     }
 
-    async fn eval(&self, js: &str) -> String {
+    pub async fn eval(&self, js: &str) -> String {
         json::write(&self.link.eval(js).await.unwrap()).unwrap()
     }
 
     /// As the session gives it to the page.
-    async fn guest_does(&self, msg: &str) {
+    pub async fn guest_does(&self, msg: &str) {
         self.eval(&format!(
             "window.__wt.onNode({{...{msg}, receivedAt: Date.now()}})"
         ))
         .await;
     }
 
-    async fn play_film(&mut self) {
+    pub async fn play_film(&mut self) {
         self.play(FILM).await;
         assert_eq!(self.event().await, "open");
         self.page.until("window.__wt.state()").await;
     }
 
     /// As Stremio does it, whoever chose the film.
-    async fn play(&mut self, film: &str) {
+    pub async fn play(&mut self, film: &str) {
         let load = "person('mpv-command', 'loadfile', 'http://127.0.0.1:11470/x')";
         let play = format!("location.hash = '{film}'; {load}");
         self.page.run(&play).await;
     }
 
+    /// The address of the page without our script that comes after ours.
+    async fn clean(&mut self) -> String {
+        self.page.until("page.clean").await;
+        let clean = self.page.run("page.clean").await;
+        let path = match self.place {
+            None => "\"/proxy/d=https%3A%2F%2Fweb.stremio.com/#",
+            Some(_) => "\"/#",
+        };
+        assert!(clean.starts_with(path), "{clean}");
+        clean
+    }
+
     /// What the player was told since the last time.
-    async fn told(&mut self) -> String {
+    pub async fn told(&mut self) -> String {
         self.page.run("player.log.splice(0)").await
     }
 }
 
 impl Node {
-    async fn until(&mut self, js: &str) {
+    pub async fn until(&mut self, js: &str) {
         let wait = async {
             while matches!(&*self.run(js).await, "null" | "false" | "0") {
                 tokio::time::sleep(Duration::from_millis(50)).await;
@@ -103,150 +143,283 @@ impl Node {
 
 #[tokio::test]
 async fn evaluating() {
-    let room = Room::new().await;
-    assert_eq!(room.eval("1 + 1").await, "2");
-    assert_eq!(room.eval("undefined").await, "null");
-    let promise = "new Promise(done => setTimeout(done, 20, {a: 'é\\n'}))";
-    let value = json::parse(r#"{"a":"é\n"}"#).unwrap();
-    assert_eq!(room.link.eval(promise).await, Ok(value));
-    for js in [
-        "nothing.here",
-        "Promise.reject(new Error('nothing here'))",
-        "(",
-    ] {
-        let answer = room.link.eval(js).await;
-        assert!(matches!(answer, Err(PageError::Script(_))), "{answer:?}");
+    for room in Room::both().await {
+        assert_eq!(room.eval("1 + 1").await, "2");
+        assert_eq!(room.eval("undefined").await, "null");
+        let promise = "new Promise(done => setTimeout(done, 20, {a: 'é\\n'}))";
+        let value = json::parse(r#"{"a":"é\n"}"#).unwrap();
+        assert_eq!(room.link.eval(promise).await, Ok(value));
+        for js in [
+            "nothing.here",
+            "Promise.reject(new Error('nothing here'))",
+            "(",
+        ] {
+            let answer = room.link.eval(js).await;
+            assert!(matches!(answer, Err(PageError::Script(_))), "{answer:?}");
+        }
+        let version = concat!("\"", env!("CARGO_PKG_VERSION"), "/en\"");
+        assert_eq!(room.eval("window.__wt.version").await, version);
+        assert_eq!(room.eval("String(window.__wt.shell)").await, "\"5\"");
+        assert_eq!(room.eval("window.__wt.needsReload").await, "false");
     }
-    let version = concat!("\"", env!("CARGO_PKG_VERSION"), "/en\"");
-    assert_eq!(room.eval("window.__wt.version").await, version);
-    assert_eq!(room.eval("String(window.__wt.shell)").await, "\"5\"");
-    assert_eq!(room.eval("window.__wt.needsReload").await, "false");
 }
 
 #[tokio::test]
 async fn every_action_goes_one_way_once() {
-    let mut room = Room::new().await;
-    room.play_film().await;
-    for (what, message) in [
-        ("'pause', true", "pause 0"),
-        ("'pause', false", "play 0"),
-        ("'time-pos', 30", "seek 30000 false"),
-        // Not an action on the film.
-        ("'volume', 50", ""),
-    ] {
-        room.page
-            .run(&format!("person('mpv-set-prop', {what})"))
-            .await;
-        if !message.is_empty() {
-            assert_eq!(room.event().await, message);
+    for mut room in Room::both().await {
+        room.play_film().await;
+        for (what, message) in [
+            ("'pause', true", "pause 0"),
+            ("'pause', false", "play 0"),
+            ("'time-pos', 30", "seek 30000 false"),
+            // Not an action on the film.
+            ("'volume', 50", ""),
+        ] {
+            room.page
+                .run(&format!("person('mpv-set-prop', {what})"))
+                .await;
+            if !message.is_empty() {
+                assert_eq!(room.event().await, message);
+            }
+            room.silence().await;
         }
+
+        room.told().await;
+        for (message, told) in [
+            (
+                "{type: 'pause', time: 30000}",
+                r#"[["mpv-set-prop","pause",true]]"#,
+            ),
+            (
+                "{type: 'seek', time: 60000, paused: true}",
+                r#"[["mpv-set-prop","time-pos",60]]"#,
+            ),
+            ("{type: 'sync', time: 60500, paused: true}", "[]"),
+            (
+                "{type: 'sync', time: 90000, paused: true}",
+                r#"[["mpv-set-prop","time-pos",90]]"#,
+            ),
+        ] {
+            room.guest_does(message).await;
+            assert_eq!(room.told().await, told, "{message}");
+            room.silence().await;
+        }
+        room.guest_does("{type: 'play', time: 90000}").await;
+        assert_eq!(room.told().await, r#"[["mpv-set-prop","pause",false]]"#);
         room.silence().await;
+    }
+}
+
+/// Else anybody in the room could open any page of Stremio, such as the one that installs an addon.
+#[tokio::test]
+async fn the_room_opens_nothing_but_films() {
+    let mut room = Room::new().await;
+    for (episode, wrong) in [
+        "'#/addons?addon=https%3A%2F%2Fevil.example%2Fmanifest.json'",
+        "'https://evil.example/'",
+        // Another one than it says.
+        "'#/player/source/addon/addon/series/tt0000009/tt0000009%3A9%3A9'",
+        "{}",
+        "7",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        room.page.run("location.hash = '#/'").await;
+        let hash = format!("#/player/series/tt0000009/tt0000009:2:{episode}");
+        room.guest_does(&format!("{{type: 'open', hash: '{hash}', v5: {wrong}}}"))
+            .await;
+        // As with somebody who has a source that is not to be shared.
+        let choose = format!("\"#/detail/series/tt0000009/tt0000009%3A2%3A{episode}\"");
+        assert_eq!(room.page.run("location.hash").await, choose, "{wrong}");
+    }
+    let hash = "#/player/series/tt0000009/tt0000009:1:1";
+    room.guest_does(&format!("{{type: 'open', hash: '{hash}', v5: '{FILM}'}}"))
+        .await;
+    assert_eq!(room.page.run("location.hash").await, format!("\"{FILM}\""));
+}
+
+/// It may come late, to a page that was away.
+#[tokio::test]
+async fn a_go_is_only_for_the_film_it_came_to() {
+    let go = "{type: 'go', time: 70, paused: false, exact: true}";
+    let film = |episode| FILM.replace("%3A1%3A1", &format!("%3A1%3A{episode}"));
+    let jumped = async |room: &mut Room| {
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        room.told().await.contains("time-pos")
+    };
+    let mut room = Room::new().await;
+    // Nothing open, in both ways Stremio has for that.
+    for (nothing, episode) in [("''", 1), ("'#/'", 5)] {
+        room.page.run(&format!("location.hash = {nothing}")).await;
+        room.guest_does(go).await;
+        room.play(&film(episode)).await;
+        assert!(!jumped(&mut room).await, "{nothing}");
     }
 
-    room.told().await;
-    for (message, told) in [
-        (
-            "{type: 'pause', time: 30000}",
-            r#"[["mpv-set-prop","pause",true]]"#,
-        ),
-        (
-            "{type: 'seek', time: 60000, paused: true}",
-            r#"[["mpv-set-prop","time-pos",60]]"#,
-        ),
-        ("{type: 'sync', time: 60500, paused: true}", "[]"),
-        (
-            "{type: 'sync', time: 90000, paused: true}",
-            r#"[["mpv-set-prop","time-pos",90]]"#,
-        ),
+    room.play(&film(2)).await;
+    room.guest_does(go).await;
+    assert!(jumped(&mut room).await);
+
+    // Another one is chosen before this one has begun.
+    room.play(&film(3)).await;
+    room.guest_does(go).await;
+    room.play(&film(4)).await;
+    assert!(!jumped(&mut room).await);
+}
+
+/// The program says it again when it got no answer in time, and the page was only slow.
+#[tokio::test]
+async fn what_is_said_twice_is_done_once() {
+    let mut room = Room::new().await;
+    room.play_film().await;
+    let paused = async |room: &mut Room| room.told().await.contains(r#""pause",true"#);
+    paused(&mut room).await;
+    for (said, does) in [(7, true), (7, false), (8, true)] {
+        room.eval("window.__wt.onNode({type: 'play'})").await;
+        paused(&mut room).await;
+        room.guest_does(&format!(
+            "{{type: 'go', paused: true, time: 1, said: {said}}}"
+        ))
+        .await;
+        assert_eq!(paused(&mut room).await, does, "{said}");
+    }
+    // The program puts a number only on those that are done once. Here it is from somebody in the room: it counts for nothing.
+    for (said, theirs) in [
+        (9, "type: 'pause', time: 1"),
+        (10, "type: ['go']"),
+        (11, "__proto__: {type: 'go'}"),
     ] {
-        room.guest_does(message).await;
-        assert_eq!(room.told().await, told, "{message}");
+        room.eval(&format!(
+            "window.__wt.onNode({{{theirs}, said: {said}, receivedAt: Date.now()}})"
+        ))
+        .await;
+        room.eval("window.__wt.onNode({type: 'play'})").await;
+        paused(&mut room).await;
+        room.guest_does(&format!(
+            "{{type: 'go', paused: true, time: 1, said: {said}}}"
+        ))
+        .await;
+        assert!(paused(&mut room).await, "{theirs}");
+    }
+    room.eval("window.__wt.onNode({type: 'play'})").await;
+    paused(&mut room).await;
+    room.guest_does("{type: 'pause', time: 1, said: 11}").await;
+    assert!(paused(&mut room).await);
+}
+
+#[tokio::test]
+async fn what_happens_without_a_connection_is_told_later() {
+    // Not on Windows: there the page finds out only by the silence, and what it says until then is lost.
+    let mut room = Room::new().await;
+    room.play_film().await;
+    for (pause, message) in [("true", "pause 0"), ("false", "play 0")] {
+        room.page
+            .run(&format!("drop(); person('mpv-set-prop', 'pause', {pause})"))
+            .await;
+        assert_eq!(room.event().await, "detached false");
+        assert_eq!(room.event().await, "attached");
+        assert_eq!(room.event().await, message);
         room.silence().await;
     }
-    room.guest_does("{type: 'play', time: 90000}").await;
-    assert_eq!(room.told().await, r#"[["mpv-set-prop","pause",false]]"#);
-    room.silence().await;
 }
 
 #[tokio::test]
 async fn leaving_a_room_and_leaving_for_good() {
-    let mut room = Room::new().await;
-    room.eval("window.ours = 1").await;
-    room.link.reload();
-    assert_eq!(room.event().await, "detached false");
-    assert_eq!(room.event().await, "attached");
-    assert_eq!(room.eval("typeof window.ours").await, "\"undefined\"");
-    assert_eq!(room.page.run("[page.loads, page.clean]").await, "[2,null]");
+    for mut room in Room::both().await {
+        room.eval("window.ours = 1").await;
+        room.link.reload();
+        assert_eq!(room.event().await, "detached false");
+        assert_eq!(room.event().await, "attached");
+        assert_eq!(room.eval("typeof window.ours").await, "\"undefined\"");
+        assert_eq!(room.page.run("[page.loads, page.clean]").await, "[2,null]");
 
-    room.link.release().await;
-    assert_eq!(room.event().await, "detached false");
-    let clean = r#"[2,"/proxy/d=https%3A%2F%2Fweb.stremio.com/#/"]"#;
-    assert_eq!(room.page.run("[page.loads, page.clean]").await, clean);
+        room.link.release().await;
+        assert_eq!(room.event().await, "detached false");
+        assert!(room.clean().await.ends_with("/#/\""));
+    }
+}
+
+/// Its page is on its way back when the room is left: it must load again all the same.
+#[tokio::test]
+async fn leaving_while_the_page_is_away() {
+    for mut room in Room::both().await {
+        room.eval("window.ours = 1").await;
+        room.page.run("drop()").await;
+        assert_eq!(room.event().await, "detached false");
+        room.link.reload();
+        assert_eq!(room.event().await, "attached");
+        assert_eq!(room.eval("typeof window.ours").await, "\"undefined\"");
+        assert_eq!(room.page.run("[page.loads, page.clean]").await, "[2,null]");
+    }
 }
 
 /// The player has nothing open when the page goes, else the next page cannot open the film again.
 #[tokio::test]
 async fn leaving_with_a_film_open() {
-    let mut room = Room::new().await;
-    let stopped = r#"[["mpv-set-prop","pause",true],["mpv-command","stop"]]"#;
-    room.play_film().await;
-    room.told().await;
-    room.link.reload();
-    assert_eq!(room.event().await, "detached false");
-    assert_eq!(room.event().await, "attached");
-    assert_eq!(room.told().await, stopped);
-    assert_eq!(room.page.run("location.hash").await, format!("\"{FILM}\""));
+    for mut room in Room::both().await {
+        let stopped = r#"[["mpv-set-prop","pause",true],["mpv-command","stop"]]"#;
+        room.play_film().await;
+        room.told().await;
+        room.link.reload();
+        assert_eq!(room.event().await, "detached false");
+        assert_eq!(room.event().await, "attached");
+        assert_eq!(room.told().await, stopped);
+        assert_eq!(room.page.run("location.hash").await, format!("\"{FILM}\""));
 
-    // Stremio opens it again by itself. That is not for the room that the person may be in by now.
-    room.play(FILM).await;
-    assert_eq!(room.event().await, "need-sync");
-    room.silence().await;
-    room.play(&format!("{FILM}2")).await;
-    assert_eq!(room.event().await, "open");
-    room.play_film().await;
-    room.told().await;
-    room.link.release().await;
-    assert_eq!(room.event().await, "detached false");
-    assert_eq!(room.told().await, stopped);
-    let clean = room.page.run("page.clean").await;
-    assert!(clean.ends_with(&format!("{FILM}\"")), "{clean}");
+        // Stremio opens it again by itself. That is not for the room that the person may be in by now.
+        room.play(FILM).await;
+        assert_eq!(room.event().await, "need-sync");
+        room.silence().await;
+        room.play(&format!("{FILM}2")).await;
+        assert_eq!(room.event().await, "open");
+        room.play_film().await;
+        room.told().await;
+        room.link.release().await;
+        assert_eq!(room.event().await, "detached false");
+        assert_eq!(room.told().await, stopped);
+        let clean = room.clean().await;
+        assert!(clean.ends_with(&format!("{FILM}\"")), "{clean}");
+    }
 }
 
 #[tokio::test]
 async fn another_film_right_after_leaving() {
-    let mut room = Room::new().await;
-    room.play_film().await;
-    for before in [String::new(), "location.hash = '#/'".to_owned()] {
-        room.link.reload();
-        assert_eq!(room.event().await, "detached false");
-        assert_eq!(room.event().await, "attached");
-        room.page.run(&before).await;
-        // The person is faster than Stremio, and may even choose the same one again.
-        let film = if before.is_empty() {
-            &format!("{FILM}2")
-        } else {
-            FILM
-        };
-        // For the `hashchange`.
-        tokio::time::sleep(Duration::from_millis(50)).await;
-        room.play(film).await;
-        assert_eq!(room.event().await, "open", "{film}");
-        room.page.until("window.__wt.state()").await;
+    for mut room in Room::both().await {
+        room.play_film().await;
+        for before in [String::new(), "location.hash = '#/'".to_owned()] {
+            room.link.reload();
+            assert_eq!(room.event().await, "detached false");
+            assert_eq!(room.event().await, "attached");
+            room.page.run(&before).await;
+            // The person is faster than Stremio, and may even choose the same one again.
+            let film = if before.is_empty() {
+                &format!("{FILM}2")
+            } else {
+                FILM
+            };
+            // For the `hashchange`.
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            room.play(film).await;
+            assert_eq!(room.event().await, "open", "{film}");
+            room.page.until("window.__wt.state()").await;
+        }
     }
 }
 
 /// The end of a film makes the app forget what the player of the next one has just asked for.
 #[tokio::test]
 async fn the_next_film_gets_its_answers() {
-    let mut room = Room::new().await;
-    let ask = "person('mpv-observe-prop', 'pause')";
-    let asked = r#"["mpv-observe-prop","pause"]"#;
-    let end = "person('mpv-command', 'stop')";
-    let ended = r#"["mpv-command","stop"]"#;
-    room.page.run(&format!("{ask}; {end}")).await;
-    assert_eq!(room.told().await, format!("[{asked},{ended},{asked}]"));
-    room.page.run(end).await;
-    assert_eq!(room.told().await, format!("[{ended}]"));
+    for mut room in Room::both().await {
+        let ask = "person('mpv-observe-prop', 'pause')";
+        let asked = r#"["mpv-observe-prop","pause"]"#;
+        let end = "person('mpv-command', 'stop')";
+        let ended = r#"["mpv-command","stop"]"#;
+        room.page.run(&format!("{ask}; {end}")).await;
+        assert_eq!(room.told().await, format!("[{asked},{ended},{asked}]"));
+        room.page.run(end).await;
+        assert_eq!(room.told().await, format!("[{ended}]"));
+    }
 }
 
 #[tokio::test]
@@ -255,6 +428,7 @@ async fn a_lost_link_does_not_stop_the_film() {
         link,
         mut events,
         mut page,
+        ..
     } = {
         let mut room = Room::new().await;
         room.play_film().await;
@@ -415,10 +589,10 @@ async fn links_to_other_sites() {
 #[test]
 fn the_script_in_every_language() {
     for (lang, _) in LANGUAGES {
-        let script = script::page(&Texts::new(lang));
-        assert!(script.contains(&format!("{}/{lang}", env!("CARGO_PKG_VERSION"))));
-        for left in ["__WT_VERSION__", "__WT_I18N__"] {
-            assert!(!script.contains(left), "{lang}: {left}");
+        let texts = Texts::new(lang);
+        for script in [flathub::script(&texts), Script::new(&texts).text] {
+            assert!(script.contains(&format!("{}/{lang}", env!("CARGO_PKG_VERSION"))));
+            assert!(!script.contains("__WT_"), "{lang}");
         }
     }
 }

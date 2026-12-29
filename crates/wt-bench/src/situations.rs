@@ -89,9 +89,11 @@ pub struct Cost {
     pub received: u64,
     pub bursts: u64,
     pub connections: u64,
-    /// From someone's action until everyone sees it, in ms: the mean and the worst. `None` if nobody did anything.
+    /// From someone's action until everyone sees it, in ms: the mean and the worst. `None` if nobody did anything. For
+    /// what someone missed without a connection, from the moment they have one again.
     pub reaction: Option<(f64, f64)>,
-    /// How far the guests' players were from the host's while both played, in ms: the mean and the worst.
+    /// How far the guests' players were from the host's once everyone had reacted, in ms: the mean and the worst.
+    /// Before that, one may still be in another film or at another minute, and `reaction` counts that time.
     pub apart: (f64, f64),
 }
 
@@ -216,7 +218,7 @@ async fn act(situation: Situation, room: &Room, reactions: &mut Vec<f64>) -> Out
             last.act(|s, now| s.stall(now, true));
             let waiting = |p: &Person| p.paused() || p.name == last.name;
             let noticed = room.until_all("the others wait", waiting).await?;
-            room.pass(5.0 - noticed / 1000.0).await;
+            room.pass((5.0 - noticed / 1000.0).max(0.0)).await;
             last.act(|s, now| s.stall(now, false));
             let on = |p: &Person| p.watching(FILM);
             reactions.extend([noticed, room.until_all("everyone goes on", on).await?]);

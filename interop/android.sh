@@ -17,6 +17,5 @@ javac -nowarn -encoding UTF-8 -cp "$android" -d out/android/classes \
     upstream/android/app/src/com/stremiowt/android/Room.java android/invite/com/stremiowt/android/InviteAndroid.java
 # Long invites only, never a short code: those would ask the original author's server. There is no network either way.
 awk -F '\t' '$1 == "extra" { print $2 }' "$golden/dotnet.tsv" > out/android/invites
-bwrap --dev-bind / / --unshare-net --unshare-pid --proc /proc --die-with-parent \
-    java -cp "out/android/classes:$android" com.stremiowt.android.InviteAndroid out/android/invites > "$golden/android.tsv.new"
+./sandbox.sh java -cp "out/android/classes:$android" com.stremiowt.android.InviteAndroid out/android/invites > "$golden/android.tsv.new"
 mv "$golden/android.tsv"{.new,}

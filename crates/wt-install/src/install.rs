@@ -12,13 +12,15 @@ pub struct Program<'a> {
     pub file: &'a Path,
     /// An SVG.
     pub icon: &'a str,
+    /// Its menu entry, with the bare name of the program and of the icon.
+    pub menu: &'a str,
 }
 
 /// Also puts a newer version in the place of an older one.
 pub fn install(places: &Places, program: &Program, out: &mut dyn Write) -> Result<(), String> {
     let target = places.program();
     let update = target.symlink_metadata().is_ok();
-    let menu = menu_entry(&target, &places.icon)?;
+    let menu = menu_entry(program.menu, &target, &places.icon)?;
 
     let file = File::open(program.file).map_err(at(program.file))?;
     put(&target, file, 0o755)?;
@@ -95,24 +97,21 @@ fn put(file: &Path, mut content: impl Read, mode: u32) -> Result<(), String> {
     })
 }
 
+/// Whole paths in the place of the names: menus often look for programs in a PATH without `~/.local/bin`.
 /// <https://specifications.freedesktop.org/desktop-entry-spec/latest/>
-fn menu_entry(program: &Path, icon: &Path) -> Result<String, String> {
-    let (command, program, icon) = (quoted(text(program)?), text(program)?, text(icon)?);
-    Ok(format!(
-        "[Desktop Entry]\n\
-         Type=Application\n\
-         Name=Watch Together (stremiowt-rs)\n\
-         Comment=Watch with friends in the Stremio app, in sync\n\
-         Exec={}\n\
-         TryExec={}\n\
-         Icon={}\n\
-         Terminal=false\n\
-         StartupNotify=false\n\
-         Categories=AudioVideo;Video;\n",
-        escaped(&command),
-        escaped(program),
-        escaped(icon),
-    ))
+fn menu_entry(entry: &str, program: &Path, icon: &Path) -> Result<String, String> {
+    let command = escaped(&quoted(text(program)?));
+    let (program, icon) = (escaped(text(program)?), escaped(text(icon)?));
+    let line = |line: &str| match line.split_once('=') {
+        Some(("Exec", words)) => match words.strip_prefix(NAME) {
+            Some(rest) => format!("Exec={command}{rest}\n"),
+            None => format!("{line}\n"),
+        },
+        Some(("TryExec", _)) => format!("TryExec={program}\n"),
+        Some(("Icon", _)) => format!("Icon={icon}\n"),
+        _ => format!("{line}\n"),
+    };
+    Ok(entry.lines().map(line).collect())
 }
 
 fn text(path: &Path) -> Result<&str, String> {
@@ -146,15 +145,14 @@ mod tests {
     #[test]
     fn a_path_with_odd_characters_can_be_started() {
         let line = |path: &str| {
-            let entry = menu_entry(Path::new(path), Path::new("/i.svg")).unwrap();
-            let line = entry.lines().find(|line| line.starts_with("Exec="));
-            line.unwrap().to_owned()
+            let entry = menu_entry("Exec=stremiowt-rs", Path::new(path), Path::new("/i.svg"));
+            entry.unwrap().trim_end().to_owned()
         };
         assert_eq!(line("/home/ana/x"), r#"Exec="/home/ana/x""#);
         assert_eq!(line("/home/ana b/x"), r#"Exec="/home/ana b/x""#);
         assert_eq!(line("/100%/x"), r#"Exec="/100%%/x""#);
         assert_eq!(line("/a$b/x"), r#"Exec="/a\\$b/x""#);
         assert_eq!(line(r"/a\b/x"), r#"Exec="/a\\\\b/x""#);
-        assert!(menu_entry(Path::new("/a\nExec=b"), Path::new("/i.svg")).is_err());
+        assert!(menu_entry("", Path::new("/a\nExec=b"), Path::new("/i.svg")).is_err());
     }
 }

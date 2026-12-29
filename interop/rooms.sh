@@ -12,14 +12,8 @@ export DOTNET DOTNET_CLI_TELEMETRY_OPTOUT=1
 "$DOTNET" build dotnet/session -c Release --nologo -v q -o out/session
 cargo build --quiet --package wt-interop --bin rooms
 
-# Even its data directory is out of reach, should this machine have one.
-hide=()
-real=${XDG_DATA_HOME:-$HOME/.local/share}/StremioWT
-[ -d "$real" ] && hide=(--tmpfs "$real")
-
 # What people keep during a room, in memory: a busy disk would hold the rooms up.
 mkdir -p out/people
 
-exec nice bwrap --dev-bind / / --unshare-net --unshare-pid --proc /proc --die-with-parent "${hide[@]}" \
-  --tmpfs "$PWD/out/people" \
+SANDBOX_MEMORY=$PWD/out/people exec nice ./sandbox.sh \
   "$(cargo metadata --format-version 1 --no-deps | sed 's/.*"target_directory":"\([^"]*\)".*/\1/')/debug/rooms" "$@"

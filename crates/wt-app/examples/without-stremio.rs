@@ -6,6 +6,8 @@
 //!
 //! With `REAL_INTERNET=1` they go through a real tunnel and real meeting servers instead. That is for trying by hand
 //! what `docs/DIRECT.md` says, with an `XDG_DATA_HOME` and an `XDG_RUNTIME_DIR` for each person.
+//!
+//! For `uninstall`, a file `stremio-is-open` in `$XDG_RUNTIME_DIR` is an open Stremio.
 
 #[cfg(target_os = "linux")]
 #[path = "../tests/app/fake.rs"]
@@ -70,7 +72,13 @@ fn main() -> std::process::ExitCode {
             streaming_server: "http://127.0.0.1:1".to_owned(),
         })
     };
-    run(connect, adjust)
+    let ours_is_open = || {
+        let dir = std::env::var_os("XDG_RUNTIME_DIR").unwrap();
+        std::path::Path::new(&dir)
+            .join("stremio-is-open")
+            .try_exists()
+    };
+    run(connect, ours_is_open, adjust)
 }
 
 #[cfg(not(target_os = "linux"))]

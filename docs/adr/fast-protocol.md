@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-28
 - **Decided by:** user and agent
-- **Built:** yes, apart from the limits in the automatic checks; a whole film through a real tunnel is not tested yet
+- **Built:** yes, apart from the limits in the automatic checks; a whole film through a real tunnel is not proved yet
 
 ## What the user asked
 
@@ -35,7 +35,7 @@ Asked whether two of our own programs should stay closer together than the origi
 
 ## Not built or not tested
 
-- An open connection through a real Cloudflare tunnel for a whole film. It opens and works there.
+- A whole film through a real Cloudflare tunnel. In a test of two hours, both connections opened once and stayed open for at least 110 minutes. The test was stopped just before its end, so nobody has counted whether every message arrived.
 - The hard limits in the automatic checks. The numbers and the limits exist ([how to run them](../BENCH.md)), but by hand.
 - Whether the program shows which protocol is in use. The agent would show it only in the details.
 

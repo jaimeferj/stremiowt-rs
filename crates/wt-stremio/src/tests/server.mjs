@@ -9,6 +9,7 @@ const html = { 'content-type': 'text/html; charset=utf-8' };
 const forms = {
   'writeHead': res => res.writeHead(200, { ...html, 'content-length': Buffer.byteLength(PAGE), etag: '"1"' }).end(PAGE),
   'setHeader': res => { res.setHeader('Content-Type', html['content-type']); res.setHeader('ETag', '"1"'); res.end(PAGE); },
+  'stranger': res => res.end(PAGE), // see guard.cjs
   // Cut in the middle of <HEAD> and of a letter, as a proxy may give it.
   'pieces': res => { res.writeHead(200, 'OK', html); const b = Buffer.from(PAGE); res.write(b.subarray(0, 24)); setTimeout(() => { res.write(b.subarray(24, 47)); res.end(b.subarray(47)); }, 20); },
   'flushed': res => { res.setHeader('content-type', 'text/html'); res.flushHeaders(); setTimeout(() => res.end(PAGE), 20); },

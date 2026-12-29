@@ -6,7 +6,8 @@ use std::net::Shutdown;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
-use wt_fast::notes::{Answered, HEADER, Numbered, Place, is_ours};
+use tokio::time::timeout;
+use wt_fast::notes::{Answered, HEADER, KEY, Numbered, Place, is_ours};
 use wt_fast::websocket::{self, WebSocket};
 use wt_protocol::{
     DEFAULT_NAME, MAX_BODY, MAX_HEAD, MAX_ID, MAX_NAME, PROTOCOL_VERSION, json, text,
@@ -21,6 +22,10 @@ pub(crate) const GREETING: &str = "Stremio Watch Together relay";
 const FULL: &str = "salon plein";
 pub(crate) const TEXT: &str = "text/plain; charset=utf-8";
 const JSON: &str = "application/json; charset=utf-8";
+
+/// Bytes of messages in the answer to a numbered poll, or one message. A guest that does not have all of it in 40 s
+/// asks for the same again, so it has to be little for a slow connection too.
+const MAX_ANSWER: usize = 64 * 1024;
 
 pub(crate) async fn handle(mut stream: TcpStream, shared: &Shared) {
     let _ = stream.set_nodelay(true);
@@ -84,7 +89,7 @@ async fn poll(
         return respond(stream, "409 Conflict", TEXT, PROTOCOL_VERSION).await;
     }
     let name = name(request.query("name"));
-    if let Some(place) = request.header(HEADER).and_then(Place::read) {
+    if let Some(place) = request.note().as_deref().and_then(Place::read) {
         return numbered_poll(stream, shared, room, id, &name, place).await;
     }
     let now = shared.now();
@@ -95,7 +100,7 @@ async fn poll(
         // The connection is not watched meanwhile: like the original, a poll whose client is gone still counts as
         // one, and takes with it what arrives.
         Poll::Hold(waiter) => {
-            let _ = tokio::time::timeout(shared.timings.hold, waiter.notified()).await;
+            let _ = timeout(shared.timings.hold, waiter.notified()).await;
             let now = shared.now();
             shared.rooms().release(room, id, &waiter, now)
         }
@@ -103,7 +108,9 @@ async fn poll(
     respond(stream, "200 OK", JSON, &answer).await
 }
 
-/// A poll of a guest that counts messages. The answer says what their numbers are and how old they are.
+/// A poll of a guest that counts messages. The first line of the answer says what their numbers are and how old they
+/// are, and each has a line of its own: with a header instead, someone between the two who drops headers would make
+/// it look like the answer of an original.
 async fn numbered_poll(
     stream: &mut TcpStream,
     shared: &Shared,
@@ -126,22 +133,35 @@ async fn numbered_poll(
         .as_ref()
         .is_some_and(|(messages, _)| messages.is_empty())
     {
-        let _ = tokio::time::timeout(shared.timings.hold, held.waiter.notified()).await;
+        let _ = timeout(shared.timings.hold, held.waiter.notified()).await;
         news = after();
     }
     let now = shared.now();
     shared.rooms().hang_up(room, id, &held.waiter, now);
-    let (messages, last) = news.unwrap_or((Vec::new(), held.seen));
+    // Overtaken while it was held, which is late too.
+    let Some((mut messages, _)) = news else {
+        return Ok(());
+    };
+    let mut bytes = 0;
+    let fit = messages.iter().take_while(|message| {
+        bytes += message.text.len();
+        bytes <= MAX_ANSWER
+    });
+    messages.truncate(fit.count().max(1));
     let ago = |said| wt_fast::clock::since(now.clock, said);
     let note = Answered {
         visit: held.visit,
-        last,
+        last: held.seen + messages.len() as u32,
         ago: messages.iter().map(|message| ago(message.said)).collect(),
     };
-    let texts: Vec<&str> = messages.iter().map(|message| &*message.text).collect();
-    let answer = format!("[{}]", texts.join(","));
-    let note = format!("{HEADER}: {note}\r\n");
-    respond_with(stream, "200 OK", JSON, &note, &answer).await
+    let mut answer = note.to_string();
+    for message in &messages {
+        answer.push('\n');
+        answer.push_str(&message.text);
+    }
+    // It is a copy: what is in it stays in the queue. So nobody keeps it for longer than this by not reading it.
+    let answer = respond(stream, "200 OK", TEXT, &answer);
+    timeout(shared.timings.gone, answer).await.unwrap_or(Ok(()))
 }
 
 async fn send(
@@ -157,8 +177,12 @@ async fn send(
     }
     let mut body = vec![0; length as usize];
     stream.read_exact(&mut body).await?;
+    // `hear` asks this too, but reading JSON for a stranger would be work for nothing.
+    if !shared.rooms().has(room, id) {
+        return respond(stream, "403 Forbidden", TEXT, "not in room").await;
+    }
     let msg = json::parse_msg(&String::from_utf8_lossy(&body));
-    let note = request.header(HEADER).and_then(Numbered::read);
+    let note = request.note().as_deref().and_then(Numbered::read);
     let now = shared.now();
     let said = now.clock.wrapping_sub(note.map_or(0, |note| note.ago));
     let number = note.map(|note| (note.visit, note.number));
@@ -179,19 +203,8 @@ pub(crate) async fn respond(
     kind: &str,
     body: &str,
 ) -> io::Result<()> {
-    respond_with(stream, status, kind, "", body).await
-}
-
-/// `note` is a line that the original does not have. Only someone who sent us one gets one.
-async fn respond_with(
-    stream: &mut TcpStream,
-    status: &str,
-    kind: &str,
-    note: &str,
-    body: &str,
-) -> io::Result<()> {
     let head = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n{note}\r\n",
+        "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
         body.len()
     );
     stream.write_all(head.as_bytes()).await?;
@@ -253,6 +266,12 @@ impl<'a> Request<'a> {
                 key.trim().eq_ignore_ascii_case(name).then_some(value)
             })
             .map(str::trim)
+    }
+
+    /// What only our app says: in the address, or in the header of whoever does not know us yet.
+    fn note(&self) -> Option<String> {
+        let header = || self.header(HEADER).map(str::to_owned);
+        self.query(KEY).or_else(header)
     }
 
     /// 0 when missing or unreadable.

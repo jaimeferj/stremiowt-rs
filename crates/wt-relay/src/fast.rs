@@ -107,6 +107,9 @@ impl<'a> Guest<'a> {
                     write.tell(message.said, &message.text);
                 }
                 told = last;
+            } else if !self.shared.rooms().holds(room, id, waiter) {
+                // Whoever does not read what is being written must not stay beside the newer one.
+                return Ok(());
             }
             let next = tokio::select! {
                 pushed = write.push(), if !write.is_idle() => {
@@ -127,7 +130,11 @@ impl<'a> Guest<'a> {
                     got += 1;
                     let msg = json::parse_msg(&String::from_utf8_lossy(&body));
                     let (number, now) = (Some((self.held.visit, got)), self.shared.now());
-                    let heard = self.shared.rooms().hear(room, id, number, said, msg, now);
+                    let mut rooms = self.shared.rooms();
+                    if !rooms.holds(room, id, waiter) {
+                        return Ok(());
+                    }
+                    let heard = rooms.hear(room, id, number, said, msg, now);
                     if matches!(heard, Heard::NotHere) {
                         return Ok(());
                     }

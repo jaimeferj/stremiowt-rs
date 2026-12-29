@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# The Stremio app is installed already, as far as the original's installer can tell.
+# The Stremio app is installed already, as far as both programs can tell.
 case "$*" in
   "remote-add --user --if-not-exists flathub "* | "info com.stremio.Stremio") ;;
+  "info --show-ref com.stremio.Stremio") echo app/com.stremio.Stremio/x86_64/stable ;;
   *) echo "flatpak: not in this sandbox: $*" >&2; exit 1 ;;
 esac

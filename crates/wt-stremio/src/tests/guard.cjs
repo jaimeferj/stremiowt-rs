@@ -11,5 +11,7 @@ net.Socket.prototype.connect = function (...args) {
   if (+to.port === 11470) to.port = globalThis.otherStremio.address().port;
   return connect.apply(this, args);
 };
+// For the hook, everybody who connects is then another user of this computer.
+if (process.argv[2] === 'stranger') { const us = process.getuid(); process.getuid = () => us + 1; }
 const home = process.env.WT_HOME;
 if (home) Object.assign(process.env, { HOME: home, XDG_DATA_HOME: home + '/data' });

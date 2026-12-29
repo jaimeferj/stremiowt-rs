@@ -79,8 +79,8 @@ and the same with `join <invite>`. `grep -i direct` in the log of each says `con
 
 ### In one room with the original
 
-`interop/rooms.sh` plays 58 scenarios with made-up players, and in the mix `rs,rs,cs` the third person has the original program. In a copy of it, the second
-person also got a direct connection, on one computer and without a meeting server. **All 58 passed.** In 47 of them that person was connected directly, and in 15 of those the original
+`interop/rooms.sh` plays 59 scenarios with made-up players, and in the mix `rs,rs,cs` the third person has the original program. In a copy of it, the second
+person also got a direct connection, on one computer and without a meeting server. **All 59 passed.** In 48 of them that person was connected directly, and in 16 of those the original
 was in the same room. The other 11 test the relay on its own, have only a host, or have a relay that refuses everybody.
 
 The change was only for this trial. For good it would be one more mix.

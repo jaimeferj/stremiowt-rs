@@ -4,8 +4,8 @@ import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, statSync } from 'node:fs';
-import { FILM, T, asked, closeAll, forget, other, ours, play, say, service, shot, sleep, until } from './lib.mjs';
+import { copyFileSync, existsSync, readFileSync, statSync } from 'node:fs';
+import { FILM, T, asked, askedByOthers, closeAll, forget, other, ours, play, say, service, shot, sleep, until, viewer } from './lib.mjs';
 
 let wrong = 0;
 function check(what, ok, detail = '') {
@@ -20,24 +20,20 @@ async function plays(app, film = FILM) {
   const from = await seconds(app);
   await sleep(3000);
   const to = await seconds(app);
-  check(`${app.name} plays`, started && to > from, `${from} s, then ${to} s`);
+  const ok = started && to > from;
+  check(`${app.name} plays`, ok, `${from} s, then ${to} s`);
+  if (ok) return;
+  say('the page:', JSON.stringify(await app.run('document.body.innerText.slice(0, 300)')));
+  await shot(`${app.name}-stuck`);
+  copyFileSync(`${T}/${app.name}.log`, `${T}/${app.name}-stuck.log`);
 }
 const askedOnly = (name, path) => {
   const who = [...new Set(asked().filter(line => line.includes(path)).map(line => line.split(' ')[0]))];
   check(`only ${name} was asked for ${path}`, who.length === 1 && who[0] === name, who.join(' '));
 };
 
-// Somebody who watches through 11470 while ours comes and goes.
-function viewer() {
-  let [good, bad, on] = [0, 0, true];
-  (async () => {
-    while (on) {
-      const ok = await fetch(FILM, { headers: { range: 'bytes=0-999' } }).then(async r => (await r.arrayBuffer()).byteLength === 1000, () => false);
-      if (ok) good++; else bad++;
-      await sleep(100);
-    }
-  })();
-  return () => { on = false; check('whoever watches through 11470 noticed nothing', good > 20 && !bad, `${good} answers, ${bad} failures`); };
+function noticedNothing({ good, bad }) {
+  check('whoever watches through 11470 noticed nothing', good > 20 && !bad, `${good} answers, ${bad} failures`);
 }
 
 const request = (port, path, headers = {}) => new Promise((done, fail) => {
@@ -86,11 +82,11 @@ const cases = {
     const ffmpeg = asked().filter(line => line.includes('/wt-film.mp4') && line.includes('Lavf'));
     check('the ffmpeg of ours asked ours', ffmpeg.length && ffmpeg.every(line => line.startsWith('ours ')), `${ffmpeg.length} requests`);
     // At its start each server tries out ffmpeg through itself, under names that begin with its own port.
-    const theirs = asked().filter(line => line.startsWith('service ') && !line.includes('/wt-film.mp4 ') && !line.includes('/11470-') && !line.includes('/samples/'));
+    const theirs = askedByOthers();
     check('ours asked the service for nothing', !theirs.length, theirs.slice(0, 3).join('\n'));
     await app.close();
     await sleep(2000);
-    stop();
+    noticedNothing(await stop());
     check('the service goes on', !first.gone);
   },
 
@@ -112,7 +108,7 @@ const cases = {
     const stop = viewer();
     const app = await ours();
     await plays(app);
-    stop();
+    noticedNothing(await stop());
     check('the other one goes on', !first.gone);
     await plays(first);
     await first.close();
@@ -131,7 +127,7 @@ const cases = {
     const stop = viewer();
     await app.close();
     await sleep(3000);
-    stop();
+    noticedNothing(await stop());
     check('the Stremio that came later goes on', !third.gone && await seconds(third) > 0);
   },
 

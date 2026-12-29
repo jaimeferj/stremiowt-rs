@@ -102,6 +102,18 @@ pub struct Tools {
     pub dir: PathBuf,
 }
 
+impl Tools {
+    /// The original opens trailers in a browser. In a room it only writes down which.
+    pub fn xdg_open(bin: &std::path::Path) -> std::io::Result<()> {
+        fs::create_dir_all(bin)?;
+        let path = bin.join("xdg-open");
+        fs::write(&path, "#!/bin/sh\necho \"$1\" >> \"$HOME/opened\"\n")?;
+        #[cfg(unix)]
+        fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o755))?;
+        Ok(())
+    }
+}
+
 /// What everyone in one scenario shares.
 pub struct Place {
     pub book: Arc<Book>,

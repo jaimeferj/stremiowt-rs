@@ -20,6 +20,8 @@ pub(crate) struct Waiting {
     progress: BTreeMap<String, i32>,
     /// Between `wait` and `go`.
     now: bool,
+    /// An [`Core::update_wait`] has not begun yet, because another is at work.
+    due: bool,
     /// Where the last person waited for ended up, paused on what they loaded: everyone starts again from there.
     resume_at: Option<f64>,
 }
@@ -76,7 +78,7 @@ impl Core {
                 not_waited.insert(who.to_owned());
             }
         }
-        self.begin(self.clone().update_wait());
+        self.look_who_loads();
         self.changed();
     }
 
@@ -108,7 +110,7 @@ impl Core {
             }
         }
         if self.is_host {
-            self.begin(self.clone().update_wait());
+            self.look_who_loads();
         }
         self.changed();
         Ok(())
@@ -131,7 +133,7 @@ impl Core {
                 st.waiting.opened_key = Some(key);
             }
         }
-        self.begin(self.clone().update_wait());
+        self.look_who_loads();
         self.changed();
     }
 
@@ -140,15 +142,23 @@ impl Core {
         if !self.state().waiting.opening.remove(who) {
             return;
         }
-        self.begin(self.clone().update_wait());
+        self.look_who_loads();
         self.changed();
+    }
+
+    /// One that waits for its turn is enough: it looks when it begins.
+    fn look_who_loads(self: &Arc<Self>) {
+        if !std::mem::replace(&mut self.state().waiting.due, true) {
+            self.begin(self.clone().update_wait());
+        }
     }
 
     /// Host: pauses everyone while someone waited for is loading, then starts everyone again together.
     async fn update_wait(self: Arc<Self>) {
         let mut turn = self.wait_turn.lock().await;
         let ((names, progress), waiting) = {
-            let st = self.state();
+            let mut st = self.state();
+            st.waiting.due = false;
             (st.waiting.waited_for(), st.waiting.now)
         };
         if !names.is_empty() {
@@ -179,11 +189,11 @@ impl Core {
             let state = self.page_state().await;
             let go = room::go(turn.paused_before, state.as_ref(), from);
             let _ = self.post(&go).await;
-            self.to_page(&page::received_at(go, unix_ms()));
+            self.surely_to_page(&page::received_at(go, unix_ms()));
         }
     }
 
-    pub fn on_wait(&self, msg: &Msg) -> Result<(), Unreadable> {
+    pub fn on_wait(self: &Arc<Self>, msg: &Msg) -> Result<(), Unreadable> {
         let names: Vec<String> = match msg.get("names").ok_or(Unreadable)? {
             Value::Arr(names) => names
                 .iter()
@@ -202,7 +212,7 @@ impl Core {
     }
 
     /// Our own name becomes `toi`; the page does not pause when it is us they wait for.
-    fn show_wait(&self, names: &[String], progress: &[(String, i32)]) {
+    fn show_wait(self: &Arc<Self>, names: &[String], progress: &[(String, i32)]) {
         let shown = |n: &String| if *n == self.name { "toi" } else { n }.to_owned();
         let names: Vec<String> = names.iter().map(shown).collect();
         let mine = names.iter().any(|n| n == "toi");
@@ -210,6 +220,6 @@ impl Core {
             .iter()
             .map(|(n, p)| (shown(n), Value::from(*p)))
             .collect();
-        self.to_page(&page::wait(&names, mine, progress));
+        self.surely_to_page(&page::wait(&names, mine, progress));
     }
 }
