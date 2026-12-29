@@ -11,6 +11,12 @@ The original cannot do this: whoever opens the room is the host until it ends.
 
 > i wanna make sure that in the linux-linux, linux-windows and windows-linux host-clients we can pass the host to another user in the room
 
+And later, on 2026-12-28:
+
+> we can pass the host to another user in the room
+
+> Everyone is alright, i intend to use it only with one person more in the room
+
 ## What the agent chose
 
 The host is a role. The room's server is a place: the computer of whoever opened the room. They move separately.
@@ -26,6 +32,16 @@ The host is a role. The room's server is a place: the computer of whoever opened
 **Only between our own programs.** Its messages will be version 2 of [the fast protocol](fast-protocol.md), and 3.6 does not change. Guests with the original should not notice step 1, and need a new invite in step 2.
 
 **Our server will refuse the host's regular `sync` from anybody else.** The original lets it through, even with "Host controls" on. No original program sends it as a guest.
+
+## Decided while building step 1
+
+Agent, 2026-12-29. The messages are in [section 8 of FAST.md](../FAST.md#8-passing-the-host).
+
+- **The server only refuses a guest's `sync` once the role has moved for the first time.** Until then a guest's `sync` passes, as in the original, so the comparison with it stays exact.
+- **The role goes with a yes, not with a click.** The host asks, the other person answers, and the host's program passes the role when nothing is under way. A question ends after a minute.
+- **The room's list of films stays with whoever opened the room**, in their file. A new host draws from it and nobody's own list is touched.
+- **Everybody's program keeps track of a wait and of a draw**, so that whoever gets the role back from a host who vanished can end them.
+- **Whoever opened the room cannot take the role back by force.** They get it when the host gives it back, leaves or is lost.
 
 ## Not built or not tested
 
