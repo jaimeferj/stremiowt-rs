@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-28
 - **Decided by:** agent
-- **Built:** partly
+- **Built:** yes, on Linux; tried with the real Stremio app in a sandbox, without the Internet
 
 How it is used is in [APP.md](../APP.md).
 
@@ -25,6 +25,7 @@ How it is used is in [APP.md](../APP.md).
 
 ## Not built or not tested
 
+- Nobody has watched a film with it yet, and the program has not opened a real tunnel: its tests use a stand-in for `cloudflared`.
 - Windows has none of this yet: socket, tray and notifications are in `crates/wt-app/src/linux`, and the rest builds without them.
 
 ## See also

@@ -69,6 +69,9 @@ LIMIT=580 WT_NATIVE_DIR=/tmp/x interop/native/run.sh node $PWD/interop/native/be
 LIMIT=580 WT_NATIVE_DIR=/tmp/x interop/native/run.sh node $PWD/interop/native/beside/folder.mjs
 ```
 
+`WT_NATIVE_DIR=/tmp/x interop/native/app.sh` runs the whole program with the real app: a room from the panel, the switch, the invite,
+leaving, closing Stremio, and `quit`. It needs neither of those two files. The tunnel is a stand-in.
+
 `ports.mjs` ends with an error if something is wrong. On 2026-12-29 all of it passed: ours alone, with the original's streaming server or
 another Stremio there first, with either of them opened later, with a film from an `https` address, and with bad requests to the proxy.
 Each time ours played, and whoever used 11470 did not lose one answer when ours came and went.

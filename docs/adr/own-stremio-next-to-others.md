@@ -59,6 +59,7 @@ What it costs: up to the same limit again on the disk, a film watched in both is
 ## Not built or not tested
 
 - Nothing of this is on `main` yet. The branch `stremio` has it, except the folder for the server and noticing our own Stremio from last time.
+- The program can wait for the Stremio from last time, tested with a stand-in. What finds that Stremio is missing, so for now it never waits.
 - A real login, real torrents, casting, a film in another player, and a room of the original going on meanwhile.
 - Typing accents and ñ in the chat, and the dark theme and the cursor. They may depend on the message bus.
 - A computer that already goes through a proxy: the branch passes requests on to it, tried only with a proxy made for the test.
