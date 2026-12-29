@@ -106,6 +106,37 @@ async fn under_host_controls_the_regular_message_brings_a_guest_back() {
     }
 }
 
+/// They come on just after the guest has done something, which the relay may have refused. The host's regular message was ignored
+/// until then, so the page asks.
+#[tokio::test]
+async fn a_guest_asks_where_the_host_is_when_host_controls_come_on() {
+    let on = [
+        "window.__wt.onNode({type: 'admin', on: true})",
+        "window.__wt.onNode({type: 'status', connected: true, members: [], admin: true})",
+    ];
+    for mut room in Room::both().await {
+        room.at_one_minute().await;
+        for on in on {
+            for (film, action, said) in CROSSING {
+                room.person_does(film, action).await;
+                // The person's action.
+                room.event().await;
+                room.guest_does(&format!("{{{REGULAR}, {said}}}")).await;
+                assert_eq!(room.told().await, NOTHING, "{action}");
+                room.silence().await;
+                // It is said again and again, and asked about once.
+                room.page.run(&format!("{on}; {on}")).await;
+                assert_eq!(room.event().await, "need-sync", "{action}, {on}");
+                room.silence().await;
+                // Whatever the host says now counts.
+                room.guest_does(&format!("{{{REGULAR}, {said}}}")).await;
+                assert_ne!(room.told().await, NOTHING, "{action}, {on}");
+                room.guest_does("{type: 'admin', on: false}").await;
+            }
+        }
+    }
+}
+
 /// Stremio changes the address first, and loads the film a moment later. Until then the player talks about the film before.
 #[tokio::test]
 async fn the_next_episode_does_not_get_the_time_of_the_last() {

@@ -144,6 +144,32 @@ fn a_guest_under_host_controls_is_brought_back() {
     says(&page.later(1000), &[r#"{"type":"pause",…"#]);
 }
 
+/// They come on just after the guest has done something, which the relay may have refused.
+#[test]
+fn a_guest_asks_when_host_controls_come_on_with_our_own_script() {
+    const ON: [&str; 2] = [
+        r#"{"type":"admin","on":true}"#,
+        r#"{"type":"status","admin":true,"host":false}"#,
+    ];
+    for (ours, on, ms) in [
+        (true, 0, 900),
+        (true, 1, 900),
+        (true, 0, 1600),
+        (false, 0, 900),
+    ] {
+        let mut page = Page::playing(Shell::Four, FILM);
+        page.script.ours = ours;
+        page.script.pause(page.now, true);
+        says(&page.later(ms), &[r#"{"type":"pause",…"#]);
+        // It is said again and again, and asked about once.
+        page.hears(ON[on]);
+        page.hears(ON[on]);
+        let asks = [r#"{"type":"need-sync"}"#];
+        let expected = if ours && ms < 1500 { &asks[..] } else { &[] };
+        says(&page.later(1000), expected);
+    }
+}
+
 #[test]
 fn an_unforced_sync_moves_only_who_is_far() {
     let mut page = Page::playing(Shell::Four, FILM);

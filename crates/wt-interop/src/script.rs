@@ -21,6 +21,8 @@ const PLAYING_EPS: f64 = 40.0;
 const CLOSE_MS: f64 = 10_000.0;
 const CLOSE_MOST: f64 = 0.05;
 const HEARD_MS: i64 = 1500;
+/// Long before anything.
+const NEVER: i64 = i64::MIN / 2;
 const REOPEN_GUARD_MS: i64 = 10_000;
 const BUFFER_REPORT_MS: i64 = 800;
 const FILL_MARGINS: [f64; 4] = [3000.0, 8000.0, 15_000.0, 30_000.0];
@@ -273,7 +275,7 @@ impl Script {
             navigate: None,
             resync_at: None,
             wheel_stops: None,
-            acted: i64::MIN / 2,
+            acted: NEVER,
             stood: None,
             until: None,
             host: None,
@@ -541,7 +543,7 @@ impl Script {
         self.check_watched();
         if !self.in_player() {
             self.loading = false;
-            self.loaded_key = None;
+            self.loaded_key = Some(String::new());
             return;
         }
         if !self.loading || self.device.length <= 0.0 {
@@ -711,6 +713,15 @@ impl Script {
 
     fn blocked(&mut self) {
         self.resync_at = Some(self.now + 400);
+    }
+
+    /// Ours asks where everyone is: what the person did just before may already have been refused.
+    fn lock(&mut self, on: bool) {
+        if self.ours && on && !self.admin_lock && self.now < self.acted + HEARD_MS {
+            self.acted = NEVER;
+            self.blocked();
+        }
+        self.admin_lock = on;
     }
 
     fn set_device_time(&mut self, to: f64) {
@@ -883,7 +894,7 @@ impl Script {
         let kind = msg.kind().unwrap_or_default();
         match kind {
             "status" => {
-                self.admin_lock = truthy(msg.get("admin")) && !truthy(msg.get("host"));
+                self.lock(truthy(msg.get("admin")) && !truthy(msg.get("host")));
                 self.room_size = if truthy(msg.get("connected")) {
                     msg.arr("members").unwrap_or_default().len() as i64
                 } else {
@@ -915,7 +926,7 @@ impl Script {
                 return self.now_or_when_ready(order);
             }
             "admin" => {
-                self.admin_lock = truthy(msg.get("on")) && !truthy(msg.get("isHost"));
+                self.lock(truthy(msg.get("on")) && !truthy(msg.get("isHost")));
                 return;
             }
             "roulette-spin" => {

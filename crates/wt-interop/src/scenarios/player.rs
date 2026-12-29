@@ -58,8 +58,12 @@ scenarios! {
             ana.posts(&format!("{{{}}}", sync(!paused))).await?;
             if paused { bea.page.pause() } else { bea.page.play() }
             bea.sees(&format!(r#"{{{},"from":"Ana","receivedAt":*}}"#, sync(!paused))).await?;
-            let now = if bea.side == Side::Cs { !paused } else { paused };
-            bea.page.is(&format!("at paused: {now} after the sync"), |s| s.paused() == now).await?;
+            // Long before the next one, which sets everyone right.
+            room.wait(100).await;
+            let expected = if bea.side == Side::Cs { !paused } else { paused };
+            if bea.page.script(|s| s.paused()) != expected {
+                return Err(format!("Bea is not at paused: {expected} after the sync"));
+            }
             bea.sees(&format!(r#"{{{},"from":"Ana","receivedAt":*}}"#, sync(paused))).await?;
             for person in [&ana, &bea] {
                 person.page.is(&format!("at paused: {paused}"), |s| s.paused() == paused).await?;

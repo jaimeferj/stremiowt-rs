@@ -12,9 +12,9 @@ Every 5 seconds the host tells everyone "playing, at minute X". If a guest pause
 - **For 1.5 seconds after a guest's own play, pause or jump, the host's regular message does nothing on that guest's page.** The host says it again 5 seconds later, and has heard of the action by then.
 - **Between our own programs, the time at which it was said counts**, so a message that took long to come is known to be old. With an original as host nobody says that time, so it is the time at which it came.
 - **Everything else counts at once:** what somebody else does, the start after a wait, and the host's answer when a page asks where everyone is.
-- **"Host controls" work as before.** Under them a guest's action is not shared, so there is nothing to protect, and the host's message brings the guest back.
+- **"Host controls" work as before.** Under them a guest's action is not shared, so there is nothing to protect, and the host's message brings the guest back. If they come on up to 1.5 seconds after the action, it may have been refused already, so the page asks where the host is.
 
-This is also new in a room with the original. There, our program did the same as the original until now. An original guest still goes back to what the host said, because its own script decides. Nothing changes on the network.
+This is also new in a room with the original. There, our program did the same as the original until now. An original guest still goes back to what the host said, because its own script decides. There is no new message on the network.
 
 ## Set aside
 

@@ -89,7 +89,13 @@ async fn pauses(side: Side, far: u64) -> Outcome<(usize, Vec<i64>)> {
         room.step(&format!(
             "a pause {after} ms after {around} ms before the message"
         ));
-        while ana.tap.posts().all(PLAYING).is_empty() {
+        for waited in 0.. {
+            if !ana.tap.posts().all(PLAYING).is_empty() {
+                break;
+            }
+            if waited > 2 * BETWEEN {
+                return Err("the host sends no regular message".to_owned());
+            }
             sleep(Duration::from_millis(1)).await;
         }
         sleep(Duration::from_millis(BETWEEN - around + after)).await;

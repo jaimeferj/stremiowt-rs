@@ -202,8 +202,16 @@
   function blocked() {
     if (now() - lastLockToast > 3000) { lastLockToast = now(); toast(T("Mode hébergeur admin : seul l'hôte contrôle la lecture")); }
     debug('action locale bloquée (mode admin)');
+    askWhere();
+  }
+  function askWhere() {
     clearTimeout(resyncTimer);
     resyncTimer = setTimeout(() => toNode({ type: 'need-sync' }), 400);
+  }
+  // stremiowt-rs: what the person did just before may already have been refused, and nobody tells this page.
+  function lock(on) {
+    if (on && !adminLock && steady() < acted + HEARD_MS) { acted = -Infinity; askWhere(); }
+    adminLock = on;
   }
 
   // Lecteur de Stremio 5 : son état arrive en messages « mpv-prop-change » ; on le pilote avec les mêmes
@@ -667,7 +675,7 @@
       return;
     }
     if (msg.type === 'admin') {
-      adminLock = !!msg.on && !msg.isHost;
+      lock(!!msg.on && !msg.isHost);
       if (!msg.isHost) toast(T(msg.on ? "L'hôte contrôle maintenant la lecture" : 'Tout le monde peut de nouveau contrôler la lecture'));
       return;
     }
@@ -959,7 +967,7 @@
     window.addEventListener(ev, () => { if (box && (idle || inPlayer())) wake(); }, { capture: true, passive: true });
   function setStatus(s) {
     ensureUi();
-    adminLock = !!s.admin && !s.host;
+    lock(!!s.admin && !s.host);
     roomSize = s.connected ? (s.members || []).length : 0;
     const dot = s.connected ? '#3ddc84' : '#ff5c5c';
     const text = T('Watch Together · salon {0} · ', s.room) +
