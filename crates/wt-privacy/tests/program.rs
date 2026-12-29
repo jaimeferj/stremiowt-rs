@@ -26,6 +26,8 @@ fn the_program_reaches_only_known_services() {
     let expected = [
         // For cloudflared.
         "github.com",
+        // The room of somebody else, and our own.
+        "guest-fake-name.trycloudflare.com",
         "quiet-fake-name.trycloudflare.com",
         "v3-cinemeta.strem.io",
     ];
@@ -37,7 +39,7 @@ fn an_evening() {
     let person = Person::new(&home);
     let places = Places::of_the_user().unwrap();
     let built = Program {
-        file: &built(),
+        file: Path::new(env!("CARGO_BIN_EXE_program")),
         icon: "<svg/>",
     };
     install(&places, &built, &mut Vec::new()).unwrap();
@@ -56,8 +58,9 @@ fn an_evening() {
     let fake = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fake-cloudflared.sh");
     symlink(fake, home.join("data/stremiowt-rs/cloudflared")).unwrap();
     person.gets("host --name Ana");
-    person.gets("status --json");
+    person.sees(&[r#""place":"room""#, r#""host":true"#, r#""controls":false"#]);
     person.gets("controls on");
+    person.sees(&[r#""controls":true"#]);
     let opened = || fs::read_to_string(home.join("opened")).unwrap_or_default();
     program.page_says(r#"{"type":"roulette"}"#);
     program.page_says(r#"{"type":"roulette-trailer","yt":"abcdefghijk"}"#);
@@ -65,14 +68,16 @@ fn an_evening() {
     // Time for the wheel, and for anything unexpected.
     sleep(Duration::from_secs(5));
     person.gets("leave");
+    person.sees(&[r#""place":"start""#]);
 
     person.is_refused("host --lan");
     person.is_refused("join WT-K7MQ-2X9F");
     let invite = Invite {
-        server: "https://quiet-fake-name.trycloudflare.com".to_owned(),
+        server: "https://guest-fake-name.trycloudflare.com".to_owned(),
         room: "A1B2C3".to_owned(),
     };
     person.gets(&format!("join {}", invite.code()));
+    person.sees(&[r#""place":"room""#, r#""host":false"#]);
     person.gets("quit");
     until("its end", || program.child.try_wait().unwrap().is_some());
     assert!(program.child.wait().unwrap().success());
@@ -81,7 +86,12 @@ fn an_evening() {
     uninstall(&places, true, Consent::Given, &mut Vec::new()).unwrap();
     let mut left = Vec::new();
     list(&home, &mut left);
-    left.retain(|file| !file.ends_with("opened") && !file.starts_with(&person.runtime));
+    // What the stand-in for the browser wrote, and the lock, which goes away when the person logs out.
+    let known = [
+        home.join("opened"),
+        person.runtime.join("stremiowt-rs.lock"),
+    ];
+    left.retain(|file| !known.contains(file));
     assert!(left.is_empty(), "still there: {left:?}");
 }
 
@@ -122,6 +132,15 @@ impl Person {
         assert!(output.status.success(), "{args}: {output:?}");
     }
 
+    /// The status has all of it, at once or soon.
+    fn sees(&self, parts: &[&str]) {
+        until(&format!("{parts:?} in the status"), || {
+            let output = self.types("status --json");
+            let status = String::from_utf8_lossy(&output.stdout);
+            parts.iter().all(|part| status.contains(part))
+        });
+    }
+
     fn is_refused(&self, args: &str) {
         let output = self.types(args);
         assert_eq!(output.status.code(), Some(1), "{args}: {output:?}");
@@ -148,16 +167,6 @@ impl Drop for Running {
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
-}
-
-fn built() -> PathBuf {
-    let test = std::env::current_exe().unwrap();
-    let program = test.ancestors().nth(2).unwrap().join("examples/program");
-    assert!(
-        program.exists(),
-        "`cargo test --test` does not build the examples: cargo build -p wt-privacy --examples"
-    );
-    program
 }
 
 fn list(dir: &Path, files: &mut Vec<PathBuf>) {

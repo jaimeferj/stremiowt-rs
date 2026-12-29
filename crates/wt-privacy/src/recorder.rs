@@ -53,6 +53,14 @@ pub fn record(test: &str, scenario: impl FnOnce()) -> Option<BTreeSet<String>> {
     fs::create_dir(&home).unwrap();
     fs::create_dir(&traces).unwrap();
 
+    for program in ["flatpak", "xdg-open"] {
+        let file = Path::new(STAND_INS).join(program);
+        let runs = Command::new("test").arg("-x").arg(&file).status();
+        assert!(
+            runs.is_ok_and(|status| status.success()),
+            "refusing: without {file:?} the real one would run"
+        );
+    }
     let path = std::env::var("PATH").unwrap_or_default();
 
     let mut command = if is_sealed() {
