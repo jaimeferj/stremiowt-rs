@@ -63,8 +63,8 @@ pub(crate) struct State {
     pub slow_shown: HashMap<String, Instant>,
     pub torrent: Torrent,
     pub waiting: Waiting,
-    /// What the room opened last, until our page has heard it.
-    pub to_open: Option<Msg>,
+    /// The last `open` of the room, and its last `wait` or `go`, until our page has heard them.
+    unheard: Vec<Msg>,
 }
 
 struct Post {
@@ -220,20 +220,30 @@ impl Core {
     }
 
     /// The page can be away for a moment, or Stremio be closed. What the room says meanwhile about the film is made good by
-    /// the next `sync`, but nothing says again which one it is. So this is said until it is heard.
-    pub fn open_on_page(self: &Arc<Self>) {
-        let Some(msg) = self.state().to_open.clone() else {
-            return;
+    /// the next `sync`, but nothing says again which film it is, or that the wait for someone is over. So those are said
+    /// until they are heard.
+    pub fn surely_to_page(self: &Arc<Self>, msg: Msg) {
+        let is_open = |msg: &Msg| msg.kind() == Some("open");
+        {
+            let unheard = &mut self.state().unheard;
+            unheard.retain(|last| is_open(last) != is_open(&msg));
+            unheard.push(msg.clone());
+        }
+        self.until_heard(msg);
+    }
+
+    fn until_heard(self: &Arc<Self>, msg: Msg) {
+        let js = match page::deliver(&msg) {
+            Ok(js) => js,
+            Err(e) => return warn!("message for the page: {e}"),
         };
-        let Ok(js) = page::deliver(&msg) else { return };
         let answer = self.eval(js);
         let core = self.clone();
         self.begin(async move {
-            if matches!(answer.await, Ok(Err(PageError::Detached))) {
-                return;
+            if !matches!(answer.await, Ok(Err(PageError::Detached))) {
+                // The room may have said something newer by now, and that stays.
+                core.state().unheard.retain(|last| *last != msg);
             }
-            // Unless the room has opened something else by now.
-            core.state().to_open.take_if(|last| *last == msg);
         });
     }
 
@@ -314,7 +324,10 @@ impl Core {
                     }
                     PageEvent::Attached => {
                         self.push_status();
-                        self.open_on_page();
+                        let unheard = self.state().unheard.clone();
+                        for msg in unheard {
+                            self.until_heard(msg);
+                        }
                         self.stremio_back();
                     }
                     PageEvent::Detached { closed } => {

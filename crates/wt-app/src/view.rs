@@ -2,7 +2,7 @@
 //!
 //! Two questions are kept apart although today they have the same answer (`docs/VERTICALS.md`): the host's rights come
 //! from [`RoomState::is_host`], and the invite and the tunnel's news from [`Hosted`], which is there when the room's
-//! relay runs here.
+//! relay runs here and we have joined it.
 
 use wt_i18n::Texts;
 use wt_ports::RoomState;
