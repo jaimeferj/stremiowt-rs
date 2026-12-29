@@ -2,8 +2,8 @@
 # Second half of run.sh, inside the private session bus.
 [ "$XDG_RUNTIME_DIR" = "$T/run" ] && [ "$HOME" = "$T/home" ] || { echo "refusing: not private"; exit 2; }
 export GSETTINGS_BACKEND=memory PULSE_SERVER=none PIPEWIRE_REMOTE=none
-# Before the shell, which looks for it at its start.
-rm -f "$T/screen.log"
+# Before the shell, which looks for it at its start. The other one is for web-outside.mjs.
+rm -f "$T/screen.log" "$T/web.off"
 gjs "$HERE/session-manager.js" "$T/screen.log" >"$T/saver.log" 2>&1 & MANAGER_PID=$!
 /usr/libexec/gsd-screensaver-proxy >>"$T/saver.log" 2>&1 & SAVER_PID=$!
 gnome-shell --unsafe-mode --headless --wayland --no-x11 --wayland-display=wt-rs --virtual-monitor 1280x800 >"$T/shell.log" 2>&1 & SHELL_PID=$!
