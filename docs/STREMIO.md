@@ -95,6 +95,7 @@ does through Chromium's debugging port. What had to change:
 | Stremio 5 is recognised by the proxied address too | the original looks for the host name `stremio.com`, which is `127.0.0.1` here |
 | A film is ready once mpv gives a duration and a position | this app never sends `mpv-event-video-ready`, so a film that played counted as loading and the room waited for it |
 | "Next episode": what the player asked mpv a moment before the old film ended is asked again | Stremio's own fault, with or without us. The app forgets it when a film ends, and the next one showed nothing about every second time: 4 of 9 and 5 of 12 tries, and 0 of 20 with the change |
+| Stremio is told when somebody in the room goes back | its own note of where the film is follows the clock only forwards. After a friend's step back, leaving the room or coming back another day took the person to the furthest point again |
 | No button for the original's window, no forced "host controls", a line for the program's notices | [the program has no window](APP.md) |
 | The page copies the code and the link by itself | it has the click that WebKit wants. `navigator.clipboard` works in the app, and so does the other way if that is refused |
 | The film the page was loaded with is not told as chosen | Stremio opens it again by itself after `reload`, below |
@@ -107,9 +108,9 @@ Also good to know:
 - `eval` waits for a promise and gives what it becomes. The original gets an empty object for one.
 
 **Leaving a room** (`reload`) and **ending the program** (`release`) load the page again, so nothing of the room stays in it. A film that is open is
-stopped first, or Stremio would show the new page without a picture, and then Stremio opens it again by itself. It goes back to the furthest
-point the film had reached, also when somebody in the room had gone back since: that is how Stremio remembers it. Nobody chose that film, so
-the page sends no `open` for it, only `need-sync`: else a room joined a moment later would be taken to the film of the one before.
+stopped first, or Stremio would show the new page without a picture, and then Stremio opens it again by itself. Nobody chose
+that film, so the page sends no `open` for it, only `need-sync`: else a room joined a moment later would be taken to the film of the one
+before.
 
 **If the program dies**, [the film goes on](adr/film-goes-on-if-we-die.md). Within a few seconds the script hides, frees the controls and stops
 acting. The page loads itself again, without us, once no film is open.
