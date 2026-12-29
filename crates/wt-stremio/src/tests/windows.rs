@@ -70,6 +70,16 @@ impl Place {
 /// Our script is in the page and has not given up.
 const HEARS: &str = "Object.keys(window).some(name => /^_[0-9a-f]{32}$/.test(name))";
 
+/// What happens after the page has said all it had to say.
+async fn after_messages(events: &mut mpsc::UnboundedReceiver<PageEvent>) -> PageEvent {
+    loop {
+        match next(events).await {
+            PageEvent::Message(_) => {}
+            other => return other,
+        }
+    }
+}
+
 fn script() -> Arc<Script> {
     Arc::new(Script::new(&Texts::new("en")))
 }
@@ -118,16 +128,30 @@ async fn from_start_to_start_again() {
             }
         }
         place.close();
-        let after = loop {
-            match next(&mut events).await {
-                PageEvent::Message(_) => {}
-                other => break other,
-            }
-        };
-        assert_eq!(after, GONE);
+        assert_eq!(after_messages(&mut events).await, GONE);
         assert_eq!(next(&mut events).await, CLOSED);
         assert_eq!(link.eval("1").await, Err(PageError::Detached));
     }
+}
+
+/// The original closes every Stremio and opens one of its own, whose browser has the same profile and a port we do not know.
+#[tokio::test]
+async fn another_program_takes_its_place() {
+    let place = Place::new(&[]);
+    let stremio = place.stremio();
+    let (link, mut events) = link_on(no_desktop()).await;
+    stremio.start_with(&link, script()).await.unwrap();
+    assert_eq!(next(&mut events).await, PageEvent::Attached);
+
+    let port = fs::read_to_string(place.profile().join("DevToolsActivePort")).unwrap();
+    let ours = port.rsplit('/').next().unwrap();
+    let killed = std::process::Command::new("kill").arg(ours).status();
+    assert!(killed.unwrap().success());
+    assert!(place.profile().join("lockfile").exists());
+    assert_eq!(after_messages(&mut events).await, GONE);
+    assert_eq!(next(&mut events).await, CLOSED);
+    let start = stremio.start_with(&link, script()).await;
+    assert!(matches!(start, Err(StremioError::AlreadyOpen)), "{start:?}");
 }
 
 #[tokio::test]

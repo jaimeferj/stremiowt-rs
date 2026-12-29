@@ -9,16 +9,23 @@ use std::time::Duration;
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 use tokio::time::{Instant, timeout};
+use wt_interop::made_up;
 use wt_interop::person::{Side, Tools};
 use wt_interop::room::Room;
 use wt_interop::scenarios::{self, Scenario};
 
 const USAGE: &str = "\
-usage: rooms [--list] [--only TEXT]... [--jobs N] [MIX]...
+usage: rooms [--list] [--only TEXT]... [--jobs N] [--real-time] [MIX]...
 
 MIX   whose program each person runs, host first: cs (the original), rs (ours) or rp (ours, where
       no WebSocket gets through), as in `cs,rs`. The last one stands for everyone after. Default: cs
---only TEXT   only scenarios with this in their name";
+--only TEXT   only scenarios with this in their name
+--jobs N      how many rooms at once, 4 if not said
+--real-time   Without an original in any mix, time is made up: the rooms go one after the other, and nobody
+              waits for a clock. With this they take the time they take, on several threads.
+
+More than one room that takes its time is refused unless STREMIOWT_SLOT is set: they keep the whole
+computer busy, so on one that somebody uses, one heavy job runs at a time.";
 
 /// The longest scenario waits for someone to be taken for gone, which takes up to 75 s.
 const LIMIT: Duration = Duration::from_secs(240);
@@ -28,10 +35,10 @@ struct Options {
     only: Vec<String>,
     jobs: usize,
     list: bool,
+    real_time: bool,
 }
 
-#[tokio::main]
-async fn main() -> ExitCode {
+fn main() -> ExitCode {
     if let Err(why) = alone() {
         eprintln!("refused: {why}");
         return ExitCode::from(2);
@@ -46,13 +53,17 @@ async fn main() -> ExitCode {
     let chosen: Vec<&Scenario> = scenarios::all()
         .filter(|s| options.only.is_empty() || options.only.iter().any(|o| s.name.contains(o)))
         .collect();
+    if chosen.is_empty() {
+        eprintln!("no scenario is called that; --list says their names");
+        return ExitCode::from(2);
+    }
     if options.list {
         for scenario in chosen {
             println!("{:<34}{}", scenario.name, scenario.about.trim());
         }
         return ExitCode::SUCCESS;
     }
-    match run(&options, &chosen).await {
+    match run(&options, &chosen) {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
         Err(e) => {
@@ -82,14 +93,19 @@ fn options() -> Result<Options, String> {
     let mut options = Options {
         mixes: Vec::new(),
         only: Vec::new(),
-        jobs: 6,
+        jobs: 4,
         list: false,
+        real_time: false,
     };
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
-        let mut value = || args.next().ok_or(format!("{arg} needs a value"));
+        let mut value = || {
+            let value = args.next().filter(|value| !value.is_empty());
+            value.ok_or(format!("{arg} needs a value"))
+        };
         match arg.as_str() {
             "--list" => options.list = true,
+            "--real-time" => options.real_time = true,
             "--only" => options.only.push(value()?),
             "--jobs" => {
                 options.jobs = value()?
@@ -120,55 +136,97 @@ fn mix_name(mix: &[Side]) -> String {
     mix.iter().map(|s| s.name()).collect::<Vec<_>>().join(",")
 }
 
-async fn run(options: &Options, chosen: &[&'static Scenario]) -> Result<bool, String> {
+fn run(options: &Options, chosen: &[&Scenario]) -> Result<bool, String> {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../interop/out");
     let root = root
         .canonicalize()
         .map_err(|e| format!("interop/out: {e}"))?;
     let bin = root.join("bin");
     Tools::xdg_open(&bin).map_err(|e| format!("{}: {e}", bin.display()))?;
-    let dotnet = std::env::var_os("DOTNET").ok_or("DOTNET is not set")?;
-    let seats = Arc::new(Semaphore::new(options.jobs));
-    let mut running = JoinSet::new();
-    for mix in &options.mixes {
-        let tools = Tools {
-            dotnet: dotnet.clone().into(),
-            program: root.join("session/session.dll"),
-            bin: bin.clone(),
-            dir: root.join("people").join(mix_name(mix)),
-        };
-        let notes = root.join("rooms").join(mix_name(mix));
-        for scenario in chosen {
-            let (seats, tools, mix, scenario) =
-                (seats.clone(), tools.clone(), mix.clone(), **scenario);
-            let notes = notes.join(scenario.name);
-            running.spawn(async move {
-                let _seat = seats.acquire().await;
-                let started = Instant::now();
-                let name = mix_name(&mix);
-                let played = tokio::spawn(play(tools, mix, scenario, notes)).await;
-                let outcome = played.unwrap_or_else(|panic| Err(why_it_panicked(panic)));
-                (name, scenario.name, started.elapsed(), outcome.err())
-            });
-        }
+    let original = options.mixes.iter().flatten().any(|s| *s == Side::Cs);
+    let dotnet = std::env::var_os("DOTNET").unwrap_or_default();
+    if original && dotnet.is_empty() {
+        return Err("DOTNET is not set".to_owned());
     }
-    let (mut passed, mut failed) = (0, 0);
-    while let Some(done) = running.join_next().await {
-        let (mix, name, took, failure) = done.map_err(|e| e.to_string())?;
-        let verdict = if failure.is_none() { "ok  " } else { "FAIL" };
-        println!("{verdict} {mix:<8} {name:<34}{:5.1} s", took.as_secs_f64());
-        if let Some(why) = &failure {
+    let mut rooms = Vec::new();
+    for mix in &options.mixes {
+        let name = mix_name(mix);
+        rooms.extend(chosen.iter().map(|&&scenario| Planned {
+            tools: Tools {
+                dotnet: dotnet.clone().into(),
+                program: root.join("session/session.dll"),
+                bin: bin.clone(),
+                dir: root.join("people").join(&name),
+            },
+            mix: mix.clone(),
+            scenario,
+            notes: root.join("rooms").join(&name).join(scenario.name),
+        }));
+    }
+    let count = rooms.len();
+    let real_time = original || options.real_time;
+    if real_time && count > 1 && std::env::var_os("STREMIOWT_SLOT").is_none() {
+        return Err(format!(
+            "refused: {count} rooms in real time keep the whole computer busy. When nothing else heavy runs: \
+             STREMIOWT_SLOT=1 interop/rooms.sh ..."
+        ));
+    }
+    let failed = if real_time {
+        let runtime = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
+        runtime.block_on(several_at_once(rooms, options.jobs))?
+    } else {
+        rooms
+            .into_iter()
+            .map(|room| made_up::run(room.play()))
+            .filter(|passed| !passed)
+            .count()
+    };
+    println!("\n{} passed, {failed} failed", count - failed);
+    Ok(failed == 0)
+}
+
+/// How many failed.
+async fn several_at_once(rooms: Vec<Planned>, jobs: usize) -> Result<usize, String> {
+    let seats = Arc::new(Semaphore::new(jobs));
+    let mut running = JoinSet::new();
+    for room in rooms {
+        let seats = seats.clone();
+        running.spawn(async move {
+            let _seat = seats.acquire().await;
+            room.play().await
+        });
+    }
+    let mut failed = 0;
+    while let Some(passed) = running.join_next().await {
+        failed += usize::from(!passed.map_err(|e| e.to_string())?);
+    }
+    Ok(failed)
+}
+
+struct Planned {
+    tools: Tools,
+    mix: Vec<Side>,
+    scenario: Scenario,
+    /// Where the transcript goes.
+    notes: PathBuf,
+}
+
+impl Planned {
+    /// Says how it went, and returns whether it passed.
+    async fn play(self) -> bool {
+        let (mix, name) = (mix_name(&self.mix), self.scenario.name);
+        let started = Instant::now();
+        let played = tokio::spawn(play(self.tools, self.mix, self.scenario, self.notes)).await;
+        let outcome = played.unwrap_or_else(|panic| Err(why_it_panicked(panic)));
+        let verdict = if outcome.is_ok() { "ok  " } else { "FAIL" };
+        let took = started.elapsed().as_secs_f64();
+        println!("{verdict} {mix:<8} {name:<34}{took:5.1} s");
+        if let Err(why) = &outcome {
             println!("    {why}");
             println!("    interop/out/rooms/{mix}/{name}/transcript.txt");
         }
-        *if failure.is_none() {
-            &mut passed
-        } else {
-            &mut failed
-        } += 1;
+        outcome.is_ok()
     }
-    println!("\n{passed} passed, {failed} failed");
-    Ok(failed == 0)
 }
 
 /// `notes`: where the transcript goes. What people keep goes to `tools.dir`, which `rooms.sh` puts in memory: a busy disk

@@ -101,6 +101,7 @@ impl Mocks {
             let (shelves, asked) = (shelves.clone(), asked.clone());
             async move {
                 while let Ok((stream, _)) = listener.accept().await {
+                    let _ = stream.set_nodelay(true);
                     tokio::spawn(serve(stream, shelves.clone(), asked.clone()));
                 }
             }

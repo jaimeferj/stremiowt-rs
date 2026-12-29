@@ -12,3 +12,10 @@ USER dev
 
 ENV WINEDLLOVERRIDES=mshtml=
 RUN rm -rf ~/.wine && wineboot --init && wineserver --wait
+
+# The original's own window ends without a font.
+USER root
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends fonts-liberation libfontconfig1 libfreetype6 \
+ && rm -rf /var/lib/apt/lists/*
+USER dev

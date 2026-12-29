@@ -72,6 +72,7 @@ pub fn find(bytes: &[u8], what: &[u8]) -> Option<usize> {
 /// `whole`: nothing else can come from here, and the other side may know.
 pub async fn exchange(port: u16, bytes: &[u8], whole: bool) -> std::io::Result<String> {
     let mut stream = TcpStream::connect(("127.0.0.1", port)).await?;
+    let _ = stream.set_nodelay(true);
     // A relay that refuses early may hang up before it has read everything.
     let _ = stream.write_all(bytes).await;
     if whole {
