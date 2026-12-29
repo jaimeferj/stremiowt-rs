@@ -16,12 +16,12 @@ use n0_watcher::Watchable;
 use tokio::sync::watch;
 
 use crate::camera::Camera;
-use crate::own;
 use crate::person::{self, CALL};
 use crate::pictures::Pictures;
 use crate::sound::{self, Microphone};
 use crate::way::Way;
 use crate::wire::{self, Do, Is, Join, Person, Relay, say};
+use crate::{microphones, own};
 
 /// How long saying goodbye may take.
 const GOODBYE: Duration = Duration::from_secs(1);
@@ -33,7 +33,7 @@ struct Wanted {
     relay: Option<(u64, Relay)>,
     people: BTreeSet<EndpointId>,
     /// Counted too: after an error, being told again means trying again.
-    mic: Option<u64>,
+    mic: Option<(u64, Option<String>)>,
     camera: Option<u64>,
 }
 
@@ -72,7 +72,14 @@ pub async fn run(pictures: Pictures) -> Result<(), Box<dyn Error + Send + Sync>>
             }
             Some(Do::Mic { on }) => {
                 told += 1;
-                orders.send_modify(|wanted| wanted.mic = on.then_some(told));
+                orders.send_modify(|wanted| wanted.mic = on.then_some((told, None)));
+            }
+            Some(Do::Use {
+                what: wire::Kind::Mic,
+                id,
+            }) => {
+                told += 1;
+                orders.send_modify(|wanted| wanted.mic = Some((told, Some(id))));
             }
             Some(Do::Camera { on }) => {
                 told += 1;
@@ -129,7 +136,12 @@ async fn follow(
     )?;
     let (speaker, heard_on) = watch::channel(None);
     let _speaker = AbortOnDropHandle::new(tokio::spawn(sound::open_speaker(speaker)));
-    let microphone = Microphone::new(ours.clone(), heard_on.clone(), join.sound.as_deref())?;
+    let (devices, list) = watch::channel(None);
+    let _devices = join
+        .sound
+        .is_none()
+        .then(|| AbortOnDropHandle::new(tokio::spawn(microphones::follow(devices))));
+    let microphone = Microphone::new(ours.clone(), heard_on.clone(), join.sound.as_deref(), list)?;
     let (mic, mic_wanted) = watch::channel(None);
     let _microphone = AbortOnDropHandle::new(tokio::spawn(own::follow(microphone, mic_wanted)));
     let camera = Camera::new(
@@ -165,8 +177,9 @@ async fn follow(
                 AbortOnDropHandle::new(tokio::spawn(task))
             });
         }
-        mic.send_if_modified(|on| std::mem::replace(on, now.mic) != now.mic);
-        cam.send_if_modified(|on| std::mem::replace(on, now.camera) != now.camera);
+        mic.send_if_modified(|on| std::mem::replace(on, now.mic.clone()) != now.mic);
+        let camera = now.camera.map(|n| (n, None));
+        cam.send_if_modified(|on| std::mem::replace(on, camera.clone()) != camera);
         if wanted.changed().await.is_err() {
             break;
         }

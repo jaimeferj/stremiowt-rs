@@ -84,12 +84,12 @@ async fn best() -> Option<String> {
 }
 
 impl Own for Camera {
-    async fn run(&mut self) -> Option<String> {
+    async fn run(&mut self, _: Option<&str>) -> Option<String> {
         let own = match self.open().await {
             Ok(frames) => frames,
             Err(error) => return Some(own::why(&error)),
         };
-        Self::say(true, None);
+        Self::say(true, None, None);
         self.pictures.set(self.me, Some(own));
         self.pictures.want(true);
         let mut seen = self.pictures.follow();
@@ -105,7 +105,7 @@ impl Own for Camera {
         self.broadcast.clear_video();
     }
 
-    fn say(on: bool, error: Option<String>) {
+    fn say(on: bool, _: Option<&str>, error: Option<String>) {
         say(&Is::Camera { on, error });
     }
 }

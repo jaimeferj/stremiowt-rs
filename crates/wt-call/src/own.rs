@@ -6,21 +6,28 @@ use tokio::sync::watch;
 
 pub trait Own {
     /// Opens it and waits until it ends: with an error, or `None` if the person does not want it any more.
-    fn run(&mut self) -> impl Future<Output = Option<String>> + Send;
+    fn run(&mut self, id: Option<&str>) -> impl Future<Output = Option<String>> + Send;
     fn close(&mut self);
-    fn say(on: bool, error: Option<String>);
+    fn say(on: bool, id: Option<&str>, error: Option<String>);
 }
 
 /// Follows `on` until its other end is gone.
-pub async fn follow<T: Own>(mut own: T, mut on: watch::Receiver<Option<u64>>) {
+pub async fn follow<T: Own>(mut own: T, mut on: watch::Receiver<Option<(u64, Option<String>)>>) {
     while on.wait_for(Option::is_some).await.is_ok() {
+        let Some((_, id)) = on.borrow_and_update().clone() else {
+            continue;
+        };
         let ended = tokio::select! {
-            _ = on.wait_for(Option::is_none) => None,
-            error = own.run() => Some(error),
+            biased;
+            _ = on.wait_for(|now| now.as_ref().is_none_or(|(_, next)| *next != id)) => None,
+            error = own.run(id.as_deref()) => Some(error),
         };
         own.close();
         let by_itself = ended.is_some();
-        T::say(false, ended.flatten());
+        if !by_itself && on.borrow().is_some() && on.has_changed().is_ok() {
+            continue;
+        }
+        T::say(false, id.as_deref(), ended.flatten());
         // Then it stays off until the person tries again.
         if by_itself && on.changed().await.is_err() {
             return;
