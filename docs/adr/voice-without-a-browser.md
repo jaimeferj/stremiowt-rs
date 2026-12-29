@@ -54,7 +54,7 @@ Before that, and still valid:
 ## What it costs
 
 - **`iroh-live` is an early preview, written almost by one person.** We pin one exact version. Changing to the other library would stay inside `stremiowt-rs-call`.
-- **Size.** Ours is 67 MB on Linux, and 37 MB with voice only. The ready-made app is 87 MB, and 95 MB on Windows with our tools.
+- **Size.** Ours is 50 MB on Linux, and 37 MB with voice only. The ready-made app is 87 MB, and 95 MB on Windows with our tools.
 - **The patents on H.264**, the format of the pictures, are not covered by a licence when we build the encoder ourselves. It matters if we ever publish this for others. Voice uses Opus, which is free.
 
 ## Not built or not tested
@@ -68,7 +68,7 @@ Before that, and still valid:
   room went on, and nothing was left running after leaving the call or quitting. `install` put both programs there first, and `uninstall` left
   nothing of them. Installed without the program for calls, the room opens and there are no calls. This was done with voice only.
 - **Our program with cameras,** two people, a moving test picture each, directly and through the relay: each saw the other's picture move in the window and
-  heard them. 190 to 214 MB of memory and 67 to 79% of a processor core each, without a graphics card.
+  heard them. 183 to 206 MB of memory and 53 to 54% of a processor core each, without a graphics card.
 - When the direct connection was cut in the middle of a sentence, nobody was silent for longer than 1.3 s. Until it came back the voices had small holes.
 - If both talk without a pause from the first second, the echo canceller cuts holes into both for about ten seconds. When they take turns, it does not.
 - With the ready-made app: through a real Cloudflare tunnel with two and four people, and between Linux and its Windows version under Wine, with a
