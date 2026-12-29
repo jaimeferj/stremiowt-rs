@@ -229,6 +229,27 @@ fn without_a_decoder_voice_still_works() {
     call.ends();
 }
 
+/// Bea films, and has removed the codec. They say no to it when Ana's camera needs it, and are left in peace.
+#[test]
+#[ignore = "opens a window, and needs Linux, and Cisco's codec in STREMIOWT_CODEC"]
+fn who_says_no_to_the_codec_is_not_asked_at_once() {
+    let beas = concat!(env!("CARGO_TARGET_TMPDIR"), "/beas-removed-codec.so");
+    std::fs::copy(codec().unwrap(), beas).unwrap();
+    let mut call = call(codec(), Some(beas.into()));
+    call.bea.tell(json!({"do": "camera", "on": true}));
+    call.bea.says(json!({"is": "camera", "on": true}));
+    std::fs::remove_file(beas).unwrap();
+    call.ana.tell(json!({"do": "camera", "on": true}));
+    call.bea
+        .says(json!({"is": "pictures", "error": "no-decoder"}));
+    call.bea.tell(json!({"do": "codec"}));
+    let hidden = json!({"is": "pictures", "shown": false});
+    call.bea.until(&hidden, |said| {
+        assert_ne!(said["error"], "no-decoder");
+    });
+    call.ends();
+}
+
 /// Only where a window can open: two of them do. It does not look at the pictures that arrive.
 #[test]
 #[ignore = "opens two windows, and needs Cisco's codec in STREMIOWT_CODEC on Linux"]

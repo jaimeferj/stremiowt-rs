@@ -130,7 +130,7 @@ async fn listen_once(
                 // Better no picture than a black one that nobody explains. The voice goes on.
                 Ok(_) = status.wait_for(has_no_decoder), if are_wanted && pictures.has(id) => {
                     failed = true;
-                    pictures.set(id, None);
+                    pictures.cannot_show(id);
                     say(&Is::Pictures {
                         shown: pictures.has_window(),
                         error: Some("no-decoder".into()),

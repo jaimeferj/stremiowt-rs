@@ -158,6 +158,14 @@ impl Pictures {
         });
     }
 
+    /// Once its camera is back, it waits for a press, or it would fail again by itself.
+    pub fn cannot_show(&self, id: EndpointId) {
+        self.set(id, None);
+        self.seen.send_modify(|seen| {
+            seen.closed.insert(id);
+        });
+    }
+
     pub fn name(&self, id: EndpointId, name: String) {
         self.seen.send_if_modified(|seen| {
             let old = seen.names.insert(id, name);
