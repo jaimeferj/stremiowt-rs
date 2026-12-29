@@ -5,6 +5,8 @@
 ```
 interop/fetch-upstream.sh      # the original's source, at the pinned commit, in interop/upstream/
 interop/golden.sh              # vectors from its JSON code, on .NET 9 and on .NET Framework (Windows) → crates/wt-protocol/tests/golden/
+interop/invite.sh              # what its PC app makes and reads as an invite → crates/wt-invite/tests/golden/
+interop/android.sh             # the same invites, read by its Android app's code; needs a JDK, downloads Android's classes
 interop/relay.sh               # both relays side by side, 2 min; --record → crates/wt-relay/tests/golden/
 interop/rooms.sh               # both programs in the same rooms, 3 min for each mix; see "Rooms"
 interop/windows/room.sh        # its real Windows program in a room, under Wine; see "On Windows"

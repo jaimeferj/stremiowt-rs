@@ -83,26 +83,31 @@
   }
 
   // Gives the key of the subtitle once Stremio shows it, or null. Either one of the list, or a new `file` with its contents.
-  async function show(key, file, data) {
+  async function show(my, key, file, data) {
     if (key && inUse() === key) {
       // Stremio keeps one chosen that did not load, and passes over a second click on it. The lines it has ready show that it did load.
       if (key[0] === 'i' || (video().state.extraSubtitlesPreview || []).length) return key;
       choose('');
     }
     const v = video();
-    let loaded = null;
+    let loaded = null, taken = false, away = 0;
     const is = track => !!track && 'x' + track.id === key;
     const onAdded = track => { if (track.local && track.filename === file) key = 'x' + track.id; };
-    const onLoaded = track => { if (is(track)) loaded = true; };
+    const onLoaded = track => { if (is(track)) loaded = taken = true; };
     const onError = error => { if (error && is(error.track)) loaded = false; };
     const listen = [['extraSubtitlesTrackAdded', onAdded], ['extraSubtitlesTrackLoaded', onLoaded], ['error', onError]];
     listen.forEach(([name, f]) => v.events.on(name, f));
     try {
       if (file) v.addLocalSubtitles(file, data);
       else if (!choose(key)) return null;
-      const there = () => key && inUse() === key && (loaded || key[0] === 'i');
-      await until(() => loaded === false || there(), LOAD_MS);
-      return there() ? key : null;
+      const there = () => key && inUse() === key && (taken = true) && (loaded || key[0] === 'i');
+      // Stremio had it in use, and now another: they chose that meanwhile. Not at the first sight, as below.
+      const left = () => taken && loaded !== false && inUse() !== key && !!video() && video().state.stream === v.state.stream;
+      const known = () => loaded === false || there() || (away = left() ? away + 1 : 0) > 10;
+      if (!await until(known, LOAD_MS) && away) await until(known, 1000);
+      if (there()) return key;
+      if (away > 10 && my === job) back();
+      return null;
     } finally {
       listen.forEach(([name, f]) => v.events.off(name, f));
     }
@@ -243,7 +248,7 @@
   }, TICK_MS);
 
   async function apply(my, stream) {
-    const still = () => my === job && !P.gone() && !!video() && video().state.stream === stream;
+    const still = () => my === job && !my.back && !P.gone() && !!video() && video().state.stream === stream;
     let before = null;
     const got = await (my.kind === 'track' ? fromVideo : fromList)(my, still, () => {
       if (before != null) return;
@@ -251,7 +256,7 @@
       if (!given || given.stream !== stream || given.key !== before) own = { stream, key: before };
     }, stream);
     if (!got || !still()) {
-      // Another film, or none: from the start when this one is back.
+      // Another film, or none: from the start when this one is back. Or they went back to their own.
       my.stream = null;
       return;
     }
@@ -275,7 +280,7 @@
       const track = tracks.length === my.of && all.includes(tracks[my.at]) ? tracks[my.at] : all.length === 1 ? all[0] : null;
       if (track) {
         remember();
-        const key = await show('i' + track.id);
+        const key = await show(my, 'i' + track.id);
         return key ? { how: 'inside', key } : no('player');
       }
       if (!listing()) return no('inside');
@@ -312,7 +317,7 @@
         if (text === undefined) continue;
         if (!still()) return null;
         remember();
-        if (await show(key)) return { how: track.buffer ? 'file' : 'list', key, text };
+        if (await show(my, key)) return { how: track.buffer ? 'file' : 'list', key, text };
       }
       if (!still()) return null;
       if (!listing()) break;
@@ -340,7 +345,7 @@
     remember();
     received.set(stream, count + 1);
     const file = (my.name.replace(/[\\/]/g, ' ') || 'subtitle') + '.' + kind;
-    const key = await show(null, file, bytes(text).buffer);
+    const key = await show(my, null, file, bytes(text).buffer);
     return key ? { how: 'file', key } : no('player');
   }
 

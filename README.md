@@ -31,6 +31,7 @@ These are all the outside services. Each of them sees your IP address, as any se
 | `*.trycloudflare.com` | while you host over the Internet, or are in such a room | everything in the room passes through Cloudflare: names, chat, ratings, what you watch and where you are in it, stream addresses, and the text of [a subtitle that someone shares](docs/SUBTITLES.md), if others do not have it |
 | `*.argotunnel.com` | while you host over the Internet; `cloudflared` contacts it | the same, from the host's side |
 | `sentry.io` | when `cloudflared` fails; it has no option against it | Cloudflare's own error report about `cloudflared` |
+| `*.relay.n0.iroh.link` | while you host over the Internet, or are in the room of someone who uses this program too. "Always use the tunnel" turns it off | that you and the others connect, when, and how much you send until there is a direct way; it cannot read it. They are [iroh](https://www.iroh.computer)'s free servers |
 | `v3-cinemeta.strem.io`, which redirects to `cinemeta-catalogs.strem.io` | when the roulette is used, or a film is looked up for the room's list; Stremio's page asks it too | which genres, years and films, and what you type in that search. It is Stremio's catalogue |
 | `*.metahub.space` | when the roulette or the room's list shows a film's poster; Stremio's page loads it | which film. It is where Stremio's catalogue keeps its posters |
 | `*.giphy.com`, `*.tenor.com` | when a GIF is shown in the chat; Stremio's page loads it | which GIF |
@@ -41,6 +42,9 @@ These are all the outside services. Each of them sees your IP address, as any se
 - **A picture with an address anywhere else is not loaded**, whoever in the room sent it. Where those services themselves may send
   a request on to is not checked. A film that someone opens for the room does come from wherever its stream is.
 - **On a local network** there is no tunnel: guests talk to the host directly.
+- **Direct connections** are made between two of our programs when their networks allow it. What you say then does not pass through
+  Cloudflare, but host and guest see each other's IP address. "Always use the tunnel", in the icon's menu, turns them off and hides the
+  host's address from the guests. Cloudflare still tells the host's computer theirs: see [docs/DIRECT.md](docs/DIRECT.md).
 - **Short codes and GIF search are off.** Both need a server, none is built in, and without one they send nothing. If you set
   one, short codes send it the room's address and code, and GIF search what you type.
 - What Stremio and its add-ons contact is up to them.

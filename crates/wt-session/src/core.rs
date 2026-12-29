@@ -34,6 +34,7 @@ const SYNC_EVERY: Duration = Duration::from_secs(5);
 const PAGE_SPACE: usize = 16 * 1024 * 1024;
 /// Answers to `need-sync` that may wait for the page. Everyone hears each of them, so whoever asks beyond that shares one.
 const SYNCS_ASKED: usize = MAX_CLIENTS_PER_ROOM;
+const LOST: &str = "Plus de connexion au salon depuis une minute. On continue d'essayer ; si ça dure, demande une nouvelle invitation à ton ami.";
 
 /// Why a message was dropped. The original drops one when reading it throws.
 #[derive(Debug)]
@@ -536,6 +537,7 @@ impl Core {
                         self.state().connected = false;
                         self.push_status();
                     }
+                    News::Lost => self.notice(self.texts.t(LOST)),
                     News::Fatal(fatal) => {
                         self.state().connected = false;
                         self.emit(SessionEvent::Fatal(fatal));
