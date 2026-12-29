@@ -290,7 +290,7 @@ impl Game {
         };
         self.tell_everyone(tally);
         match chosen {
-            Some(id) => self.later(RESULT_SEEN, move |game| game.open_film(&id)),
+            Some(id) => self.later(RESULT_SEEN, move |game| game.open_film(round, &id)),
             None => self.state().stop(round),
         }
     }
@@ -316,18 +316,19 @@ impl Game {
         self.room.to_page(room::roulette_vetoed(&shown));
     }
 
-    fn open_film(&self, id: &str) {
+    /// The host may have turned the wheel again since `round`. The film opens all the same, as in the original, and the
+    /// new turn goes on.
+    fn open_film(&self, round: i32, id: &str) {
         if !self.room.is_host() || !is_film_id(id) {
             return;
         }
-        let (round, name) = {
+        let name = {
             let mut state = self.state();
             state.close_vote();
-            let name = match &state.winner {
+            match &state.winner {
                 Some((winner, name)) if winner == id => name.clone(),
                 _ => None,
-            };
-            (state.round, name)
+            }
         };
         self.room.post(room::roulette_open(id, name.as_deref()));
         self.state().stop(round);
@@ -365,7 +366,7 @@ impl Game {
             "roulette" if host => {
                 tokio::spawn(self.clone().turn(Options::read(msg)));
             }
-            "roulette-go" => self.open_film(msg.str("id").unwrap_or("")),
+            "roulette-go" => self.open_film(round, msg.str("id").unwrap_or("")),
             "roulette-done" if host => {
                 if given(msg, "round").map(Value::to_i32).transpose()? == Some(round) {
                     self.open_vote(round);

@@ -104,6 +104,19 @@ async fn the_role_stays_until_the_wheel_is_still() {
     let result = ana.sees("roulette-votes", 7).await;
     assert_eq!(result.str("result"), Some("none"));
     assert!(is_still());
+
+    // Turned again before the chosen film opens: that is another turn.
+    ana.click(turn());
+    ana.sees("roulette-spin", 3).await;
+    ana.click(done(3));
+    bob.sees("roulette-vote-open", 3).await;
+    for seat in [&ana, &bob, &zoe] {
+        seat.click(vote(true));
+    }
+    ana.sees("roulette-votes", 11).await;
+    ana.click(turn());
+    ana.sees("roulette-open", 2).await;
+    assert!(!is_still());
 }
 
 /// Whoever is lost says nothing, and the role goes home by itself.
