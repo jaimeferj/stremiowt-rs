@@ -21,6 +21,7 @@
 - **A tag `v…` makes a release, on any branch.** So a version can be tried by friends before it is in `main`.
 - **Before it is published, each archive is unpacked, installed, started and removed** on an Ubuntu and on a real Windows of GitHub, by a script. If that fails there is no release.
 - **The licences of all the libraries are inside**, in `LIBRARIES.txt`, as they ask. `cargo-about` writes it. A library with a licence that is not in `downloads/licenses.toml` stops the build, so that none comes in without anybody noticing.
+- **The licences of the fonts in the camera windows are accepted too**: the SIL Open Font License and the Ubuntu Font Licence. They cover the fonts, not our program, and their texts go into `LIBRARIES.txt`. The windows need letters for the names and for the sign that the camera is on.
 - **Each one is a "pre-release"** until the full run with the real apps has passed ([issue 39](https://github.com/jaimeferj/stremiowt-rs/issues/39)).
 
 ## Set aside
@@ -28,6 +29,7 @@
 - **Camera binaries with our own build of OpenH264.** Voice uses Opus. The camera build enables `iroh-live/openh264`, which enables the `source` feature of `openh264-sys2` and links the codec into our program. The [BSD licence](https://www.openh264.org/LICENSE.txt) allows redistribution with notices, but is not patent clearance. [Cisco's AVC terms](https://www.openh264.org/BINARY_LICENSE.txt) cover Cisco's own binary under conditions, not this build. Bundling their binary instead would not qualify either: it must be downloaded separately to the user's device, with user controls, attribution and the full terms. Until we choose another codec or settle licensing, the downloads workflow must not upload a program containing our own build of OpenH264, even as a test artifact. The check looks for `openh264-sys2/source` in the build for that target, not in the lock file shared by all systems. It does not rule out using a system codec.
 - **Files built on the laptop**: see above. They would have been there sooner.
 - **Packages** such as `.deb`, Flatpak or an installer for Windows: the program already installs itself.
+- **Camera windows without fonts of their own**: they would have no text. The window library can also use the computer's fonts, which would show names in every script. That brings in more libraries, and we have not tried it.
 - **Signing the Windows program**, so that Windows does not warn about it: it needs a certificate. Maybe later.
 - **Programs for ARM and for macOS**: nobody asked.
 
