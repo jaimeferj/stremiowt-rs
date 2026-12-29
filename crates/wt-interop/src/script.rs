@@ -310,6 +310,13 @@ impl Script {
         self.in_player() && self.device.length > 0.0 && !self.loading
     }
 
+    /// Nobody waits for anybody: what a room does by itself while films load is over.
+    pub fn waits_for_nobody(&self) -> bool {
+        let waits = self.waiting || self.waited_for;
+        let loads = self.loading || self.buf_reported || self.fill.is_some();
+        !waits && !loads
+    }
+
     pub fn paused(&self) -> bool {
         self.device.paused
     }
