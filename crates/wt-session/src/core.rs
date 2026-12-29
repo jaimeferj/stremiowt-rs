@@ -84,6 +84,8 @@ enum PageCall {
     Eval {
         js: String,
         reply: oneshot::Sender<Result<Value, PageError>>,
+        /// It says nothing about the film, so it need not wait for what the page missed of that.
+        is_status: bool,
         _space: Option<OwnedSemaphorePermit>,
     },
     Say(Said, OwnedSemaphorePermit),
@@ -273,16 +275,22 @@ impl Core {
     /// Everything for the page goes through one queue, questions included, so an answer always reflects
     /// what was sent before the question.
     pub fn eval(&self, js: String) -> oneshot::Receiver<Result<Value, PageError>> {
-        self.call(js, None)
+        self.call(js, false, None)
     }
 
     fn call(
         &self,
         js: String,
+        is_status: bool,
         _space: Option<OwnedSemaphorePermit>,
     ) -> oneshot::Receiver<Result<Value, PageError>> {
         let (reply, answer) = oneshot::channel();
-        self.calls().send(PageCall::Eval { js, reply, _space });
+        self.calls().send(PageCall::Eval {
+            js,
+            reply,
+            is_status,
+            _space,
+        });
         answer
     }
 
@@ -290,7 +298,7 @@ impl Core {
         match page::deliver(msg) {
             Ok(js) => {
                 if let Some(space) = self.space_for(&js) {
-                    drop(self.call(js, Some(space)));
+                    drop(self.call(js, msg.kind() == Some("status"), Some(space)));
                 }
             }
             Err(e) => warn!("message for the page: {e}"),
@@ -365,22 +373,42 @@ impl Core {
             }
             answer
         };
+        // The number of the last one that was to be said when the page went away. Every `Eval` still in the queue came after
+        // it, so a new page hears it first.
+        let mut missed = 0;
         while let Some(call) = queue.recv().await {
+            let mut then = None;
             let (these, _space) = match call {
-                PageCall::Eval { js, reply, _space } => {
-                    let _ = reply.send(eval(&js).await);
-                    continue;
+                PageCall::Eval {
+                    js,
+                    reply,
+                    is_status,
+                    _space,
+                } => {
+                    then = Some((js, reply));
+                    let unheard = &self.state().unheard;
+                    let first = unheard
+                        .iter()
+                        .filter(|last| last.number <= missed && !is_status);
+                    (first.cloned().collect(), _space)
                 }
                 PageCall::Say(said, space) => (after_the_older(&self.state(), said), Some(space)),
                 PageCall::SayAgain(turn) => (self.whose_turn(turn), None),
             };
+            let newest = these.last().map_or(0, |said| said.number);
+            let mut away = false;
             let mut these = these.iter();
             while let Some(said) = these.next() {
                 match eval(&said.js).await {
                     // Again once it is attached, and what comes after it too: the next one can be a new page.
-                    Err(PageError::Detached) => break,
+                    Err(PageError::Detached) => {
+                        missed = missed.max(newest);
+                        away = true;
+                        break;
+                    }
                     // It hangs. Whether it goes on and hears this, or never does, only an answer tells.
                     Err(PageError::Timeout) => {
+                        missed = 0;
                         let mut st = self.state();
                         for said in std::iter::once(said).chain(these) {
                             self.say_again(&mut st, said.number);
@@ -392,6 +420,14 @@ impl Core {
                         unheard.retain(|last| last.number != said.number);
                     }
                 }
+            }
+            if let Some((js, reply)) = then {
+                let answer = match away {
+                    // Not to the next page either, which may be there by now.
+                    true => Err(PageError::Detached),
+                    false => eval(&js).await,
+                };
+                let _ = reply.send(answer);
             }
         }
     }
