@@ -14,8 +14,6 @@ const MADE_AGAIN: [&str; 4] = [
     "cloudflared.part",
     "genres.json",
 ];
-/// Also there, and the person's.
-const SETTINGS: [&str; 3] = ["settings.json", "roulette.json", "roulette-list.json"];
 
 /// Whether the person agrees to what goes.
 pub enum Consent<'a> {
@@ -27,8 +25,8 @@ pub enum Consent<'a> {
     NobodyThere,
 }
 
-/// `everything`: also the settings and what else the person made. The error is what to tell the person: something is still
-/// there that they wanted to remove.
+/// `everything`: also the settings and what else the person made, and what our Stremio's server keeps, its settings with it.
+/// The error is what to tell the person: something is still there that they wanted to remove.
 pub fn uninstall(
     places: &Places,
     everything: bool,
@@ -46,7 +44,7 @@ pub fn uninstall(
     if !stays.is_empty() {
         say(out, "This stays, and --everything removes it too:\n")?;
         for path in stays {
-            say(out, &line(path, false))?;
+            say(out, &line(path, path == &places.server))?;
         }
     }
     if goes.is_empty() {
@@ -74,10 +72,8 @@ pub fn uninstall(
     }
 
     let left: Vec<String> = goes.iter().filter_map(|path| remove(path).err()).collect();
-    // Ours, but only when nothing of the person is in it any more.
-    if stays.is_empty() {
-        let _ = fs::remove_dir(&places.data);
-    }
+    // Ours, but it only goes when nothing is in it any more.
+    let _ = fs::remove_dir(&places.data);
     if left.is_empty() {
         say(out, "Removed.\n")
     } else {
@@ -99,13 +95,10 @@ struct Plan {
 impl Plan {
     /// Only what is there.
     fn of(places: &Places, everything: bool) -> Result<Plan, String> {
-        if !everything && has_settings(places) {
-            return Err(format!(
-                "Nothing was removed: your settings are in the folder with the films, {}. --everything removes both.",
-                places.server.display()
-            ));
-        }
-        if let Some((link, folder)) = link_into(places)? {
+        // The folders from which something goes.
+        let folders = [&places.data, &places.server];
+        let folders = &folders[..if everything { 2 } else { 1 }];
+        if let Some((link, folder)) = link_into(places, folders)? {
             return Err(format!(
                 "Nothing was removed: {} is a link into {}, so what is there may not be ours. Remove that link first.",
                 link.display(),
@@ -118,10 +111,10 @@ impl Plan {
             goes.extend([file.clone(), unfinished(file)]);
         }
         goes.retain(|path| is_file(path));
-        let mut folders = vec![places.server.clone()];
         let mut stays = Vec::new();
         if everything {
-            folders.push(places.data.clone());
+            goes.extend(folders.iter().map(|folder| folder.to_path_buf()));
+            goes.retain(|path| path.symlink_metadata().is_ok());
         } else if places.data.is_symlink() {
             // What it leads to may be somebody else's.
             stays.push(places.data.clone());
@@ -143,8 +136,9 @@ impl Plan {
             }
             stays.sort();
         }
-        folders.retain(|path| path.symlink_metadata().is_ok());
-        goes.extend(folders);
+        if !everything && places.server.symlink_metadata().is_ok() {
+            stays.push(places.server.clone());
+        }
         let mut which = BTreeSet::new();
         for path in &goes {
             walk(path, &mut |about| {
@@ -155,22 +149,11 @@ impl Plan {
     }
 }
 
-/// Whether the settings would go with the films: `XDG_DATA_HOME` leads there, or did when the program ran.
-fn has_settings(places: &Places) -> bool {
-    let Ok(server) = places.server.canonicalize() else {
-        return false;
-    };
-    let data = places.data.canonicalize();
-    data.is_ok_and(|data| data.starts_with(&server))
-        || SETTINGS.iter().any(|name| is_file(&server.join(name)))
-}
-
-/// A link into one of our folders, where others have theirs, and that folder. Whoever made it, the original for instance, has
-/// files there.
-fn link_into(places: &Places) -> Result<Option<(PathBuf, PathBuf)>, String> {
-    let ours = [&places.data, &places.server];
+/// A link into one of these folders of ours, where others have theirs, and that folder. Whoever made it, the original for
+/// instance, has files there.
+fn link_into(places: &Places, folders: &[&PathBuf]) -> Result<Option<(PathBuf, PathBuf)>, String> {
     // Where one of ours is itself a link, nothing behind it goes.
-    let real = ours.iter().filter(|folder| !folder.is_symlink());
+    let real = folders.iter().filter(|folder| !folder.is_symlink());
     let real: Vec<PathBuf> = real
         .filter_map(|folder| folder.canonicalize().ok())
         .collect();
@@ -181,7 +164,7 @@ fn link_into(places: &Places) -> Result<Option<(PathBuf, PathBuf)>, String> {
         };
         for file in files {
             let path = file.map_err(at(dir))?.path();
-            if !path.is_symlink() || ours.contains(&&path) {
+            if !path.is_symlink() || [&places.data, &places.server].contains(&&path) {
                 continue;
             }
             let Ok(to) = path.canonicalize() else {
@@ -218,7 +201,7 @@ fn remove(path: &Path) -> Result<(), String> {
 
 fn line(path: &Path, is_server: bool) -> String {
     let what = if is_server {
-        ": films that our Stremio kept to play them"
+        ": films that our Stremio kept to play them, and its server's settings"
     } else {
         ""
     };
