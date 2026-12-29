@@ -1,7 +1,7 @@
 // The people of proof.mjs and their computers: one with our program and the real Stremio (ours.mjs), one with the original's
 // program and a player that keeps time (original.mjs). Both kinds do the same things and tell the same things.
 import { spawn, spawnSync } from 'node:child_process';
-import { copyFileSync, createWriteStream, linkSync, mkdirSync } from 'node:fs';
+import { copyFileSync, createWriteStream, linkSync, mkdirSync, readFileSync } from 'node:fs';
 import readline from 'node:readline';
 import { film, player } from '../clips.mjs';
 
@@ -175,6 +175,13 @@ export class Ours extends Person {
     await this.do('press', { selector: '#wt-panel button', text: 'Quit' });
   }
   picture(as) { return this.do('screenshot', { as }); }
+  // A crash of Stremio itself is not a fault of the room, but without its name the room only looks as if it had timed out.
+  async ends() {
+    await super.ends();
+    let log = '';
+    try { log = readFileSync(this.dir + '/app-data/stremiowt-rs/stremiowt-rs.log', 'utf8'); } catch {} // it has not even started
+    for (const [, how] of log.matchAll(/Stremio has ended: (signal.*)/g)) this.faults.push('Stremio itself has ended: ' + how);
+  }
 }
 
 // The original's own session, from its C# sources.
