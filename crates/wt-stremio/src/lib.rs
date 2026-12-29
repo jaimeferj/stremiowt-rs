@@ -23,6 +23,9 @@
 //! # }
 //! ```
 
+// Flatpak, `/proc` and the session bus. Stremio for Windows needs another way in: `docs/WINDOWS.md`.
+#![cfg(target_os = "linux")]
+
 mod desktop;
 mod link;
 mod script;

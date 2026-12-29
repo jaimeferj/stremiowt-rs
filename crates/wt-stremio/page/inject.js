@@ -1,5 +1,5 @@
-// Copyright (c) 2026 ilyasb2, MIT licence (see LICENSE): src/Stremio/inject.js of Stremio Watch Together,
-// https://github.com/ilysay/stremio-watch-together, at c29683a0f59e3093c366e18e7eb4a428c68357a9.
+// Copyright (c) 2026 ilyasb2, MIT licence (see LICENSE): src/Stremio/inject.js of Stremio Watch Together (its address is in NOTICE), at
+// c29683a0f59e3093c366e18e7eb4a428c68357a9.
 // Changed for the Stremio app from Flathub. Every change has a comment that starts with "stremiowt-rs:".
 //
 // Script injecté dans l'interface de Stremio : Stremio 4 (app.strem.io, Qt) ou Stremio 5 (web.stremio.com, WebView2).
@@ -1399,7 +1399,7 @@
     const logo = make('div', 'wt-logo'); logo.innerHTML = icon('users', 18);
     const title = make('div', 'wt-title', 'Watch Together');
     title.append(make('span', 'wt-sub', s.mode === 'room' ? T('Participants') + ' · ' + (s.members || []).length : 'stremiowt-rs')); // stremiowt-rs: our name
-    const app = make('button', 'wt-ib'); app.innerHTML = icon('external', 17); app.title = 'StremioWT';
+    const app = make('button', 'wt-ib'); app.innerHTML = icon('external', 17); app.title = 'stremiowt-rs'; // stremiowt-rs: our name
     app.onclick = e => { e.stopPropagation(); send('window'); };
     const close = make('button', 'wt-ib'); close.innerHTML = icon('x', 18);
     close.onclick = e => { e.stopPropagation(); panelOpen = false; renderPanel(); };

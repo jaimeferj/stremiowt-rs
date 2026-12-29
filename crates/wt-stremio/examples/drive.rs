@@ -4,14 +4,18 @@
 //! In: `presence`, `ours`, `start`, `streaming`, `reload`, `release`, `eval <number> <expression on one line>`.
 //! Out: `<command> <what came back>`, and `event <event>`.
 
-use tokio::io::{AsyncBufReadExt, BufReader};
-use wt_i18n::Texts;
-use wt_ports::{Page, PageEvent};
-use wt_protocol::json;
-use wt_stremio::{Link, Stremio, ours_is_open};
+#[cfg(not(target_os = "linux"))]
+fn main() {}
 
+#[cfg(target_os = "linux")]
 #[tokio::main]
 async fn main() {
+    use tokio::io::{AsyncBufReadExt, BufReader};
+    use wt_i18n::Texts;
+    use wt_ports::{Page, PageEvent};
+    use wt_protocol::json;
+    use wt_stremio::{Link, Stremio, ours_is_open};
+
     let sealed = std::env::var("T").is_ok_and(|t| std::env::var("HOME") == Ok(format!("{t}/home")));
     if !sealed || std::path::Path::new("/.flatpak-info").metadata().is_err() {
         eprintln!("only for interop/native/run.sh");
