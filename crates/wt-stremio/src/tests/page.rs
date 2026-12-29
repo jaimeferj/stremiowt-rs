@@ -197,6 +197,31 @@ async fn the_room_opens_nothing_but_films() {
     assert_eq!(room.page.run("location.hash").await, format!("\"{FILM}\""));
 }
 
+/// It may come late, to a page that was away.
+#[tokio::test]
+async fn a_go_is_only_for_the_film_it_came_to() {
+    let go = "{type: 'go', time: 70, paused: false, exact: true}";
+    let film = |episode| FILM.replace("%3A1%3A1", &format!("%3A1%3A{episode}"));
+    let jumped = async |room: &mut Room| {
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        room.told().await.contains("time-pos")
+    };
+    let mut room = Room::new().await;
+    room.guest_does(go).await;
+    room.play(&film(1)).await;
+    assert!(!jumped(&mut room).await);
+
+    room.play(&film(2)).await;
+    room.guest_does(go).await;
+    assert!(jumped(&mut room).await);
+
+    // Another one is chosen before this one has begun.
+    room.play(&film(3)).await;
+    room.guest_does(go).await;
+    room.play(&film(4)).await;
+    assert!(!jumped(&mut room).await);
+}
+
 #[tokio::test]
 async fn what_happens_without_a_connection_is_told_later() {
     let mut room = Room::new().await;

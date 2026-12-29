@@ -59,36 +59,51 @@ impl Places {
     /// Theirs are where ours would be, and in the usual place whatever `XDG_DATA_HOME` says to us.
     fn refuse_theirs(&self, home: Option<&Path>) -> io::Result<()> {
         let usual = home.map(|home| home.join(".local/share"));
-        let inside = fs::read_dir(&self.data).into_iter().flatten().flatten();
-        let ours: Vec<PathBuf> = [self.data.clone()]
-            .into_iter()
-            .chain(inside.map(|entry| entry.path()))
+        let theirs: Vec<PathBuf> = (self.data.parent().into_iter())
+            .chain(usual.as_deref())
+            .flat_map(|dir| ["StremioWT", "stremiowt"].map(|name| dir.join(name)))
+            // Not everybody has the original.
+            .filter_map(|theirs| theirs.canonicalize().ok())
             .collect();
-        for dir in self.data.parent().into_iter().chain(usual.as_deref()) {
-            for theirs in ["StremioWT", "stremiowt"].map(|name| dir.join(name)) {
-                // Not everybody has the original.
-                let Ok(real) = theirs.canonicalize() else {
-                    continue;
-                };
-                for ours in &ours {
-                    if leads_to(ours).is_some_and(|p| p.starts_with(&real)) {
-                        let [ours, theirs] = [ours, &theirs].map(|p| p.display());
-                        let why = format!("{ours} leads into {theirs}");
-                        return Err(io::Error::other(why));
-                    }
+        let check = |ours: &Path| {
+            let real = leads_to(ours).unwrap_or_default();
+            match theirs.iter().find(|theirs| real.starts_with(theirs)) {
+                Some(theirs) => {
+                    let [ours, theirs] = [ours, theirs].map(Path::display);
+                    let why = format!("{ours} leads into {theirs}");
+                    Err(io::Error::other(why))
                 }
+                None => Ok(()),
             }
+        };
+        // First the folder itself, and what is in it only then.
+        check(&self.data)?;
+        let inside = match fs::read_dir(&self.data) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+            inside => inside?,
+        };
+        for entry in inside {
+            check(&entry?.path())?;
         }
         Ok(())
     }
 }
 
-/// Writing to a link makes the file it names, so that counts before there is one.
+/// Writing to a link makes the file it names, so that counts before there is one, however many links are on the way.
 fn leads_to(path: &Path) -> Option<PathBuf> {
-    path.canonicalize().ok().or_else(|| {
-        let named = path.parent()?.join(fs::read_link(path).ok()?);
-        named.parent()?.canonicalize().ok()
-    })
+    let mut at = path.to_owned();
+    // The system follows no more than 40 either.
+    for _ in 0..=40 {
+        if let Ok(real) = at.canonicalize() {
+            return Some(real);
+        }
+        let dir = at.parent()?;
+        match fs::read_link(&at) {
+            Ok(to) => at = dir.join(to),
+            Err(_) => return Some(dir.canonicalize().ok()?.join(at.file_name()?)),
+        }
+    }
+    None
 }
 
 /// For someone who has not chosen a name. Without one the program takes a word from the texts.
@@ -134,7 +149,8 @@ fn without_domain(login: &str) -> &str {
 
 #[cfg(test)]
 mod tests {
-    use std::os::unix::fs::symlink;
+    use std::fs::Permissions;
+    use std::os::unix::fs::{PermissionsExt, symlink};
 
     use super::*;
 
@@ -167,7 +183,25 @@ mod tests {
             }
         }
         assert!(is_fine());
+
+        // Through a folder where somebody keeps the settings of all their programs.
+        fs::create_dir(at("dotfiles")).unwrap();
+        for (dir, way) in [(disk, "../disk"), (beside, "../share/StremioWT/in")] {
+            let [link, second] = [&places.data, &at("dotfiles")].map(|p| p.join("roulette.json"));
+            symlink("../../dotfiles/roulette.json", &link).unwrap();
+            symlink(Path::new(way).join("roulette.json"), &second).unwrap();
+            assert_eq!(is_fine(), dir == disk, "through another link to {dir}");
+            fs::remove_file(&link).unwrap();
+            fs::remove_file(&second).unwrap();
+        }
+        // What cannot be looked at is not fine.
+        let set_mode = |mode| fs::set_permissions(&places.data, Permissions::from_mode(mode));
+        set_mode(0o300).unwrap();
+        assert!(!is_fine() || fs::read_dir(&places.data).is_ok());
+        set_mode(0o700).unwrap();
+
         fs::remove_dir(&places.data).unwrap();
+        assert!(is_fine());
         for dir in [disk, beside, "share/StremioWT", usual] {
             symlink(at(dir), &places.data).unwrap();
             assert_eq!(is_fine(), dir == disk, "{dir}");
