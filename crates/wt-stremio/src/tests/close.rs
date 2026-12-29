@@ -333,7 +333,7 @@ async fn a_clock_that_is_set_changes_nothing() {
         room.page.run(&set).await;
         room.told().await;
         assert_eq!(room.host_is(500).await, NOTHING, "{hours}");
-        room.plays_on(1600, 1600).await;
+        room.plays_on(11_600, 11_600).await;
     }
 }
 
@@ -422,6 +422,8 @@ async fn nothing_goes_on_at_a_speed_of_ours() {
             ("person('mpv-command', 'stop')", 1),
             ("location.reload()", 0),
             ("window.__wt.quiet()", 0),
+            // Now the others follow this film.
+            ("window.__wt.onNode({type: 'status', host: true})", 0),
         ] {
             assert_eq!(room.host_is(500).await, speed("1.05"), "{end}");
             room.page.run(end).await;
@@ -474,7 +476,8 @@ async fn without_our_program_stremio_hears_of_its_own_speeds() {
     assert_eq!(room.page.run("heard").await, "[1,1.25]");
 }
 
-/// The host may have said it before it heard of what the person did.
+/// The host may have said it before it heard of what the person did, which can take as long as sending it may. Until then nothing happens
+/// that the original would not do.
 #[tokio::test]
 async fn the_persons_own_action_comes_first() {
     let mut room = Room::new().await;
@@ -489,10 +492,21 @@ async fn the_persons_own_action_comes_first() {
         room.host_says(500, "timed: true, force: true").await,
         NOTHING
     );
-    room.plays_on(1600, 1600).await;
+    room.plays_on(11_000, 11_000).await;
+    assert_eq!(room.host_is(500).await, NOTHING);
+    room.plays_on(600, 600).await;
     assert_eq!(room.host_is(500).await, speed("1.05"));
 
-    room.page.run("person('mpv-set-prop', 'pause', true)").await;
+    // The host goes on, so this film does too, from where it stands.
+    let pause = "person('mpv-set-prop', 'pause', true)";
+    room.page.run(pause).await;
+    room.page.run("skip(1600)").await;
+    room.told().await;
+    let plays = r#"[["mpv-set-prop","pause",false]]"#;
+    assert_eq!(room.host_is(1600).await, plays);
+    assert_eq!(room.host_is(1600).await, NOTHING);
+
+    room.page.run(pause).await;
     room.told().await;
     let paused = |force: bool| {
         format!(
@@ -503,7 +517,7 @@ async fn the_persons_own_action_comes_first() {
         room.guest_does(&paused(force)).await;
         assert_eq!(room.told().await, NOTHING, "{force}");
     }
-    room.page.run("skip(1600)").await;
+    room.page.run("skip(11_600)").await;
     room.guest_does(&paused(false)).await;
     assert!(room.told().await.contains("time-pos"));
 }

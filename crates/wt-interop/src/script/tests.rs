@@ -238,10 +238,24 @@ fn our_own_script_closes_a_small_gap() {
     let to = page.script.time();
     page.script.seek(page.now, to);
     page.later(0);
-    hears(&mut page, 500.0, false, r#""timed":true,"force":true,"#);
-    assert_eq!(advances(&mut page, 1600).round(), 1600.0);
+    for ms in [11_000, 600] {
+        hears(&mut page, 500.0, false, r#""timed":true,"force":true,"#);
+        assert_eq!(advances(&mut page, ms).round(), ms as f64);
+    }
     hears(&mut page, 500.0, false, r#""timed":true,"force":true,"#);
     assert_eq!(advances(&mut page, 1000).round(), 1050.0);
+    // It goes on because it has not heard of our pause, and then this film does too, without a jump.
+    page.script.pause(page.now, true);
+    page.later(1600);
+    let at = page.script.time();
+    hears(&mut page, 1600.0, false, r#""timed":true,"#);
+    assert_eq!((page.script.time(), page.script.paused()), (at, false));
+    assert_eq!(advances(&mut page, 11_000).round(), 11_000.0);
+    // The host is somebody whom the others follow.
+    hears(&mut page, 500.0, false, r#""timed":true,"#);
+    assert_eq!(advances(&mut page, 1000).round(), 1050.0);
+    page.hears(r#"{"type":"status","host":true}"#);
+    assert_eq!(advances(&mut page, 1000).round(), 1000.0);
 
     // The next film has nothing to do with where the last one was.
     page.script.go(page.now, &V5.replace("aaaa", "bbbb"));

@@ -21,7 +21,9 @@
   const PLAYING_EPS = 40; // two guests, one on each side of the host, are twice as far from each other
   const CLOSE_MS = 10000;
   const CLOSE_MOST = 0.05;
-  const HEARD_MS = 1500; // what the host says up to so long after an action of ours may be from before it heard of it
+  // What the host says up to so long after an action of ours may be from before it heard of it: sending one takes up to 10 s. Until then
+  // only the original's limits count.
+  const HEARD_MS = 11500;
   const PICTURE_MS = 100; // the longest that a picture stays, in a film that plays
 
   let applying = false;
@@ -954,6 +956,7 @@
   function setStatus(s) {
     ensureUi();
     adminLock = !!s.admin && !s.host;
+    if (s.host) mpv.quiet(); // stremiowt-rs: the others follow this film now
     roomSize = s.connected ? (s.members || []).length : 0;
     const dot = s.connected ? '#3ddc84' : '#ff5c5c';
     const text = T('Watch Together · salon {0} · ', s.room) +

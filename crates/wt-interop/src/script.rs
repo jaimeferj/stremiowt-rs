@@ -20,7 +20,7 @@ const STANDING_EPS: f64 = 50.0;
 const PLAYING_EPS: f64 = 40.0;
 const CLOSE_MS: f64 = 10_000.0;
 const CLOSE_MOST: f64 = 0.05;
-const HEARD_MS: i64 = 1500;
+const HEARD_MS: i64 = 11_500;
 const REOPEN_GUARD_MS: i64 = 10_000;
 const BUFFER_REPORT_MS: i64 = 800;
 const FILL_MARGINS: [f64; 4] = [3000.0, 8000.0, 15_000.0, 30_000.0];
@@ -872,6 +872,9 @@ impl Script {
         match kind {
             "status" => {
                 self.admin_lock = truthy(msg.get("admin")) && !truthy(msg.get("host"));
+                if truthy(msg.get("host")) {
+                    self.own_speed();
+                }
                 self.room_size = if truthy(msg.get("connected")) {
                     msg.arr("members").unwrap_or_default().len() as i64
                 } else {
