@@ -5,6 +5,7 @@ mod hook;
 mod link;
 mod page;
 mod start;
+mod subtitles;
 
 use std::process::Stdio;
 use std::time::Duration;
