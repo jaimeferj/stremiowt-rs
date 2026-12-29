@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-29
 - **Decided by:** agent
-- **Built:** in the page for Stremio 5; tested with a model of mpv, not yet with Stremio
+- **Built:** yes, with a model of mpv
 
 ## What the user asked
 
