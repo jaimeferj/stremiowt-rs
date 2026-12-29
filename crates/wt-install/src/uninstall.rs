@@ -160,23 +160,30 @@ impl Plan {
 /// A link into one of these folders of ours, where others have theirs, and that folder. Whoever made it, the original for
 /// instance, has files there. It can be in place of their whole folder, or of one file in it.
 fn link_into(places: &Places, folders: &[&PathBuf]) -> Result<Option<(PathBuf, PathBuf)>, String> {
-    // Where one of ours is itself a link, nothing behind it goes.
-    let real = folders.iter().filter(|folder| !folder.is_symlink());
-    let real: Vec<PathBuf> = real
-        .filter_map(|folder| folder.canonicalize().ok())
-        .collect();
-    for dir in &places.others {
+    let mut real = Vec::new();
+    for folder in folders {
+        // Where one of ours is itself a link, nothing behind it goes.
+        if about(folder)?.is_some_and(|about| !about.is_symlink()) {
+            real.push(folder.canonicalize().map_err(at(folder))?);
+        }
+    }
+    for dir in places.shared.iter().chain(&places.theirs) {
         let files = match fs::read_dir(dir) {
             Err(e) if is_nothing(&e) => continue,
             files => files.map_err(at(dir))?,
         };
         for file in files {
             let path = file.map_err(at(dir))?.path();
-            if !path.is_symlink() || [&places.data, &places.server].contains(&&path) {
+            if !about(&path)?.is_some_and(|about| about.is_symlink())
+                || [&places.data, &places.server].contains(&&path)
+            {
                 continue;
             }
-            let Ok(to) = path.canonicalize() else {
-                continue;
+            let to = match path.canonicalize() {
+                Ok(to) => to,
+                // It leads to nothing, or it is anything of the person's, to a disk of somebody else for instance.
+                Err(e) if is_nothing(&e) || places.shared.contains(dir) => continue,
+                Err(e) => return Err(failed(&path, e)),
             };
             if let Some(folder) = real.iter().find(|folder| to.starts_with(folder)) {
                 return Ok(Some((path, folder.clone())));
