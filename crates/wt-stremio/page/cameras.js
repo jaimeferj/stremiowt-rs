@@ -95,9 +95,11 @@
     e.stopPropagation(); e.preventDefault();
     const { box } = tile, from = { ...tile.at }, [x0, y0] = [e.clientX, e.clientY];
     try { box.setPointerCapture(e.pointerId); } catch (error) {}
-    tile.held = tile.stays = true;
     box.onpointermove = e => {
       const [dx, dy] = [e.clientX - x0, e.clientY - y0];
+      // A click is not a new place: the hand always moves a little.
+      if (!tile.held && Math.hypot(dx, dy) < 4) return;
+      tile.held = tile.stays = true;
       if (!corner) { tile.at = put(tile, { ...from, x: from.x + dx, y: from.y + dy }); return; }
       const [sx, sy] = corner, more = Math.abs(dx) >= Math.abs(dy) ? dx * sx : dy * sy * SHAPE;
       const still = [from.x - sx * from.width / 2, from.y - sy * from.width / SHAPE / 2];
@@ -105,7 +107,7 @@
       const width = fits(Math.min(from.width + more, room));
       tile.at = put(tile, { x: still[0] + sx * width / 2, y: still[1] + sy * width / SHAPE / 2, width });
     };
-    box.onpointerup = box.onpointercancel = () => { box.onpointermove = box.onpointerup = box.onpointercancel = null; tile.held = false; remember(tile); };
+    box.onpointerup = box.onpointercancel = () => { box.onpointermove = box.onpointerup = box.onpointercancel = null; if (tile.held) remember(tile); tile.held = false; };
   }
 
   // ---- What they are ----
