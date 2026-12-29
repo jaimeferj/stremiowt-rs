@@ -11,7 +11,7 @@ pub mod source;
 
 use std::path::Path;
 
-pub use recorder::{is_sealed, record};
+pub use recorder::{is_recorded, is_sealed, record};
 
 /// Who makes the connection.
 #[derive(Clone, Copy, Debug, PartialEq)]

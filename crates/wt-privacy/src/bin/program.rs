@@ -10,8 +10,8 @@ fn main() -> std::process::ExitCode {
     use wt_protocol::json;
 
     assert!(
-        wt_privacy::is_sealed(),
-        "refusing: this opens rooms, and there is a network"
+        wt_privacy::is_recorded(),
+        "refusing: only for tests/program.rs, or it could talk to the program of whoever runs it"
     );
     let connect = async |texts| {
         let mut connected = connect(texts).await?;

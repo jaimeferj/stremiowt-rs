@@ -44,8 +44,8 @@ fn an_evening() {
     };
     install(&places, &built, &mut Vec::new()).unwrap();
 
-    person.gets("--help");
-    person.gets("--version");
+    assert!(person.gets("--help").contains("controls on|off"));
+    assert!(person.gets("--version").contains("StremioWT 3.6"));
     person.is_refused("status");
     let mut program = Running {
         child: person.command("").stdin(Stdio::piped()).spawn().unwrap(),
@@ -129,16 +129,16 @@ impl Person {
         self.command(args).output().unwrap()
     }
 
-    fn gets(&self, args: &str) {
+    fn gets(&self, args: &str) -> String {
         let output = self.types(args);
         assert!(output.status.success(), "{args}: {output:?}");
+        String::from_utf8(output.stdout).unwrap()
     }
 
     /// The status has all of it, at once or soon.
     fn sees(&self, parts: &[&str]) {
         until(&format!("{parts:?} in the status"), || {
-            let output = self.types("status --json");
-            let status = String::from_utf8_lossy(&output.stdout);
+            let status = self.gets("status --json");
             parts.iter().all(|part| status.contains(part))
         });
     }

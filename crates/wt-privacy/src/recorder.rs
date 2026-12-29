@@ -30,6 +30,11 @@ pub fn is_sealed() -> bool {
     })
 }
 
+/// Whether [`record`] started this, so that the home, the services and the network are not the person's.
+pub fn is_recorded() -> bool {
+    std::env::var_os(INSIDE).is_some() && is_sealed()
+}
+
 /// Programs that must not run for real, before all others.
 const STAND_INS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/bin");
 
@@ -57,7 +62,7 @@ pub fn record(test: &str, scenario: impl FnOnce()) -> Option<BTreeSet<String>> {
         let file = Path::new(STAND_INS).join(program);
         let runs = Command::new("test").arg("-x").arg(&file).status();
         assert!(
-            runs.is_ok_and(|status| status.success()),
+            file.is_file() && runs.is_ok_and(|status| status.success()),
             "refusing: without {file:?} the real one would run"
         );
     }
@@ -114,7 +119,8 @@ pub fn record(test: &str, scenario: impl FnOnce()) -> Option<BTreeSet<String>> {
     );
     assert!(
         output.status.success() && said.contains("1 passed"),
-        "{test} did not work in the sandbox (needs bwrap and strace):\n{said}"
+        "{test} did not work in the sandbox (needs bwrap and strace), {}:\n{said}",
+        output.status
     );
     Some(read_traces(&traces, dir.path()))
 }
@@ -123,7 +129,7 @@ pub fn record(test: &str, scenario: impl FnOnce()) -> Option<BTreeSet<String>> {
 fn limited(program: &str) -> Command {
     let mut command = Command::new("timeout");
     // The rooms need three minutes on a computer with nothing else to do.
-    command.args(["--signal=KILL", "15m", program]);
+    command.args(["--verbose", "--signal=KILL", "15m", program]);
     command
 }
 
