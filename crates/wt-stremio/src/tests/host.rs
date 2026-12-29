@@ -34,6 +34,9 @@ impl Room {
                     if action == "ready" {
                         continue;
                     }
+                    if let Some(who) = msg.str("who") {
+                        return format!("{action} {who} {}", msg.flag("on"));
+                    }
                     let to = msg.str("to").map(|to| format!(" to '{to}'"));
                     let yes = msg.contains("yes").then(|| format!(" {}", msg.flag("yes")));
                     return action + &to.unwrap_or_default() + &yes.unwrap_or_default();
@@ -110,4 +113,39 @@ async fn nothing_without_a_relay_that_knows_of_it() {
         assert!(!room.shows(PANEL, text).await, "{text}");
     }
     assert!(!room.shows(CARD, "").await);
+}
+
+/// Waiting works with an original relay too. Whoever is not host cannot change it.
+#[tokio::test]
+async fn only_the_host_can_stop_waiting() {
+    let mut room = Room::new().await;
+    room.panel("host: true, loading: ['Ana', 'Bea · Work']")
+        .await;
+    room.look("document.getElementById('wt-fab').onclick({ stopPropagation() {} }); 0")
+        .await;
+    assert!(room.shows(PANEL, "⏳").await);
+    assert_eq!(
+        room.clicked("Stop waiting").await,
+        "wait-for Bea · Work false"
+    );
+    room.panel("host: true, notWaited: ['Bea · Work']").await;
+    assert_eq!(room.clicked("Wait again").await, "wait-for Bea · Work true");
+    room.panel("host: false, loading: ['Bea · Work']").await;
+    assert!(room.shows(PANEL, "⏳").await);
+    assert!(!room.shows(PANEL, "Stop waiting").await);
+}
+
+#[tokio::test]
+async fn the_hint_survives_progress_and_only_appears_after_half_a_minute() {
+    let mut room = Room::new().await;
+    room.panel("host: true, loading: ['Bea']").await;
+    let wait = "{type:'wait', names:['Bea'], mine:false, progress:{Bea:42}}";
+    room.guest_does(wait).await;
+    assert!(room.shows("wt-overlay", "Bea 42 %").await);
+    assert!(!room.shows("wt-overlay", "stop waiting").await);
+    room.look("const start = Date.now(); Date.now = () => start + 31000; 0")
+        .await;
+    room.guest_does(wait).await;
+    assert!(room.shows("wt-overlay", "stop waiting").await);
+    assert!(room.shows("wt-overlay", "Bea 42 %").await);
 }

@@ -24,7 +24,8 @@ None at the moment.
 | [First the original's protocol, then the Stremio app, then everything new](order-of-work.md) | user and agent | partly: the first stage passes its comparison with the original; of the second, the link to Stremio and the program are there on Linux, and nobody has watched a film with friends in it yet |
 | [Measure typical messages in seconds instead of timing a whole film](message-costs.md) | user and agent | yes: the size has a limit, and one quick command shows what each message costs |
 | [The repository is public, the code is MIT, and GPL code stays apart](public-repository.md) | user and agent | yes |
-| [GitHub builds the programs to download, when a version gets its tag](downloads-from-github.md) | user and agent | yes, voice on both systems |
+| [GitHub builds the programs to download, when a version gets its tag](downloads-from-github.md) | user and agent | yes, voice on both systems, and cameras on Windows that nobody has tried on a real computer |
+| [The Linux download has voice but no cameras, and a build from source has both](linux-download-without-pictures.md) | agent | yes, the program without the codec is tested in calls on GitHub |
 | [The released program is optimized as a whole, and an error in one connection does not end the room](optimized-as-a-whole.md) | agent | yes |
 
 ### Rooms
@@ -36,6 +37,7 @@ None at the moment.
 | [The host can pass their role to someone else in the room](pass-the-host.md) | user and agent | partly: the role can be passed, tried in the middle of a film with two real Stremio apps in a sandbox, on Linux and between Linux and the Windows program in Wine; the room cannot move |
 | [Between our own programs, the same messages travel a faster way](fast-protocol.md) | user and agent | yes, but a whole film through a real tunnel is not proved yet |
 | [One person's subtitle can be used for everyone, from each one's own list if it is there](share-the-subtitle.md) | user and agent | yes, on Linux; seen between two real Stremio apps in a sandbox, and in rooms with the original |
+| [After a stall, mpv too loads a reserve while the others wait](reserve-after-a-stall.md) | agent | yes, with a model of mpv |
 
 ### How people connect
 
@@ -88,7 +90,7 @@ None at the moment.
 | [Every feature has a decision record, and one index says what holds today](decision-records.md) | user and agent | yes |
 | [Each part is a crate built on its own branch, on the computer that has CPU to spare](one-crate-per-part.md) | user and agent | yes |
 | [Tests run sealed off from the Stremio and the room somebody may be using](tests-in-a-sandbox.md) | user and agent | yes |
-| [Most tests are small, whole rooms run on a made-up clock, and the real Stremio is tested only for a release](real-stremio-only-for-a-release.md) | user and agent | partly: the rooms on a made-up clock, `./check` and the small films on Linux, not yet the smoke test |
+| [Most tests are small, whole rooms run on a made-up clock, and the real Stremio is tested only for a release](real-stremio-only-for-a-release.md) | user and agent | partly: everything but the small films of the Windows scripts |
 | [Every change is measured on the network, and one that costs more than its limit does not pass](network-limits.md) | user and agent | yes, and it has run on GitHub |
 | [GitHub runs the checks for each pull request and each push to main](check-on-github.md) | agent | yes, in the Check workflow |
 

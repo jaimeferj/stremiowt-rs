@@ -93,6 +93,7 @@ if [ "$mode" = core ]; then
   stage clippy cargo clippy --workspace --all-targets -- -D warnings
   stage build cargo test --workspace --no-run
   stage tests interop/sandbox.sh cargo test --offline --workspace --no-fail-fast
+  stage evening interop/evening.sh
   stage rooms interop/rooms.sh rs rp
   exit
 fi
@@ -113,6 +114,8 @@ if [ "$mode" != all ]; then
       # The real Stremio, only for a release.
       interop/native/* | interop/windows/stremio* | interop/windows/app.sh | interop/windows/link.sh | interop/windows/proof.sh) ;;
       interop/side-by-side*) need beside ;;
+      # Nothing of the original: the first two are in every `./check`, and the last one is for a release.
+      interop/evening.sh | interop/home-network.sh | interop/performance.sh) ;;
       interop/*) need recorded original ;;
       docs/* | experiments/* | .github/* | *.md) ;;
       *) need recorded original windows ;;
@@ -128,8 +131,8 @@ done
 start_notes
 stage fmt cargo fmt --all --check
 [ -z "${why[call]-}" ] || stage call-fmt cargo fmt --manifest-path crates/wt-call/Cargo.toml --check
-if [ -e $notes/clippy.passed ] && [ -e $notes/build.passed ] && [ -e $notes/tests.passed ] && [ -e $notes/rooms.passed ]; then
-  echo "ok    clippy, build, tests and rooms, already"
+if [ "$(ls $notes/{clippy,build,tests,evening,rooms}.passed 2>/dev/null | wc -l)" = 5 ]; then
+  echo "ok    clippy, build, tests, evening and rooms, already"
 else
   CHECK_STATE=$state ./check core
 fi

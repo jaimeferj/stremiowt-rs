@@ -94,12 +94,13 @@ not ours. `Link::streaming_server()` gives an address on our own small server, w
 
 `page/inject.js` is the original's script. Each change has a comment that starts with `stremiowt-rs:`, and `page/bridge.js` is what the original
 does through Chromium's debugging port. Two files are ours: `page/host.js`, the part of the panel that
-[passes the host](FAST.md#8-passing-the-host), and `page/subtitles.js`, for [a subtitle shared with the room](SUBTITLES.md). What had to change:
+[passes the host](FAST.md#8-passing-the-host) and lets the host choose whom to wait for, and `page/subtitles.js`, for [a subtitle shared with the room](SUBTITLES.md). What had to change:
 
 | | Why |
 |---|---|
 | Stremio 5 is recognised by the proxied address too | the original looks for the host name `stremio.com`, which is `127.0.0.1` here |
 | A film is ready once mpv gives a duration and a position | this app never sends `mpv-event-video-ready`, so a film that played counted as loading and the room waited for it |
+| After a stall mpv [loads a reserve](adr/reserve-after-a-stall.md) like the browser while the room waits | One second ahead can mean another stop almost at once |
 | "Next episode": what the player asked mpv a moment before the old film ended is asked again | Stremio's own fault, with or without us. The app forgets it when a film ends, and the next one showed nothing about every second time: 4 of 9 and 5 of 12 tries, and 0 of 20 with the change |
 | Stremio is told when somebody in the room goes back | its own note of where the film is follows the clock only forwards. After a friend's step back, leaving the room or coming back another day took the person to the furthest point again. Its core only takes whole milliseconds, for the place and the length, and drops any other note without a word |
 | No button for the original's window, no forced "host controls", a line for the program's notices | [the program has no window](APP.md) |
@@ -174,7 +175,7 @@ only one of it.
 ## Guests who play, pause and seek
 
 The original's Linux version forces "host controls" on, because the actions of guests "don't apply well here yet". **In the native app they do.**
-Tried with a film playing in mpv and the calls that `wt-session` makes when a guest acts:
+Tried with a film playing in mpv and the calls that `wt-session` makes when a guest acts (before the reserve after a stall):
 
 - **Play, pause, seek forwards, backwards and while paused, waiting for somebody, starting together, opening another episode**: mpv follows once,
   without jumping, and the page sends nothing back to the room. Opening an episode makes the page ask where the room is (`need-sync`), as it

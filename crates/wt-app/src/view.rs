@@ -407,10 +407,13 @@ impl View {
                     .with("host", room.state.is_host)
                     .with("connected", room.state.connected)
                     .with("admin", room.state.admin)
-                    .with("members", members);
+                    .with("members", members)
+                    // As they are, unlike in `members`.
+                    .with("loading", room.state.loading.as_slice())
+                    .with("notWaited", room.state.not_waited.as_slice())
+                    .with("names", room.state.members.as_slice());
                 if let Some(role) = &room.state.role {
                     state = state
-                        .with("names", room.state.members.as_slice())
                         .with("hostName", role.host.as_str())
                         .with("asksMe", role.asks_me)
                         .with("canHost", role.can.as_slice())
@@ -669,12 +672,17 @@ mod tests {
     #[test]
     fn the_panel_in_a_room() {
         let mut room = hosting();
+        room.state.loading = vec!["Bea".into()];
+        room.state.not_waited = vec!["Carla".into()];
         let told = in_room(room.clone()).panel(&Texts::new("en"));
         assert_eq!(told.str("mode"), Some("room"));
         assert_eq!(told.str("code"), Some("WT-longlonglong"));
         assert!(!told.contains("link") && !told.contains("notice"));
         // What the original's Linux version sends to keep the switch on.
         assert!(!told.contains("adminLocked") && !told.contains("adminHint"));
+        assert_eq!(told.arr("names").unwrap()[1].as_str(), Some("Bea"));
+        assert_eq!(told.arr("loading").unwrap()[0].as_str(), Some("Bea"));
+        assert_eq!(told.arr("notWaited").unwrap()[0].as_str(), Some("Carla"));
         let members: Vec<_> = told.arr("members").unwrap().iter().collect();
         assert_eq!(
             members
