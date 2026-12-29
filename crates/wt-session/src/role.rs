@@ -50,10 +50,17 @@ impl Core {
             if let Some(passer) = st.passing.passer.take() {
                 passer.abort();
             }
+            let before = st.passing.role.replace(role.clone());
+            if let Some(Role { host, .. }) = &before
+                && *host != role.host
+                && *host != self.name
+            {
+                st.waiting.forget_host(host);
+            }
             (
                 std::mem::replace(&mut st.is_host, is.you),
                 std::mem::take(&mut st.passing.given),
-                st.passing.role.replace(role.clone()),
+                before,
             )
         };
         if was_host == is.you {
@@ -235,12 +242,13 @@ impl Core {
         }
     }
 
+    /// Everyone waits for a host who loads, also when they did not wait for that person before.
     fn pass_if_quiet(&self, to: &str) -> bool {
         // Held until it is said: a wait that begins now comes after it.
         let Ok(turn) = self.wait_turn.try_lock() else {
             return false;
         };
-        if turn.shown.is_some() || self.state().is_busy() {
+        if turn.shown.is_some() || self.state().is_busy() || self.is_loading(to) {
             return false;
         }
         let Some(refused) = self.roulette().hand_over() else {

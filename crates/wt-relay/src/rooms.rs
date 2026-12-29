@@ -389,6 +389,7 @@ impl Rooms {
         let Some(clients) = self.rooms.get_mut(room) else {
             return Ok(());
         };
+        let is_host = self.role.is_host(id) && self.role.is_about(clients);
         let Some(sender) = find(clients, id) else {
             return Ok(());
         };
@@ -407,7 +408,7 @@ impl Rooms {
             "sync" => self.role.moved,
             _ => HOST_ONLY_TYPES.contains(&kind) || (self.admin && CONTROL_TYPES.contains(&kind)),
         };
-        if only_host && !self.role.is_host(id) {
+        if only_host && !is_host {
             tracing::debug!(room, name = sender.name, kind, "dropped: only the host may");
             return Ok(());
         }

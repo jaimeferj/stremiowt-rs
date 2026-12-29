@@ -166,6 +166,7 @@ impl View {
                     .with("members", members);
                 if let Some(role) = &room.state.role {
                     state = state
+                        .with("names", room.state.members.as_slice())
                         .with("hostName", role.host.as_str())
                         .with("asksMe", role.asks_me)
                         .with("canHost", role.can.as_slice())
@@ -514,7 +515,7 @@ mod tests {
         room.state.role = Some(role);
         let view = in_room(room);
         assert!(panel(&view).contains(
-            r#""hostName":"Ana","asksMe":false,"canHost":["Bea"],"asked":null,"yes":false"#
+            r#""names":["Ana","Bea","Carla"],"hostName":"Ana","asksMe":false,"canHost":["Bea"],"asked":null,"yes":false"#
         ));
         assert!(json::write_msg(&view.status_json()).unwrap().contains(
             r#""hostName":"Ana","asksMe":false,"asked":null,"saidYes":false,"canHost":["Bea"]"#

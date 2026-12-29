@@ -55,7 +55,8 @@ pub struct Game {
 #[derive(Default)]
 pub struct State {
     round: i32,
-    /// From the question for everyone's tastes until the film opens or is refused.
+    /// From the question for everyone's tastes until the film opens or is refused, and the host has told everyone. Then
+    /// the role may go, and what the old host says after that is not passed on.
     turning: bool,
     /// What people sent this round, in the order it came.
     pub tastes: Vec<(String, Profile)>,
@@ -116,7 +117,6 @@ impl State {
     fn refuse_winner(&mut self) {
         self.refused
             .extend(self.winner.as_ref().map(|(id, _)| id.clone()));
-        self.turning = false;
     }
 
     fn veto_by(&mut self, who: &str) {
@@ -214,15 +214,16 @@ impl Game {
 
     /// We are the host now. A wheel that the last one left turning is called off: only they knew its films.
     pub fn take_over(&self, refused: &[String]) {
-        let turning = {
+        let called_off = {
             let mut state = self.state();
             let films = refused.iter().filter(|id| is_film_id(id));
             state.refused.extend(films.cloned());
             state.close_vote();
-            std::mem::take(&mut state.turning)
+            state.turning.then_some(state.round)
         };
-        if turning {
+        if let Some(round) = called_off {
             self.tell_everyone(room::roulette_error());
+            self.state().stop(round);
         }
     }
 
@@ -279,10 +280,7 @@ impl Game {
             let winner = state.winner.as_ref().map(|(id, _)| id.clone());
             let (result, chosen) = match yes.cmp(&no) {
                 std::cmp::Ordering::Greater => ("yes", winner),
-                std::cmp::Ordering::Equal => {
-                    state.stop(round);
-                    ("none", None)
-                }
+                std::cmp::Ordering::Equal => ("none", None),
                 std::cmp::Ordering::Less => {
                     state.refuse_winner();
                     ("no", None)
@@ -291,8 +289,9 @@ impl Game {
             (state.tally(round, Some(result)), chosen)
         };
         self.tell_everyone(tally);
-        if let Some(id) = chosen {
-            self.later(RESULT_SEEN, move |game| game.open_film(&id));
+        match chosen {
+            Some(id) => self.later(RESULT_SEEN, move |game| game.open_film(&id)),
+            None => self.state().stop(round),
         }
     }
 
@@ -308,6 +307,7 @@ impl Game {
             state.veto_by(who);
         }
         self.room.post(room::roulette_vetoed(who));
+        self.state().stop(round);
         let shown = if who == self.room.my_name() {
             self.texts.t("toi").to_string()
         } else {
@@ -320,16 +320,17 @@ impl Game {
         if !self.room.is_host() || !is_film_id(id) {
             return;
         }
-        let name = {
+        let (round, name) = {
             let mut state = self.state();
             state.close_vote();
-            state.turning = false;
-            match &state.winner {
+            let name = match &state.winner {
                 Some((winner, name)) if winner == id => name.clone(),
                 _ => None,
-            }
+            };
+            (state.round, name)
         };
         self.room.post(room::roulette_open(id, name.as_deref()));
+        self.state().stop(round);
         self.film_opens(id, name.as_deref());
     }
 
@@ -455,13 +456,16 @@ impl Game {
             "roulette-vote-open" | "roulette-votes" | "roulette-vetoed" | "roulette-error" => {
                 {
                     let mut state = self.state();
-                    match (kind, msg.str("result")) {
+                    let result = msg.str("result");
+                    match (kind, result) {
                         ("roulette-votes", Some("no")) => state.refuse_winner(),
-                        ("roulette-votes", Some("none")) | ("roulette-error", _) => {
-                            state.turning = false;
-                        }
                         ("roulette-vetoed", _) => state.veto_by(msg.str("by").unwrap_or("")),
                         _ => {}
+                    }
+                    if matches!(kind, "roulette-vetoed" | "roulette-error")
+                        || matches!(result, Some("no" | "none"))
+                    {
+                        state.turning = false;
                     }
                 }
                 self.room.to_page(msg);

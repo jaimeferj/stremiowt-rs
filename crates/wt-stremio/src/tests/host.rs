@@ -5,9 +5,9 @@ use wt_ports::PageEvent;
 use super::page::Room;
 
 impl Room {
-    /// What the program tells the panel. The names in the room are Ana and Bea.
+    /// What the program tells the panel. The names in the room are Ana and "Bea · Work".
     async fn panel(&mut self, more: &str) {
-        let names = "members: ['Ana  · Stremio 5', 'Bea  · Stremio 5']";
+        let names = "members: ['Ana  · Stremio 5', 'Bea · Work  · Stremio 5'], names: ['Ana', 'Bea · Work']";
         let state = "{mode: 'room', room: 'ABC123', name: 'Ana', connected: true, host: false,";
         self.look(&format!("window.__wt.panel({state} {names}, {more}}}); 0"))
             .await;
@@ -50,21 +50,23 @@ const CARD: &str = "wt-host";
 #[tokio::test]
 async fn the_host_asks_someone() {
     let mut room = Room::new().await;
-    let ana = "host: true, hostName: 'Ana', asksMe: false, canHost: ['Bea']";
+    let ana = "host: true, hostName: 'Ana', asksMe: false, canHost: ['Bea · Work']";
     room.panel(&format!("{ana}, asked: null, yes: false")).await;
     room.look("document.getElementById('wt-fab').onclick({ stopPropagation() {} }); 0")
         .await;
     assert!(room.shows(PANEL, "👑").await);
-    assert_eq!(room.clicked("Make host").await, "pass-host to 'Bea'");
+    assert!(!room.shows(PANEL, "To become the host").await);
+    assert_eq!(room.clicked("Make host").await, "pass-host to 'Bea · Work'");
 
-    room.panel(&format!("{ana}, asked: 'Bea', yes: false"))
+    room.panel(&format!("{ana}, asked: 'Bea · Work', yes: false"))
         .await;
-    assert!(room.shows(PANEL, "Waiting for Bea to answer…").await);
+    assert!(room.shows(PANEL, "Waiting for Bea · Work to answer…").await);
     assert!(!room.shows(PANEL, "Make host").await);
     assert_eq!(room.clicked("Cancel").await, "pass-host to ''");
 
-    room.panel(&format!("{ana}, asked: 'Bea', yes: true")).await;
-    assert!(room.shows(PANEL, "Bea said yes").await);
+    room.panel(&format!("{ana}, asked: 'Bea · Work', yes: true"))
+        .await;
+    assert!(room.shows(PANEL, "Bea · Work said yes").await);
     assert!(!room.shows(CARD, "").await);
 
     // Someone with the original, or whose name is there twice.

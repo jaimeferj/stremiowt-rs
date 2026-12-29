@@ -173,7 +173,8 @@ A message from someone on 3.6 counts as said when it reached the relay.
 ## 8. Passing the host
 
 The host is a role: someone in the room has it, and the relay says who. **Home** is the person on the relay's own
-computer. They have the role first, and get it back whenever nobody else can have it.
+computer. They have the role first, and get it back whenever nobody else can have it. A relay may hold more than one room. The
+role is only about the one where home is: nobody in another room has it, whatever id they come with.
 
 These are ordinary messages, in the frames and requests above. The relay reads them only from someone on version 2, and
 passes them on to nobody. From anyone else they are an unknown type and go to the others like any other.
@@ -207,9 +208,9 @@ nobody else can answer it by taking the name.
 between the messages of the room where the role changed, so everyone agrees on what the old host said and what the new one.
 
 **When.** The host's app passes the role as soon as there is a yes and nothing of the host's is under way: nobody is
-waited for, and the wheel is not turning. A question without an answer ends after 60 s. A yes stays until the role is
-passed, the host takes the question back, or the person leaves, says no after all, or shares their name with someone new.
-`host-pass` says who it is for, because any of that may have happened while it was on its way.
+waited for, the wheel is not turning, and the next host is not loading. A question without an answer ends after 60 s. A yes
+stays until the role is passed, the host takes the question back, or the person leaves, says no after all, or shares their
+name with someone new. `host-pass` says who it is for, because any of that may have happened while it was on its way.
 
 **When the host is lost**, after 45 s like anyone, or falls back to plain 3.6, the role goes home without a `kept`. So
 everyone keeps track of what the host has under way without acting on it: who is waited for, whether the wheel is

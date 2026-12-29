@@ -62,6 +62,12 @@ impl Waiting {
         self.opening.clear();
     }
 
+    /// They were the host, who never tells the room that they load or no longer do. From now on they do tell.
+    pub fn forget_host(&mut self, who: &str) {
+        self.buffering.remove(who);
+        self.progress.remove(who);
+    }
+
     /// We come from outside, so what we knew of the others may be wrong by now.
     pub fn forget_others(&mut self, me: &str) {
         self.over();

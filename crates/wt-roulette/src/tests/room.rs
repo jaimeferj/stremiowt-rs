@@ -129,6 +129,14 @@ impl RoomPort for Seat {
         seats.iter().map(|s| s.name.clone()).collect()
     }
     fn post(&self, msg: Msg) {
+        if let Some("roulette-votes" | "roulette-vetoed" | "roulette-open" | "roulette-error") =
+            msg.kind()
+            && self.is_host()
+            && let Some(app) = &*self.app.lock().unwrap()
+        {
+            // The relay would not pass it on if the role went before it.
+            assert!(app.hand_over().is_none(), "{msg:?}");
+        }
         if let Some(room) = self.room.upgrade() {
             let sent = (self.name.clone(), as_it_arrives(&msg));
             room.posted.send(sent).unwrap();

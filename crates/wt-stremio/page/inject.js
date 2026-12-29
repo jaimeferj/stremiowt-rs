@@ -1465,17 +1465,16 @@
         if (s.link) inv.append(make('div', 'wt-hint', T("Le lien fait aussi télécharger StremioWT aux amis qui ne l'ont pas.")));
         panelEl.append(inv);
       }
-      const who = section('users', T('Participants')), names = [];
-      (s.members || []).forEach(m => {
+      const who = section('users', T('Participants'));
+      (s.members || []).forEach((m, i) => {
         const at = m.indexOf(' · '), name = (at < 0 ? m : m.slice(0, at)).trim();
         const row = make('div', 'wt-member');
         row.append(avatar(name), make('span', null, name));
         if (at >= 0) row.append(make('small', null, m.slice(at + 3)));
-        W.host.row(row, name, s); // stremiowt-rs: host.js
-        names.push(name);
+        W.host.row(row, i, s); // stremiowt-rs: host.js
         who.append(row);
       });
-      W.host.people(who, s, names);
+      W.host.people(who, s);
       panelEl.append(who);
       const adm = section(null, null);
       // stremiowt-rs: no `adminLocked`. The original's Linux version forces this on, here it is the host's choice (docs/STREMIO.md).

@@ -43,6 +43,12 @@ impl Role {
         self.away.is_some()
     }
 
+    /// The role is about the room where home is. In another one an id proves nothing: whoever made it up can go there
+    /// with it, too.
+    pub fn is_about(&self, clients: &[Client]) -> bool {
+        clients.iter().any(|client| self.is_home(&client.id))
+    }
+
     fn go_to(&mut self, id: Option<String>, kept: Option<Kept>) {
         self.away = id.filter(|id| !self.is_home(id));
         self.asked = None;
@@ -63,6 +69,9 @@ impl Role {
 
     /// What someone who [knows of it](Client::knows_of_host) says. Call [`settle`](Self::settle) afterwards.
     pub fn hear(&mut self, clients: &mut [Client], id: &str, said: ToRelay, now: Now) {
+        if !self.is_about(clients) {
+            return;
+        }
         match said {
             ToRelay::Answer(yes) => {
                 if let Some(asked) = self.asked.as_mut().filter(|asked| asked.id == id) {
@@ -104,11 +113,10 @@ impl Role {
 
     /// Takes in what changed in a room, and tells everyone for whom something did.
     pub fn settle(&mut self, clients: &mut [Client], admin: bool, now: Now) {
-        let has = |id: &Option<String>| clients.iter().find(|c| Some(&c.id) == id.as_ref());
-        let away = has(&self.away);
-        if away.is_none() && has(&self.home).is_none() {
+        if !self.is_about(clients) {
             return;
         }
+        let away = clients.iter().find(|c| Some(&c.id) == self.away.as_ref());
         if self.is_away() && !away.is_some_and(Client::knows_of_host) {
             self.go_to(None, None);
         }
@@ -607,7 +615,6 @@ mod tests {
         let mut room = Room::of(&["home", "bea"]);
         room.passes_to_bea();
         let (now, place) = (room.now(), Place::default());
-        // An id is no secret from someone who made it up.
         for id in ["bea", "eve"] {
             room.rooms.claim("OTHER", id, id, place, now);
         }
@@ -618,7 +625,9 @@ mod tests {
         hear("bea", r#"{"type":"host-ask","to":"eve"}"#);
         hear("eve", r#"{"type":"host-answer","yes":true}"#);
         hear("bea", r#"{"type":"host-pass","to":"eve"}"#);
+        hear("bea", r#"{"type":"admin","on":true}"#);
         room.look();
-        assert_eq!(room.host(), "home", "it is lost where it matters");
+        assert_eq!(room.host(), "bea");
+        assert!(!room.rooms.admin);
     }
 }

@@ -46,7 +46,11 @@ impl Core {
             _ => {
                 match kind.as_str() {
                     "open" => self.on_open(msg.from_name(), &msg),
-                    "go" => self.on_go(),
+                    "go" => {
+                        self.on_go();
+                        // It says where everyone is.
+                        self.host_answered();
+                    }
                     "sync" if msg.flag("force") => self.host_answered(),
                     _ => {}
                 }

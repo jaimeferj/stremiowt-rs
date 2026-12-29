@@ -103,9 +103,9 @@ impl Game {
         let round = self.state().next_round();
         if let Err(e) = self.draw(round, options, &mut **chance).await {
             tracing::warn!("roulette: {e}");
-            self.state().stop(round);
             // Someone who is no longer the host cannot say so to the others, and need not.
             self.room.post(room::roulette_error());
+            self.state().stop(round);
             self.room.to_page(room::roulette_error());
         }
     }

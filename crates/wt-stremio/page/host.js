@@ -10,9 +10,10 @@
   let card = null, shown = '';
 
   W.host = {
-    // One person in the panel's list.
-    row(row, name, s) {
+    // One person in the panel's list. `names` has them as they are; what the list shows may be cut.
+    row(row, at, s) {
       if (!s.hostName) return;
+      const name = s.names[at];
       if (name === s.hostName) {
         const crown = make('span', 'wt-row-ic', '👑');
         crown.title = T("L'hôte");
@@ -24,10 +25,10 @@
     },
 
     // What is to be said under that list.
-    people(list, s, names) {
+    people(list, s) {
       if (!s.hostName || !s.host) return;
       if (s.asked) list.append(make('div', 'wt-hint', T(s.yes ? "{0} a dit oui : le changement se fait dès que plus rien d'autre n'est en cours." : 'En attente de la réponse de {0}…', s.asked)));
-      else if (names.some(name => name !== s.hostName && !s.canHost.includes(name)))
+      else if (s.names.some(name => name !== s.hostName && !s.canHost.includes(name)))
         list.append(make('div', 'wt-hint', T("Pour devenir l'hôte, il faut avoir stremiowt-rs, et un nom que personne d'autre n'a ici.")));
     },
 

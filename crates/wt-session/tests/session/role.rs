@@ -151,6 +151,23 @@ async fn it_stays_while_someone_is_waited_for() {
     assert!(after <= secs(0.4), "{after:?}");
 }
 
+/// The film would stop for everyone as soon as it is theirs.
+#[tokio::test(start_paused = true)]
+async fn it_stays_while_the_next_one_loads_though_nobody_waits_for_them() {
+    let mut me = Someone::who_can_pass().await;
+    me.session.toggle_dont_wait("Invite");
+    me.server.say(&[
+        &from("Invite", r#""type":"buffer","on":true"#),
+        &asked("Invite", true),
+    ]);
+    pass(secs(2.0)).await;
+    me.has_posted_nothing().await;
+    me.server
+        .say(&[&from("Invite", r#""type":"buffer","on":false"#)]);
+    let (passed, _) = flow(me.server.posted()).await;
+    assert!(passed.contains("host-pass"), "{passed}");
+}
+
 #[tokio::test(start_paused = true)]
 async fn it_stays_while_the_wheel_turns() {
     let mut me = Someone::who_can_pass().await;
@@ -271,17 +288,18 @@ async fn the_next_host_owes_the_answers() {
         "Hote",
         r#""type":"sync","time":1,"paused":true,"force":true"#,
     );
-    for answered in [false, true] {
+    let end_of_a_wait = from("Hote", r#""type":"go","time":1,"paused":true"#);
+    for answer in [None, Some(answer), Some(end_of_a_wait)] {
         let mut me = Someone::who_can_be_asked().await;
         *me.page.state.lock().unwrap() = Some(PLAYING_AT_5.to_owned());
         me.server.say(&[&ask]);
-        if answered {
-            me.server.say(&[&answer]);
-            assert_eq!(me.shown().await, answer);
+        if let Some(answer) = &answer {
+            me.server.say(&[answer]);
+            assert_eq!(me.shown().await, *answer);
         }
         let rest = r#","can":[],"asked":null"#;
         me.server.say(&[&you_are("Invite", rest)]);
-        if answered {
+        if answer.is_some() {
             me.has_posted_nothing().await;
         } else {
             let sync = me.posted().await;
@@ -325,6 +343,21 @@ async fn at_home_a_wait_of_the_lost_host_is_ended() {
         assert!(told.contains(&toast("Tu es l'hôte maintenant.")));
         me.nothing_more().await;
     }
+}
+
+/// They began to load just before they heard that they are the host. That it is over was only theirs to know.
+#[tokio::test(start_paused = true)]
+async fn at_home_nobody_waits_for_the_last_host() {
+    let mut me = Someone::who_gave_it().await;
+    me.server
+        .say(&[&from("Invite", r#""type":"buffer","on":true"#)]);
+    let rest = r#","can":["Invite"],"asked":null"#;
+    me.server.say(&[&you_are("Hote", rest)]);
+    me.has_posted_nothing().await;
+    // Unless they still do: then they say it now.
+    me.server
+        .say(&[&from("Invite", r#""type":"buffer","on":true"#)]);
+    assert!(me.posted().await.contains(r#""names":["Invite"]"#));
 }
 
 /// Still loading when the role came home: the wait goes on, and is told once more because it is another's now.
