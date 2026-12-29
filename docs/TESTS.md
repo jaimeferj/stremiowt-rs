@@ -1,0 +1,48 @@
+# How we test
+
+[The decision](adr/real-stremio-only-for-a-release.md) says why. In short: most tests are small, whole rooms run on a made-up
+clock, and the real Stremio is only tested for a release.
+
+```
+./check edit      while you work: the crates you changed
+./check           a commit is ready
+./check pr        before a pull request, and again on the result of the merge
+./check plan      what `./check pr` would add for this change, and why
+```
+
+It goes from cheap to dear and stops at the first failure. What passed is not run again for the same commit, so `./check pr` after
+`./check` only runs what is new. Everything the tests said is in `target/check/`.
+
+## What runs when
+
+| | What | When |
+|---|---|---|
+| 1 | One rule of one crate, with `tokio::time::pause` where it waits | always |
+| 2 | Our page script in Node, with a stand-in player | always |
+| 3 | `rooms`: the scenarios with only our program, on a made-up clock | always |
+| 4 | `recorded`: the same rooms on real threads, recorded by `strace`: nobody reaches outside | the app is made of what changed |
+| 5 | `beside`: both programs installed on one computer | `wt-install`, `installing.rs` or `interop/side-by-side` changed |
+| 6 | `windows`: clippy for Windows, and the tests of the crates that changed, under Wine | any crate, `windows/` or `.cargo/` changed |
+| 7 | `original`: the scenarios with the original's code, and its relay | what goes between people changed, or `interop/` |
+| 8 | `./check windows`: every test for Windows, and the original's Windows program in a room with ours, under Wine | for a release, or when somebody asks |
+| 9 | Everything with the real Stremio, and [what we cost the computer](PERFORMANCE.md) | for a release, or when somebody asks |
+
+For 4 to 7, `check` has the exact list of folders. What it does not know, such as `Cargo.lock`, runs 4, 6 and 7. To run one of them
+anyway, name it: `./check original`.
+
+## Where a new test goes
+
+As far up in the table as it can fail. A fault that was found lower down leaves a test further up behind; otherwise it is only
+looked for again when the dear one runs, and for the real Stremio that is the next release.
+
+- What one crate decides by itself: a small test there.
+- What people see of each other: a scenario in `wt-interop`. It then also runs with the original.
+- What the player does by itself: `interop/native/`, and a stand-in that does the same for the tests above it.
+
+A test waits for something to happen, never for a time that a busy computer can miss.
+
+## One heavy job at a time
+
+The computer that runs the tests is somebody's own. `interop/slot.sh <command>` waits until nothing else heavy runs, for every checkout,
+and gives the command little of the processor while others want it too. `./check` does this by itself: one turn for what every commit goes
+through, and one for each of the others, so that somebody else gets theirs in between. Start anything heavier than the tests of one crate through it: `interop/slot.sh interop/rooms.sh cs,rs`.

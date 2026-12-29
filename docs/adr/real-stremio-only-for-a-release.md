@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-29
 - **Decided by:** user and agent
-- **Built:** partly: the rooms on a made-up clock and the small films on Linux, not yet `./check` and the smoke test
+- **Built:** partly: the rooms on a made-up clock, `./check` and the small films on Linux, not yet the smoke test
 
 ## What the user asked
 
@@ -19,21 +19,26 @@ And when they saw the design, which still had one short room with a real film be
 
 > It sounds good, only run all e2e tests on releases as of now
 
+Later the same day, about Windows:
+
+> No need for "real" tests as such in windows.
+
 ## What the agent chose
 
 - **"e2e" is whatever opens the real Stremio**, with a film or without. That is the agent's reading. The original's code and Wine without Stremio are not in it.
 - **Most tests stay small**: one rule of one crate, or our page script in Node.
 - **Whole rooms run on a made-up clock**, on every commit: the 59 scenarios we have, with a stand-in page, in both of our protocols. Half a minute on one core, and not six minutes on six.
 - **One smoke test of the built program**: two real programs and a relay, with stand-in players, for a short evening.
-- **Before a pull request also:** the same rooms on real threads, recorded so that nobody reaches outside; and, only when the change can matter to them, the rooms with the original and the Windows tests.
-- **For a release:** everything with the real Stremio, with small films (320x180, under 200 kbit/s with their sound) unless the picture is what is measured, and what we cost.
-- **One command, `./check`**, goes from cheap to dear and stops at the first failure. For the whole computer there is one heavy job at a time, at the lowest priority.
+- **Before a pull request also:** the same rooms on real threads, recorded so that nobody reaches outside; and, only when the change can matter to them, the rooms with the original, and for Windows clippy and the tests of the crates that changed.
+- **For a release:** every test for Windows, the original's Windows program in a room with ours, and everything with the real Stremio, with small films (320x180, under 200 kbit/s with their sound) unless the picture is what is measured, and what we cost.
+- **One command, `./check`**, goes from cheap to dear and stops at the first failure. For the whole computer there is one heavy job at a time, which gets little of the processor while others want it too.
 - **Before a merge**, what `./check` runs for a pull request, on the merged result. `proof.sh` no longer has to pass there.
 - **A fault found with the real Stremio leaves a test without it behind.** Otherwise it would only be looked for again at the next release.
 
 ## What it costs
 
 - **A fault that only the real player shows is found at a release, and not before the merge.** That is how it does things by itself, such as an extra jump, and what a new version of Stremio changes. Until the first release, nobody looks unless somebody asks.
+- **A change in one crate that breaks another only on Windows** is found at a release too, unless it no longer builds.
 - **A made-up clock cannot find** races between threads, work that takes long, or lost packets. The rooms on real threads can find the first two.
 
 ## Set aside

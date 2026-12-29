@@ -24,8 +24,8 @@ MIX   whose program each person runs, host first: cs (the original), rs (ours) o
 --real-time   Without an original in any mix, time is made up: the rooms go one after the other, and nobody
               waits for a clock. With this they take the time they take, on several threads.
 
-More than one room that takes its time is refused unless STREMIOWT_SLOT is set: they keep the whole
-computer busy, so on one that somebody uses, one heavy job runs at a time.";
+More than one room that takes its time is refused outside interop/slot.sh: they keep the whole computer
+busy, so on one that somebody uses, one heavy job runs at a time.";
 
 /// The longest scenario waits for someone to be taken for gone, which takes up to 75 s.
 const LIMIT: Duration = Duration::from_secs(240);
@@ -167,8 +167,8 @@ fn run(options: &Options, chosen: &[&Scenario]) -> Result<bool, String> {
     let real_time = original || options.real_time;
     if real_time && count > 1 && std::env::var_os("STREMIOWT_SLOT").is_none() {
         return Err(format!(
-            "refused: {count} rooms in real time keep the whole computer busy. When nothing else heavy runs: \
-             STREMIOWT_SLOT=1 interop/rooms.sh ..."
+            "refused: {count} rooms in real time keep the whole computer busy, and something else may be doing that. \
+             Let them wait for their turn: interop/slot.sh interop/rooms.sh ..."
         ));
     }
     let failed = if real_time {
@@ -220,23 +220,26 @@ impl Planned {
         let outcome = played.unwrap_or_else(|panic| Err(why_it_panicked(panic)));
         let verdict = if outcome.is_ok() { "ok  " } else { "FAIL" };
         let took = started.elapsed().as_secs_f64();
-        println!("{verdict} {mix:<8} {name:<34}{took:5.1} s");
+        // `./check` reads how many people there were.
+        let people = outcome.as_ref().map_or(0, |people| *people);
+        println!("{verdict} {mix:<8} {name:<36} {people} people {took:5.1} s");
         if let Err(why) = &outcome {
             println!("    {why}");
             println!("    interop/out/rooms/{mix}/{name}/transcript.txt");
+            println!("    again: interop/rooms.sh --only {name} {mix}");
         }
         outcome.is_ok()
     }
 }
 
-/// `notes`: where the transcript goes. What people keep goes to `tools.dir`, which `rooms.sh` puts in memory: a busy disk
+/// Returns how many people came in. `notes`: where the transcript goes. What people keep goes to `tools.dir`, which `rooms.sh` puts in memory: a busy disk
 /// can hold a write up for seconds, and the room with it.
 async fn play(
     tools: Tools,
     mix: Vec<Side>,
     scenario: Scenario,
     notes: PathBuf,
-) -> Result<(), String> {
+) -> Result<usize, String> {
     for dir in [&tools.dir.join(scenario.name), &notes] {
         let _ = fs::remove_dir_all(dir);
         fs::create_dir_all(dir).map_err(|e| e.to_string())?;
@@ -256,12 +259,13 @@ async fn play(
         (Err(why), Err(also)) => Err(format!("{why}\n    Also:\n    {also}")),
         (outcome, check) => outcome.and(check),
     };
+    let people = room.people().len();
     room.empty().await;
     if let Err(why) = &outcome {
         room.place.book.write(&format!("FAILED: {why}"));
     }
     fs::write(notes.join("transcript.txt"), room.place.book.text()).map_err(|e| e.to_string())?;
-    outcome
+    outcome.map(|()| people)
 }
 
 fn why_it_panicked(e: tokio::task::JoinError) -> String {

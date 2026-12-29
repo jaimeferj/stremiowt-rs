@@ -103,6 +103,7 @@ stremiowt-rs join WT-…        join a friend's room
 ```
 cargo test --workspace
 windows/cargo.sh            the same for Windows, in a container
+./check                     what else we run before a change goes in: docs/TESTS.md
 ```
 
 ## Licence

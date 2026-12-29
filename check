@@ -1,0 +1,153 @@
+#!/usr/bin/env bash
+# Checks this checkout, from cheap to dear, and stops at the first failure. See docs/TESTS.md.
+#   ./check edit      while you work: the crates you changed
+#   ./check           a commit is ready: every test that needs neither Windows nor the original
+#   ./check pr        before a pull request, and on the result of a merge: also what the change can break elsewhere
+#   ./check plan      only says what `./check pr` would add, and why
+# To add something whatever has changed, name it: recorded, original, windows (then all of it) or beside.
+# What has passed is not run again for the same commit. All that was said is in target/check/.
+set -euo pipefail
+cd "$(dirname "$0")"
+[ -z "${CARGO_TARGET_DIR-}" ] || { echo "CARGO_TARGET_DIR is set: checkouts that share it get each other's program" >&2; exit 2; }
+
+mode=all
+declare -A why=()
+for word in "$@"; do
+  case $word in
+    edit | pr | plan | core) mode=$word ;;
+    recorded | original | windows | beside) why[$word]="you asked" ;;
+    *) sed -n '2,8s/^# \?//p' check >&2; exit 2 ;;
+  esac
+done
+
+# All of it is about one state of the checkout, also what `./check core` does when its turn comes.
+others() { git ls-files -z --others --exclude-standard; }
+state() { { git rev-parse HEAD && git diff HEAD && others | xargs -0r sha256sum --; } | sha256sum; }
+state=${CHECK_STATE-$(state)}
+same() {
+  local now
+  now=$(state) && [ "$now" = "$state" ] || { echo "FAIL  the checkout changed while it was being checked"; exit 1; }
+}
+
+# Each of these on its own, so that this stops if git fails, instead of finding that nothing changed.
+commit=$(git rev-parse HEAD)
+base=$(git merge-base HEAD origin/main)
+uncommitted=$(git status --porcelain --untracked-files=all)
+changed=$(git diff --name-only --no-renames -z "$base" | tr '\0' '\n')
+changed+=$'\n'$(others | tr '\0' '\n')
+crates=()
+for crate in $(sed -n 's|^crates/\([^/]*\)/.*|\1|p' <<< "$changed" | sort -u); do
+  [ ! -e "crates/$crate" ] || crates+=(-p "$crate")
+done
+
+notes=target/check
+start_notes() {
+  same
+  if [ -n "$uncommitted" ] || [ "$(cat $notes/commit 2>/dev/null)" != "$commit" ]; then
+    rm -f $notes/*
+    mkdir -p $notes
+    [ -n "$uncommitted" ] || echo "$commit" > $notes/commit
+  fi
+}
+
+# stage NAME COMMAND…
+stage() {
+  local name=$1 start=$SECONDS
+  shift
+  same
+  if [ -e "$notes/$name.passed" ]; then echo "ok    $name, already"; return; fi
+  if ! "$@" > "$notes/$name.log" 2>&1; then
+    # The tests that failed, or the end of what it said.
+    sed -n '/^test .* FAILED$/p; /^FAIL /,/^ *again: /p' "$notes/$name.log" | grep . || tail -n 40 "$notes/$name.log"
+    echo "FAIL  $name, $((SECONDS - start)) s. All of it: $notes/$name.failed"
+    echo "      $*"
+    # A second try that passes must not hide the first.
+    mv "$notes/$name.log" "$notes/$name.failed"
+    exit 1
+  fi
+  same
+  echo "ok    $name, $((SECONDS - start)) s"
+  # What `edit` looks at depends on more than the commit.
+  [ -n "$uncommitted" ] || [ "$mode" = edit ] || touch "$notes/$name.passed"
+}
+
+if [ "$mode" = edit ]; then
+  start_notes
+  stage fmt cargo fmt --all --check
+  [ ${#crates[@]} -gt 0 ] || exit 0
+  # One crate is light enough to go beside something heavy.
+  [ ${#crates[@]} = 2 ] || [ -n "${STREMIOWT_SLOT-}" ] || CHECK_STATE=$state exec interop/slot.sh ./check edit
+  stage edit-clippy nice cargo clippy "${crates[@]}" --all-targets -- -D warnings
+  stage edit-tests nice cargo test "${crates[@]}"
+  exit
+fi
+
+# What every commit goes through, in one turn: `./check` starts this.
+if [ "$mode" = core ]; then
+  [ -n "${CHECK_STATE-}" ] || { echo "it needs the state that is checked: use ./check" >&2; exit 2; }
+  [ -n "${STREMIOWT_SLOT-}" ] || exec interop/slot.sh ./check core
+  stage clippy cargo clippy --workspace --all-targets -- -D warnings
+  stage build cargo test --workspace --no-run
+  stage tests interop/sandbox.sh cargo test --offline --workspace --no-fail-fast
+  stage rooms interop/rooms.sh rs rp
+  exit
+fi
+
+if [ "$mode" != all ]; then
+  need() { for kind; do why[$kind]=${why[$kind]-$file}; done; }
+  while read -r file; do
+    case $file in
+      '') ;;
+      crates/wt-install/* | crates/wt-app/src/installing.rs) need recorded beside windows ;;
+      # What goes from one person to another, and what plays the rooms.
+      crates/wt-protocol/* | crates/wt-session/* | crates/wt-relay/* | crates/wt-fast/* | crates/wt-roulette/* | \
+        crates/wt-invite/* | crates/wt-ports/* | crates/wt-i18n/* | crates/wt-interop/*) need recorded original windows ;;
+      # Not part of the app.
+      crates/wt-bench/*) need windows ;;
+      crates/*) need recorded windows ;;
+      windows/* | .cargo/*) need windows ;;
+      # The real Stremio, only for a release.
+      interop/native/* | interop/windows/stremio* | interop/windows/app.sh | interop/windows/link.sh | interop/windows/proof.sh) ;;
+      interop/side-by-side*) need beside ;;
+      interop/*) need recorded original ;;
+      docs/* | experiments/* | .github/* | *.md) ;;
+      *) need recorded original windows ;;
+    esac
+  done <<< "$changed"
+fi
+for kind in recorded beside windows original; do
+  if [ -n "${why[$kind]-}" ]; then echo "with  $kind: ${why[$kind]}"
+  elif [ "$mode" != all ]; then echo "not   $kind: nothing changed that it checks"; fi
+done
+[ "$mode" != plan ] || exit 0
+
+start_notes
+stage fmt cargo fmt --all --check
+if [ -e $notes/clippy.passed ] && [ -e $notes/build.passed ] && [ -e $notes/tests.passed ] && [ -e $notes/rooms.passed ]; then
+  echo "ok    clippy, build, tests and rooms, already"
+else
+  CHECK_STATE=$state ./check core
+fi
+
+# Each in a turn of its own, so that others get theirs in between.
+heavy() { [ -z "${why[${1%%-*}]-}" ] || stage "$1" interop/slot.sh "${@:2}"; }
+heavy recorded cargo test --offline -p wt-privacy --test rooms -- --ignored
+heavy beside interop/side-by-side.sh
+heavy windows-clippy windows/cargo.sh clippy --workspace --all-targets -- -D warnings
+if [ "${why[windows]-}" = "you asked" ]; then
+  heavy windows-tests windows/cargo.sh test --workspace --no-fail-fast
+  heavy windows-original interop/windows/room.sh ours
+elif [ ${#crates[@]} -gt 0 ]; then
+  heavy windows-changed windows/cargo.sh test --no-fail-fast "${crates[@]}"
+fi
+heavy original-relay interop/relay.sh
+heavy original-rooms interop/rooms.sh cs,rs rs,cs
+# A third person changes something only where there is one.
+mapfile -t three < <(awk '$1 == "ok" && $2 == "rs" && $4 > 2 { print "--only"; print $3 }' $notes/rooms.log)
+heavy original-three interop/rooms.sh "${three[@]}" rs,rs,cs
+
+for log in $notes/*.failed; do
+  [ ! -e "$log" ] || echo "note  this failed before, with nothing changed since: $log"
+done
+same
+echo "PASSED ${commit:0:7}${uncommitted:+, with changes that have no commit}"
