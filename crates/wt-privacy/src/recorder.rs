@@ -74,7 +74,11 @@ pub fn record(test: &str, scenario: impl FnOnce()) -> Option<BTreeSet<String>> {
         .env("XDG_CONFIG_HOME", home.join("config"))
         .env("XDG_CACHE_HOME", home.join("cache"))
         .env_remove("XDG_RUNTIME_DIR")
-        .env_remove("DBUS_SESSION_BUS_ADDRESS")
+        // Nobody's: without this, the program would look for the person's own in /run/user.
+        .env(
+            "DBUS_SESSION_BUS_ADDRESS",
+            format!("unix:path={}", dir.path().join("no-bus").display()),
+        )
         // Names are looked up as they are, not also below the local domain.
         .env("LOCALDOMAIN", "")
         .output()

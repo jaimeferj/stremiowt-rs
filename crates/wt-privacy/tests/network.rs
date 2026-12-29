@@ -19,11 +19,13 @@ use wt_privacy::{By, SERVICES, record};
 use wt_protocol::{Msg, Value};
 use wt_relay::{Relay, RelayConfig};
 use wt_roulette::{CATALOG, Roulette, RouletteConfig};
-use wt_session::{STREAMING_SERVER, Session, SessionConfig};
+use wt_session::{Session, SessionConfig};
 
 const TUNNEL: &str = "https://quiet-fake-name.trycloudflare.com";
 const ROOM: &str = "A1B2C3";
 const FILM: &str = "tt0133093";
+/// Nobody listens there. The real one is the one of our own Stremio, see [`the_program`].
+const STREAMING_SERVER: &str = "http://127.0.0.1:1";
 
 fn run(scenario: impl Future<Output = ()>) {
     tokio::runtime::Runtime::new().unwrap().block_on(scenario);
@@ -190,21 +192,27 @@ async fn an_evening() {
 /// notifications are missing, which stay on this computer.
 async fn the_program(data: &Path) {
     let texts = Texts::new("en");
-    let (stremio, events) = wt_app::linux::connect(texts.clone()).await.unwrap();
+    let connected = wt_app::linux::connect(texts.clone()).await.unwrap();
     let options = Options {
         settings: Settings::load(&data.join("settings.json")),
         texts,
         user_name: Some("Ana".to_owned()),
         data_dir: data.to_owned(),
         port: 0,
-        streaming_server: STREAMING_SERVER.to_owned(),
+        streaming_server: connected.streaming_server,
         catalog: CATALOG.to_owned(),
         open_url: Arc::new(|url| panic!("nobody asked for {url}")),
         open_room: Arc::new(|options, on_step| Box::pin(wt_invite::host_early(options, on_step))),
         reach: |invite| invite.server.clone(),
         patience: Duration::from_secs(1),
     };
-    let (app, remote) = App::new(options, stremio, events, Arc::new(Nobody), Talk::nobody());
+    let (app, remote) = App::new(
+        options,
+        connected.stremio,
+        connected.page_events,
+        Arc::new(Nobody),
+        Talk::nobody(),
+    );
     let program = tokio::spawn(app.run(Command::Open));
     let types = async |command| {
         let (talk, mut lines) = Talk::client();
@@ -330,7 +338,6 @@ impl Person {
             client_id: None,
             texts,
             gif_server: None,
-            // Nobody's Stremio: the sandbox has a 127.0.0.1 of its own.
             streaming_server: STREAMING_SERVER.to_owned(),
         };
         let (session, _) = Session::start(config, page.clone(), events, roulette);

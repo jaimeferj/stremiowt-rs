@@ -16,7 +16,7 @@ fn main() -> std::process::ExitCode {
 
     use tokio::io::{AsyncBufReadExt, BufReader, stdin};
     use wt_app::Options;
-    use wt_app::linux::run;
+    use wt_app::linux::{Connected, run};
     use wt_invite::InviteError;
 
     use fake::FakeStremio;
@@ -36,7 +36,6 @@ fn main() -> std::process::ExitCode {
 
     fn adjust(options: &mut Options) {
         options.port = 0;
-        options.streaming_server = "http://127.0.0.1:1".to_owned();
         options.catalog = "http://127.0.0.1:1".to_owned();
         options.open_url = Arc::new(|url| panic!("no browser here: {url}"));
         options.reach = |invite| invite.server.replace(&ADDRESS.to_string(), "127.0.0.1");
@@ -56,7 +55,12 @@ fn main() -> std::process::ExitCode {
     let connect = async |_| {
         let (stremio, events) = FakeStremio::new();
         tokio::spawn(listen(stremio.clone()));
-        Ok((Arc::new(stremio) as Arc<dyn wt_app::Stremio>, events))
+        Ok(Connected {
+            stremio: Arc::new(stremio),
+            page_events: events,
+            // Nobody listens there.
+            streaming_server: "http://127.0.0.1:1".to_owned(),
+        })
     };
     run(connect, adjust)
 }

@@ -9,7 +9,7 @@ use wt_i18n::Texts;
 use wt_ports::Page;
 use wt_stremio::{Link, Presence};
 
-use super::Connection;
+use super::{Connected, Connection};
 use crate::stremio::{Problem, Stremio};
 
 struct Flathub {
@@ -27,7 +27,11 @@ pub async fn connect(texts: Texts) -> Connection {
         }
     };
     let (link, events) = Link::open(&texts).await.map_err(|e| e.to_string())?;
-    Ok((Arc::new(Flathub { app, link }), events))
+    Ok(Connected {
+        streaming_server: link.streaming_server(),
+        stremio: Arc::new(Flathub { app, link }),
+        page_events: events,
+    })
 }
 
 #[async_trait]
