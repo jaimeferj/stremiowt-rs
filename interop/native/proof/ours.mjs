@@ -35,6 +35,10 @@ prepare('#!/bin/sh\necho "$@" >"${0%/*}/tunnel"\necho "|  https://quiet-fake-nam
 Object.assign(env, { USER: name, LOGNAME: name });
 
 let ours = null, alone = null;
+// An order for mpv, as the page gives them.
+const mpv = (...order) => app.ask(`window.chrome.webview.postMessage(${JSON.stringify(JSON.stringify({ id: 9000, type: 6, object: 'transport', method: 'onEvent', args: ['mpv-command', order] }))}) ?? 1`);
+// This computer has no sound, and without it mpv ends every film with an error, and Stremio stays there. This output only keeps the time.
+const silent = () => mpv('set', 'ao', 'null');
 // The programs of this computer that belong to a film, with the time of a processor they have used, in ms, and their memory, in MB.
 function programs() {
   const all = {};
@@ -57,6 +61,7 @@ const does = {
     await until('the program answers', async () => ours.code !== undefined || (await status()).running);
     await attached();
     await findPage();
+    await silent();
     if (!await panel()) await press('#wt-fab');
   },
   // Stremio as it is without us, to compare with.
@@ -65,6 +70,7 @@ const does = {
     alone.gone = new Promise(end => alone.on('exit', end));
     await until('Stremio has drawn its page', () => app.ask(`document.querySelectorAll('#app a').length > 5`), 60000);
     if (await app.ask('!!window.__wt')) throw new Error('our script is in this page');
+    await silent();
   },
   // Our relay, for the others.
   async serve({ file }) {
@@ -91,7 +97,7 @@ const does = {
     const file = process.env.T + '/frames', counts = ['estimated-frame-number', 'frame-drop-count', 'decoder-frame-drop-count', 'vo-delayed-frame-count', 'hwdec-current'];
     rmSync(file, { force: true });
     const order = ['expand-properties', 'run', '/bin/sh', '-c', 'echo "$1" >"$0.part" && mv "$0.part" "$0"', file, counts.map(name => '${' + name + '}').join(' ')];
-    await app.ask(`window.chrome.webview.postMessage(${JSON.stringify(JSON.stringify({ id: 9000, type: 6, object: 'transport', method: 'onEvent', args: ['mpv-command', order] }))}) ?? 1`);
+    await mpv(...order);
     await until('the counts of mpv', () => existsSync(file));
     const [shown, late, undecoded, delayed, decoder] = readFileSync(file, 'utf8').trim().split(' ');
     return { shown: +shown, late: +late, undecoded: +undecoded, delayed: +delayed, decoder };

@@ -8,7 +8,7 @@
 # a computer that does nothing else.
 # Everybody has a computer of their own, without a network: ours in the sandbox of run.sh, the original in bwrap. Between them
 # are file sockets in the place of the tunnel, so the tunnel itself is not proven here. Ends with 0 only if everything was as
-# expected. Takes about five minutes for each part. Needs the .NET 9 SDK and, the first time, ffmpeg.
+# expected. Takes about four minutes for each part. Needs the .NET 9 SDK and, the first time, ffmpeg.
 set -eu
 export HERE=$(cd "$(dirname "$0")" && pwd)
 export BASE=${WT_PROOF_DIR:-/tmp/stremiowt-rs-proof} LENGTH=600000 DIRECTOR=proof.mjs

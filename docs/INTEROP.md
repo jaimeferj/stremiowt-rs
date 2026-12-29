@@ -50,10 +50,11 @@ The Windows program runs in containers instead, under the same rules: see "On Wi
 and puts it in a room with the original, or with another of ours. Before a merge to `main` it has to pass.
 
 ```
-interop/native/proof.sh               # all three rooms, about five minutes each
+interop/native/proof.sh               # all three rooms, about four minutes each
 interop/native/proof.sh host          # ours hosts, the original is the guest
 interop/native/proof.sh guest         # the original hosts, ours is the guest
 interop/native/proof.sh both          # two of ours, each with a real Stremio
+interop/native/proof.sh numbers       # what we cost, and how far apart a film is: half an hour
 ```
 
 - **Everybody has a computer of their own**, without a network: ours in the sandbox of `run.sh`, the original in `bwrap`. File
@@ -65,6 +66,9 @@ interop/native/proof.sh both          # two of ours, each with a real Stremio
 - **After each act both players are judged** (`proof/proof.mjs`), over six seconds and with what mpv itself says: exactly the
   changes that were meant, once; no jump; the same place in the film; and nothing told back to the room by who followed. If a
   step is wrong, everything that both said since then is printed, and `log.txt` always has all of it.
+- **`numbers`** (`proof/numbers.mjs`) plays a film of four minutes in full HD, from its start to its end: Stremio alone and
+  Stremio with ours, twice each and in turns, and then two of ours together, into the next episode. mpv counts the pictures, the
+  kernel the time and memory of every program. Only for a computer that does nothing else. There is no sound in the sandbox.
 
 ## Rooms
 
