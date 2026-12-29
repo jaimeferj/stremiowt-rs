@@ -16,6 +16,7 @@ Both [downloads](https://github.com/jaimeferj/stremiowt-rs/releases) include the
 - **Only people who can be seen in the room** and who joined the call can hear and see you.
 - Each camera has [its own window](adr/camera-pictures.md) above the film. Turn your camera on or choose **Show the cameras** to see them.
   Drag a picture to move it. Pull a corner to resize it. Close someone else's picture to stop receiving it. **Show the cameras** brings it back.
+  While you have pictures open, somebody else's new camera opens too. Otherwise nothing opens on its own.
 - **The crossed-out eye hides your picture only for you.** Use **Show my own picture** or `stremiowt-rs camera preview on|off` to change that.
   [Closing your own window](adr/hide-or-stop.md) with Alt+F4 turns your camera off.
   Positions, sizes and whether to show your own picture are saved in `camera-pictures.json`, not the names or identifiers of the people in the call.

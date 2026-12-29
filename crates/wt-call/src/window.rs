@@ -1,27 +1,30 @@
 //! A window for each picture, or just a sign when we hide our own and there are no others.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use eframe::egui::{
-    self, Color32, Rect, Ui, ViewportBuilder, ViewportCommand, ViewportId, pos2, vec2,
+    self, Color32, PaintCallbackInfo, Rect, Ui, ViewportBuilder, ViewportCommand, ViewportId, pos2,
+    vec2,
 };
 use eframe::{CreationContext, Frame, NativeOptions, Renderer};
 use iroh::EndpointId;
 use iroh_live::media::VideoFrames;
 use moq_ext_egui::FrameView;
-use moq_ext_egui::egui_wgpu::RenderState;
+use moq_ext_egui::egui_wgpu::{Callback, CallbackResources, CallbackTrait, RenderState, wgpu};
 use n0_future::task::{AbortOnDropHandle, spawn};
 use tokio::runtime::Runtime;
 use tokio::sync::{Notify, watch};
 
 use crate::controls;
-use crate::layout::{BADGE, MIN};
+use crate::layout::{self, BADGE, MIN};
 use crate::pictures::{Pictures, Seen};
 use crate::wire::{Is, say};
 
 const NAME: &str = "stremiowt-rs-call";
 const SETTLE: Duration = Duration::from_millis(300);
+const RETRY: Duration = Duration::from_millis(30);
 
 /// The event loop must run on the program's first thread.
 pub fn follow(runtime: &Runtime, pictures: &Pictures) {
@@ -139,7 +142,7 @@ impl Window {
         };
         let mut place = self.pictures.layout().place(slot, &self.screens);
         if id.is_none() {
-            place = Rect::from_min_size(place.min, BADGE);
+            place = layout::whole(place, BADGE, &self.screens);
         }
         let surface = Surface {
             place,
@@ -156,10 +159,31 @@ impl Window {
             wake: None,
         });
     }
+
+    /// Which windows the person closed through the system, with Alt+F4 for example. Before the windows change, or it could
+    /// be taken for another one. And `ui` may not run at all while our first window is covered.
+    fn close(&self, ctx: &egui::Context) {
+        let ids: Vec<_> = ctx.input(|i| {
+            let windows = self.windows.iter().enumerate();
+            let closing = windows.filter(|(n, picture)| {
+                let window = i.raw.viewports.get(&picture.target(*n));
+                window.is_some_and(|window| window.close_requested())
+            });
+            closing.map(|(_, picture)| picture.id).collect()
+        });
+        for id in ids {
+            self.pictures.close(id);
+        }
+        // Otherwise the program ends all the windows by itself.
+        if ctx.input(|i| i.viewport().close_requested()) && self.changes.borrow().has_window() {
+            ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+        }
+    }
 }
 
 impl eframe::App for Window {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut Frame) {
+        self.close(ctx);
         if !self.changes.has_changed().unwrap_or(false) {
             return;
         }
@@ -207,11 +231,7 @@ impl eframe::App for Window {
             );
         }
         for (i, picture) in self.windows.iter_mut().enumerate() {
-            let target = if i == 0 {
-                ViewportId::ROOT
-            } else {
-                picture.viewport()
-            };
+            let target = picture.target(i);
             if let Some(id) = picture.id {
                 let mut frames = seen.frames[&id].clone();
                 let mut surface = picture
@@ -275,6 +295,14 @@ impl Picture {
         ViewportId::from_hash_of(("picture", self.slot))
     }
 
+    fn target(&self, index: usize) -> ViewportId {
+        if index == 0 {
+            ViewportId::ROOT
+        } else {
+            self.viewport()
+        }
+    }
+
     fn draw(&self, pictures: &Pictures, seen: &Arc<Seen>) -> impl Fn(&mut Ui) + use<> {
         let (pictures, seen) = (pictures.clone(), seen.clone());
         let (surface, id, slot) = (self.surface.clone(), self.id, self.slot);
@@ -290,32 +318,34 @@ impl Picture {
             if let Some(rect) = controls::drag(ui, badge, &mut surface.resize) {
                 position(ui.ctx(), rect);
             }
-            let close = ui.input(|i| i.viewport().close_requested());
-            if close {
-                ui.ctx().send_viewport_cmd(ViewportCommand::CancelClose);
-            }
+            // The first window's is in `Window::close`.
+            let is_first = ui.ctx().viewport_id() == ViewportId::ROOT;
+            let close = !is_first && ui.input(|i| i.viewport().close_requested());
             if close || controls::clicked(ui, badge, own.then_some(&seen.hide)) {
-                match id {
-                    Some(_) if own && !close => pictures.preview(false),
-                    Some(id) => pictures.close(id),
-                    None => pictures.want(false),
+                if own && !close {
+                    pictures.preview(false);
+                } else {
+                    pictures.close(id);
                 }
                 return;
             }
             if let Some(preview) = &seen.previewed
                 && ((!seen.preview && !own) || (own && ready))
             {
-                // Wait for the next paint of the same preview or camera-on sign.
-                if surface
-                    .painted
-                    .as_ref()
-                    .is_some_and(|p| Arc::ptr_eq(p, preview))
-                {
+                // This runs also when the window is covered and nothing is drawn. So the drawing itself has to tell us.
+                let painted = match &surface.painted {
+                    Some((of, painted)) if Arc::ptr_eq(of, preview) => painted.clone(),
+                    _ => Arc::default(),
+                };
+                if painted.load(Ordering::Acquire) {
                     preview.notify_one();
                 } else {
-                    surface.painted = Some(preview.clone());
-                    ui.ctx().request_repaint();
+                    let whole = ui.max_rect();
+                    let tell = Callback::new_paint_callback(whole, Painted(painted.clone()));
+                    ui.painter().add(tell);
+                    ui.ctx().request_repaint_after(RETRY);
                 }
+                surface.painted = Some((preview.clone(), painted));
             } else {
                 surface.painted = None;
             }
@@ -326,10 +356,25 @@ impl Picture {
     }
 }
 
+/// Draws nothing. It is only called when the rest of the window is drawn.
+struct Painted(Arc<AtomicBool>);
+
+impl CallbackTrait for Painted {
+    fn paint(
+        &self,
+        _: PaintCallbackInfo,
+        _: &mut wgpu::RenderPass<'static>,
+        _: &CallbackResources,
+    ) {
+        self.0.store(true, Ordering::Release);
+    }
+}
+
 struct Surface {
     video: Option<FrameView>,
     frames: Option<VideoFrames>,
-    painted: Option<Arc<Notify>>,
+    /// The preview that waits, and whether it has been drawn.
+    painted: Option<(Arc<Notify>, Arc<AtomicBool>)>,
     place: Rect,
     resize: Option<controls::Resize>,
     changed: Option<Instant>,

@@ -124,6 +124,10 @@ pub fn drag(ui: &Ui, badge: bool, resize: &mut Option<Resize>) -> Option<Rect> {
         });
     }
     let resize = resize.as_ref()?;
+    // The position is relative to the window. After we move the window, the last one is wrong until the pointer moves again.
+    if !ui.input(|i| (i.events.iter()).any(|e| matches!(e, egui::Event::PointerMoved(_)))) {
+        return None;
+    }
     let at = window.min + response.interact_pointer_pos()?.to_vec2();
     Some(crate::layout::resized(
         resize.start,

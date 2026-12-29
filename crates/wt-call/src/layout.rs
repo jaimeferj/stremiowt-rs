@@ -84,6 +84,17 @@ impl Layout {
     }
 }
 
+/// A window of that size at the same place, but whole on the screen with the centre of `place`.
+pub fn whole(place: Rect, size: Vec2, screens: &[Rect]) -> Rect {
+    let start = screens
+        .iter()
+        .find(|screen| screen.contains(place.center()))
+        .map_or(place.min, |screen| {
+            place.min.min(screen.max - size).max(screen.min)
+        });
+    Rect::from_min_size(start, size)
+}
+
 /// Keep the opposite corner still, even when the pointer leaves the window.
 pub fn resized(start: Rect, corner: ResizeDirection, delta: Vec2) -> Rect {
     use ResizeDirection::*;
@@ -132,6 +143,8 @@ mod tests {
         layout.remember(1, moved);
         assert_eq!(layout.place(1, &[first, other]), moved);
         assert_eq!(layout.place(1, &[first]).size(), vec2(320., 180.));
+        let sticks_out = Rect::from_min_size(pos2(-300., -20.), vec2(640., 360.));
+        assert_eq!(whole(sticks_out, BADGE, &[first]).min, Pos2::ZERO);
         assert_eq!(
             resized(
                 Rect::from_min_size(pos2(-620., 65.), vec2(320., 180.)),

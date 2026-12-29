@@ -47,7 +47,7 @@ impl Seen {
     }
 
     pub fn all_shown(&self) -> bool {
-        self.has_window() && self.closed.is_empty()
+        self.has_window() && !self.closed.iter().any(|id| self.frames.contains_key(id))
     }
 }
 
@@ -91,7 +91,11 @@ impl Pictures {
         say(&Is::Preview { shown });
     }
 
-    pub fn close(&self, id: EndpointId) {
+    /// `None` is the sign.
+    pub fn close(&self, id: Option<EndpointId>) {
+        let Some(id) = id else {
+            return self.want(false);
+        };
         let seen = self.seen.borrow();
         let own = seen.me == Some(id);
         if own || !seen.filming() || seen.previewed.is_some() {
@@ -135,7 +139,6 @@ impl Pictures {
                 true
             }
             None => {
-                seen.closed.remove(&id);
                 if seen.me == Some(id) {
                     seen.previewed = None;
                 }
