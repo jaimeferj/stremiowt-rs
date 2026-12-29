@@ -16,6 +16,7 @@ pub async fn install() -> Result<(), String> {
     let installed = wt_install::Places::of_the_user()?;
     let _alone = alone(&installed)?;
     wt_install::install(&installed, &program, &mut stdout())?;
+    system::menu_changed(&installed).await;
     if let Err(e) = wt_stremio::Stremio::find().await {
         say(&format!("\n{}", Texts::new("en").t(e.text())));
     }
@@ -78,6 +79,7 @@ pub async fn uninstall(
         Consent::NobodyThere
     };
     wt_install::uninstall(&installed, everything, consent, &mut stdout())?;
+    system::menu_changed(&installed).await;
     system::leave(&places, lock);
     Ok(())
 }

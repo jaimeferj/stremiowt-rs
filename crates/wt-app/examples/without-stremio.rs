@@ -50,6 +50,7 @@ fn main() -> std::process::ExitCode {
         }
         // There are no servers for them here, and nobody outside may hear of this.
         options.direct = Arc::new(|_| None);
+        options.lookup = "http://127.0.0.1:1/pkarr".to_owned();
         options.reach = |address| address.replace(&ADDRESS.to_string(), "127.0.0.1");
         options.open_room = Arc::new(|options, on_step| {
             Box::pin(async move {

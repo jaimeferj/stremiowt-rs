@@ -205,8 +205,9 @@ Times are milliseconds. `hash` is Stremio's address (`#/player/…`); `v5` is th
 - After a stall Stremio Web, and in our program also mpv in Stremio 5, can [load a reserve](adr/reserve-after-a-stall.md)
   while waited for. This uses the same `progress` and `time` as the original. The host can stop waiting for a person
   or wait again in the panel. No timeout makes that choice.
-- The 5 s `sync` can read the host's page while a `go` is on its way there. It then says `paused: true`, and guests stop
-  until the next one.
+- The original can read the host's page for a `sync` while a `go` is on its way there. It then says `paused: true`, and
+  guests stop until the next one, or for good if they jump before it. With a `wait` it is the other way round: they play on.
+  Ours reads the page again once it has heard the `wait` or `go`.
 - It can also cross a guest's `pause`, `play` or `seek`. That guest then does as it says, against everyone else, until
   the next one.
 - A page whose player is already paused by a `wait` does not report that it lacks data itself.
@@ -272,7 +273,7 @@ security check, not a convenience.
 A short code is 8 characters of `0123456789ABCDEFGHJKMNPQRSTVWXYZ`, with at least one digit and one letter; `O` is read as `0`, `I`
 and `L` as `1`. A server keeps them: `POST /room` with `{"code","s","r"}` answers `{"ok":true}`, or 409 when the code is taken;
 `GET /room/{code}` answers `{"s","r"}`, or 404. The only such server belongs to the original author, and stremiowt-rs
-[never uses it](adr/short-codes-and-gifs-off.md).
+[never uses it](adr/no-telemetry.md). Ours have 10 characters and [another way](adr/short-codes-in-irohs-lookup.md).
 
 ## 9. Not ported
 

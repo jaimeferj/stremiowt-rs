@@ -42,6 +42,8 @@ fn only_known(reached: &BTreeSet<String>) {
         "guest-fake-name.trycloudflare.com",
         "quiet-fake-name.trycloudflare.com",
         "v3-cinemeta.strem.io",
+        // Its short code.
+        "dns.iroh.link",
         // Nothing is sent to these two, see `NOT_SENT` in network.rs. Without a network there is no address for a direct
         // connection, so the program stops there, and only network.rs sees it ask iroh's servers.
         "192.0.2.1:9",
@@ -86,6 +88,7 @@ fn an_evening() {
 
     person.is_refused("host --lan");
     person.is_refused("join WT-K7MQ-2X9F");
+    person.is_refused("join K7MQ2-X9F01");
     let invite = Invite {
         server: Some("https://guest-fake-name.trycloudflare.com".to_owned()),
         room: "A1B2C3".to_owned(),
@@ -121,8 +124,8 @@ mod system {
     pub const INSTALLED: &str = ".local/bin/stremiowt-rs";
     pub const DATA: &str = "data/stremiowt-rs";
     pub const UNINSTALL: &str = "uninstall --yes --everything";
-    /// The lock goes away when the person logs out.
-    pub const LEFT: [&str; 1] = ["run/stremiowt-rs.lock"];
+    /// The desktop's own list of what opens what, and the lock, which goes away when the person logs out.
+    pub const LEFT: [&str; 2] = ["data/applications/mimeinfo.cache", "run/stremiowt-rs.lock"];
 
     pub fn prepare(home: &Path) {
         fs::create_dir(home.join("run")).unwrap();

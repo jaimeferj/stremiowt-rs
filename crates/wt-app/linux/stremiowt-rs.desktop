@@ -4,13 +4,14 @@ Name=Watch Together (stremiowt-rs)
 Comment=Watch Stremio together with friends
 Comment[es]=Ver Stremio en compañía
 Comment[fr]=Regarder Stremio à plusieurs
-Exec=stremiowt-rs
+Exec=stremiowt-rs %u
 TryExec=stremiowt-rs
 Icon=stremiowt-rs
 Terminal=false
 StartupNotify=false
 Categories=AudioVideo;Video;
 Keywords=stremio;watch;party;
+MimeType=x-scheme-handler/stremiowt-rs;
 Actions=host;
 
 [Desktop Action host]

@@ -14,10 +14,14 @@ workspace = true
 [dependencies]
 wt-protocol.workspace = true
 wt-relay.workspace = true
+argon2.workspace = true
 base64.workspace = true
+iroh-base.workspace = true
+iroh-dns.workspace = true
 rand.workspace = true
 regex.workspace = true
 reqwest.workspace = true
+ring.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true
