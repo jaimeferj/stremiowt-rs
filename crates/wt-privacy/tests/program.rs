@@ -69,6 +69,8 @@ fn an_evening() {
     sleep(Duration::from_secs(5));
     person.gets("leave");
     person.sees(&[r#""place":"start""#]);
+    // Leaving loads the page again, and a room only connects once it is back.
+    program.page_says(r#"{"type":"need-sync"}"#);
 
     person.is_refused("host --lan");
     person.is_refused("join WT-K7MQ-2X9F");
