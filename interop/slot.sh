@@ -22,8 +22,10 @@ trap 'rm -f "$ticket"' EXIT
 exec 9> /tmp/stremiowt-rs-slot-1
 # Whoever was stopped while waiting has left a ticket behind, and a newer process can have its number by now.
 waits() {
-  local name=${1##*/} age
-  age=$(ps -o etimes= -p "${name#*-}") && [ $((${name%-*} / 1000000000 + 2)) -ge $(($(date +%s) - age)) ]
+  local name=${1##*/} age now
+  # Before `ps`: on a busy computer seconds pass between the two, and somebody who waits would look newer than their ticket.
+  now=$(date +%s)
+  age=$(ps -o etimes= -p "${name#*-}") && [ $((${name%-*} / 1000000000 + 2)) -ge $((now - age)) ]
 }
 my_turn() {
   local other
