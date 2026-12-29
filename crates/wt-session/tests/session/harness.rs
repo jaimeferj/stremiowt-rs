@@ -3,7 +3,7 @@
 //! Session time stands still unless a test moves it with [`pass`] or [`flow`]. Tokio would otherwise jump to the
 //! next timer whenever everyone waits for a socket, and every request would time out at once.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::future::Future;
 use std::pin::pin;
 use std::sync::{Arc, Mutex, OnceLock, mpsc as std_mpsc};
@@ -297,6 +297,35 @@ pub struct FakePage {
     pub duration: Mutex<f64>,
     /// How long it takes to hear something.
     pub trip: Mutex<Duration>,
+    /// It hangs, and hears this once it goes on.
+    pub hangs: Mutex<Option<Vec<String>>>,
+    /// Like the real one, it does not act twice on what is `said` twice.
+    pub heard: Mutex<HashSet<String>>,
+}
+
+impl FakePage {
+    pub fn goes_on(&self) {
+        let missed = self.hangs.lock().unwrap().take();
+        missed.iter().flatten().for_each(|msg| self.hear(msg));
+    }
+
+    /// Another one in its place.
+    pub fn is_new(&self) {
+        *self.hangs.lock().unwrap() = None;
+        self.heard.lock().unwrap().clear();
+    }
+
+    fn hear(&self, msg: &str) {
+        let mut parts = msg.split(r#","said":"#);
+        let (msg, said) = (parts.next().unwrap(), parts.next());
+        let Some(said) = said else {
+            let _ = self.log.send(msg.to_owned());
+            return;
+        };
+        if self.heard.lock().unwrap().insert(said.to_owned()) {
+            let _ = self.log.send(format!("{msg}}}"));
+        }
+    }
 }
 
 #[async_trait]
@@ -312,8 +341,19 @@ impl Page for FakePage {
         let told = js
             .strip_prefix("window.__wt && window.__wt.onNode(")
             .and_then(|js| js.strip_suffix(")"));
+        let hangs = match &mut *self.hangs.lock().unwrap() {
+            Some(missed) => {
+                missed.extend(told.map(str::to_owned));
+                true
+            }
+            None => false,
+        };
+        if hangs {
+            tokio::time::sleep(secs(15.0)).await;
+            return Err(PageError::Timeout);
+        }
         if let Some(msg) = told {
-            let _ = self.log.send(msg.to_owned());
+            self.hear(msg);
             return Ok(Value::Null);
         }
         let (asked, answer) = match js {
@@ -397,6 +437,8 @@ impl Someone {
             state: Mutex::new(None),
             duration: Mutex::new(0.0),
             trip: Mutex::default(),
+            hangs: Mutex::default(),
+            heard: Mutex::default(),
         });
         let relay = Arc::new(FakeRelay::default());
         let (link, link_out) = unbounded_channel();

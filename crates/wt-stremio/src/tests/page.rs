@@ -207,9 +207,13 @@ async fn a_go_is_only_for_the_film_it_came_to() {
         room.told().await.contains("time-pos")
     };
     let mut room = Room::new().await;
-    room.guest_does(go).await;
-    room.play(&film(1)).await;
-    assert!(!jumped(&mut room).await);
+    // Nothing open, in both ways Stremio has for that.
+    for (nothing, episode) in [("''", 1), ("'#/'", 5)] {
+        room.page.run(&format!("location.hash = {nothing}")).await;
+        room.guest_does(go).await;
+        room.play(&film(episode)).await;
+        assert!(!jumped(&mut room).await, "{nothing}");
+    }
 
     room.play(&film(2)).await;
     room.guest_does(go).await;
@@ -220,6 +224,22 @@ async fn a_go_is_only_for_the_film_it_came_to() {
     room.guest_does(go).await;
     room.play(&film(4)).await;
     assert!(!jumped(&mut room).await);
+}
+
+/// The program says it again when it got no answer in time, and the page was only slow.
+#[tokio::test]
+async fn what_is_said_twice_is_done_once() {
+    let mut room = Room::new().await;
+    room.play_film().await;
+    let paused = async |room: &mut Room| room.told().await.contains(r#""pause",true"#);
+    paused(&mut room).await;
+    for (said, does) in [(7, true), (7, false), (8, true)] {
+        room.eval("window.__wt.onNode({type: 'play'})").await;
+        paused(&mut room).await;
+        room.guest_does(&format!("{{type: 'pause', time: 1, said: {said}}}"))
+            .await;
+        assert_eq!(paused(&mut room).await, does, "{said}");
+    }
 }
 
 #[tokio::test]
