@@ -23,6 +23,8 @@ stremiowt-rs                          start; if it is already running, open Stre
 stremiowt-rs host [--name N] [--lan]  open a room
 stremiowt-rs join <invite> [--name N] join one; the invite is found anywhere in the text, as Invite::parse does
 stremiowt-rs controls on|off          "Host controls", for the host
+stremiowt-rs pass [name]              ask that person to be the host; without a name, take the question back
+stremiowt-rs accept | decline         answer that question
 stremiowt-rs status [--json]          room, people, invite, controls, whether friends can get in yet
 stremiowt-rs leave                    leave the room, or give up opening it
 stremiowt-rs quit

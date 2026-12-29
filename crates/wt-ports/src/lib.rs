@@ -47,8 +47,10 @@ pub enum PageEvent {
 /// What the roulette needs from the session. Nothing here waits, except [`RoomPort::eval`].
 #[async_trait]
 pub trait RoomPort: Send + Sync {
-    /// Ask each time and keep no copy: the role will be able to change during a session (issue #7).
+    /// Ask each time and keep no copy: the role can change during a session.
     fn is_host(&self) -> bool;
+    /// The relay runs in this process, whoever the host is now. The room's list of films stays here.
+    fn is_home(&self) -> bool;
     fn my_name(&self) -> String;
     /// Names in the room, ours included, as the relay last announced them.
     fn members(&self) -> Vec<String>;
@@ -67,6 +69,11 @@ pub trait RoulettePort: Send + Sync {
     fn on_page(&self, kind: &str, msg: Msg);
     /// We watched a film to the end.
     fn on_watched(&self, imdb: &str);
+    /// We are about to give the role away: the ids of tonight's refused films, for the next host. `None` while a draw or a
+    /// vote goes on, which is no moment for it.
+    fn hand_over(&self) -> Option<Vec<String>>;
+    /// We just became the host. `refused` is what the last one handed over, empty if they were lost.
+    fn take_over(&self, refused: &[String]);
 }
 
 /// The session makes the [`RoomPort`], so it also calls this to get the roulette.
@@ -130,6 +137,21 @@ pub enum Fatal {
     Unreachable,
 }
 
+/// Who the host is, and passing it to someone else.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Role {
+    /// Their name.
+    pub host: String,
+    /// We are asked to be the next one.
+    pub asks_me: bool,
+    /// For the host: who is asked.
+    pub asked: Option<String>,
+    /// Whoever is asked said yes: the role goes to them as soon as nothing is under way.
+    pub yes: bool,
+    /// For the host: who could be asked. The others use the original, or share their name with someone.
+    pub can: Vec<String>,
+}
+
 /// A snapshot for the app's window and for the panel inside Stremio.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct RoomState {
@@ -137,6 +159,8 @@ pub struct RoomState {
     pub name: String,
     /// The role, not the place: it does not say that the relay runs here. Like [`RoomPort::is_host`], keep no copy.
     pub is_host: bool,
+    /// `None` when the role stays where it is: the relay is an original one, or an older one of ours.
+    pub role: Option<Role>,
     pub connected: bool,
     /// "Host controls". Off by default; only the host can change it.
     pub admin: bool,

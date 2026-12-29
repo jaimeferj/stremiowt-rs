@@ -40,7 +40,8 @@ room, closing and quitting Stremio, and our program dying in the middle of the f
 
 `interop/windows/proof.sh` puts `stremiowt-rs.exe` and this Stremio in a room with the original's program, and then with ours on Linux, each as the host
 once, in about four minutes a room. Both play, pause, jump and open episodes. With the host controls on, the guest cannot pause or jump, and the host
-pauses and plays; with them off again, the guest does. It needs what the [same rooms on Linux](INTEROP.md#the-whole-program) need.
+pauses and plays; with them off again, the guest does. In two more rooms ours on Windows and ours on Linux pass the role of the host to each other in
+the middle of the film. It needs what the [same rooms on Linux](INTEROP.md#the-whole-program) need.
 
 **Shown:** the app starts, plays through its own streaming server and mpv, and does what its page is asked to. **Not shown:** how smooth the film is, its
 sound, the graphics card, a login. It is WebView2 without a graphics card: Wine 11 lacks a part of DirectComposition, so the browser's process for
@@ -49,7 +50,8 @@ drawing ends every few seconds and is started again.
 ## The program
 
 `interop/windows/app.sh` builds `stremiowt-rs.exe` and uses it there as a person would, with the real Stremio 5: installing it, starting it from the Start
-menu, a room with a friend, the icon and its menu, ending it in every way Windows has, a newer version, and removing it from the list of installed apps.
+menu, a room with a friend who is the host for a while, the icon and its menu, ending it in every way Windows has, a newer version, and removing it from
+the list of installed apps.
 Pictures of each step are in `interop/out/windows/stremio/app-*.png`. The tunnel is a stand-in, and nobody watches a film in it: that is `proof.sh`.
 
 ## What passing there means
