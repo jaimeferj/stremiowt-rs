@@ -13,8 +13,9 @@ in a room that was opened on Windows nobody can talk.
 - **The microphone and the camera are off** when you join, each time, until you turn them on. Off means closed: your system's own sign for them goes
   out too.
 - **Only people who can be seen in the room** and who joined the call can hear and see you.
-- **The cameras are in a small window of their own**, which stays above the film. It opens when you turn your camera on. Somebody else's camera
-  never opens it: the panel shows that it is on, and has a button "Show the cameras". Pictures that you don't look at are not even sent to you.
+- **The cameras are in a small window of their own**, which stays above the film. It opens when you turn your camera on. When somebody
+  else turns theirs on, the panel shows that and has a button "Show the cameras". Once the window has been there, it comes and goes with the
+  cameras, until you close it. Pictures that you don't look at are not even sent to you.
 - **Closing that window turns your camera off**, so that nobody is filmed without seeing it.
 - Each picture has its person's name on it. The window has letters for European languages only: a name in Chinese, Hindi, Arabic or Bengali shows as squares.
 - **The people in the call can see each other's IP address**, except with "Always use the tunnel" in the icon's menu. The panel says so before you

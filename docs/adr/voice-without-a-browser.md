@@ -37,7 +37,7 @@ Before that, and still valid:
 - **The room says who is in the call.** Our programs send each other messages that begin with `rs-call`, and only accept calls from people named there. There is no link or code for a call that somebody could pass on. The original ignores these messages, so [the protocol 3.6 does not change](same-protocol.md) and friends with the original stay in the room without voice.
 - **[iroh's free servers](direct-connections.md) only tell each computer its own public address.** Before anybody is called, the program leaves them, so they never carry a call. If they do not answer, the call starts through the host.
 - **Microphone and camera stay off** until each person turns them on. The program says once that people in the call can see each other's IP address. "Always use the tunnel" covers calls too.
-- **Voice first, then cameras.** Cameras are shown in a small window of their own, which somebody else's camera never opens. Closing it turns your own camera off, so that nobody is filmed without seeing it. The pictures are 640 by 360. This is an exception to [no window](no-window.md): Stremio's page cannot show them without passing every picture through the browser in it.
+- **Voice first, then cameras.** Cameras are shown in a small window of their own. It opens when you turn your camera on or ask for it, not because somebody else turns theirs on. Closing it turns your own camera off, so that nobody is filmed without seeing it. The pictures are 640 by 360. This is an exception to [no window](no-window.md): Stremio's page cannot show them without passing every picture through the browser in it.
 
 ## Set aside
 
