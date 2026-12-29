@@ -22,7 +22,9 @@ pub enum Do {
     Relay(Relay),
     /// Everybody else in the call. Nobody else is let in.
     People {
-        list: Vec<Person>,
+        list: Vec<String>,
+        #[serde(default)]
+        names: Vec<String>,
     },
     Mic {
         on: bool,
@@ -60,12 +62,6 @@ pub struct Join {
     pub sound: Option<String>,
     /// For tests: a made-up picture instead of the camera.
     pub picture: Option<String>,
-}
-
-#[derive(Clone, Debug, Deserialize, PartialEq)]
-pub struct Person {
-    pub id: String,
-    pub name: String,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
@@ -190,12 +186,12 @@ mod tests {
         assert!(
             matches!(serde_json::from_str(r#"{"do":"use","what":"mic","id":"usb"}"#), Ok(Do::Use { what: Kind::Mic, id }) if id == "usb")
         );
-        let people = r#"{"do":"people","list":[{"id":"ab","name":"Ana"}]}"#;
-        let ana = Person {
-            id: "ab".into(),
-            name: "Ana".into(),
-        };
-        assert!(matches!(serde_json::from_str(people), Ok(Do::People { list }) if list == [ana]));
+        let people = r#"{"do":"people","list":["ab"],"names":["Ana"]}"#;
+        assert!(
+            matches!(serde_json::from_str(people), Ok(Do::People { list, names }) if list == ["ab"] && names == ["Ana"])
+        );
+        let old = r#"{"do":"people","list":["ab"]}"#;
+        assert!(matches!(serde_json::from_str(old), Ok(Do::People { list, .. }) if list == ["ab"]));
         assert!(matches!(
             serde_json::from_str(r#"{"do":"mic","on":true}"#),
             Ok(Do::Mic { on: true })

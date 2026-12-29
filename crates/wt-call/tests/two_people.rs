@@ -47,6 +47,10 @@ impl Program {
 
     /// Reads on until it says something that is `like` this: with at least these fields.
     fn says(&self, like: Value) -> Value {
+        self.until(&like, |_| {})
+    }
+
+    fn until(&self, like: &Value, mut check: impl FnMut(&Value)) -> Value {
         let end = Instant::now() + PATIENCE;
         loop {
             let left = end.saturating_duration_since(Instant::now());
@@ -55,6 +59,7 @@ impl Program {
             };
             println!("{}: {line}", self.who);
             let said: Value = serde_json::from_str(&line).unwrap();
+            check(&said);
             let mut fields = like.as_object().unwrap().iter();
             if fields.all(|(name, value)| said[name] == *value) {
                 return said;
@@ -104,12 +109,9 @@ fn call() -> Call {
         (person, id)
     });
     let ((mut ana, ana_is), (mut bea, bea_is)) = (ana, bea);
-    let people = json!({"do": "people", "list": [
-        {"id": ana_is, "name": "Ana"}, {"id": bea_is, "name": "Bea"},
-    ]});
-    for program in [&mut relay, &mut ana, &mut bea] {
-        program.tell(people.clone());
-    }
+    relay.tell(json!({"do": "people", "list": [ana_is, bea_is]}));
+    ana.tell(json!({"do": "people", "list": [bea_is], "names": ["Bea"]}));
+    bea.tell(json!({"do": "people", "list": [ana_is], "names": ["Ana"]}));
     ana.says(json!({"is": "person", "id": bea_is, "way": "relay"}));
     bea.says(json!({"is": "person", "id": ana_is, "way": "relay"}));
     Call {
@@ -152,12 +154,24 @@ fn they_hear_each_other() {
 fn without_an_encoder_voice_still_works() {
     let mut call = call();
     call.ana.tell(json!({"do": "camera", "on": true}));
-    let off = call.ana.says(json!({"is": "camera", "on": false}));
-    assert_eq!(off["error"], "no-encoder", "{off}");
+    let mut shown = false;
+    let mut started = false;
+    let off = call
+        .ana
+        .until(&json!({"is": "camera", "on": false}), |event| {
+            if event["is"] == "pictures" {
+                shown = event["shown"] == true;
+            } else if event["is"] == "camera" && event["on"] == true {
+                assert!(shown, "camera started before its window opened");
+                started = true;
+            }
+        });
     call.ana.tell(json!({"do": "mic", "on": true}));
     call.bea
         .says(json!({"is": "person", "id": call.ana_is, "talks": true}));
     call.ends();
+    assert!(started, "did not get past the preview: {off}");
+    assert_eq!(off["error"], "no-encoder", "{off}");
 }
 
 /// Only where a window can open: two of them do, for some seconds.

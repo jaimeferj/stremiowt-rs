@@ -334,7 +334,7 @@ struct Host {
     program: Option<Program>,
     is_ready: bool,
     /// The people it knows about. It lets in nobody else.
-    told: Vec<(String, String)>,
+    told: Vec<String>,
     not_before: Instant,
     /// Everybody has to be told, or somebody new.
     say_so_at: Option<Instant>,
@@ -789,8 +789,7 @@ impl State {
                 }
             }
             let me = self.mine.as_ref().and_then(|mine| mine.id.as_ref());
-            let me = me.map(|id| (id.clone(), self.setup.name.clone()));
-            let callers: Vec<_> = named(&self.people).chain(me).collect();
+            let callers: Vec<String> = self.people.keys().chain(me).cloned().collect();
             if let Some(program) = host.program.as_ref().filter(|_| callers != host.told) {
                 tell(program, &people(&callers));
                 host.told = callers;
@@ -817,7 +816,8 @@ impl State {
             }
             let others: Vec<_> = named(&self.people).collect();
             if others != mine.told {
-                tell(&mine.program, &people(&others));
+                let (ids, names): (Vec<_>, Vec<_>) = others.iter().cloned().unzip();
+                tell(&mine.program, &people(&ids).with("names", names.as_slice()));
                 mine.told = others;
             }
         }
@@ -887,13 +887,8 @@ fn named(people: &BTreeMap<String, Person>) -> impl Iterator<Item = (String, Str
 }
 
 /// Who is in the call, for a part of the program.
-fn people(list: &[(String, String)]) -> Msg {
-    let list = list
-        .iter()
-        .map(|(id, name)| Value::Obj(Msg::new().with("id", id).with("name", name)));
-    Msg::new()
-        .with("do", "people")
-        .with("list", Value::Arr(list.collect()))
+fn people(ids: &[String]) -> Msg {
+    Msg::new().with("do", "people").with("list", ids)
 }
 
 fn confirm(talk: &Talk, what: String) {
@@ -1123,11 +1118,19 @@ mod tests {
     }
 
     fn people(list: &[(&str, char)]) -> String {
-        let person = |(name, letter): &(&str, char)| {
-            format!(r#"{{"id":"{}","name":"{name}"}}"#, id(*letter))
-        };
-        let list: Vec<String> = list.iter().map(person).collect();
-        format!(r#"{{"do":"people","list":[{}]}}"#, list.join(","))
+        let ids: Vec<_> = list
+            .iter()
+            .map(|(_, c)| format!(r#""{}""#, id(*c)))
+            .collect();
+        let names: Vec<_> = list
+            .iter()
+            .map(|(name, _)| format!(r#""{name}""#))
+            .collect();
+        format!(
+            r#"{{"do":"people","list":[{}],"names":[{}]}}"#,
+            ids.join(","),
+            names.join(",")
+        )
     }
 
     #[tokio::test(start_paused = true)]
@@ -1378,7 +1381,9 @@ mod tests {
         ana.hears_id("Carla", id('c'));
         let mut relay = ana.starts(Part::Relay).await;
         relay.is_told(r#"{"token":"A1B2C3"}"#).await;
-        relay.is_told(&people(&[("Carla", 'c')])).await;
+        relay
+            .is_told(&format!(r#"{{"do":"people","list":["{}"]}}"#, id('c')))
+            .await;
         relay.says(r#"{"is":"relay","port":1}"#);
         ana.posts("rs-call-relay").await;
 
@@ -1400,7 +1405,9 @@ mod tests {
             relay = ana.starts(Part::Relay).await;
             assert_eq!(start.elapsed(), AGAIN_AFTER);
             relay.told.recv().await.unwrap();
-            relay.is_told(&people(&[("Carla", 'c')])).await;
+            relay
+                .is_told(&format!(r#"{{"do":"people","list":["{}"]}}"#, id('c')))
+                .await;
         }
     }
 

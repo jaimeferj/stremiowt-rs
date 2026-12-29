@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-29
 - **Decided by:** user and agent
-- **Built:** voice and cameras on Linux and Windows; on Windows only voice and a missing video encoder tested
+- **Built:** partly: voice and cameras on Linux and Windows; on Windows only voice and a missing video encoder tested
 
 No browser is the user's decision. The rest is the agents'.
 

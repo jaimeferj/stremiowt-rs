@@ -6,6 +6,8 @@ use std::fs::{self, File, Metadata, OpenOptions};
 use std::io::{self, Write};
 use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
+use std::thread;
+use std::time::Duration;
 
 use windows_registry::CURRENT_USER;
 use winsafe::prelude::*;
@@ -89,6 +91,19 @@ impl Places {
 
     /// Until it is dropped, nobody else installs or removes. None: another one is at work.
     pub fn alone(&self) -> io::Result<Option<File>> {
+        let denied = Some(co::ERROR::ACCESS_DENIED.raw() as i32);
+        let mut result = self.try_alone();
+        for _ in 0..8 {
+            if !matches!(&result, Err(error) if error.raw_os_error() == denied) {
+                break;
+            }
+            thread::sleep(Duration::from_millis(1));
+            result = self.try_alone();
+        }
+        result
+    }
+
+    fn try_alone(&self) -> io::Result<Option<File>> {
         let ours = self.data.with_extension("installing");
         let made = File::options()
             .create_new(true)

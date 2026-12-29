@@ -11,8 +11,11 @@ pub trait Own {
     fn say(on: bool, id: Option<&str>, error: Option<String>);
 }
 
+/// Even a retry of the same device has a new number.
+pub type Request = (u64, Option<String>);
+
 /// Follows `on` until its other end is gone.
-pub async fn follow<T: Own>(mut own: T, mut on: watch::Receiver<Option<(u64, Option<String>)>>) {
+pub async fn follow<T: Own>(mut own: T, mut on: watch::Receiver<Option<Request>>) {
     while on.wait_for(Option::is_some).await.is_ok() {
         let Some((_, id)) = on.borrow_and_update().clone() else {
             continue;

@@ -20,7 +20,7 @@ use crate::person::{self, CALL};
 use crate::pictures::Pictures;
 use crate::sound::{self, Microphone};
 use crate::way::Way;
-use crate::wire::{self, Do, Is, Join, Person, Relay, say};
+use crate::wire::{self, Do, Is, Join, Relay, say};
 use crate::{microphones, own};
 
 /// How long saying goodbye may take.
@@ -33,8 +33,7 @@ struct Wanted {
     relay: Option<(u64, Relay)>,
     people: BTreeSet<EndpointId>,
     /// Counted too: after an error, being told again means trying again.
-    mic: Option<(u64, Option<String>)>,
-    camera: Option<u64>,
+    mic: Option<own::Request>,
 }
 
 pub async fn run(pictures: Pictures) -> Result<(), Box<dyn Error + Send + Sync>> {
@@ -83,16 +82,16 @@ pub async fn run(pictures: Pictures) -> Result<(), Box<dyn Error + Send + Sync>>
             }
             Some(Do::Camera { on }) => {
                 told += 1;
-                orders.send_modify(|wanted| wanted.camera = on.then_some(told));
+                pictures.camera.send_replace(on.then_some((told, None)));
             }
             Some(Do::Pictures) => pictures.want(true),
-            Some(Do::People { list }) => {
+            Some(Do::People { list, names }) => {
                 let mut people = BTreeSet::new();
-                for Person { id, name } in list {
+                for (i, id) in list.iter().enumerate() {
                     if let Ok(id) = id.parse()
                         && id != me
                     {
-                        pictures.name(id, name);
+                        pictures.name(id, names.get(i).cloned().unwrap_or_default());
                         people.insert(id);
                     }
                 }
@@ -100,6 +99,7 @@ pub async fn run(pictures: Pictures) -> Result<(), Box<dyn Error + Send + Sync>>
             }
         }
     }
+    pictures.camera.send_replace(None);
     drop(orders);
     let _ = tokio::time::timeout(GOODBYE, call).await;
     Ok(())
@@ -150,7 +150,7 @@ async fn follow(
         pictures.clone(),
         join.picture.as_deref(),
     )?;
-    let (cam, cam_wanted) = watch::channel(None);
+    let cam_wanted = pictures.camera.subscribe();
     let _camera = AbortOnDropHandle::new(tokio::spawn(own::follow(camera, cam_wanted)));
     let mut relay = None;
     let mut people = BTreeMap::new();
@@ -178,8 +178,6 @@ async fn follow(
             });
         }
         mic.send_if_modified(|on| std::mem::replace(on, now.mic.clone()) != now.mic);
-        let camera = now.camera.map(|n| (n, None));
-        cam.send_if_modified(|on| std::mem::replace(on, camera.clone()) != camera);
         if wanted.changed().await.is_err() {
             break;
         }
