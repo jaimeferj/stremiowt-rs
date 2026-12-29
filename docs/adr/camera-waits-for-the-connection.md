@@ -22,7 +22,7 @@ A made-up line shows both, and a third case: the smallest picture fits, but what
 
 **The smallest picture gets more time while the delay falls.** We look at the shortest delay of every 3 seconds. That is what always waits in
 the line, without the peak that each whole picture makes. If it is shorter than in the 3 seconds before, we go on. If it stays or grows, the picture doesn't fit.
-That is still 6 seconds at the earliest.
+That is still 6 seconds at the earliest. If the delay is short and packets get lost all the same, there is nothing to drain, and the camera waits after those 6 seconds.
 
 **Then the camera waits instead of going off.** It sends nothing, and stays on offer. A program with v0.2.0 stops looking for a camera that
 ended, so an end would be for good there. The panel says that the camera waits for the connection.
@@ -46,6 +46,8 @@ that would take from the voice.
 ## What stays open
 
 - While the camera waits, the others see its last picture. Their panel doesn't say why it stands still.
+- In a pause of the talk so few packets go out that the library can't tell the loss, and says that there is none. On a line that loses many packets the camera
+  can wait later than after 6 seconds then, or try too early.
 - The delay is compared with the shortest of the last 15 seconds. A line that is full for longer than that looks free, and we try too early.
 
 ## See also

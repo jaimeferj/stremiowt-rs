@@ -57,9 +57,9 @@ runs the call relay. Both must report the requested route, hear speech and exit 
 | `page-v020` | See the old picture at its full 640 × 360. Check the old receiver's window through 144p, 360p and 240p. Both page cases switch reception off and on, keep the preview and recheck speech. |
 | `full-old-160`, `full-new-160`, `full-new-130` | **SKIP**. The old launcher returned zero before starting a room. No claim about these lines. |
 
-For fast low-bandwidth work, #87 exercises the transport with a simulated line and clock in
-`crates/wt-call/src/line.rs` (separate `nearly-full-line` branch, `9eb52b4`). It varies the older peer's
-voice traffic at 190 kbit/s. That experiment is not a pass from this runner or a fix for the camera stop.
+For fast low-bandwidth work, `crates/wt-call/src/line.rs` sends the same traffic over a simulated line with a
+simulated clock, in the ordinary tests. Since #87 the camera [waits](../../docs/adr/camera-waits-for-the-connection.md)
+on a full line instead of stopping. The measurements below are from before that.
 
 ## What has to take real time
 
