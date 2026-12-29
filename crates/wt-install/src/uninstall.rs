@@ -1,4 +1,5 @@
-use std::fs;
+use std::collections::BTreeSet;
+use std::fs::{self, Metadata};
 use std::io::{self, BufRead, Write};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -90,8 +91,8 @@ pub fn uninstall(
 #[derive(PartialEq)]
 struct Plan {
     goes: Vec<PathBuf>,
-    /// Device, number and kind of each one that goes: another file can take its name.
-    which: Vec<Option<(u64, u64, u32)>>,
+    /// Device, number and last change of each file that goes, also in the folders: another one can take its name, or come in.
+    which: BTreeSet<(u64, u64, i64, i64)>,
     stays: Vec<PathBuf>,
 }
 
@@ -104,11 +105,11 @@ impl Plan {
                 places.server.display()
             ));
         }
-        if let Some(link) = link_into(places)? {
+        if let Some((link, folder)) = link_into(places)? {
             return Err(format!(
                 "Nothing was removed: {} is a link into {}, so what is there may not be ours. Remove that link first.",
                 link.display(),
-                places.data.display()
+                folder.display()
             ));
         }
         // The menu entry first: if something fails later, no entry leads to nothing.
@@ -144,15 +145,13 @@ impl Plan {
         }
         folders.retain(|path| path.symlink_metadata().is_ok());
         goes.extend(folders);
-        let which = goes.iter().map(|path| {
-            let about = path.symlink_metadata().ok()?;
-            Some((about.dev(), about.ino(), about.mode()))
-        });
-        Ok(Plan {
-            which: which.collect(),
-            goes,
-            stays,
-        })
+        let mut which = BTreeSet::new();
+        for path in &goes {
+            walk(path, &mut |about| {
+                which.insert((about.dev(), about.ino(), about.ctime(), about.ctime_nsec()));
+            });
+        }
+        Ok(Plan { goes, which, stays })
     }
 }
 
@@ -166,22 +165,30 @@ fn has_settings(places: &Places) -> bool {
         || SETTINGS.iter().any(|name| is_file(&server.join(name)))
 }
 
-/// A link into our data folder, next to it or where data usually is. Whoever made it, the original for instance, has files
-/// there.
-fn link_into(places: &Places) -> Result<Option<PathBuf>, String> {
-    let (false, Ok(ours)) = (places.data.is_symlink(), places.data.canonicalize()) else {
-        // Nothing in there goes.
-        return Ok(None);
-    };
-    for dir in places.data.parent().into_iter().chain([&*places.usual]) {
+/// A link into one of our folders, where others have theirs, and that folder. Whoever made it, the original for instance, has
+/// files there.
+fn link_into(places: &Places) -> Result<Option<(PathBuf, PathBuf)>, String> {
+    let ours = [&places.data, &places.server];
+    // Where one of ours is itself a link, nothing behind it goes.
+    let real = ours.iter().filter(|folder| !folder.is_symlink());
+    let real: Vec<PathBuf> = real
+        .filter_map(|folder| folder.canonicalize().ok())
+        .collect();
+    for dir in &places.others {
         let files = match fs::read_dir(dir) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
             files => files.map_err(at(dir))?,
         };
         for file in files {
             let path = file.map_err(at(dir))?.path();
-            if path.is_symlink() && path.canonicalize().is_ok_and(|to| to.starts_with(&ours)) {
-                return Ok(Some(path));
+            if !path.is_symlink() || ours.contains(&&path) {
+                continue;
+            }
+            let Ok(to) = path.canonicalize() else {
+                continue;
+            };
+            if let Some(folder) = real.iter().find(|folder| to.starts_with(folder)) {
+                return Ok(Some((path, folder.clone())));
             }
         }
     }
@@ -218,22 +225,24 @@ fn line(path: &Path, is_server: bool) -> String {
     format!("  {} ({}{what})\n", path.display(), size(space(path)))
 }
 
-/// What it takes on the disk. A film that is only half there has the size of a whole one. What cannot be read counts nothing.
+/// What it takes on the disk. A film that is only half there has the size of a whole one.
 fn space(path: &Path) -> u64 {
+    let mut blocks = 0;
+    walk(path, &mut |about| blocks += about.blocks());
+    blocks * 512
+}
+
+/// This one, and all that is in it. What cannot be read is left out.
+fn walk(path: &Path, see: &mut dyn FnMut(&Metadata)) {
     let Ok(about) = path.symlink_metadata() else {
-        return 0;
+        return;
     };
-    let inside = if about.is_dir() {
-        fs::read_dir(path)
-            .into_iter()
-            .flatten()
-            .flatten()
-            .map(|file| space(&file.path()))
-            .sum()
-    } else {
-        0
-    };
-    about.blocks() * 512 + inside
+    see(&about);
+    if about.is_dir() {
+        for file in fs::read_dir(path).into_iter().flatten().flatten() {
+            walk(&file.path(), see);
+        }
+    }
 }
 
 fn size(bytes: u64) -> String {
