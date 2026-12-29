@@ -9,7 +9,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use async_trait::async_trait;
 use tokio::runtime::Handle;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot};
 use tokio::task::{AbortHandle, JoinSet};
 use tokio::time::{Instant, sleep};
 use tracing::{debug, info, warn};
@@ -29,6 +29,9 @@ use crate::waiting::{WaitTurn, Waiting};
 
 const NEED_SYNC_AFTER: Duration = Duration::from_millis(300);
 const SYNC_EVERY: Duration = Duration::from_secs(5);
+/// Bytes of messages that may wait for the page. Someone in the room may say more than it can take, and the rest of the
+/// evening it would only fall further behind.
+const PAGE_SPACE: usize = 16 * 1024 * 1024;
 
 /// Why a message was dropped. The original drops one when reading it throws.
 #[derive(Debug)]
@@ -64,6 +67,7 @@ pub(crate) struct State {
 struct PageCall {
     js: String,
     reply: oneshot::Sender<Result<Value, PageError>>,
+    _space: Option<OwnedSemaphorePermit>,
 }
 
 pub(crate) struct Core {
@@ -81,6 +85,7 @@ pub(crate) struct Core {
     posts: mpsc::UnboundedSender<Post>,
     long_posts: mpsc::UnboundedSender<Post>,
     calls: mpsc::UnboundedSender<PageCall>,
+    page_space: Arc<Semaphore>,
     roulette: OnceLock<Arc<dyn RoulettePort>>,
     pub runtime: Handle,
     /// `None` once the session is over.
@@ -128,6 +133,7 @@ impl Core {
             posts,
             long_posts,
             calls,
+            page_space: Arc::new(Semaphore::new(PAGE_SPACE)),
             roulette: OnceLock::new(),
             runtime: Handle::current(),
             tasks: Mutex::new(Some(JoinSet::new())),
@@ -206,15 +212,31 @@ impl Core {
     /// Everything for the page goes through one queue, questions included, so an answer always reflects
     /// what was sent before the question.
     pub fn eval(&self, js: String) -> oneshot::Receiver<Result<Value, PageError>> {
+        self.call(js, None)
+    }
+
+    fn call(
+        &self,
+        js: String,
+        _space: Option<OwnedSemaphorePermit>,
+    ) -> oneshot::Receiver<Result<Value, PageError>> {
         let (reply, answer) = oneshot::channel();
-        let _ = self.calls.send(PageCall { js, reply });
+        let _ = self.calls.send(PageCall { js, reply, _space });
         answer
     }
 
     pub fn to_page(&self, msg: &Msg) {
-        match page::deliver(msg) {
-            Ok(js) => drop(self.eval(js)),
-            Err(e) => warn!("message for the page: {e}"),
+        let js = match page::deliver(msg) {
+            Ok(js) => js,
+            Err(e) => return warn!("message for the page: {e}"),
+        };
+        match self
+            .page_space
+            .clone()
+            .try_acquire_many_owned(js.len() as u32)
+        {
+            Ok(space) => drop(self.call(js, Some(space))),
+            Err(_) => warn!("message for the page dropped: too many wait"),
         }
     }
 

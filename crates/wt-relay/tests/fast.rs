@@ -5,13 +5,13 @@ use std::net::Ipv4Addr;
 use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream, duplex};
-use tokio::net::{TcpSocket, TcpStream};
+use tokio::net::TcpStream;
 use tokio::time::{Instant, sleep, timeout};
 use wt_fast::frames::{Answer, FromRelay, Hello, Refused, RelayReader, RelayWriter, guest_side};
 use wt_fast::notes::{Answered, Numbered, Place, in_address};
 use wt_fast::websocket::{WebSocket, derive_accept_key};
 use wt_ports::{BoxStream, RelayControl};
-use wt_protocol::HOST_ONLY_TYPES;
+use wt_protocol::{HOST_ONLY_TYPES, json};
 use wt_relay::{Relay, RelayConfig, Timings};
 
 const NOT_FOUND: &str = "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: 29\r\nConnection: close\r\n\r\nStremio Watch Together relay\n";
@@ -358,44 +358,26 @@ async fn a_late_poll_does_not_end_a_new_visit() {
     assert_eq!(new.place.visit, visit);
 }
 
-/// What waits for a guest stays until they say that they have it. Whoever asks and does not read gets it once, not
-/// as often as they ask.
+/// On a slow connection, one answer with all that waits would never arrive in time, and would be asked for again.
 #[tokio::test]
-async fn an_answer_nobody_reads_ends_with_the_next_poll() {
+async fn much_that_waits_comes_in_many_answers() {
     let relay = relay().await;
     let mut new = Guest::new("new");
     new.poll(&relay).await;
-    // More than the 4 MB that Linux keeps for someone who does not read: each `<` is written with six characters.
     poll(&relay, "old").await;
-    let long = format!(r#"{{"type":"x","t":"{}"}}"#, "<".repeat(8000));
-    for _ in 0..190 {
+    // Each `<` is written with six characters.
+    for number in 0..190 {
+        let long = format!(r#"{{"type":"x","n":{number},"t":"{}"}}"#, "<".repeat(8000));
         send(&relay, "old", &long).await;
     }
-    let whole = 190 * 6 * 8000;
-    let mut ask = async || {
-        new.place.turn += 1;
-        let socket = TcpSocket::new_v4().unwrap();
-        socket.set_recv_buffer_size(4096).unwrap();
-        let to = (Ipv4Addr::LOCALHOST, relay.port()).into();
-        let mut stream = socket.connect(to).await.unwrap();
-        let place = new.place;
-        let request = format!(
-            "GET /r/ROOM/poll?id=new&name=new&v=3.6 HTTP/1.1\r\nX-WT-Fast: {place}\r\n\r\n"
-        );
-        stream.write_all(request.as_bytes()).await.unwrap();
-        // It has begun.
-        stream.read_exact(&mut [0; 9]).await.unwrap();
-        stream
-    };
-    let mut first = ask().await;
-    let mut second = ask().await;
-    let mut all = Vec::new();
-    let _ = first.read_to_end(&mut all).await;
-    assert!(all.len() < whole, "{}", all.len());
-    // The one that counts is still there for whoever reads slowly.
-    all.clear();
-    second.read_to_end(&mut all).await.unwrap();
-    assert!(all.len() > whole, "{}", all.len());
+    let mut numbers = Vec::new();
+    while numbers.len() < 190 {
+        let answer = new.poll(&relay).await;
+        assert!(answer.len() < 70_000, "{}", answer.len());
+        let messages = json::parse_msgs(&answer).unwrap();
+        numbers.extend(messages.iter().filter_map(|m| m.get("n")?.to_i32().ok()));
+    }
+    assert_eq!(numbers, (0..190).collect::<Vec<_>>());
 }
 
 #[tokio::test]

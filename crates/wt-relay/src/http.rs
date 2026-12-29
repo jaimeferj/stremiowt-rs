@@ -23,6 +23,10 @@ const FULL: &str = "salon plein";
 const TEXT: &str = "text/plain; charset=utf-8";
 const JSON: &str = "application/json; charset=utf-8";
 
+/// Bytes of messages in the answer to a numbered poll, or one message. A guest that does not have all of it in 40 s
+/// asks for the same again, so it has to be little for a slow connection too.
+const MAX_ANSWER: usize = 64 * 1024;
+
 pub(crate) async fn handle(mut stream: TcpStream, shared: &Shared) {
     let _ = stream.set_nodelay(true);
     // A broken connection and a request that gets no answer end alike.
@@ -132,13 +136,19 @@ async fn numbered_poll(
     let now = shared.now();
     shared.rooms().hang_up(room, id, &held.waiter, now);
     // Overtaken while it was held, which is late too.
-    let Some((messages, last)) = news else {
+    let Some((mut messages, _)) = news else {
         return Ok(());
     };
+    let mut bytes = 0;
+    let fit = messages.iter().take_while(|message| {
+        bytes += message.text.len();
+        bytes <= MAX_ANSWER
+    });
+    messages.truncate(fit.count().max(1));
     let ago = |said| wt_fast::clock::since(now.clock, said);
     let note = Answered {
         visit: held.visit,
-        last,
+        last: held.seen + messages.len() as u32,
         ago: messages.iter().map(|message| ago(message.said)).collect(),
     };
     let mut answer = note.to_string();
@@ -146,19 +156,9 @@ async fn numbered_poll(
         answer.push('\n');
         answer.push_str(&message.text);
     }
-    // What is in it stays in the queue. Without an end to this, someone who asks again and again and never reads
-    // would have as many copies as they like.
-    let overtaken = async {
-        while shared.rooms().after(room, id, &held.waiter, last).is_some() {
-            held.waiter.notified().await;
-        }
-    };
-    tokio::select! {
-        done = timeout(shared.timings.gone, respond(stream, "200 OK", TEXT, &answer)) => {
-            done.unwrap_or(Ok(()))
-        }
-        () = overtaken => Ok(()),
-    }
+    // It is a copy: what is in it stays in the queue. So nobody keeps it for longer than this by not reading it.
+    let answer = respond(stream, "200 OK", TEXT, &answer);
+    timeout(shared.timings.gone, answer).await.unwrap_or(Ok(()))
 }
 
 async fn send(

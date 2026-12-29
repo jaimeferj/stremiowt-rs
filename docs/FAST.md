@@ -119,7 +119,8 @@ answer, a poll would be one of 3.6, and what it brings would count as arrived. (
 The answer to a poll is text. Its first line is `1; visit=…; last=…; ago=…,…`: the number of the last message in it, or of
 the last one the guest has, and how long ago each one was said, in ms. Then comes one message per line. These numbers are
 not in a header either, for the same reason. And the messages are not in an array, which would be one level deeper than
-each message alone: too deep for some that a stream carries.
+each message alone: too deep for some that a stream carries. There are 64 KiB of messages in it at most, or one message:
+an answer that takes longer than the guest waits would be sent again and again. The rest is for the next poll.
 
 `visit` is hexadecimal; a guest without one sends only the header `1; turn=…`. A `send` that the relay already has gets
 the 204 it would have got. One with another visit gets `403 not in room`. A message over 8192 bytes, which 3.6 refuses,
@@ -145,9 +146,8 @@ What only a stream makes possible has limits of its own:
 - 64 streams in all. The next one is told `busy` and polls instead.
 - An unknown frame, or one longer than its kind may be, closes the stream.
 
-And what a numbered poll makes possible: its answer stays in the queue until the next one says that it arrived. Each
-person has one answer on its way at most, for 45 s at most. Otherwise someone who asks again and again and reads nothing
-would fill the relay's memory.
+And what a numbered poll makes possible: its answer is a copy, since the messages stay in the queue until the next poll says
+that they arrived. So it is small (section 5), and is given up after 45 s if nobody reads it.
 
 Someone's `id` is what lets a stream take their place, as it is with polls in 3.6. So it must never reach anyone but the
 relay. It is in the hello and in the address of requests, never in a message. A stream with the host's id can do what a
