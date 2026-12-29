@@ -102,6 +102,20 @@ The whole program at `563c77f`, and the same without `wt-direct`. Without debug 
 | with them | 30.3 MB | 23.3 MB | 16.7 MB |
 | **they add** | **13.1 MB** | **9.9 MB** | **6.3 MB** |
 
+At `15abe10`, joined with everything that goes into `main` before it and built as it is released, the program has 23,694,152 bytes, and 13,574,120
+without direct connections: they add 10.1 MB. What iroh's parts take of that, one change at a time:
+
+| | Size | Saves |
+|---|---|---|
+| as it is | 23.69 MB | |
+| without opening a port in the router (`portmapper`) | 22.52 MB | 1.17 MB |
+| without the key exchange that also holds against quantum computers (`tls-ring` and not `tls-ring-ml-kem`) | 23.59 MB | 0.11 MB |
+| without both | 22.42 MB | 1.27 MB |
+| with both, and `iroh` and its own libraries built for size | 22.27 MB | 1.43 MB |
+
+Both parts stay: the first is the setting `openPort`, off unless somebody turns it on, and every direct connection uses the second. iroh's other two usual parts,
+its metrics and one for Apple's computers, were never in. What the last row costs in speed is not measured.
+
 While nothing happens, measured with `experiments/cost` through iroh's own servers: a quiet room with its relay and the host's session, three rounds of three
 minutes on a laptop that was also building programs. Lowest and highest of the three.
 
