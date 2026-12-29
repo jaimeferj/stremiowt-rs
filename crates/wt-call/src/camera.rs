@@ -227,10 +227,12 @@ impl Camera {
                 uplink = Uplink::default();
             }
             let mut rungs = quality::send(settings, people.len());
-            let ceiling = rungs.last().map_or(0, |top| top.kbps);
+            let Some(ceiling) = rungs.last().map(|top| top.kbps) else {
+                return Some("budget".into());
+            };
             uplink.apply(&mut rungs);
             if rungs.is_empty() {
-                return Some("budget".into());
+                return Some("full".into());
             }
             hevc_failed &= settings.hevc;
             let prefer = settings.hevc && !hevc_failed;
