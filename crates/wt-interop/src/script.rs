@@ -1068,7 +1068,7 @@ fn truthy(value: Option<&Value>) -> bool {
 }
 
 /// `decodeURIComponent`, giving the text back when it is not valid.
-fn dec(text: &str) -> String {
+pub(crate) fn dec(text: &str) -> String {
     let mut out = Vec::new();
     let mut bytes = text.bytes();
     while let Some(b) = bytes.next() {
