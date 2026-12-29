@@ -475,15 +475,23 @@ mod tests {
         });
         assert_eq!(told.await, [true]);
 
-        // Neither error means that there is no such code.
+        // That does not mean that there is no such code.
         lookup.state().fails = Some(503);
         let found = look_up(&lookup.address, &record.code).await;
         assert!(matches!(found, Err(InviteError::Http(_))), "{found:?}");
+    }
+
+    /// In paused time, which stands still while the keys are made: only the wait for an answer counts.
+    #[tokio::test(start_paused = true)]
+    async fn a_lookup_that_says_nothing_is_given_up() {
+        let lookup = StandIn::start().await;
         lookup.state().is_silent = true;
+        let code = RoomCode::random();
         let start = Instant::now();
-        let found = look_up(&lookup.address, &record.code).await;
-        assert!(matches!(found, Err(InviteError::Http(_))), "{found:?}");
-        assert!(start.elapsed() < ANSWERS_WITHIN + Duration::from_secs(5));
+        let found = timeout(ANSWERS_WITHIN * 2, look_up(&lookup.address, &code)).await;
+        let found = found.expect("it gives up by itself");
+        assert!(matches!(found, Err(InviteError::Http(e)) if e.is_timeout()));
+        assert_eq!(start.elapsed().as_secs(), 8);
     }
 
     /// Everything but the checks at the end is open to whoever has the code.

@@ -26,3 +26,6 @@ talk. If the pictures don't show up inside Stremio, you can have them in separat
   3. Start the program again.
 On Windows N, install the Media Feature Pack first: calls may not start without it.
 Keep stremiowt-rs-call.exe next to stremiowt-rs.exe. You do not need to start it yourself.
+
+If something goes wrong, run .\stremiowt-rs.exe logs in a terminal in this folder to see the file paths. After one restart,
+look in stremiowt-rs.previous.log. Nothing is sent automatically. Check for private details before sharing a few lines.

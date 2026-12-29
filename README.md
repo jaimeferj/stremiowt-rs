@@ -135,6 +135,20 @@ stremiowt-rs call on           talk to the others in it
 - Leave with `stremiowt-rs leave`, and end the program with Ctrl+C or `stremiowt-rs quit`. The room ends with it. Stremio stays open;
   close it before you start again.
 
+## If something goes wrong
+
+Note the time, what you tried and whether you opened the room or joined it. Run `stremiowt-rs logs` (on Windows,
+`.\stremiowt-rs.exe logs` in the unpacked folder). It prints the two paths without starting Stremio. You can also look in:
+
+- Linux: `~/.local/share/stremiowt-rs/`, or `$XDG_DATA_HOME/stremiowt-rs/` if set.
+- Windows: `%LOCALAPPDATA%\stremiowt-rs\`.
+
+Use `stremiowt-rs.log` for the latest run. If you restarted once, use `stremiowt-rs.previous.log` **before starting again**.
+Look for the lines around the problem. The times are in UTC. [How to read the log](docs/APP.md#local-logs).
+
+The app does not upload the logs or put them in chat. If you report a bug, share only the relevant lines after checking
+for names, addresses, invites, file paths and anything else private. Do not post the whole file or the output of `status`.
+
 ## Build
 
 ```

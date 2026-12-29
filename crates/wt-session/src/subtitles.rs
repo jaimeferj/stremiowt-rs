@@ -287,7 +287,7 @@ impl Core {
             self.post(&room::subtitle_got(id, &how, why.as_deref()));
             return Ok(());
         }
-        info!("{} shared a subtitle", what.by);
+        info!("received a shared subtitle");
         self.post(&room::subtitle_got(id, "heard", None));
         self.to_page(&page::subtitle(&what, false, false));
         Ok(())

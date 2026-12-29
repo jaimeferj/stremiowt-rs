@@ -54,8 +54,9 @@ const THEIRS: [&str; 4] = [
     "roulette-list.json",
     "something else",
 ];
-const MADE_AGAIN: [&str; 4] = [
+const MADE_AGAIN: [&str; 5] = [
     "stremiowt-rs.log",
+    "stremiowt-rs.previous.log",
     "cloudflared",
     "genres.json",
     "libopenh264-2.7.0-linux64.8.so",
