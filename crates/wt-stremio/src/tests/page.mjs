@@ -1,0 +1,79 @@
+// Stremio's page without Stremio: the real page script against the real server of this crate, with as much of a document as the
+// script touches, and a player that answers like the app's. Every line on stdin is run in the page; what it gives goes to stdout.
+//   node page.mjs <address of page.js>
+import readline from 'node:readline';
+import vm from 'node:vm';
+
+const [, , SCRIPT] = process.argv;
+const ORIGIN = 'http://127.0.0.1:11470', PATH = '/proxy/d=https%3A%2F%2Fweb.stremio.com/';
+
+class Target {
+  listeners = {};
+  addEventListener(type, listener) { (this.listeners[type] ??= []).push(listener); }
+  tell(type, event = {}) { (this.listeners[type] || []).forEach(l => l({ type, ...event })); }
+}
+class Element extends Target {
+  constructor(tagName) { super(); Object.assign(this, { tagName, children: [], style: {}, dataset: {}, text: '', parent: null }); }
+  append(...items) { for (const item of items) if (item instanceof Element) { this.children.push(item); item.parent = this; } else this.text += item; }
+  appendChild(item) { this.append(item); }
+  remove() { if (this.parent) this.parent.children = this.parent.children.filter(c => c !== this); }
+  contains(item) { return item === this || this.children.some(c => c.contains(item)); }
+  get childElementCount() { return this.children.length; }
+  get textContent() { return this.text + this.children.map(c => c.textContent).join(''); }
+  set textContent(text) { this.text = String(text); this.children = []; }
+}
+
+// The app's own half: the page tells it what to do, it tells the page how the film goes.
+function makePlayer() {
+  const webview = new Target(), player = { log: page.log, webview, props: {} };
+  const tell = (name, data) => { player.props[name] = data; webview.tell('message', { data: JSON.stringify({ id: 1, type: 1, args: ['mpv-prop-change', { name, data }] }) }); };
+  webview.postMessage = text => {
+    const [what, args] = JSON.parse(text).args;
+    player.log.push([what, ...args]);
+    if (what === 'mpv-set-prop') tell(...args);
+    else if (args[0] === 'stop') webview.tell('message', { data: JSON.stringify({ id: 1, type: 1, args: ['mpv-event-ended', { error: null, reason: 'stop' }] }) });
+    else if (args[0] === 'loadfile') setTimeout(() => { for (const p of [['pause', false], ['duration', 120], ['time-pos', 0]]) tell(...p); }, 20);
+  };
+  player.tell = tell;
+  return player;
+}
+
+const page = { loads: 0, clean: null, log: [] };
+async function load(hash) {
+  const timers = new Set(), sockets = [], player = makePlayer(), window = new Target();
+  const document = Object.assign(new Target(), { readyState: 'loading', head: new Element('HEAD'), body: new Element('BODY'), activeElement: null,
+    createElement: tag => new Element(tag.toUpperCase()), createTextNode: text => text, getElementById: () => null, currentScript: { src: SCRIPT, remove() {} } });
+  const leave = () => { timers.forEach(clearTimeout); sockets.forEach(s => { s.onclose = null; s.close(); }); };
+  const timer = set => (...args) => { const t = set(...args); timers.add(t); return t; };
+  const location = {
+    host: '127.0.0.1:11470', hostname: '127.0.0.1', pathname: PATH,
+    href: ORIGIN + PATH, origin: ORIGIN,
+    get hash() { return hash; },
+    set hash(to) { hash = to; setTimeout(() => window.tell('hashchange')); },
+    reload() { leave(); load(hash); },
+    replace(to) { leave(); page.clean = to; },
+  };
+  page.context = vm.createContext({
+    document, location, player, console, URL, TextDecoder, clearTimeout, clearInterval: clearTimeout, setTimeout: timer(setTimeout), setInterval: timer(setInterval), cancelAnimationFrame() {},
+    chrome: { webview: player.webview }, open: address => 'the app opens ' + address, addEventListener: window.addEventListener.bind(window),
+    WebSocket: class extends WebSocket { constructor(address) { super(address, { headers: { origin: ORIGIN } }); sockets.push(this); } },
+    // What the person does goes the same way as in the app: Stremio's page tells the player, and our script sees it pass.
+    person: (what, ...args) => player.webview.postMessage(JSON.stringify({ id: 0, type: 6, args: [what, args] })),
+    click: (href, download) => { let app = true; const link = { href, hasAttribute: () => !!download }; window.tell('click', { target: { closest: () => link }, preventDefault: () => (app = false) }); return app; },
+    drop: () => sockets.at(-1).close(), page,
+  });
+  page.context.window = page.context;
+  page.loads++;
+  const script = await fetch(SCRIPT, { headers: { origin: ORIGIN } });
+  vm.runInContext(await script.text(), page.context);
+  document.currentScript = null;
+  document.readyState = 'complete';
+  document.tell('DOMContentLoaded');
+}
+await load('#/');
+for await (const line of readline.createInterface({ input: process.stdin })) {
+  let answer;
+  try { answer = vm.runInContext(line, page.context) ?? null; } catch (e) { answer = 'threw ' + e; }
+  console.log(JSON.stringify(answer));
+}
+process.exit(0);

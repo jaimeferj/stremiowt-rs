@@ -42,6 +42,9 @@ Open Stremio again (when it is closed) / Leave the room / Quit. Only what makes 
   and our program never closes anyone's Stremio.
 - If a Stremio is already open at that moment, say once that the two share one profile and what can be lost (films added, how far a film got,
   add-ons, settings), and that closing one of the two avoids it. It is a notice, not a question.
+- If a Stremio of ours is still open from last time, start no other and do not close it: somebody may be watching in it. Say so in the
+  terminal, the tray and a notification, and go on without another click once it is closed. What was asked for meanwhile, `join` for
+  example, is done then, and `quit` works. Only at the start of the program. If it cannot be found out, it goes to the log and Stremio starts.
 - Keep the screen on while a film is playing in it, and only then, and open its outside links in the browser. That Stremio cannot do either.
 - It closes while there is no room: the program ends too. In a room: the room goes on, as in the original, and a notification and the tray
   offer to open it again.
@@ -68,6 +71,7 @@ Open Stremio again (when it is closed) / Leave the room / Quit. Only what makes 
 | `window` | not sent: the page hides the button that opens the original's window |
 | `code` | host only: the short code if there is one, otherwise the long one |
 | `link` | only if an invite page is configured. Without it the page offers the code alone |
+| `shortCodes`, `gifs` | only sent, as `true`, when the settings name a server for them. Without them the page has no GIF button and does not speak of 8 characters |
 | `notice` | in a room, a line under its status: "friends cannot get in yet, the address is still being set up", and so on |
 | `adminLocked`, `adminHint` | never sent |
 

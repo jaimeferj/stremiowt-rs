@@ -13,11 +13,11 @@ use crate::{Invite, InviteError};
 
 /// Without I, L, O and U.
 const ALPHABET: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
-/// The real server's answers are under 200 bytes.
+/// An answer has under 200 bytes.
 const LONGEST_ANSWER: usize = 16 * 1024;
 
-/// The server that turns 8 characters into an invite. It belongs to the original author, so the app only
-/// has one when the user sets it.
+/// The server that turns 8 characters into an invite. Only for somebody who runs one of their own: without it there are
+/// no short codes.
 pub struct ShortCodes {
     /// Without the final `/room`.
     pub server: String,
