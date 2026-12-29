@@ -135,7 +135,8 @@ only. We listen on the one that leads to the Internet.
 Code. Programs we start there get our open sockets unless told otherwise (`docs/WINDOWS.md`). iroh's are all made so that they don't: UDP through
 `socket2`, the connection to the meeting server through `tokio`. It accepts no TCP connections, which are the ones that need care.
 
-Tested: `wt-direct`'s own tests pass as Windows programs in Wine, with a meeting server on the same computer. **Not tested** on a real Windows computer.
+Nothing in the program is different there, the tick in the menu included. Tested in Wine: `wt-direct`'s own tests, with a meeting server on the same computer, a host and a guest of
+the whole program without Stremio (`wt-app/tests/app/direct.rs`), and the tick (`interop/windows/app.sh`). **Not tested** on a real Windows computer.
 
 ## Which meeting server
 
