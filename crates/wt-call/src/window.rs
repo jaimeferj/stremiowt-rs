@@ -1,31 +1,32 @@
-//! The window with everybody's picture. It is there while a camera is on and the person wants to see it.
+//! A window for each picture, or just a sign when we hide our own and there are no others.
 
-use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use eframe::egui::{
-    self, Align2, Color32, FontId, Pos2, Rect, Vec2, ViewportBuilder, ViewportCommand,
+    self, Color32, PaintCallbackInfo, Rect, Ui, ViewportBuilder, ViewportCommand, ViewportId, pos2,
+    vec2,
 };
 use eframe::{CreationContext, Frame, NativeOptions, Renderer};
 use iroh::EndpointId;
-use moq_ext_egui::VideoView;
-use moq_ext_egui::egui_wgpu::RenderState;
+use iroh_live::media::VideoFrames;
+use moq_ext_egui::FrameView;
+use moq_ext_egui::egui_wgpu::{Callback, CallbackResources, CallbackTrait, RenderState, wgpu};
 use n0_future::task::{AbortOnDropHandle, spawn};
 use tokio::runtime::Runtime;
 use tokio::sync::{Notify, watch};
 
+use crate::controls;
+use crate::layout::{self, BADGE, MIN};
 use crate::pictures::{Pictures, Seen};
 use crate::wire::{Is, say};
 
 const NAME: &str = "stremiowt-rs-call";
+const SETTLE: Duration = Duration::from_millis(300);
+const RETRY: Duration = Duration::from_millis(30);
 
-/// Small: the film is what they are here for.
-const SIZE: Vec2 = Vec2::new(480.0, 270.0);
-
-const ASPECT: f32 = 16.0 / 9.0;
-
-/// Opens it whenever there is something to see, until the call is over. It has to run on the program's first thread:
-/// some systems allow windows nowhere else.
+/// The event loop must run on the program's first thread.
 pub fn follow(runtime: &Runtime, pictures: &Pictures) {
     let _inside = runtime.enter();
     let mut seen = pictures.follow();
@@ -46,17 +47,23 @@ pub fn follow(runtime: &Runtime, pictures: &Pictures) {
     }
 }
 
-/// Until it closes.
+fn viewport(title: &str) -> ViewportBuilder {
+    ViewportBuilder::default()
+        .with_title(title)
+        .with_app_id(NAME)
+        .with_decorations(false)
+        .with_always_on_top()
+        .with_taskbar(false)
+        .with_active(false)
+        .with_window_type(egui::X11WindowType::Utility)
+}
+
 fn show(pictures: Pictures) -> eframe::Result {
     let title = pictures.follow().borrow().title.clone();
     let options = NativeOptions {
         renderer: Renderer::Wgpu,
         wgpu_options: moq_ext_egui::egui_wgpu_config(),
-        viewport: ViewportBuilder::default()
-            .with_title(title)
-            .with_app_id(NAME)
-            .with_inner_size(SIZE)
-            .with_always_on_top(),
+        viewport: viewport(&title).with_inner_size(BADGE),
         #[cfg(target_os = "linux")]
         event_loop_builder: Some(Box::new(through_x11)),
         ..NativeOptions::default()
@@ -68,8 +75,7 @@ fn show(pictures: Pictures) -> eframe::Result {
     )
 }
 
-/// A program can't put its window above the others on Wayland, and behind the film this one is of no use. The X server
-/// that Wayland desktops bring along still allows it.
+/// Wayland leaves it up to the compositor whether the film covers our pictures. Xwayland lets us ask to stay on top.
 #[cfg(target_os = "linux")]
 fn through_x11(builder: &mut eframe::EventLoopBuilder<eframe::UserEvent>) {
     use winit::platform::x11::EventLoopBuilderExtX11;
@@ -80,177 +86,359 @@ fn through_x11(builder: &mut eframe::EventLoopBuilder<eframe::UserEvent>) {
 
 struct Window {
     pictures: Pictures,
-    shown: bool,
-    closing: bool,
-    preview: Option<Arc<Notify>>,
-    painted: Option<Arc<Notify>>,
-    seen: watch::Receiver<Seen>,
-    views: BTreeMap<EndpointId, VideoView>,
+    changes: watch::Receiver<Seen>,
+    seen: Arc<Seen>,
+    screens: Vec<Rect>,
     graphics: Option<RenderState>,
+    // The first one uses the main window. Keeping it visible avoids throttling by the window manager.
+    windows: Vec<Picture>,
     _wake: AbortOnDropHandle<()>,
 }
 
 impl Window {
     fn new(cc: &CreationContext<'_>, pictures: Pictures) -> Self {
-        let mut seen = pictures.follow();
-        // So that the window looks at them at once.
-        seen.mark_changed();
-        let (ctx, mut changes) = (cc.egui_ctx.clone(), seen.clone());
-        let wake = spawn(async move {
-            while changes.changed().await.is_ok() {
-                ctx.request_repaint();
+        let mut screens = Vec::new();
+        if let Some(window) = cc.winit_window() {
+            for monitor in window
+                .current_monitor()
+                .into_iter()
+                .chain(window.available_monitors())
+            {
+                let scale = monitor.scale_factor();
+                let p = monitor.position().to_logical::<f32>(scale);
+                let size = monitor.size().to_logical::<f32>(scale);
+                screens.push(Rect::from_min_size(
+                    pos2(p.x, p.y),
+                    vec2(size.width, size.height),
+                ));
+            }
+        }
+        let mut changes = pictures.follow();
+        changes.mark_changed();
+        let (ctx, mut wake) = (cc.egui_ctx.clone(), changes.clone());
+        let task = spawn(async move {
+            while wake.changed().await.is_ok() {
+                ctx.request_repaint_of(ViewportId::ROOT);
             }
         });
         Self {
             pictures,
-            shown: false,
-            closing: false,
-            preview: None,
-            painted: None,
-            seen,
-            views: BTreeMap::new(),
+            changes,
+            seen: Arc::default(),
+            screens,
             graphics: cc.wgpu_render_state.clone(),
-            _wake: AbortOnDropHandle::new(wake),
+            windows: Vec::new(),
+            _wake: AbortOnDropHandle::new(task),
+        }
+    }
+
+    fn add(&mut self, id: Option<EndpointId>) {
+        let slot = if id == self.seen.me || id.is_none() {
+            0
+        } else {
+            (1..)
+                .find(|n| !self.windows.iter().any(|picture| picture.slot == *n))
+                .unwrap()
+        };
+        let mut place = self.pictures.layout().place(slot, &self.screens);
+        if id.is_none() {
+            place = layout::whole(place, BADGE, &self.screens);
+        }
+        let surface = Surface {
+            is_on_top: false,
+            place,
+            resize: None,
+            changed: None,
+            painted: None,
+            video: None,
+            frames: None,
+        };
+        self.windows.push(Picture {
+            id,
+            slot,
+            surface: Arc::new(Mutex::new(surface)),
+            wake: None,
+        });
+    }
+
+    /// Which windows the person closed through the system, with Alt+F4 for example. Before the windows change, or it could
+    /// be taken for another one. And `ui` may not run at all while our first window is covered.
+    fn close(&self, ctx: &egui::Context) {
+        let ids: Vec<_> = ctx.input(|i| {
+            let windows = self.windows.iter().enumerate();
+            let closing = windows.filter(|(n, picture)| {
+                let window = i.raw.viewports.get(&picture.target(*n));
+                window.is_some_and(|window| window.close_requested())
+            });
+            closing.map(|(_, picture)| picture.id).collect()
+        });
+        for id in ids {
+            self.pictures.close(id);
+        }
+        // Otherwise the program ends all the windows by itself.
+        if ctx.input(|i| i.viewport().close_requested()) && self.changes.borrow().has_window() {
+            ctx.send_viewport_cmd(ViewportCommand::CancelClose);
         }
     }
 }
 
 impl eframe::App for Window {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut Frame) {
-        if self.closing {
+        self.close(ctx);
+        if !self.changes.has_changed().unwrap_or(false) {
             return;
         }
-        if ctx.input(|i| i.viewport().close_requested()) {
-            self.pictures.want(false);
-            return;
-        }
-        if !self.seen.has_changed().unwrap_or(false) {
-            return;
-        }
-        let seen = self.seen.borrow_and_update();
+        let previous = std::mem::replace(
+            &mut self.seen,
+            Arc::new(self.changes.borrow_and_update().clone()),
+        );
+        let seen = self.seen.clone();
         if !seen.has_window() {
-            self.closing = true;
+            self.windows.clear();
             ctx.send_viewport_cmd(ViewportCommand::Close);
             return;
         }
-        self.preview = seen.previewed.clone();
-        if self.preview.is_some()
-            && let Some(me) = seen.me
-        {
-            // set_frames keeps the previous picture until another arrives.
-            self.views.remove(&me);
-        }
-        self.views.retain(|id, _| seen.frames.contains_key(id));
-        for (id, frames) in &seen.frames {
-            match self.views.get_mut(id) {
-                Some(view) => view.set_frames(frames.clone()),
-                None => {
-                    let frames = frames.clone();
-                    let view = VideoView::new(ctx, &id.to_string(), frames, self.graphics.as_ref());
-                    self.views.insert(*id, view);
-                }
+        let old_root = self.windows.first().map(|w| w.id);
+        let visible: Vec<_> = seen
+            .frames
+            .keys()
+            .copied()
+            .filter(|&id| seen.shown(id))
+            .collect();
+        self.windows
+            .retain(|w| w.id.map_or(visible.is_empty(), |id| visible.contains(&id)));
+        for id in visible {
+            if !self.windows.iter().any(|w| w.id == Some(id)) {
+                self.add(Some(id));
             }
         }
-    }
-
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut Frame) {
-        if self.closing || ui.input(|i| i.viewport().close_requested()) {
-            return;
+        if self.windows.is_empty() {
+            self.add(None);
         }
-        if !self.shown {
+        if old_root != Some(self.windows[0].id) {
+            let first = &self.windows[0];
+            ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(if first.id.is_none() {
+                BADGE
+            } else {
+                MIN
+            }));
+            position(
+                ctx,
+                first
+                    .surface
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .place,
+            );
+        }
+        for (i, picture) in self.windows.iter_mut().enumerate() {
+            let target = picture.target(i);
+            if let Some(id) = picture.id {
+                let mut frames = seen.frames[&id].clone();
+                let mut surface = picture
+                    .surface
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner);
+                // A rapid off/on can leave the same window alive. Never acknowledge its old texture.
+                if surface.video.is_none() || (Some(id) == seen.me && seen.previewed.is_some()) {
+                    surface.video = Some(FrameView::new(ctx, "camera", self.graphics.as_ref()));
+                    surface.painted = None;
+                }
+                // Our camera is about to start, and its sign can be on a picture that was moved half off the screen.
+                if seen.previewed.is_some() {
+                    let place = layout::whole(surface.place, surface.place.size(), &self.screens);
+                    if place != surface.place {
+                        ctx.send_viewport_cmd_to(target, ViewportCommand::OuterPosition(place.min));
+                    }
+                }
+                surface.frames = Some(frames.clone());
+                let ctx = ctx.clone();
+                picture.wake = Some(AbortOnDropHandle::new(spawn(async move {
+                    while frames.next().await.is_some() {
+                        ctx.request_repaint_of(target);
+                    }
+                })));
+            }
+            ctx.request_repaint_of(target);
+        }
+        if previous.all_shown() != seen.all_shown() {
             say(&Is::Pictures {
-                shown: true,
+                shown: seen.all_shown(),
                 error: None,
             });
-            self.shown = true;
         }
-        // The previous paint has reached the window, not just the graphics queue.
-        if let Some(painted) = self.painted.take() {
-            painted.notify_one();
+    }
+
+    fn ui(&mut self, ui: &mut Ui, _frame: &mut Frame) {
+        let Some((first, rest)) = self.windows.split_first() else {
+            return;
+        };
+        first.draw(&self.pictures, &self.seen)(ui);
+        for picture in rest {
+            let rect = picture
+                .surface
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .place;
+            let builder = viewport(&self.seen.title)
+                .with_min_inner_size(MIN)
+                .with_position(rect.min)
+                .with_inner_size(rect.size());
+            let draw = picture.draw(&self.pictures, &self.seen);
+            ui.ctx()
+                .show_viewport_deferred(picture.viewport(), builder, move |ui, _| draw(ui));
         }
+    }
+}
+
+struct Picture {
+    id: Option<EndpointId>,
+    slot: usize,
+    surface: Arc<Mutex<Surface>>,
+    wake: Option<AbortOnDropHandle<()>>,
+}
+
+impl Picture {
+    fn viewport(&self) -> ViewportId {
+        ViewportId::from_hash_of(("picture", self.slot))
+    }
+
+    fn target(&self, index: usize) -> ViewportId {
+        if index == 0 {
+            ViewportId::ROOT
+        } else {
+            self.viewport()
+        }
+    }
+
+    fn draw(&self, pictures: &Pictures, seen: &Arc<Seen>) -> impl Fn(&mut Ui) + use<> {
+        let (pictures, seen) = (pictures.clone(), seen.clone());
+        let (surface, id, slot) = (self.surface.clone(), self.id, self.slot);
+        move |ui| {
+            let mut surface = surface.lock().unwrap_or_else(PoisonError::into_inner);
+            if !std::mem::replace(&mut surface.is_on_top, true) {
+                // The window was made hidden, and GNOME ignores what a hidden one asks for. This arrives once it is shown.
+                let on_top = ViewportCommand::WindowLevel(egui::WindowLevel::AlwaysOnTop);
+                ui.ctx().send_viewport_cmd(on_top);
+            }
+            let own = id == seen.me;
+            let badge = id.is_none();
+            let ready = surface.paint(ui, own);
+            let name = id
+                .and_then(|id| seen.names.get(&id))
+                .map_or("", String::as_str);
+            controls::label(ui, name, seen.filming().then_some(&seen.filming));
+            if let Some(rect) = controls::drag(ui, badge, &mut surface.resize) {
+                position(ui.ctx(), rect);
+            }
+            // The first window's is in `Window::close`.
+            let is_first = ui.ctx().viewport_id() == ViewportId::ROOT;
+            let close = !is_first && ui.input(|i| i.viewport().close_requested());
+            if close || controls::clicked(ui, badge, own.then_some(&seen.hide)) {
+                if own && !close {
+                    pictures.preview(false);
+                } else {
+                    pictures.close(id);
+                }
+                return;
+            }
+            if let Some(preview) = &seen.previewed
+                && ((!seen.preview && !own) || (own && ready))
+            {
+                // This runs also when the window is covered and nothing is drawn. So the drawing itself has to tell us.
+                let painted = match &surface.painted {
+                    Some((of, painted)) if Arc::ptr_eq(of, preview) => painted.clone(),
+                    _ => Arc::default(),
+                };
+                if painted.load(Ordering::Acquire) {
+                    preview.notify_one();
+                } else {
+                    let whole = ui.max_rect();
+                    let tell = Callback::new_paint_callback(whole, Painted(painted.clone()));
+                    ui.painter().add(tell);
+                    ui.ctx().request_repaint_after(RETRY);
+                }
+                surface.painted = Some((preview.clone(), painted));
+            } else {
+                surface.painted = None;
+            }
+            if !badge {
+                surface.settle(ui, &pictures, slot);
+            }
+        }
+    }
+}
+
+/// Draws nothing. It is only called when the rest of the window is drawn.
+struct Painted(Arc<AtomicBool>);
+
+impl CallbackTrait for Painted {
+    fn paint(
+        &self,
+        _: PaintCallbackInfo,
+        _: &mut wgpu::RenderPass<'static>,
+        _: &CallbackResources,
+    ) {
+        self.0.store(true, Ordering::Release);
+    }
+}
+
+struct Surface {
+    video: Option<FrameView>,
+    frames: Option<VideoFrames>,
+    /// The preview that waits, and whether it has been drawn.
+    painted: Option<(Arc<Notify>, Arc<AtomicBool>)>,
+    is_on_top: bool,
+    place: Rect,
+    resize: Option<controls::Resize>,
+    changed: Option<Instant>,
+}
+
+impl Surface {
+    fn paint(&mut self, ui: &mut Ui, own: bool) -> bool {
         let whole = ui.max_rect();
-        ui.painter().rect_filled(whole, 0.0, Color32::BLACK);
-        let seen = self.seen.borrow();
-        for (place, (id, view)) in places(self.views.len(), whole).zip(&mut self.views) {
-            let mut picture = view.render();
-            if seen.me == Some(*id) {
-                // As in a mirror, which is how people know themselves.
-                picture = picture.uv(Rect::from_min_max(Pos2::new(1.0, 0.0), Pos2::new(0.0, 1.0)));
-            }
-            // The one-pixel placeholder does not count as a preview, even if a frame arrived.
-            let ready = picture.size().is_some_and(|size| size.x > 1.0);
-            ui.put(place, picture);
-            if seen.me == Some(*id) && ready {
-                self.painted = self.preview.take();
-                if self.painted.is_some() {
-                    ui.ctx().request_repaint();
-                }
-            }
-            if let Some(name) = seen.names.get(id) {
-                write_on(ui, place, name);
-            }
+        ui.painter().rect_filled(whole, 0., Color32::BLACK);
+        let Some(video) = &mut self.video else {
+            return false;
+        };
+        if let Some(frame) = self.frames.as_mut().and_then(VideoFrames::try_next) {
+            video.render_frame(&frame);
         }
+        let mut image = video.image();
+        // Until the first successful upload the renderer supplies a one-pixel placeholder.
+        let ready = image.size().is_some_and(|size| size.x > 1.);
+        if own {
+            image = image.uv(Rect::from_min_max(pos2(1., 0.), pos2(0., 1.)));
+        }
+        ui.put(whole, image);
+        ready
+    }
+
+    fn settle(&mut self, ui: &Ui, pictures: &Pictures, slot: usize) {
+        let Some(rect) = ui.input(|i| i.viewport().outer_rect) else {
+            return;
+        };
+        if rect.width() < MIN.x - 1. || rect.height() < MIN.y - 1. {
+            return;
+        }
+        if self.place != rect {
+            self.place = rect;
+            self.changed = Some(Instant::now());
+        }
+        let Some(changed) = self.changed else {
+            return;
+        };
+        if changed.elapsed() < SETTLE {
+            ui.ctx().request_repaint_after(SETTLE);
+            return;
+        }
+        self.changed = None;
+        pictures.layout().remember(slot, rect);
     }
 }
 
-/// A name in the corner of its picture.
-fn write_on(ui: &egui::Ui, place: Rect, name: &str) {
-    let painter = ui.painter().with_clip_rect(place);
-    let text = painter.layout_no_wrap(name.to_owned(), FontId::proportional(13.0), Color32::WHITE);
-    let room = Vec2::new(6.0, 3.0);
-    let label = Align2::LEFT_BOTTOM.anchor_size(place.left_bottom(), text.size() + 2.0 * room);
-    painter.rect_filled(label, 0.0, Color32::from_black_alpha(140));
-    painter.galley(label.min + room, text, Color32::WHITE);
-}
-
-/// Where each of `count` pictures goes, so that they are as large as they can be.
-fn places(count: usize, whole: Rect) -> impl Iterator<Item = Rect> {
-    let size = |columns: usize| {
-        let rows = count.div_ceil(columns);
-        let width = (whole.width() / columns as f32).min(whole.height() / rows as f32 * ASPECT);
-        Vec2::new(width, width / ASPECT)
-    };
-    let columns = (1..=count.max(1))
-        .max_by(|a, b| size(*a).x.total_cmp(&size(*b).x))
-        .unwrap_or(1);
-    let size = size(columns);
-    let rows = count.div_ceil(columns);
-    (0..count).map(move |index| {
-        let (row, column) = (index / columns, index % columns);
-        let in_row = columns.min(count - row * columns);
-        let from_middle = Vec2::new(
-            column as f32 - in_row as f32 / 2.0,
-            row as f32 - rows as f32 / 2.0,
-        );
-        Rect::from_min_size(whole.center() + from_middle * size, size)
-    })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn everybody_fits_in_the_window() {
-        for whole in [SIZE, Vec2::new(200.0, 900.0), Vec2::new(1600.0, 300.0)] {
-            let whole = Rect::from_min_size(Pos2::ZERO, whole);
-            for count in 0..=8 {
-                let places: Vec<Rect> = places(count, whole).collect();
-                assert_eq!(places.len(), count);
-                for (index, place) in places.iter().enumerate() {
-                    assert!(whole.expand(0.01).contains_rect(*place), "{count}: {place}");
-                    let others = &places[index + 1..];
-                    assert!(
-                        others
-                            .iter()
-                            .all(|other| !place.shrink(0.01).intersects(*other))
-                    );
-                }
-            }
-        }
-        // Alone, all of it. Two, next to each other.
-        let whole = Rect::from_min_size(Pos2::ZERO, SIZE);
-        assert!(places(1, whole).all(|place| (place.width() - SIZE.x).abs() < 0.01));
-        assert!(places(2, whole).all(|place| (place.width() - SIZE.x / 2.0).abs() < 0.01));
-    }
+fn position(ctx: &egui::Context, rect: Rect) {
+    // The size first: GNOME keeps windows on the screen, so a larger one does not reach the place near the edge.
+    ctx.send_viewport_cmd(ViewportCommand::InnerSize(rect.size()));
+    ctx.send_viewport_cmd(ViewportCommand::OuterPosition(rect.min));
 }
