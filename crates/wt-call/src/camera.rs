@@ -7,6 +7,7 @@ use iroh_live::media::{
     Error, LocalBroadcast, OpenOptions, VideoEncoding, VideoRendition, VideoSource, VideoSourceSpec,
 };
 
+use crate::memory::in_memory;
 use crate::own::{self, Own};
 use crate::pictures::Pictures;
 use crate::wire::{Is, say};
@@ -86,12 +87,20 @@ impl Own for Camera {
             Ok(opened) => opened,
             Err(error) => return Some(own::why(&error)),
         };
-        self.pictures.before_sending(self.me, source.frames()).await;
-        if let Err(error) = self.broadcast.set_video(source, encoding) {
-            return Some(own::why(&error));
-        }
-        Self::say(true, None, None);
-        Some(own::failed(&self.broadcast, |status| &status.video, || {}).await)
+        let (frames, mut copying) = in_memory(source.frames());
+        let send = async {
+            self.pictures.before_sending(self.me, frames).await;
+            if let Err(error) = self.broadcast.set_video(source, encoding) {
+                return own::why(&error);
+            }
+            Self::say(true, None, None);
+            own::failed(&self.broadcast, |status| &status.video, || {}).await
+        };
+        Some(tokio::select! {
+            why = send => why,
+            // Nobody is seen without seeing themselves.
+            why = copying.failed() => why,
+        })
     }
 
     fn close(&mut self) {
