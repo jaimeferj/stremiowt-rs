@@ -1,0 +1,52 @@
+# On Linux, the program is one file that installs and removes itself
+
+- **Status:** accepted
+- **Date:** 2026-12-29
+- **Decided by:** user and agent
+- **Built:** no: being built on the branch `side-by-side`
+
+## What the user asked
+
+> i want the app to work without uninstalling the original one, working side-by-side, so it is easier to install, without having to uninstall the other one.
+
+How to install and remove it is the agents' choice.
+
+## What the agent chose
+
+**One file to download.** `stremiowt-rs install` puts it in its place, `stremiowt-rs uninstall` takes it away. No script next to it, no package.
+
+### Installing
+
+- It writes three files, all with our own name and all in the person's home: the program in `~/.local/bin`, an entry in the applications menu, and its icon.
+- **Never as administrator.** With `sudo` it refuses.
+- **It downloads nothing and contacts nobody.** If the Stremio app is missing, it says which command installs it.
+- **Installing again is how to update.** The new program is written next to the old one and takes its name in one step, so one that is running goes on undisturbed until it is closed.
+- The menu says "Watch Together (stremiowt-rs)", because the original's entry is "Stremio Watch Together".
+- No service, nothing that starts by itself, and no kind of link: `stremiowt://` stays with the original. **Somebody with an invite pastes it** in the panel, or after `stremiowt-rs join`. A `stremiowt://` link can be pasted too.
+
+### Removing
+
+- **It first prints what goes and what stays, with the size, and asks.** Only a "yes" goes on. `--yes` answers beforehand. Where nobody can answer, as in a script, it changes nothing without `--yes`.
+- **What goes:** the three files, the log, the downloaded `cloudflared`, the list of genres, and the folder of [our Stremio's server](own-stremio-next-to-others.md). That folder holds films, up to about 2 GB unless the person changed the limit in Stremio.
+- **What stays, because the person made it:** the settings, how often the roulette was right, and its list of films. `--everything` removes these too. So does anything in our folder that we don't know.
+- **Not while it is in use.** It refuses while our program is running, and while our Stremio is still open, which can be long after our program ended. If it cannot find out, it refuses too. Our program cannot start while it is being removed.
+- **It deletes by full name, never by pattern**, and nothing above our own two folders. Shared folders such as `~/.local/bin` stay, even when they are empty.
+- Nothing of the original or of Stremio is touched, and the person's own Stremio keeps its films, login and settings.
+
+## Set aside
+
+- **A shell script, as the original has.** A second file to download and trust, and it could not ask our program whether it is in use.
+- **A Flatpak of our own.** It would have to start another Flatpak, which means leaving its sandbox, and that takes away most of its point.
+- **Packages for each distribution.** They need administrator rights, and one for every system.
+- **A link of our own, such as `stremiowt-rs://`.** Nobody sends such links: friends with the original send its codes and links.
+- **Asking which program opens `stremiowt://` links.** It would change a setting of the original.
+
+## Not built or not tested
+
+- Nothing yet. It has to be tried with the original really installed, in both orders, in a sandbox.
+- There is no file to download yet. One built on a new system does not start on an older one, so where to build it has to be decided first.
+- Windows is decided apart, in [issue 2](https://github.com/jaimeferj/stremiowt-rs/issues/2).
+
+## See also
+
+- [Issue 8](https://github.com/jaimeferj/stremiowt-rs/issues/8), [next to the original](next-to-the-original.md), [what each program uses](../SIDE-BY-SIDE.md)
