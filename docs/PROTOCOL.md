@@ -208,7 +208,10 @@ Times are milliseconds. `hash` is Stremio's address (`#/player/…`); `v5` is th
 - The original can read the host's page for a `sync` while a `go` is on its way there. It then says `paused: true`, and
   guests stop until the next one, or for good if they jump before it. With a `wait` it is the other way round: they play on.
   Ours reads the page again once it has heard the `wait` or `go`.
-- It can also cross a guest's `pause`, `play` or `seek`. That guest then does as it says, against everyone else, until
+- When the room waits for the host's own video, nobody pauses that player, so the original's `sync` says `paused: false`.
+  Guests play on, and are taken back by the next one. Ours says `paused: true` while they wait for
+  it ([why](adr/paused-while-the-host-loads.md)).
+- A `sync` can also cross a guest's `pause`, `play` or `seek`. That guest then does as it says, against everyone else, until
   the next one.
 - A page whose player is already paused by a `wait` does not report that it lacks data itself.
 - The page's copy of `wait` is `{type, names, mine, progress}`, with `toi` in place of our own name.

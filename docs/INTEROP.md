@@ -155,6 +155,8 @@ Things that look like a failure and are not:
 - `need-sync` has no answer while the host's own player is loading. The `go` that follows puts everyone in place.
 - The original as the host reads its page for a `sync` while a `go` is on its way there, and tells everyone `paused: true`
   right after it. The guests stop until the next `sync`. Ours does not do that.
+- While the original as the host loads, its `sync` says `paused: false`, and the guests play on without it. Ours says
+  `paused: true` ([why](adr/paused-while-the-host-loads.md)).
 - On a very busy machine the original's own messages overtake each other, each being a request of its own. If `buffer off`
   arrives before `buffer on`, the host waits for that person for good.
 - The original writes some numbers on screen as the system does, not as its language does. The rooms run in French.
