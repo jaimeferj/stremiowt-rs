@@ -676,7 +676,7 @@ fn random_client_id() -> String {
     format!("{:016x}", random & !0xf000 | 0x4000)
 }
 
-/// For `wt-bench`, whose time is made up: without this, a slow computer would seem to be a slow network.
+/// For tests whose time is made up: without this, a slow computer would seem to be a slow network.
 #[doc(hidden)]
 pub static MADE_UP_DATE: OnceLock<fn() -> i64> = OnceLock::new();
 

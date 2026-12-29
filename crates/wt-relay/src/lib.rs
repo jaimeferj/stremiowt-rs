@@ -11,7 +11,7 @@ use std::future::poll_fn;
 use std::io;
 use std::net::Ipv4Addr;
 use std::sync::atomic::{AtomicU16, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::task::Poll;
 use std::time::{Duration, SystemTime};
 
@@ -89,6 +89,10 @@ struct Shared {
     callers: Semaphore,
 }
 
+/// For tests whose time is made up, like the session's.
+#[doc(hidden)]
+pub static MADE_UP_DATE: OnceLock<fn() -> SystemTime> = OnceLock::new();
+
 impl Shared {
     fn rooms(&self) -> MutexGuard<'_, Rooms> {
         self.rooms.lock().unwrap_or_else(PoisonError::into_inner)
@@ -96,7 +100,9 @@ impl Shared {
 
     fn now(&self) -> Now {
         Now {
-            wall: SystemTime::now(),
+            wall: MADE_UP_DATE
+                .get()
+                .map_or_else(SystemTime::now, |date| date()),
             clock: self.clock.now(),
         }
     }
