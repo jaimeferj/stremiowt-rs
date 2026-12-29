@@ -1,20 +1,22 @@
 //! In the home, where programs from outside the distribution go.
 
+use std::collections::BTreeSet;
 use std::env;
 use std::fs::{self, File, Metadata, OpenOptions, Permissions};
 use std::io::{self, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
-use crate::NAME;
 use crate::files::{at, failed, put, say, unfinished};
 use crate::uninstall::Thing;
+use crate::{NAME, THEIRS};
 
 /// Of the files in the data folder. Ours are in `$XDG_RUNTIME_DIR`.
 pub const IN_USE: [&str; 0] = [];
 
 const USUAL: &str = ".local/share";
 const STREMIO: &str = ".var/app/com.stremio.Stremio";
+const THEIR_SERVER: &str = ".stremio-server";
 
 /// Where our things are in a person's home.
 #[derive(Clone, Debug)]
@@ -26,8 +28,8 @@ pub struct Places {
     icon: PathBuf,
     /// What our Stremio's server keeps, inside the Stremio app's own data.
     server: PathBuf,
-    /// Where the original, Stremio and its server have their folders.
-    others: [PathBuf; 5],
+    /// The folders of the original, of Stremio and of its server, and where those folders are.
+    others: BTreeSet<PathBuf>,
 }
 
 impl Places {
@@ -49,6 +51,17 @@ impl Places {
     /// `data` is `$XDG_DATA_HOME`, by default `~/.local/share`.
     pub fn at(home: &Path, data: &Path) -> Places {
         let stremio = home.join(STREMIO);
+        let mut others = BTreeSet::from([
+            home.into(),
+            home.join(THEIR_SERVER),
+            stremio.join("data"),
+            stremio.join(THEIR_SERVER),
+        ]);
+        for data in [data, &home.join(USUAL)] {
+            others.extend(THEIRS.map(|name| data.join(name)));
+            others.insert(data.into());
+        }
+        others.insert(stremio.clone());
         Places {
             bin: home.join(".local/bin"),
             data: data.join(NAME),
@@ -57,13 +70,7 @@ impl Places {
                 .join("icons/hicolor/scalable/apps")
                 .join(format!("{NAME}.svg")),
             server: stremio.join("data").join(NAME),
-            others: [
-                data.into(),
-                home.join(USUAL),
-                home.into(),
-                stremio.join("data"),
-                stremio,
-            ],
+            others,
         }
     }
 
@@ -81,8 +88,8 @@ impl Places {
     }
 
     /// Folders where a link into one of ours is somebody else's.
-    pub(crate) fn others(&self) -> &[PathBuf] {
-        &self.others
+    pub(crate) fn others(&self) -> impl Iterator<Item = &PathBuf> {
+        self.others.iter()
     }
 
     /// Only ours: the others have been there before.
@@ -92,12 +99,16 @@ impl Places {
 
     /// What we have outside of folders of our own. The menu entry first: if something fails later, no entry leads to
     /// nothing.
-    pub(crate) fn things(&self) -> Vec<Thing> {
-        [self.menu.clone(), self.icon.clone(), self.program()]
-            .into_iter()
-            .flat_map(|file| [unfinished(&file), file])
-            .filter_map(Thing::file)
-            .collect()
+    pub(crate) fn things(&self) -> Result<Vec<Thing>, String> {
+        let program = self.program();
+        Thing::files([
+            unfinished(&self.menu),
+            self.menu.clone(),
+            unfinished(&self.icon),
+            self.icon.clone(),
+            unfinished(&program),
+            program,
+        ])
     }
 }
 

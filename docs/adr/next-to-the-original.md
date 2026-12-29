@@ -22,7 +22,7 @@
 - On Linux, both have been [installed on one made-up computer](../SIDE-BY-SIDE.md#tried), in both orders. Both running at the same time has not
   been tried, only the original's streaming server with our Stremio.
 - On Windows nothing has been tried.
-- An invite cannot be opened in our program with a click: [it is pasted](install-from-one-file.md).
+- An invite cannot be opened in our program with a click: [it is pasted](uninstall-keeps-films-and-settings.md).
 
 ## See also
 

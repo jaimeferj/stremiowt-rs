@@ -2,7 +2,7 @@
 
 What each program uses on the computer, and what happens where both want the same thing. The decisions are in
 [next to the original](adr/next-to-the-original.md), [a Stremio of our own](adr/own-stremio-next-to-others.md) and
-[installing and removing](adr/install-from-one-file.md).
+[installing and removing](adr/uninstall-keeps-films-and-settings.md).
 
 The original's names were read in its source, version 4.2.1 at `c29683a`. The names in these tables are also in
 `crates/wt-privacy/tests/names.rs`, which fails if our code uses one of the original's.

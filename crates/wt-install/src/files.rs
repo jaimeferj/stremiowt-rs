@@ -62,17 +62,40 @@ pub fn remove_if_there(file: &Path) -> io::Result<()> {
     }
 }
 
-/// This one, and all that is in it. What cannot be read is left out.
-pub fn walk(path: &Path, see: &mut dyn FnMut(&Path, &Metadata)) {
-    let Ok(about) = path.symlink_metadata() else {
-        return;
+/// We only put files at these places: a folder there is somebody else's.
+pub fn is_file(path: &Path) -> Result<bool, String> {
+    Ok(about(path)?.is_some_and(|about| !about.is_dir()))
+}
+
+/// Nothing if it is not there. Where we cannot look, it may be there.
+pub fn about(path: &Path) -> Result<Option<Metadata>, String> {
+    match path.symlink_metadata() {
+        Ok(about) => Ok(Some(about)),
+        Err(e) if is_nothing(&e) => Ok(None),
+        Err(e) => Err(failed(path, e)),
+    }
+}
+
+pub fn is_nothing(e: &io::Error) -> bool {
+    [io::ErrorKind::NotFound, io::ErrorKind::NotADirectory].contains(&e.kind())
+}
+
+/// This one, and all that is in it. It goes on after an error, and the first one is the answer.
+pub fn walk(path: &Path, see: &mut dyn FnMut(&Path, &Metadata)) -> Result<(), String> {
+    let Some(about) = about(path)? else {
+        return Ok(());
     };
     see(path, &about);
+    let mut result = Ok(());
     if about.is_dir() {
-        for file in fs::read_dir(path).into_iter().flatten().flatten() {
-            walk(&file.path(), see);
+        for file in fs::read_dir(path).map_err(at(path))? {
+            let file = file
+                .map_err(at(path))
+                .and_then(|file| walk(&file.path(), see));
+            result = result.and(file);
         }
     }
+    result
 }
 
 pub fn size(bytes: u64) -> String {

@@ -11,9 +11,9 @@ use windows_registry::CURRENT_USER;
 use winsafe::prelude::*;
 use winsafe::{CoCreateInstance, CoInitializeEx, IPersistFile, IShellLink, IUnknown, co};
 
-use crate::NAME;
 use crate::files::{at, failed, put, remove_if_there, say, unfinished, with};
 use crate::uninstall::Thing;
+use crate::{NAME, THEIRS};
 
 /// Of the files in the data folder: who the program is, and how to talk to it.
 pub const IN_USE: [&str; 2] = ["stremiowt-rs.lock", "stremiowt-rs.pipe"];
@@ -31,8 +31,8 @@ pub struct Places {
     menu: PathBuf,
     /// Our entry in Windows' list of installed apps.
     entry: String,
-    /// Where the original, Stremio and its server have their folders.
-    others: [PathBuf; 3],
+    /// The folders of the original and of Stremio, and where those folders are.
+    others: Vec<PathBuf>,
 }
 
 impl Places {
@@ -52,6 +52,16 @@ impl Places {
 
     /// `installed` is the list of installed apps, below `HKEY_CURRENT_USER`.
     pub fn at(local: &Path, roaming: &Path, installed: &str) -> Places {
+        let stremio = roaming.join("stremio");
+        let mut others = vec![
+            local.into(),
+            local.join(r"Programs\Stremio"),
+            roaming.into(),
+            stremio.join("stremio-server"),
+            stremio,
+        ];
+        // For Windows it is one name.
+        others.push(local.join(THEIRS[0]));
         Places {
             program: local
                 .join("Programs")
@@ -62,7 +72,7 @@ impl Places {
                 .join(r"Microsoft\Windows\Start Menu\Programs")
                 .join(format!("{TITLE}.lnk")),
             entry: format!(r"{installed}\{NAME}"),
-            others: [local.into(), roaming.into(), roaming.join("stremio")],
+            others,
         }
     }
 
@@ -76,8 +86,8 @@ impl Places {
     }
 
     /// Folders where a link into one of ours is somebody else's.
-    pub(crate) fn others(&self) -> &[PathBuf] {
-        &self.others
+    pub(crate) fn others(&self) -> impl Iterator<Item = &PathBuf> {
+        self.others.iter()
     }
 
     /// Only ours: the others have been there before.
@@ -86,17 +96,16 @@ impl Places {
     }
 
     /// What we have outside the data folder. The menu entry first: if something fails later, no entry leads to nothing.
-    pub(crate) fn things(&self) -> Vec<Thing> {
-        let files = [
+    pub(crate) fn things(&self) -> Result<Vec<Thing>, String> {
+        let mut things = Thing::files([
             unfinished(&self.menu),
             self.menu.clone(),
             old(&self.program),
             unfinished(&self.program),
             self.program.clone(),
-        ];
-        let mut things: Vec<Thing> = files.into_iter().filter_map(Thing::file).collect();
+        ])?;
         things.extend(self.entry());
-        things
+        Ok(things)
     }
 
     fn entry(&self) -> Option<Thing> {
@@ -106,6 +115,7 @@ impl Places {
             name: "its entry in Windows' list of installed apps".to_owned(),
             about: String::new(),
             which: BTreeSet::new(),
+            seen: Ok(()),
             remove: Box::new(move || {
                 if program.is_file() {
                     // That one could not be removed, and the person can try again from here.

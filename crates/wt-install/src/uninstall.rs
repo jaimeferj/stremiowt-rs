@@ -3,7 +3,7 @@ use std::fs;
 use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
 
-use crate::files::{at, failed, remove, say, size, walk};
+use crate::files::{about, at, failed, is_file, is_nothing, remove, say, size, walk};
 use crate::system::{self, Places, Which};
 
 /// In our data folder, what the program makes or downloads again by itself, on either system. The person made the rest, or
@@ -44,6 +44,8 @@ pub(crate) struct Thing {
     pub about: String,
     /// All that is in it: other files can take their names, or come in.
     pub which: BTreeSet<Which>,
+    /// Whether that is all, or where we could not look.
+    pub seen: Result<(), String>,
     pub remove: Box<dyn FnOnce() -> Result<(), String>>,
 }
 
@@ -54,9 +56,15 @@ impl PartialEq for Thing {
 }
 
 impl Thing {
-    /// `None` if there is none. We only put files at these places: a folder there is somebody else's.
-    pub fn file(path: PathBuf) -> Option<Thing> {
-        is_file(&path).then(|| Thing::at(path, "", remove))
+    /// Those of them that are there.
+    pub fn files<const N: usize>(paths: [PathBuf; N]) -> Result<Vec<Thing>, String> {
+        let mut files = Vec::new();
+        for path in paths {
+            if is_file(&path)? {
+                files.push(Thing::at(path, "", remove));
+            }
+        }
+        Ok(files)
     }
 
     /// `what` says more about it, if its name is not enough.
@@ -66,7 +74,7 @@ impl Thing {
         remove: impl FnOnce(&Path) -> io::Result<()> + 'static,
     ) -> Thing {
         let (mut bytes, mut which) = (0, BTreeSet::new());
-        walk(&path, &mut |file, about| {
+        let seen = walk(&path, &mut |file, about| {
             bytes += system::on_the_disk(about);
             which.insert(system::which(file, about));
         });
@@ -74,13 +82,10 @@ impl Thing {
             name: path.display().to_string(),
             about: format!(" ({}{what})", size(bytes)),
             which,
+            seen,
             remove: Box::new(move || remove(&path).map_err(at(&path))),
         }
     }
-}
-
-fn is_file(path: &Path) -> bool {
-    path.symlink_metadata().is_ok_and(|about| !about.is_dir())
 }
 
 /// `everything`: also the settings and what else the person made, and what our Stremio's server keeps, its settings with it.
@@ -163,7 +168,7 @@ impl Plan {
                 folder.display()
             ));
         }
-        let mut goes = places.things();
+        let mut goes = places.things()?;
         let mut stays = Vec::new();
         if data.is_symlink() {
             // What it leads to may be somebody else's.
@@ -174,7 +179,7 @@ impl Plan {
             if !everything {
                 for file in files {
                     let name = file.file_name().unwrap_or_default();
-                    let is_known = MADE_AGAIN.iter().any(|made| name == *made) && is_file(&file);
+                    let is_known = MADE_AGAIN.iter().any(|made| name == *made) && is_file(&file)?;
                     if is_known { &mut goes } else { &mut stays }.push(Thing::at(file, "", remove));
                 }
             } else if !files.is_empty() {
@@ -186,17 +191,23 @@ impl Plan {
                 }));
             }
         }
-        if let Some(films) = films.filter(|dir| dir.symlink_metadata().is_ok()) {
+        if let Some(films) = films
+            && about(films)?.is_some()
+        {
             let what = ": films that our Stremio kept to play them, and its server's settings";
             let films = Thing::at(films.to_owned(), what, remove);
             if everything { &mut goes } else { &mut stays }.push(films);
+        }
+        // Of something that stays, it does not matter.
+        for thing in &goes {
+            thing.seen.clone()?;
         }
         Ok(Plan { goes, stays })
     }
 }
 
 /// A link into one of these folders of ours, where others have theirs, and that folder. Whoever made it, the original for
-/// instance, has files there.
+/// instance, has files there. It can be in place of their whole folder, or of one file in it.
 fn link_into(places: &Places, folders: &[&Path]) -> Result<Option<(PathBuf, PathBuf)>, String> {
     // Where one of ours is itself a link, nothing behind it goes.
     let real = folders.iter().filter(|folder| !folder.is_symlink());
@@ -205,7 +216,7 @@ fn link_into(places: &Places, folders: &[&Path]) -> Result<Option<(PathBuf, Path
         .collect();
     for dir in places.others() {
         let files = match fs::read_dir(dir) {
-            Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+            Err(e) if is_nothing(&e) => continue,
             files => files.map_err(at(dir))?,
         };
         for file in files {
@@ -246,9 +257,12 @@ fn inside(data: &Path) -> Result<Vec<PathBuf>, String> {
 
 /// Ours, but only those with nothing in them any more.
 fn remove_empty_folders(places: &Places) {
+    let films = places.films().and_then(|dir| dir.canonicalize().ok());
     for folder in places.folders() {
+        // An unusual `XDG_DATA_HOME` can make it the server's, which stays.
+        let is_films = films.is_some() && folder.canonicalize().ok() == films;
         // Windows would remove a link to a folder whatever is in there.
-        if !folder.is_symlink() {
+        if !is_films && !folder.is_symlink() {
             let _ = fs::remove_dir(folder);
         }
     }

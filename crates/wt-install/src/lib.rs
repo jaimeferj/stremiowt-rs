@@ -1,6 +1,6 @@
 //! Puts the program in its place, and takes it away again: only things with our own name, only of the person who runs it,
-//! next to the original StremioWT. Why it is like this is in `docs/adr/install-from-one-file.md`, and for Windows in
-//! `docs/adr/windows-install.md`.
+//! next to the original StremioWT. Why it is like this is in `docs/adr/uninstall-keeps-films-and-settings.md`, and
+//! for Windows in `docs/adr/windows-install.md`.
 //!
 //! It contacts nobody and starts no other program, except for what removes the file of the running one on Windows. Whoever
 //! calls [`uninstall`] makes sure before that neither our program nor anything else of ours that writes in these folders
@@ -25,3 +25,5 @@ pub use uninstall::{Consent, uninstall, yes_in};
 
 /// All our files have it, and nothing of the original does.
 const NAME: &str = "stremiowt-rs";
+/// The folders of the original. We only look there for links into ours.
+const THEIRS: [&str; 2] = ["StremioWT", "stremiowt"];
