@@ -23,6 +23,7 @@ use Role::*;
 const CRATES: &[(&str, Role)] = &[
     ("wt-app", Recorded),
     ("wt-bench", NotShipped),
+    ("wt-direct", Recorded),
     ("wt-fast", Recorded),
     ("wt-i18n", Quiet),
     ("wt-install", Quiet),
@@ -351,7 +352,7 @@ fn the_page_has_no_other_way_out() {
         // The own list of subtitles, our own program, and Stremio's server asking our program for this script.
         "await fetch(url, { signal: AbortSignal.timeout(FETCH_MS) })",
         "new WebSocket(address + (again ? '?again' : ''))",
-        "fetch(SCRIPT, { headers: hello",
+        "fetch(SCRIPT, { headers:",
         "<script crossorigin src=\"${SCRIPT}\">",
         // Other sites, which Stremio opens: ours opens none.
         "const open = window.open;",

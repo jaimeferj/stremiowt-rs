@@ -6,6 +6,7 @@ export class Stremio {
   lists = [];    // what the add-ons list
   refuses = false;
   hangs = false;    // nothing of the add-ons ever finishes loading
+  then = null;      // what the person does the moment one has loaded, once
   #listeners = {};
   #video = { current: null };
 
@@ -41,7 +42,10 @@ export class Stremio {
     if (this.inUse !== track.id || (this.hangs && !track.buffer)) return;
     if (!this.refuses && (track.buffer || track.url in this.files)) {
       this.#set({ extraSubtitlesPreview: [{}] });
-      return this.#emit('extraSubtitlesTrackLoaded', track);
+      this.#emit('extraSubtitlesTrackLoaded', track);
+      const { then } = this;
+      this.then = null;
+      return then?.();
     }
     // It stays chosen, with nothing on the screen.
     this.#emit('error', { code: 70, track });

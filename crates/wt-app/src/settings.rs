@@ -1,15 +1,18 @@
-//! The settings file. The program itself only ever writes the name.
+//! The settings file. The program itself only ever writes the name and `alwaysTunnel`.
 
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use wt_protocol::{MAX_NAME, Msg, json, text};
+use wt_direct::MeetingServer;
+use wt_protocol::{MAX_NAME, Msg, Value, json, text};
 
-/// A JSON object: `name`, `language`, `shortCodeServer`, `gifServer`, `invitePage`. Keys we do not know are kept.
+/// A JSON object: `name`, `language`, `shortCodeServer`, `gifServer`, `invitePage`, `alwaysTunnel`, `meetingServers`,
+/// `openPort`. Keys we do not know are kept.
 ///
 /// The three addresses are for somebody who runs a server of their own. They are only there if the person wrote them,
-/// and what depends on a missing one is off and not offered.
+/// and what depends on a missing one is off and not offered. The last three are about direct connections, which are on
+/// without any of them.
 #[derive(Clone, Debug, Default)]
 pub struct Settings {
     file: Option<PathBuf>,
@@ -17,7 +20,8 @@ pub struct Settings {
 }
 
 impl Settings {
-    /// A file that cannot be read counts as empty, and is then left as it is.
+    /// A file that cannot be read counts as empty, and is then left as it is. It may have said that friends must not
+    /// see the person's IP address, so there are no direct connections.
     pub fn load(file: &Path) -> Settings {
         let read = match fs::read_to_string(file) {
             Ok(text) => json::parse_msg(&text)
@@ -33,7 +37,10 @@ impl Settings {
             },
             Err(e) => {
                 tracing::warn!("the settings cannot be read, going on without them: {e}");
-                Settings::default()
+                Settings {
+                    file: None,
+                    all: Msg::new().with("alwaysTunnel", true),
+                }
             }
         }
     }
@@ -58,6 +65,56 @@ impl Settings {
         self.address("invitePage")
     }
 
+    /// Whether friends only come through the tunnel, so that they don't see this computer's IP address. The tunnel tells it theirs.
+    pub fn always_tunnel(&self) -> bool {
+        // Someone who wrote "yes" did not want direct connections.
+        !matches!(
+            self.all.get("alwaysTunnel"),
+            None | Some(Value::Null | Value::Bool(false))
+        )
+    }
+
+    /// Kept for the next time.
+    pub fn set_always_tunnel(&mut self, on: bool) {
+        self.all.set("alwaysTunnel", on);
+        self.keep();
+    }
+
+    /// How to connect directly, or `None` if the person does not want that.
+    pub fn direct(&self) -> Option<wt_direct::Settings> {
+        if self.always_tunnel() {
+            return None;
+        }
+        let meeting_servers = match self.all.get("meetingServers") {
+            None | Some(Value::Null) => wt_direct::Settings::default().meeting_servers,
+            Some(Value::Arr(list)) => {
+                let servers: Vec<MeetingServer> = list
+                    .iter()
+                    .filter_map(|server| MeetingServer::new(server.as_str()?))
+                    .collect();
+                if servers.len() < list.len() {
+                    tracing::warn!("meetingServers in the settings: only https:// addresses count");
+                }
+                // Without any server the invite carries this computer's addresses. That must be meant, not a typo.
+                if servers.is_empty() && !list.is_empty() {
+                    return None;
+                }
+                servers
+            }
+            Some(_) => {
+                tracing::warn!(
+                    "meetingServers in the settings is not a list, no direct connections"
+                );
+                return None;
+            }
+        };
+        Some(wt_direct::Settings {
+            meeting_servers,
+            open_port: self.all.flag("openPort"),
+            listen_on: None,
+        })
+    }
+
     /// Kept for the next time. An empty name changes nothing.
     pub fn set_name(&mut self, name: &str) {
         let name = text::cut_utf16(name.trim(), MAX_NAME);
@@ -66,6 +123,10 @@ impl Settings {
             return;
         }
         self.all.set("name", name);
+        self.keep();
+    }
+
+    fn keep(&self) {
         if let Err(e) = self.save() {
             tracing::warn!("the settings cannot be saved: {e}");
         }
@@ -302,7 +363,59 @@ mod tests {
             assert_eq!(settings.name(), None);
             settings.set_name("Bea");
             assert_eq!(settings.name(), Some("Bea"));
+            assert!(settings.always_tunnel() && settings.direct().is_none());
+            settings.set_always_tunnel(false);
+            assert!(settings.direct().is_some());
             assert_eq!(fs::read_to_string(&file).unwrap(), broken);
+        }
+    }
+
+    #[test]
+    fn direct_connections_can_be_switched_off_and_that_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("settings.json");
+        let mut settings = Settings::load(&file);
+        let direct = settings.direct().unwrap();
+        assert_eq!(
+            direct.meeting_servers,
+            wt_direct::Settings::default().meeting_servers
+        );
+        assert!(!direct.open_port);
+        for on in [true, false] {
+            settings.set_always_tunnel(on);
+            settings = Settings::load(&file);
+            assert_eq!(settings.always_tunnel(), on);
+            assert_eq!(settings.direct().is_none(), on);
+        }
+        settings.all.set("alwaysTunnel", "yes");
+        assert!(settings.direct().is_none());
+    }
+
+    #[test]
+    fn meeting_servers_replace_the_free_ones() {
+        let direct = |text: &str| {
+            let all = json::parse_msg(text).unwrap().unwrap();
+            Settings { file: None, all }.direct()
+        };
+        let mine = MeetingServer::new("https://meet.example").unwrap();
+        let read = direct(
+            r#"{"meetingServers":["https://meet.example",7,"meet.example"],"openPort":true}"#,
+        );
+        let read = read.unwrap();
+        assert_eq!(read.meeting_servers, [mine]);
+        assert!(read.open_port);
+        assert!(
+            direct(r#"{"meetingServers":[]}"#)
+                .unwrap()
+                .meeting_servers
+                .is_empty()
+        );
+        // Neither may end in the free ones, nor in an invite with this computer's addresses.
+        for typo in [r#"["http://meet.example"]"#, r#""https://meet.example""#] {
+            assert!(
+                direct(&format!(r#"{{"meetingServers":{typo}}}"#)).is_none(),
+                "{typo}"
+            );
         }
     }
 

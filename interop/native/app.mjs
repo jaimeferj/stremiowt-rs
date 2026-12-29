@@ -9,13 +9,28 @@ prepare('#!/bin/sh\n[ -e "${0%/*}/slow" ] && exec sleep 1000\necho "|  https://q
 const processes = name => readdirSync('/proc').filter(pid => /^\d+$/.test(pid)).filter(pid => {
   try { return readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes(name); } catch { return false; }
 });
+// The network is away when the page is asked for. It comes with the next try, and our log says so.
+const OFF = `${process.env.T}/web.off`;
+const missed = () => readFileSync(`${FOLDER}/stremiowt-rs.log`, 'utf8').split("Stremio's page did not come (500, asked for again in 1 s)").length;
+async function away(ask) {
+  writeFileSync(OFF, '');
+  const before = existsSync(`${FOLDER}/stremiowt-rs.log`) ? missed() : 1;
+  const answer = await ask();
+  await until('the page does not come', () => missed() > before, 60000);
+  rmSync(OFF);
+  return answer;
+}
 const hidden = text => text.replace(/WT-[\w-]+/g, 'WT-…');
 
 console.log('--- start');
 check((await command('status')).includes('not running') && (await status()).running === false, 'nothing is running yet');
-let ours = run();
-await until('the program answers', async () => (await status()).running || ours.code !== undefined);
+let ours = await away(async () => {
+  const it = run();
+  await until('the program answers', async () => (await status()).running || it.code !== undefined);
+  return it;
+});
 await attached();
+check(true, 'the first page has come, though the network was away at first');
 check((await status()).stremio === 'open' && (await status()).place === 'start', 'Stremio is open, and there is no room');
 check(!/stremiowt-rs \d/.test((await run('host', '--lan', '--name').ended).text) , 'a wrong command is not understood');
 await findPage();
@@ -78,14 +93,16 @@ console.log(`      memory: ${memory(pid, 'Rss').toFixed(1)} MB (Rss), ${memory(p
 console.log(`      threads: ${readdirSync(`/proc/${pid}/task`).length}`);
 
 console.log('\n--- leaving');
-await press('#wt-panel button', 'Quit');
+const before = await app.ask('history.length');
+await away(() => press('#wt-panel button', 'Quit'));
 await until('no room', async () => (await status()).place === 'start');
 await until('no tunnel', () => !processes('sleep\x001000').length);
 check(true, 'the room and its tunnel are gone');
 await attached();
 if (!(await panel())) await press('#wt-fab');
 await says('Host a room');
-check(true, 'the page was loaded again, and the panel is back at the start');
+check(true, 'the page was loaded again, though the network was away at first, and the panel is back at the start');
+check(await app.ask('history.length') === before, 'and the history of the page is as long as before', [before, await app.ask('history.length')]);
 
 console.log('\n--- Stremio is closed in a room, and opened again');
 console.log('      host: ' + hidden(await command('host', '--name', 'Ana')).replace(/\n+/g, ' | '));

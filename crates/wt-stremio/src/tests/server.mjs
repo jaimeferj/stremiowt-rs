@@ -6,6 +6,9 @@ import http from 'node:http';
 const [, , form] = process.argv;
 const PAGE = '<!doctype html>\n<html><HEAD lang="fr"><title>é 漢</title><script src="main.js"></script></head></html>';
 const html = { 'content-type': 'text/html; charset=utf-8' };
+// What Stremio's server says when it cannot reach the site.
+const away = res => { res.statusCode = 500; res.setHeader('content-security-policy', "default-src 'none'"); res.setHeader('content-type', html['content-type']); res.end('<head>'); };
+let asked = 0;
 const forms = {
   'writeHead': res => res.writeHead(200, { ...html, 'content-length': Buffer.byteLength(PAGE), etag: '"1"' }).end(PAGE),
   'setHeader': res => { res.setHeader('Content-Type', html['content-type']); res.setHeader('ETag', '"1"'); res.end(PAGE); },
@@ -19,6 +22,8 @@ const forms = {
   'error': res => res.writeHead(502, html).end('<head>'),
   'list': res => res.writeHead(200, ['content-type', 'text/html']).end('<head>'),
   'empty': res => res.writeHead(304).end(),
+  'away': away,
+  'away every other time': res => (asked++ % 2 ? forms.writeHead : away)(res),
   'folder': res => res.end(process.env.APP_PATH || 'none'),
   // What it asks at Stremio's address, itself and through a program, and the proxy settings that it sees.
   'asks': (res, req) => req.url === '/film' ? res.end('mine') : execFile(process.execPath, ['-p', 'process.argv[1]', 'http://127.0.0.1:11470/film?a=localhost:11470'], async (_, out) => {
