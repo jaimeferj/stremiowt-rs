@@ -68,6 +68,12 @@ input ends it. `STREMIOWT_CALL_LOG=debug` makes it write what it does to the ter
 
 It has to be in the same folder as `stremiowt-rs`.
 
+### The microphone on Linux
+
+It is opened through ALSA's `default`, which PipeWire and PulseAudio answer on every usual desktop. Asked directly, both hand over the sound in blocks of
+two seconds unless told otherwise, and the library does not tell them. On a system with PipeWire but without its ALSA part (`pipewire-alsa`, which Arch
+leaves to you), `default` is the bare hardware: install it if the microphone does not open.
+
 ## Building it
 
 `crates/wt-call` is apart from the other crates, with a lock file of its own: it brings about a thousand packages, and needs `clang`, `cmake` and ALSA's
@@ -77,4 +83,4 @@ headers (`libasound2-dev` on Debian and Ubuntu, `alsa-lib-devel` on Fedora). To 
 cd crates/wt-call && cargo build --release
 ```
 
-Without `--release` it is too slow for live sound.
+Without `--release` it is too slow for live sound. The result is 52 MB, and each person's takes about 55 MB of memory and 10% of a processor core.
