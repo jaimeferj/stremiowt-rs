@@ -57,10 +57,13 @@ interop/native/proof.sh host          # ours hosts, the original is the guest
 interop/native/proof.sh guest         # the original hosts, ours is the guest
 interop/native/proof.sh both          # two of ours, each with a real Stremio
 interop/native/proof.sh numbers       # what we cost, and how far apart a film is: half an hour
+interop/windows/proof.sh              # four rooms with ours on Windows: with the original and with ours on Linux, each as the host once
 ```
 
 - **Everybody has a computer of their own**, without a network: ours in the sandbox of `run.sh`, the original in
   `interop/sandbox.sh`. File sockets stand in for the tunnel (`proof/net.mjs`), so neither the tunnel nor TLS is shown here.
+- **A Windows PC** is the container of `interop/windows/stremio.sh`, with the real Stremio 5 under Wine. The original in those rooms is the same as
+  in the others, on Linux: see "On Windows" for its own Windows program.
 - **Our person has a mouse and a keyboard**, and nothing else: "Host a room", the invite typed letter by letter, space, the
   arrow, a click on the seek bar, `T` and a line of chat, the switch for "Host controls". Only a film that is not the next
   episode is opened by its address.
@@ -168,7 +171,7 @@ What it does not show:
 - **Microsoft's .NET.** This is Wine Mono, with a JSON writer of its own. A difference in the JSON may be Wine Mono's: check it against
   `crates/wt-protocol/tests/golden/netfx.tsv` first.
 - **A film.** The pages keep the time and answer as a player does, but nothing plays in them.
-- **Our program.** `ours` is its session and relay, not the whole `.exe`.
+- **Our program.** `ours` is its session and relay, not the whole `.exe`. That is in the rooms of `interop/windows/proof.sh`.
 - **Its window.** These are the original's test modes. The normal window stopped at start, because the container has no fonts; nobody has
   tried again with them.
 - **The tunnel**, a real Stremio, and anything else that Wine cannot show ([WINDOWS.md](WINDOWS.md)).

@@ -5,7 +5,7 @@
 #   windows-guest   the original hosts, and the guest has ours on Windows
 #   windows-linux   ours on Windows hosts, and the guest has ours on Linux
 #   linux-windows   the other way round
-# Takes about eight minutes for each part. Needs what ../native/proof.sh needs, and Docker.
+# Takes about four minutes for each part. Needs what ../native/proof.sh needs, and Docker.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 windows/cargo.sh build --quiet --release -p wt-app

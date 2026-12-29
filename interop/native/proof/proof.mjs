@@ -16,12 +16,14 @@ function told(who, since) {
 // What nobody meant since then: a change of a player, or something told to the room.
 const unmeant = since => people.flatMap(p => [...['pause', 'film', 'clip'].flatMap(what => p.changes(what, since)), ...p.jumps(since), ...told(p, since)].map(it => [p.name, it]));
 
+// A computer that had to do it more than once says when it began the last time.
+async function begin(act) { const now = Date.now(), last = await act(); return typeof last === 'number' ? last : now; }
 // `actor` does something and `other` has to follow. `wanted`: what the person tells the room (`type`), the changes of `pause`, how
 // many jumps and how far (`by`), and where both are at the end (`near`). A film of its own, from its start: `film`.
 async function step(what, actor, other, act, { type, pauses = [], jumps = 0, by, film, near = film ? 0 : undefined }) {
-  const since = Date.now(), wrong = {};
-  await act();
-  await sleep(film ? 9000 : 6500);
+  const wrong = {}, since = await begin(act);
+  // Windows can take seven seconds to open a film, and only then everybody starts.
+  await sleep(film ? 12000 : 6500);
   const both = [actor, other], first = p => p.events.find(e => e.at >= since && (film ? e.what === 'film' : jumps ? e.jump : e.what === 'pause'))?.at;
   // The original's player is looked at ten times a second, but what it tells the room is noted at once.
   const begun = Math.min(first(actor), ...actor.posted.filter(m => m.at >= since && m.msg.type === type).map(m => m.at));
@@ -47,8 +49,7 @@ async function step(what, actor, other, act, { type, pauses = [], jumps = 0, by,
 }
 // `guest` tries what only `host` may do: the film of the host goes on as if nothing were, and the guest is brought back.
 async function refused(what, guest, host, act, tried) {
-  const since = Date.now(), wrong = {};
-  await act();
+  const wrong = {}, since = await begin(act);
   await sleep(6500);
   if (host.changes('pause', since).length || host.jumps(since).length || host.changes('film', since).length || !host.plays) wrong[host.name] = 'did not go on';
   if (told(guest, since).length) wrong[guest.name + ' tells'] = told(guest, since);

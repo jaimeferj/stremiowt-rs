@@ -121,7 +121,7 @@ export class Ours extends Person {
     for (const [when, what, value] of rows ?? []) {
       if (what === 'hash') this.event(when, 'film', film(value));
       else if (what === 'path') { if (value) this.event(when, 'clip', /([ab])\.mp4$/.exec(value)?.[1] ?? value); }
-      else if (what === 'pause') this.event(when, 'pause', value);
+      else if (what === 'pause' || what === 'speed') this.event(when, what, value);
       else if (what === 'time-pos') { if (typeof value === 'number' && this.film) this.event(when, 'time', Math.round(value * 1000)); }
       else this.note(when, `${what} ${JSON.stringify(value)}`);
     }
@@ -184,12 +184,16 @@ export class Windows extends Ours {
     for (const file of ['stremiowt-rs.exe', 'fake-cloudflared.exe']) copyFileSync(`${OURS_WINDOWS}/${file}`, `${this.dir}/${file}`);
     this.begin(HERE + '/../windows/stremio.sh', [node, '--experimental-websocket', '--no-warnings', ...args], env);
   }
-  // Without a graphics card the page is sometimes late with a key, takes it for one that is held, and plays faster for as long.
+  // Stremio plays at twice the speed while the space bar is held. Without a graphics card the page is sometimes late with a key, and takes a
+  // short press for that. Only then it is done once more, when both are together again. The time of the press that counts comes back.
   async pause() {
-    const since = Date.now();
-    await super.pause();
-    await sleep(1500);
-    if (!this.changes('pause', since).length) { this.note(Date.now(), 'the space bar did nothing: again'); await super.pause(); }
+    const press = async wait => { const at = Date.now(); await super.pause(); await sleep(wait); return at; };
+    const since = await press(1500);
+    if (this.changes('pause', since).length || !this.changes('speed', since).includes(2)) return since;
+    console.log(`    ${this.name}'s space bar was taken for held: once more`);
+    await press(3000);
+    await press(3000);
+    return press(0);
   }
 }
 
