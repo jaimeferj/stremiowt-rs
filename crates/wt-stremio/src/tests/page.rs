@@ -65,7 +65,8 @@ impl Room {
         loop {
             match self.next_event().await {
                 PageEvent::Message(msg)
-                    if matches!(msg.kind(), Some("debug" | "torrent" | "panel" | "buffer")) => {}
+                    if matches!(msg.kind(), Some("debug" | "torrent" | "panel" | "buffer"))
+                        || msg.str("what") == Some("new") => {}
                 event => return event,
             }
         }
@@ -365,6 +366,28 @@ async fn leaving_a_room_and_leaving_for_good() {
         room.link.release().await;
         assert_eq!(room.event().await, "detached false");
         assert!(room.clean().await.ends_with("/#/\""));
+    }
+}
+
+/// What the page before said of loading is over then. Not when only the connection was away: that page may still load.
+#[tokio::test]
+async fn only_a_page_that_was_loaded_says_that_it_is_new() {
+    for mut room in Room::both().await {
+        for (away, times) in [("0", 1), ("drop()", 0), ("location.reload()", 1)] {
+            room.page.run(away).await;
+            if away != "0" {
+                while room.next_event().await != PageEvent::Attached {}
+            }
+            let asked = "window.__wtSend('{\"type\":\"asked\"}')";
+            room.link.eval(asked).await.unwrap();
+            let mut new = 0;
+            while let PageEvent::Message(msg) = room.next_event().await
+                && msg.kind() != Some("asked")
+            {
+                new += i32::from(msg.str("what") == Some("new"));
+            }
+            assert_eq!(new, times, "{away}");
+        }
     }
 }
 

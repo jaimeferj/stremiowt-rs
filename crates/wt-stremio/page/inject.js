@@ -2691,6 +2691,7 @@
   };
   // Au chargement (et après chaque rechargement de l'interface), on redemande l'état à l'appli.
   send('ready');
+  toNode({ type: 'rs-clock', what: 'new' }); // stremiowt-rs: what the page before said of loading is over
   // Page ouverte (ou rechargée) directement sur le lecteur : le torrent est signalé tout de suite.
   if (V5 && inPlayer()) reportTorrent('');
   setInterval(() => { if (panelState) ensureFab(); }, 2000);

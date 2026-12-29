@@ -290,7 +290,8 @@ same moment for all, however long the message was on its way.
 - `away: true` also comes from the program itself, when there is no page that could answer: at once if Stremio is closed, and after
   3 s if the page only went away, because one that loads again is back by then. The host does the same for its own page.
 - If such a page had said that it loads, the program takes that back (`buffer` with `on: false`), then or when a new page is there,
-  which says it again if it loads too. In a room without a clock it stays, as in 3.6.
+  which says it again if it loads too. A page tells its program that it is new, as only the connection between them may have been
+  away. In a room without a clock it stays, as in 3.6.
 - The host lines nobody up while its own page cannot say which film is on. Then `go` comes alone, as in a room without a clock.
 - A page that is there but never answers holds up the start until the host chooses to go on without that person, with one exception:
   when somebody else should become the host, the room starts after 3 s without whoever has not answered, and then the role goes.

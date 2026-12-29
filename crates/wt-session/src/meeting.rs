@@ -209,7 +209,7 @@ impl Core {
         });
     }
 
-    /// What a page said of loading ends with it. The next one says it again if it loads too. Without a clock it stays, as in 3.6.
+    /// What a page said of loading ends with it. A new one says it again if it loads too. Without a clock it stays, as in 3.6.
     pub fn forget_loading(self: &Arc<Self>) {
         {
             let st = self.state();
@@ -249,6 +249,11 @@ impl Core {
     }
 
     pub fn page_clock(self: &Arc<Self>, mut msg: Msg) {
+        // `Attached` also comes for the same page, when only the connection was away. That one may still load.
+        if msg.str("what") == Some("new") {
+            self.forget_loading();
+            return;
+        }
         if msg.str("what") == Some("started") {
             let [lead_ms, longest_trip_ms, gap_ms] =
                 ["lead", "trip", "gap"].map(|key| integer(&msg, key));

@@ -358,6 +358,9 @@ impl Script {
         if let Some(script) = script {
             self.install(script, false);
         }
+        if self.ours {
+            self.say(Msg::typed("rs-clock").with("what", "new"));
+        }
         // Back to where it was, and the player starts over.
         self.go_to(&old.location);
     }

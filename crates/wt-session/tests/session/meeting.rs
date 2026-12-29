@@ -386,9 +386,14 @@ async fn what_a_page_said_of_loading_ends_with_it() {
     room.detach(false);
     room.goes_on(1.0).await;
     assert_eq!(off(&room), 0);
+    // The same page, if only the connection was away.
     room.attach();
     room.goes_on(0.0).await;
-    assert_eq!(off(&room), 1);
+    assert_eq!(off(&room), 0);
+    for once in [1, 0] {
+        room.page_does(r#""type":"rs-clock","what":"new""#).await;
+        assert_eq!(off(&room), once);
+    }
 
     // The host's own, while the others are lined up already.
     let mut room = Room::hosted_by("Invite").await;
