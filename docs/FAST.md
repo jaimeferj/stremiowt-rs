@@ -271,7 +271,7 @@ same moment for all, however long the message was on its way.
 | `play`, `pause`, `seek` with `rsClock`: a number | a guest | The number of this action. Each one is higher than the last |
 | `sync` with `rsClock`: `heard`, `best` | the host | `heard`: by name, the last action that the host's page had heard of when it said this. It comes at once after an action, not only every 5 s. A guest passes over a `sync` that does not know an action the guest knows, their own or someone else's. `best`: the host's shortest round trip, if it is not 0 |
 | `rs-clock`, `what: "prepare"` with `id`, `time`, `hash` | the host | Stand there and load a reserve. The last thing to wait for before a `go` |
-| `rs-clock`, `"ready"` with `id`, `time` or `away: true` | a guest | Done, and where the film stands; or this person is not at that film |
+| `rs-clock`, `"ready"` with `id`, `time` or `away: true` | a guest | Done, and where the film stands; or this person is not at that film, or has no Stremio open |
 | `go` with `rsClock`: `id`, `lead`, `trip` | the host | The film goes on at `time` at that moment |
 | `rs-clock`, `"gap"` with `time` | a guest | The film here is behind, and was there when this was said |
 | `rs-clock`, `"meet"` with `time`, `hash`, `rsClock` as in `go` | the host | A film that plays is at `time` at that moment. Whoever is ahead stands until then; whoever is not does nothing |
@@ -287,6 +287,11 @@ same moment for all, however long the message was on its way.
 - After a `go` or `meet` the host sends no `sync` with something its page said before it. So a guest who gets one that does not fit
   the plan, more than a second off or paused, drops the plan.
 - Usually everyone is ready in less than a second. Only after that does the host say in a `wait` who is not.
+- `away: true` also comes from the program itself, when there is no page that could answer: at once if Stremio is closed, and after
+  3 s if the page only went away, because one that loads again is back by then. The host does the same for its own page.
+- A page that is there but never answers holds up the start until the host chooses to go on without that person, with one exception:
+  when somebody else should become the host, the room starts after 3 s without whoever has not answered, and then the role goes.
+  Somebody whose page said that it loads (`buffer`) is still waited for.
 - One person can make the room meet once a minute, and only for a gap from 0.3 to 2.5 s that is wider than the clocks may be wrong:
   the shortest round trip of the host and of that guest together. Nobody stands by themselves for less either.
 

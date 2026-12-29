@@ -13,6 +13,7 @@ use wt_ports::Role;
 use wt_protocol::{Msg, page, room};
 
 use crate::core::{Core, unix_ms};
+use crate::meeting::LineUp;
 
 /// How often a host who is about to pass the role looks whether something is still under way.
 const LOOK_AGAIN: Duration = Duration::from_millis(300);
@@ -239,11 +240,18 @@ impl Core {
     }
 
     /// Everyone waits for a host who loads, also when they did not wait for that person before.
-    fn pass_if_quiet(&self, to: &str) -> bool {
+    fn pass_if_quiet(self: &Arc<Self>, to: &str) -> bool {
         // Held until it is said: a wait that begins now comes after it.
         let Ok(turn) = self.wait_turn.try_lock() else {
             return false;
         };
+        let mut st = self.state();
+        let late = st.waiting.line_up.as_mut().is_some_and(LineUp::give_up);
+        drop(st);
+        if late {
+            self.look_who_loads();
+            self.changed();
+        }
         if turn.shown.is_some() || self.state().is_busy() || self.is_loading(to) {
             return false;
         }

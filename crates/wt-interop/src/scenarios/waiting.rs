@@ -8,6 +8,7 @@ use wt_protocol::Msg;
 use super::{FILM, FILM_KEY, FILM_V5, scenarios, together, watch};
 use crate::person::{Person, Side, Who};
 use crate::script::Shell;
+use crate::text::js;
 
 scenarios! {
     /// One person's video stops for lack of data: everyone waits, sees for whom, and all go on together.
@@ -50,6 +51,41 @@ scenarios! {
             }
         }
         Ok(())
+    }
+
+    /// Where everyone has a clock they agree on where first, and then start at one moment. Nobody else ever hears of it.
+    async fn everyone_starts_at_one_moment(room) {
+        let [ana, bea] = room.gather(["Ana", "Bea"]).await?;
+        watch(&room, &[&ana, &bea], FILM).await?;
+        room.step("Bea's video stops");
+        bea.page.stall(true);
+        ana.page.is("paused", |s| s.paused()).await?;
+        room.step("Bea's video goes on");
+        bea.page.stall(false);
+        if [&ana, &bea].iter().any(|person| person.side != Side::Rs) {
+            all_go_on(&[&ana, &bea]).await?;
+            for person in [&ana, &bea] {
+                for text in [person.tap.posts().ever("…"), person.tap.told().ever("…")].concat() {
+                    if text.contains("rsClock") || text.contains("rs-clock") {
+                        return Err(format!("{} should not meet {text}", person.name));
+                    }
+                }
+            }
+            return Ok(());
+        }
+        let about = |msg: &Msg| msg.get("id").map(js).ok_or("no id");
+        let prepare = format!(r#"{{"type":"rs-clock","what":"prepare","id":*,"time":*,"hash":"{FILM}"}}"#);
+        let id = about(&ana.posts(&prepare).await?)?;
+        ana.hears(&format!(r#"{{"type":"rs-clock","what":"ready","id":{id},"time":*,"trip":*,"best":*,"from":"Bea"}}"#)).await?;
+        let go = ana.posts(&format!(
+            r#"{{"type":"go","paused":false,"time":*,"hash":"{FILM}","exact":true,"rsClock":{{"id":*,"lead":*,"trip":*}}}}"#
+        )).await?;
+        let id = about(go.obj("rsClock").ok_or("no clock")?)?;
+        ana.hears(&format!(r#"{{"type":"rs-clock","what":"ack","id":{id},"from":"Bea"}}"#)).await?;
+        for person in [&ana, &bea] {
+            person.page.is("playing", |s| !s.paused()).await?;
+        }
+        together(&[&ana, &bea])
     }
 
     /// Three connections, three speeds: nobody starts before the slowest, and the names go away one by one.

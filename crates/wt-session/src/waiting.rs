@@ -278,33 +278,38 @@ impl Core {
                     st.waiting.resume_at,
                 );
                 let time = go.get("time").and_then(|v| v.to_f64().ok());
-                let timed = st.clock.host.is_some() && !st.waiting.paused_before && state.is_some();
-                if timed && let Some(time) = time {
-                    if let Some(line) = st.waiting.line_up.take() {
-                        go.set("time", line.time);
-                        go.set("exact", true);
-                    } else {
-                        let waited_for = |n: &&String| !st.waiting.not_waited.contains(*n);
-                        let pending = st.members.iter().filter(waited_for).cloned().collect();
-                        let hash = go.get("hash").cloned().unwrap_or(Value::Null);
-                        let line = LineUp::new(time, hash, pending);
-                        let request = line.request();
-                        st.waiting.line_up = Some(line);
-                        drop(st);
-                        self.post(&request);
-                        self.to_page(&request);
-                        self.changed();
-                        let core = self.clone();
-                        self.begin(async move {
-                            sleep(LineUp::NEW).await;
-                            core.look_who_loads();
-                        });
-                        return;
-                    }
+                let line = st.waiting.line_up.take();
+                let timed = line.is_some();
+                if let Some(line) = line {
+                    // They stand there, also if our own page has left meanwhile.
+                    go.set("time", line.time);
+                    go.set("hash", line.hash);
+                    go.set("exact", true);
+                } else if st.clock.host.is_some()
+                    && !st.waiting.paused_before
+                    && let Some(time) = time
+                {
+                    let waited_for = |n: &&String| !st.waiting.not_waited.contains(*n);
+                    let pending = st.members.iter().filter(waited_for).cloned().collect();
+                    let hash = go.get("hash").cloned().unwrap_or(Value::Null);
+                    let line = LineUp::new(time, hash, pending);
+                    let request = line.request();
+                    st.waiting.line_up = Some(line);
+                    drop(st);
+                    self.post(&request);
+                    self.to_page(&request);
+                    self.answer_for_page();
+                    self.changed();
+                    let core = self.clone();
+                    self.begin(async move {
+                        sleep(LineUp::NEW).await;
+                        core.look_who_loads();
+                    });
+                    return;
                 }
                 st.waiting.turns += 1;
                 st.waiting.over();
-                (go, timed && time.is_some())
+                (go, timed)
             };
             if !timed || !self.announce(go.clone()) {
                 let _ = self.post(&go).await;

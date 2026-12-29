@@ -1,5 +1,8 @@
 //! Two of our own programs stay close together (`docs/adr/stay-close.md`).
 
+use wt_ports::PageEvent;
+use wt_protocol::json;
+
 use super::page::{FILM, Room};
 
 impl Room {
@@ -40,6 +43,26 @@ impl Room {
         self.guest_does("{type: 'seek', time: 60000, paused: false}")
             .await;
         self.told().await
+    }
+
+    /// What the room hears of loading in this time, and in half a real second.
+    async fn says_of_loading(&mut self, ms: u32) -> Vec<String> {
+        let half = std::time::Duration::from_millis(500);
+        tokio::time::sleep(half).await;
+        self.page.run(&format!("skip({ms})")).await;
+        tokio::time::sleep(half).await;
+        self.eval("window.__wtSend('{\"type\":\"asked\"}')").await;
+        let mut all = Vec::new();
+        loop {
+            let PageEvent::Message(msg) = self.next_event().await else {
+                panic!("the page is gone")
+            };
+            match msg.kind() {
+                Some("asked") => return all,
+                Some("buffer") => all.push(json::write(msg.get("on").unwrap()).unwrap()),
+                _ => {}
+            }
+        }
     }
 
     /// So many ms later our film is so much further.
@@ -639,5 +662,37 @@ async fn a_wait_that_ended_while_nobody_could_tell_is_over() {
         status(&mut room, "null").await;
         status(&mut room, &format!("'A', waits:{waits}")).await;
         assert_eq!(room.host_says(0, "force:true").await, told, "{waits}");
+    }
+}
+
+/// For a common start the film is paused, also of whoever is not waited for. The room must not hear that they have loaded.
+#[tokio::test]
+async fn a_common_start_does_not_end_a_stall() {
+    for mut room in Room::both().await {
+        room.at_one_minute().await;
+        room.guest_does(
+            "{type:'status', connected:true, members:['A','B','C'], me:'B', rsClock:'A'}",
+        )
+        .await;
+        room.page.run("player.tell('paused-for-cache', true)").await;
+        assert_eq!(room.says_of_loading(1000).await, ["true"]);
+        for (what, still) in [
+            (
+                "{type:'rs-clock', what:'prepare', id:1, time:60000}",
+                "true",
+            ),
+            (
+                "{type:'go', time:60000, rsClock:{lead:200, trip:100}}",
+                "false",
+            ),
+        ] {
+            room.guest_does(what).await;
+            assert!(room.says_of_loading(3000).await.is_empty(), "{what}");
+            assert_eq!(room.page.run("player.props.pause").await, still);
+        }
+        room.page
+            .run("player.tell('paused-for-cache', false)")
+            .await;
+        assert_eq!(room.says_of_loading(0).await, ["false"]);
     }
 }

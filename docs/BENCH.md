@@ -103,13 +103,14 @@ target/release/wt-bench messages
 ```
 
 On Linux, about a second after the build. No Stremio, internet connection or quiet computer needed. Here is one run on
-29 December 2026 on an Intel Core Ultra 7 355. Three runs gave the same bytes and 32 to 33 ms for the film.
+29 December 2026 on an Intel Core Ultra 7 355. The computer had other work too, which changes the times and not the bytes. Three
+runs before people started together took 32 to 33 ms for the film.
 
 Bytes per message and estimated number of messages in a two-hour film:
 
 | Message | Contents | 3.6: sent | 3.6: received | Ours: sent | Ours: received | In a film |
 |---|---:|---:|---:|---:|---:|---:|
-| `sync`: where the film is, every 5 s | 364 | 683 | 647 | 407 | 34 | 1 440 |
+| `sync`: where the film is, every 5 s | 364 | 683 | 647 | 430 | 35 | 1 440 |
 | `beat`: still there, every 15 s | 8 | – | – | 34 | – | 480 |
 | `pause` | 319 | 638 | 606 | 362 | 44 | 12 |
 | `play` | 318 | 637 | 605 | 361 | 44 | 12 |
@@ -118,42 +119,42 @@ Bytes per message and estimated number of messages in a two-hour film:
 | `buffer on`: loading, and how far | 325 | 644 | 612 | 368 | 35 | 9 |
 | `buffer off`: loaded | 331 | 650 | 618 | 374 | 43 | 3 |
 | `wait`: everyone waits | 61 | 379 | 343 | 102 | 31 | 9 |
-| `go`: everyone goes on | 104 | 423 | 387 | 145 | 40 | 3 |
+| `go`: everyone goes on | 104 | 423 | 387 | 145 | 41 | 3 |
 | `chat` | 76 | 394 | 362 | 117 | 67 | 30 |
 | `info`: which Stremio it is | 27 | 345 | 313 | 68 | 15 | 2 |
 | `need-sync`: where is the film? | 20 | 338 | 306 | 61 | 14 | 2 |
 | `rs-subtitle`: a subtitle for everyone | 299 | 618 | 586 | 342 | 102 | 1 |
-| `rs-subtitle-part`: a piece of its text | 7 995 | 8 315 | 8 283 | 8 038 | 6 051 | 10 |
-| `roulette-spin`: a draw, 12 films | 2 628 | 2 948 | 2 912 | 2 672 | 216 | 1 |
-| `host-ask`: will you be the host? | 33 | – | – | 96 | 26 | 1 |
-| `host-answer`: yes | 33 | – | – | 98 | 25 | 1 |
-| `host-pass`: give the role back | 67 | – | – | 131 | 26 | 1 |
+| `rs-subtitle-part`: a piece of its text | 7 995 | 8 315 | 8 283 | 8 038 | 6 052 | 10 |
+| `roulette-spin`: a draw, 12 films | 2 628 | 2 948 | 2 912 | 2 672 | 217 | 1 |
+| `host-ask`: will you be the host? | 33 | – | – | 97 | 26 | 1 |
+| `host-answer`: yes | 33 | – | – | 98 | 26 | 1 |
+| `host-pass`: give the role back | 67 | – | – | 132 | 26 | 1 |
 
 Processor time per message on our streams (µs):
 
 | Message | Sender | Relay, 2 people | Relay, 4 people | Receiver |
 |---|---:|---:|---:|---:|
-| `sync` | 5 | 7 | 13 | 6 |
-| `beat` | 2 | 1 | 1 | – |
-| `pause` | 4 | 8 | 16 | 6 |
-| `play` | 3 | 7 | 15 | 6 |
-| `seek` | 3 | 7 | 15 | 6 |
-| `open` | 4 | 10 | 23 | 8 |
-| `buffer on` | 4 | 7 | 14 | 4 |
-| `buffer off` | 4 | 8 | 15 | 5 |
-| `wait` | 3 | 6 | 11 | 6 |
-| `go` | 3 | 6 | 12 | 6 |
-| `chat` | 8 | 8 | 18 | 6 |
-| `info` | 2 | 4 | 9 | 4 |
-| `need-sync` | 2 | 4 | 8 | 3 |
-| `rs-subtitle` | 4 | 12 | 29 | 15 |
-| `rs-subtitle-part` | 36 | 215 | 621 | 31 |
-| `roulette-spin` | 15 | 45 | 81 | 23 |
-| `host-ask` | 7 | 10 | 11 | 4 |
-| `host-answer` | 6 | 9 | 10 | 8 |
-| `host-pass` | 9 | 9 | 14 | 8 |
+| `sync` | 6 | 8 | 14 | 6 |
+| `beat` | 3 | 1 | 1 | – |
+| `pause` | 5 | 9 | 18 | 7 |
+| `play` | 4 | 8 | 16 | 6 |
+| `seek` | 4 | 8 | 17 | 6 |
+| `open` | 5 | 11 | 26 | 9 |
+| `buffer on` | 4 | 8 | 15 | 5 |
+| `buffer off` | 4 | 9 | 17 | 5 |
+| `wait` | 3 | 7 | 12 | 7 |
+| `go` | 3 | 7 | 15 | 7 |
+| `chat` | 9 | 9 | 21 | 7 |
+| `info` | 3 | 5 | 10 | 4 |
+| `need-sync` | 3 | 5 | 9 | 3 |
+| `rs-subtitle` | 4 | 14 | 32 | 16 |
+| `rs-subtitle-part` | 41 | 244 | 759 | 33 |
+| `roulette-spin` | 17 | 48 | 91 | 25 |
+| `host-ask` | 9 | 12 | 13 | 5 |
+| `host-answer` | 7 | 10 | 11 | 9 |
+| `host-pass` | 12 | 10 | 17 | 11 |
 
-Estimate for two hours and two people: 33 ms of processor time, and 157 KB on the network (1 082 KB in 3.6).
+Estimate for two hours and two people: 37 ms of processor time, and 159 KB on the network (1 082 KB in 3.6).
 
 ### How to read the tables
 

@@ -13,6 +13,8 @@ use crate::line::When;
 
 /// Somebody whose computer is slow must not stop the room again and again.
 const ONCE_IN: Duration = Duration::from_secs(60);
+/// A page that only loads again is back by then, and until then the room waits for it.
+const COMES_BACK: Duration = Duration::from_secs(3);
 
 #[derive(Clone, Copy)]
 pub(crate) struct Trip {
@@ -197,6 +199,37 @@ impl Core {
         }
     }
 
+    pub fn page_lost(self: &Arc<Self>) {
+        self.state().page_left = Some(Instant::now());
+        self.answer_for_page();
+        let core = self.clone();
+        self.begin(async move {
+            sleep(COMES_BACK).await;
+            core.answer_for_page();
+        });
+    }
+
+    /// A page that is gone cannot say that nobody has to wait for it.
+    pub fn answer_for_page(self: &Arc<Self>) {
+        let id = {
+            let st = self.state();
+            let gone = st.page_left.is_some_and(|t| t.elapsed() >= COMES_BACK);
+            if !st.stremio_down && !gone {
+                return;
+            }
+            if st.is_host {
+                let line = st.waiting.line_up.as_ref();
+                line.filter(|l| l.pending.contains(&self.name))
+                    .map(|l| l.id)
+            } else {
+                st.clock.prepared.as_ref().and_then(|m| integer(m, "id"))
+            }
+        };
+        if let Some(id) = id {
+            self.page_clock(clock("ready", id).with("away", true));
+        }
+    }
+
     pub fn page_clock(self: &Arc<Self>, mut msg: Msg) {
         if msg.str("what") == Some("started") {
             let [lead_ms, longest_trip_ms, gap_ms] =
@@ -245,6 +278,7 @@ impl Core {
                 Some("prepare") => {
                     self.state().clock.prepared = Some(msg.clone());
                     self.to_page(msg);
+                    self.answer_for_page();
                 }
                 Some("meet" | "start") if self.accept_start(msg) => {
                     let mut msg = page::received_at(msg.clone(), said.at);
@@ -481,7 +515,7 @@ pub(crate) struct LineUp {
     id: i64,
     since: Instant,
     pub time: f64,
-    hash: Value,
+    pub hash: Value,
     pub pending: BTreeSet<String>,
     asked_again: BTreeSet<String>,
 }
@@ -503,6 +537,15 @@ impl LineUp {
     /// It is usually over before anybody could read who is not there yet, so the room hears it only after a while.
     pub fn is_new(&self) -> bool {
         self.since.elapsed() < Self::NEW
+    }
+
+    /// A page that never answers must not keep the role where it is. Then the room starts as it does without a clock.
+    pub fn give_up(&mut self) -> bool {
+        let late = self.since.elapsed() >= COMES_BACK && !self.pending.is_empty();
+        if late {
+            self.pending.clear();
+        }
+        late
     }
 
     pub fn request(&self) -> Msg {

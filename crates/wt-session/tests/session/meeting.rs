@@ -328,6 +328,96 @@ async fn a_page_that_comes_back_hears_where_to_stand() {
     assert!(room.posted.is_empty());
 }
 
+/// A page that is not there cannot say that it is not at the film.
+#[tokio::test(start_paused = true)]
+async fn a_guest_without_a_page_holds_nobody_up() {
+    let mut room = Room::hosted_by("Ana").await;
+    let prepare = |id| {
+        format!(
+            r##""type":"rs-clock","what":"prepare","id":{id},"time":50000,"hash":"#/player/a""##
+        )
+    };
+    let not_here = |room: &Room| {
+        let ready = read(&room.posted, "ready");
+        assert!(ready.iter().all(|m| m.flag("away") && m.contains("trip")));
+        ready.iter().map(|m| number(m, "id")).collect::<Vec<_>>()
+    };
+    // Stremio is closed while they line up, and then it stays closed.
+    room.says("Ana", &prepare(5)).await;
+    assert!(not_here(&room).is_empty());
+    room.detach(true);
+    room.goes_on(0.0).await;
+    assert_eq!(not_here(&room), [5.0]);
+    room.says("Ana", &prepare(6)).await;
+    assert_eq!(not_here(&room), [6.0]);
+
+    // It is back. A page that only loads again is waited for, but not for ever.
+    room.attach();
+    room.says("Ana", &prepare(7)).await;
+    room.detach(false);
+    room.goes_on(2.0).await;
+    room.attach();
+    room.goes_on(2.0).await;
+    room.detach(false);
+    room.goes_on(2.9).await;
+    assert!(not_here(&room).is_empty());
+    room.goes_on(0.2).await;
+    assert_eq!(not_here(&room), [7.0]);
+    room.says("Ana", &prepare(8)).await;
+    assert_eq!(not_here(&room), [8.0]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_host_without_a_page_holds_nobody_up() {
+    for (closed, after) in [(true, 0.0), (false, 3.0)] {
+        let mut room = Room::hosted_by("Invite").await;
+        let id = room.after_a_stall().await;
+        room.ready("Ana", id, r#""time":50000"#).await;
+        room.ready("Zoe", id, r#""time":50000"#).await;
+        room.detach(closed);
+        if !closed {
+            room.goes_on(2.9).await;
+            assert!(read(&room.posted, "go").is_empty());
+        }
+        room.goes_on(after).await;
+        // The others stand there, so that is where they go on.
+        let go = &read(&room.posted, "go")[0];
+        assert_eq!(number(go, "time"), 50_000.0);
+        assert_eq!(go.str("hash"), Some("#/player/a"));
+        assert!(go.flag("exact") && go.contains("rsClock"));
+    }
+}
+
+/// Loading takes as long as it takes. But when the host passes the role on, a page that says nothing cannot keep it here.
+#[tokio::test(start_paused = true)]
+async fn a_page_that_never_answers_does_not_keep_the_role() {
+    for waited in [0, 10] {
+        let mut room = Room::hosted_by("Invite").await;
+        let id = room.after_a_stall().await;
+        room.ready("Invite", id, r#""time":50000"#).await;
+        room.ready("Ana", id, r#""time":50000"#).await;
+        for _ in 0..waited {
+            room.goes_on(1.0).await;
+            assert!(read(&room.posted, "go").is_empty());
+        }
+        room.hears(
+            r#"{"type":"host-is","who":"Invite","you":true,"admin":false,"rsClock":true,"can":["Ana"],"asked":"Ana","yes":true}"#,
+        )
+        .await;
+        if waited == 0 {
+            room.goes_on(2.5).await;
+            assert!(read(&room.posted, "go").is_empty());
+        }
+        let mut posted = room.posted.clone();
+        room.goes_on(1.0).await;
+        posted.append(&mut room.posted);
+        // First the room goes on, as nobody but the host can end a wait.
+        let kinds = read(&posted, "go").len() + read(&posted, "host-pass").len();
+        assert_eq!(kinds, 2, "{posted:?}");
+        assert_eq!(read(&posted, "host-pass")[0].str("to"), Some("Ana"));
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn what_was_lost_with_the_hosts_page_does_not_hold_back_its_sync() {
     let mut room = Room::hosted_by("Invite").await;

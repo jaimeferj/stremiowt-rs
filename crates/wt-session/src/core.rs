@@ -55,6 +55,8 @@ pub(crate) struct State {
     pub passing: Passing,
     pub admin: bool,
     pub stremio_down: bool,
+    /// Since when there is no page, also if it only loads again.
+    pub page_left: Option<Instant>,
     pub members: Vec<String>,
     pub my_shell: Option<String>,
     pub shells: BTreeMap<String, String>,
@@ -526,6 +528,7 @@ impl Core {
             tokio::select! {
                 Some(event) = page_events.recv() => match event {
                     PageEvent::Attached => {
+                        self.state().page_left = None;
                         self.push_status();
                         self.remind_page_of_meeting();
                         match go.take() {
@@ -547,6 +550,7 @@ impl Core {
                         if closed && go.is_none() {
                             self.stremio_closed();
                         }
+                        self.page_lost();
                     }
                     PageEvent::Message(msg) => {
                         if self.on_page(msg).is_err() {

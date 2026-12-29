@@ -1335,6 +1335,10 @@ impl Script {
         true
     }
 
+    fn is_stuck(&self) -> bool {
+        matches!(self.device.state(), 1 | 2)
+    }
+
     fn is_buffering(&mut self) -> bool {
         if !self.in_player() {
             return false;
@@ -1342,7 +1346,7 @@ impl Script {
         if self.web_waiting() {
             return self.now - self.no_video_since > BUFFER_REPORT_MS;
         }
-        self.loading || (!self.device.paused && matches!(self.device.state(), 1 | 2))
+        self.loading || (!self.device.paused && self.is_stuck())
     }
 
     fn report_buffering(&mut self) {
@@ -1361,6 +1365,10 @@ impl Script {
         }
         self.buf_since = 0;
         if !self.buf_reported {
+            return;
+        }
+        let starts = self.preparing.is_some() || self.start.is_some();
+        if starts && self.in_player() && self.is_stuck() {
             return;
         }
         let fills = self.shell == Shell::Web || (self.shell == Shell::Five && self.ours);

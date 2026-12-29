@@ -7,7 +7,7 @@ use std::time::Duration;
 use tokio::time::Instant;
 use wt_protocol::{Msg, json};
 
-use crate::text::{fits, plain};
+use crate::text::{fits, fits_with_clock, plain};
 
 /// Why a scenario failed.
 pub type Outcome<T = ()> = Result<T, String>;
@@ -22,6 +22,8 @@ pub struct Book {
     lines: Mutex<Vec<String>>,
     step: AtomicUsize,
     live: Option<Live>,
+    /// Everyone in the room has a clock, see [`fits_with_clock`].
+    pub(crate) clock: bool,
 }
 
 /// Told at once of everything in a [`Log`]: the log's name, and the text.
@@ -35,6 +37,7 @@ impl Book {
             lines: Mutex::default(),
             step: AtomicUsize::new(0),
             live: None,
+            clock: false,
         }
     }
 
@@ -119,12 +122,16 @@ impl Log {
         }
     }
 
+    fn fits(&self, pattern: &str, text: &str) -> bool {
+        fits(pattern, text) || self.book.clock && fits_with_clock(pattern, text)
+    }
+
     fn take(&self, pattern: &str) -> Option<Msg> {
         let step = self.book.step.load(Ordering::SeqCst);
         let mut entries = self.entries.lock().unwrap();
         let entry = entries
             .iter_mut()
-            .find(|e| e.step >= step && !e.used && fits(pattern, &e.text))?;
+            .find(|e| e.step >= step && !e.used && self.fits(pattern, &e.text))?;
         entry.used = true;
         Some(
             json::parse_msg(&entry.text)
@@ -148,7 +155,7 @@ impl Log {
         let entries = self.entries.lock().unwrap();
         entries
             .iter()
-            .filter(|e| e.step >= step && fits(pattern, &e.text))
+            .filter(|e| e.step >= step && self.fits(pattern, &e.text))
             .map(|e| e.text.clone())
             .collect()
     }
@@ -157,7 +164,7 @@ impl Log {
     pub fn ever(&self, pattern: &str) -> Vec<String> {
         let entries = self.entries.lock().unwrap();
         let texts = entries.iter().map(|e| &e.text);
-        texts.filter(|t| fits(pattern, t)).cloned().collect()
+        texts.filter(|t| self.fits(pattern, t)).cloned().collect()
     }
 
     fn recent(&self) -> String {

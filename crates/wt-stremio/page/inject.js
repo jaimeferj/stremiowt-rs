@@ -909,12 +909,13 @@
     location.hash = noQuery(location.hash) + '?forceTranscoding' + (errorRetry.n > 1 ? '&essai=' + errorRetry.n : '');
   }
 
+  const isStuck = d => !!d && (d.state === 1 || d.state === 2);
   function isBuffering() {
     if (!inPlayer()) return false;
     if (webWaiting()) return now() - noVideoSince > BUFFER_REPORT_MS;
     if (loading) return true;
     const d = device();
-    return !!d && !d.paused && (d.state === 1 || d.state === 2);
+    return isStuck(d) && !d.paused;
   }
 
   function reportBuffering() {
@@ -936,6 +937,8 @@
     }
     bufSince = 0;
     if (!bufReported) return;
+    // stremiowt-rs: our own pause for a common start does not mean that something is loaded now.
+    if ((preparing || start) && inPlayer() && isStuck(device())) return;
     // Taille du salon inconnue (statut pas encore reçu après un rechargement) : on fait comme si on n'était pas seul.
     // Chrome repart avec presque rien d'avance. stremiowt-rs: mpv with one second, so that player makes a reserve too
     // (docs/adr/reserve-after-a-stall.md).

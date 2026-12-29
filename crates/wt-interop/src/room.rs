@@ -24,7 +24,9 @@ pub struct Room {
 
 impl Room {
     pub async fn new(tools: &Tools, scenario: &str, mix: &[Side]) -> Outcome<Arc<Self>> {
-        let book = Arc::new(Book::new());
+        let mut book = Book::new();
+        book.clock = mix.iter().all(|side| *side == Side::Rs);
+        let book = Arc::new(book);
         let mocks = Mocks::start(&book).await?;
         let place = Place {
             book,
