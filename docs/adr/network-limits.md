@@ -19,7 +19,7 @@
 
 ## What it costs
 
-The repository is private, so each run uses up some of the account's minutes on GitHub. It runs on every push to `main` that touches the code, and on pull requests. The first took 2 minutes, most of them to build.
+It runs on every push to `main` that touches the code, and on pull requests. The first took 2 minutes, most of them to build.
 
 ## Set aside
 
