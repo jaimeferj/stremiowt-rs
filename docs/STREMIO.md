@@ -152,7 +152,7 @@ LIMIT=900 WT_NATIVE_DIR=/tmp/x interop/native/beside/run.sh profile.mjs
 interop/native/app.sh
 ```
 
-For the three in `beside` the folder needs a film, `film.mp4`, of at least 30 seconds (H.264), and `server.js`, the streaming server the original
+For the three in `beside` the folder needs a film, `film.mp4`, of at least four minutes (H.264), and `server.js`, the streaming server the original
 installs: `https://dl.strem.io/server/v4.20.12/desktop/server.js`. Neither goes in the repository. All of them end with an error if something
 is wrong, except `profile.mjs`, which only shows what is lost.
 
