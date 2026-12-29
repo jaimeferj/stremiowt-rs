@@ -21,13 +21,17 @@ pub struct Places {
 }
 
 impl Places {
-    /// The error is for the person, in English like everything about a system that is not as it should be.
-    pub fn of_the_user() -> Result<Places, String> {
+    pub fn data_dir() -> Result<PathBuf, String> {
         let local = env::var_os("LOCALAPPDATA")
             .map(PathBuf::from)
             .filter(|p| p.is_absolute())
             .ok_or("LOCALAPPDATA is not set")?;
-        Ok(Places::at(local.join("stremiowt-rs")))
+        Ok(local.join("stremiowt-rs"))
+    }
+
+    /// The error is for the person, in English like everything about a system that is not as it should be.
+    pub fn of_the_user() -> Result<Places, String> {
+        Ok(Places::at(Self::data_dir()?))
     }
 
     fn at(data: PathBuf) -> Places {

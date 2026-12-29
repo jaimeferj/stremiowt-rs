@@ -58,7 +58,12 @@ impl Core {
                 // The original reads the time only to log it, and does not log ordinary syncs.
                 if kind != "sync" || msg.flag("force") {
                     check_time(&msg)?;
-                    info!("received {kind} from {}", msg.from_name());
+                    if matches!(
+                        kind.as_str(),
+                        "open" | "go" | "sync" | "play" | "pause" | "seek"
+                    ) {
+                        info!("received {kind}");
+                    }
                 }
                 let msg = page::received_at(msg, said);
                 match kind.as_str() {
@@ -179,6 +184,7 @@ impl Core {
                 let readable = check_time(&msg);
                 // Before the wait it starts: the original has them race, and guests should open first.
                 if readable.is_ok() {
+                    info!("local open");
                     self.post(&msg);
                 }
                 self.on_open(&self.name, &msg);
@@ -186,6 +192,7 @@ impl Core {
             }
             "play" | "pause" | "seek" => {
                 check_time(&msg)?;
+                info!("local {kind}");
                 self.post(&msg);
             }
             "need-sync" => {
