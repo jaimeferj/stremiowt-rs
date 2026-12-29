@@ -18,7 +18,7 @@ use reqwest::Client;
 use tokio::sync::{oneshot, watch};
 use tokio::time::{sleep, timeout};
 
-use crate::{InviteError, is_allowed};
+use crate::{InviteError, Step, is_allowed};
 pub use system::{Guard, PROGRAM};
 
 // Keys of `wt-i18n`.
@@ -38,6 +38,7 @@ pub struct Settings {
     pub pause: Duration,
     /// Tried instead of the address.
     pub probe: Option<String>,
+    pub on_step: Box<dyn Fn(Step) + Send + Sync>,
 }
 
 impl Default for Settings {
@@ -52,6 +53,7 @@ impl Default for Settings {
             try_for: Duration::from_secs(4),
             pause: Duration::from_secs(1),
             probe: None,
+            on_step: Box::new(|_| {}),
         }
     }
 }
@@ -59,7 +61,7 @@ impl Default for Settings {
 /// An open tunnel. Dropping it closes it.
 pub struct Tunnel {
     pub address: String,
-    /// Becomes true once the address has answered. Usually it already is when the tunnel opens, but Cloudflare
+    /// True from the moment the address has answered until `cloudflared` ends. Usually it already is when the tunnel opens, but Cloudflare
     /// can need minutes before a new name exists: <https://github.com/cloudflare/cloudflared/issues/1835>.
     pub reachable: watch::Receiver<bool>,
     _process: Cloudflared,
@@ -88,8 +90,9 @@ impl Tunnel {
                 .download
                 .as_ref()
                 .ok_or("no cloudflared for this processor")?;
-            download(from, &program).await?;
+            download(from, &program, &settings.on_step).await?;
         }
+        (settings.on_step)(Step::OpeningTunnel);
         let Started {
             process,
             mut address,
@@ -125,8 +128,13 @@ fn explain(error: &dyn Error) -> String {
     text
 }
 
-async fn download(from: &str, program: &Path) -> Result<(), Box<dyn Error + Send + Sync>> {
+async fn download(
+    from: &str,
+    program: &Path,
+    on_step: impl Fn(Step),
+) -> Result<(), Box<dyn Error + Send + Sync>> {
     tracing::info!("first room: downloading cloudflared (official Cloudflare tool, ~60 MB)");
+    on_step(Step::Downloading(None));
     if let Some(dir) = program.parent() {
         fs::create_dir_all(dir)?;
     }
@@ -137,9 +145,19 @@ async fn download(from: &str, program: &Path) -> Result<(), Box<dyn Error + Send
     let mut answer = client.get(from).send().await?.error_for_status()?;
     // Only a complete download gets the real name.
     let part = program.with_extension("part");
-    let mut file = File::create(&part)?;
+    // Never into what is there: it can have a second name somewhere else.
+    let _ = fs::remove_file(&part);
+    let mut file = File::create_new(&part)?;
+    let size = answer.content_length().filter(|size| *size > 0);
+    let (mut got, mut said) = (0, None);
     while let Some(chunk) = answer.chunk().await? {
         file.write_all(&chunk)?;
+        got += chunk.len() as u64;
+        let percent = size.map(|size| (got * 100 / size).min(100) as u8);
+        if percent != said {
+            said = percent;
+            on_step(Step::Downloading(percent));
+        }
     }
     system::make_runnable(&file)?;
     file.sync_all()?;
@@ -148,10 +166,11 @@ async fn download(from: &str, program: &Path) -> Result<(), Box<dyn Error + Send
     Ok(())
 }
 
-/// Tries the address until it answers. The channel closes without a `true` if `cloudflared` ends before that.
+/// Tries the address until it answers, and then says true until `cloudflared` ends. The channel closes at that end,
+/// always with false.
 fn watch_address(
     address: &str,
-    ended: oneshot::Receiver<()>,
+    mut ended: oneshot::Receiver<()>,
     settings: &Settings,
 ) -> reqwest::Result<watch::Receiver<bool>> {
     let client = Client::builder().timeout(settings.try_for).build()?;
@@ -168,8 +187,10 @@ fn watch_address(
             () = answers => {
                 tracing::info!("the address of the tunnel works");
                 answered.send_replace(true);
+                let _ = ended.await;
+                answered.send_replace(false);
             }
-            _ = ended => {}
+            _ = &mut ended => {}
         }
     });
     Ok(reachable)
@@ -440,6 +461,7 @@ mod tests {
         assert!(!*tunnel.reachable.borrow());
         ready.store(true, Ordering::Relaxed);
         tunnel.reachable.wait_for(|yes| *yes).await.unwrap();
+        let mut worked = tunnel.reachable.clone();
 
         // Closed before it ever worked: nobody asks for it any more, and who still waits is told.
         ready.store(false, Ordering::Relaxed);
@@ -447,6 +469,11 @@ mod tests {
         let mut reachable = tunnel.reachable.clone();
         drop(tunnel);
         assert!(reachable.wait_for(|yes| *yes).await.is_err());
+        // Closed after it had worked.
+        assert!(worked.wait_for(|yes| !*yes).await.is_ok());
+        assert!(worked.changed().await.is_err());
+        // The site may still be reading the last request.
+        sleep(Duration::from_millis(100)).await;
         let requests = site.requests().len();
         sleep(Duration::from_millis(100)).await;
         assert_eq!(site.requests().len(), requests);
@@ -525,9 +552,16 @@ mod tests {
         let site = Server::start(|_| reply(200, "#!/bin/sh\nexit 3\n")).await;
         let dir = tempfile::tempdir().unwrap();
         let program = dir.path().join("new/data").join(PROGRAM);
-        download(&format!("{}/cloudflared", site.url), &program)
-            .await
-            .unwrap();
+        let steps = Mutex::new(Vec::new());
+        download(&format!("{}/cloudflared", site.url), &program, |step| {
+            steps.lock().unwrap().push(step);
+        })
+        .await
+        .unwrap();
+        assert_eq!(
+            steps.into_inner().unwrap(),
+            [Step::Downloading(None), Step::Downloading(Some(100))]
+        );
         assert_eq!(fs::read(&program).unwrap(), b"#!/bin/sh\nexit 3\n");
         #[cfg(not(windows))]
         {

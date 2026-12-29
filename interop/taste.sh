@@ -7,8 +7,7 @@ cd "$(dirname "$0")"
 dotnet=${DOTNET:-$(command -v dotnet || echo "$HOME/.dotnet/dotnet")}
 export DOTNET_CLI_TELEMETRY_OPTOUT=1 TZ=Europe/Madrid
 golden=$PWD/../crates/wt-roulette/tests/golden
-sealed() { bwrap --dev-bind / / --unshare-net --unshare-pid --proc /proc --die-with-parent "$@"; }
-[ "$(sealed ip -brief addr | awk '{print $1}')" = lo ] || { echo "the sandbox has a network" >&2; exit 1; }
+sealed() { ./sandbox.sh "$@"; }
 
 "$dotnet" build dotnet/taste -c Release --nologo -v q -o out/taste
 python3 dotnet/taste/data.py "$golden"

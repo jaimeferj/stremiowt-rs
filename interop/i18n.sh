@@ -7,7 +7,7 @@ cd "$(dirname "$0")"
 dotnet=${DOTNET:-$(command -v dotnet || echo "$HOME/.dotnet/dotnet")}
 "$dotnet" build dotnet/i18n -c Release --nologo -v q -o out/i18n
 
-i18n=(bwrap --dev-bind / / --unshare-net --unshare-pid --proc /proc --die-with-parent "$dotnet" out/i18n/i18n.dll)
+i18n=(./sandbox.sh "$dotnet" out/i18n/i18n.dll)
 
 crate=../crates/wt-i18n
 mkdir -p "$crate/tests/golden"

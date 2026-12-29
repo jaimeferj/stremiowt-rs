@@ -67,6 +67,11 @@ impl Page for DirectPage {
         if !self.attached.load(Ordering::SeqCst) || !self.page.presence().borrow().open {
             return Err(PageError::Detached);
         }
-        Ok(self.page.eval(js).into())
+        // `said` is only between our program and our own script, which this page does not have. What is on record is compared
+        // with what the original says to its page.
+        match js.rsplit_once(r#","said":"#) {
+            Some((msg, _)) => Ok(self.page.eval(&format!("{msg}}})")).into()),
+            None => Ok(self.page.eval(js).into()),
+        }
     }
 }

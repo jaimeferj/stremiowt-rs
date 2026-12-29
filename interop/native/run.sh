@@ -4,7 +4,7 @@
 # sound, no shared memory. Nothing in there can reach the Stremio, the room or the profile of whoever uses this computer.
 # The only way out is a file socket that leads to web.stremio.com, for Stremio's own page.
 #   interop/native/run.sh bash /path/to/interop/native/check.sh     proves the isolation: run it first
-#   interop/native/run.sh node /path/to/interop/native/probe.mjs    the link to the page, see docs/STREMIO.md
+#   interop/native/film.sh, interop/native/beside/run.sh            the real crate with the real app
 # Screenshots: write the wanted path to $T/shot.req, wait for <path>.done.
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)

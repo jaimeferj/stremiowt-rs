@@ -15,6 +15,9 @@ use regex::Regex;
 
 const INSIDE: &str = "WT_PRIVACY_INSIDE";
 
+/// systemd-resolved, which looks up names outside for whoever asks here. A file socket needs no network.
+const RESOLVED: &str = "/run/systemd/resolve/io.systemd.Resolve";
+
 /// Whether the loopback interface is the only one.
 pub fn is_sealed() -> bool {
     fs::read_to_string("/proc/net/dev").is_ok_and(|devices| {
@@ -27,6 +30,9 @@ pub fn is_sealed() -> bool {
     })
 }
 
+/// Programs that must not run for real, before all others.
+const STAND_INS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/bin");
+
 /// Call it first in the test called `test`, which it runs a second time in the sandbox, `scenario` only. There it
 /// returns `None`, and the test has nothing left to do. Outside, it returns names, and `address:port` for what was
 /// reached without one. This machine itself is left out.
@@ -35,6 +41,10 @@ pub fn is_sealed() -> bool {
 pub fn record(test: &str, scenario: impl FnOnce()) -> Option<BTreeSet<String>> {
     if std::env::var(INSIDE).is_ok_and(|inside| inside == test) {
         assert!(is_sealed(), "refusing: there is a network");
+        assert!(
+            !Path::new(RESOLVED).exists(),
+            "refusing: names can be looked up outside; use interop/sandbox.sh"
+        );
         scenario();
         return None;
     }
@@ -42,6 +52,8 @@ pub fn record(test: &str, scenario: impl FnOnce()) -> Option<BTreeSet<String>> {
     let (home, traces) = (dir.path().join("home"), dir.path().join("traces"));
     fs::create_dir(&home).unwrap();
     fs::create_dir(&traces).unwrap();
+
+    let path = std::env::var("PATH").unwrap_or_default();
 
     let mut command = if is_sealed() {
         // Someone already runs all the tests in the sandbox, and one does not start inside another.
@@ -72,12 +84,17 @@ pub fn record(test: &str, scenario: impl FnOnce()) -> Option<BTreeSet<String>> {
         .arg(std::env::current_exe().unwrap())
         .args(["--exact", test, "--nocapture", "--include-ignored"])
         .env(INSIDE, test)
+        .env("PATH", format!("{STAND_INS}:{path}"))
         .env("HOME", &home)
         .env("XDG_DATA_HOME", home.join("data"))
         .env("XDG_CONFIG_HOME", home.join("config"))
         .env("XDG_CACHE_HOME", home.join("cache"))
         .env_remove("XDG_RUNTIME_DIR")
-        .env_remove("DBUS_SESSION_BUS_ADDRESS")
+        // Nobody's: without this, the program would look for the person's own in /run/user.
+        .env(
+            "DBUS_SESSION_BUS_ADDRESS",
+            format!("unix:path={}", dir.path().join("no-bus").display()),
+        )
         // Names are looked up as they are, not also below the local domain.
         .env("LOCALDOMAIN", "")
         .output()
@@ -129,9 +146,10 @@ fn contacts(line: &str, ours: &Path) -> Vec<String> {
     }
     if let Some(to) = FILE.captures(line) {
         let path = String::from_utf8_lossy(&bytes(&to[1])).into_owned();
-        // glibc always tries the name cache first. Where there is one, the names it is asked for are not seen.
-        let cache = path.ends_with("/run/nscd/socket") && !Path::new(&path).exists();
-        if !cache && !Path::new(&path).starts_with(ours) {
+        // glibc tries these first. When nobody is there it goes on to DNS, where the name is seen; when somebody is, it is not.
+        let names = path.ends_with("/run/nscd/socket") || path == RESOLVED;
+        let nobody = names && line.contains(" = -1 ENOENT ");
+        if !nobody && !Path::new(&path).starts_with(ours) {
             found.push(format!("socket {path}"));
         }
     }
@@ -180,4 +198,26 @@ fn question(packet: &[u8]) -> Option<String> {
     let name = labels.join(".").to_lowercase();
     (packet.get(at + 3..at + 5)? == [0, 1] && !name.is_empty() && name != "localhost")
         .then_some(name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Fedora asks systemd-resolved before DNS, Ubuntu does not.
+    #[test]
+    fn a_name_service_only_counts_when_it_is_there() {
+        let line = |path: &str, result: &str| {
+            let hex: String = path.bytes().map(|b| format!("\\x{b:02x}")).collect();
+            format!(r#"connect(9, {{sa_family=AF_UNIX, sun_path="{hex}"}}, 45) = {result}"#)
+        };
+        let seen = |path, result| contacts(&line(path, result), Path::new("/tmp/ours"));
+        let missing = "-1 ENOENT (No such file or directory)";
+        for path in [RESOLVED, "/var/run/nscd/socket"] {
+            assert!(seen(path, missing).is_empty());
+            assert_eq!(seen(path, "0"), [format!("socket {path}")]);
+        }
+        let other = "/run/dbus/system_bus_socket";
+        assert_eq!(seen(other, missing), [format!("socket {other}")]);
+    }
 }

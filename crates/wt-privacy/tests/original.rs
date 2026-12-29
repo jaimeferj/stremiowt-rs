@@ -9,15 +9,15 @@ use wt_privacy::source::{files, read};
 /// Its programs are built into `out/`. Building needs the network and runs nothing of theirs.
 #[test]
 fn scripts_run_the_original_without_a_network() {
-    let array = Regex::new(r"(?m)^\s*(\w+)=\([^)]*--unshare-net[^)]*\)").unwrap();
-    let function = Regex::new(r"(?m)^\s*(\w+)\(\) *\{[^\n]*--unshare-net").unwrap();
+    let array = Regex::new(r"(?m)^\s*(\w+)=\([^)]*sandbox\.sh[^)]*\)").unwrap();
+    let function = Regex::new(r"(?m)^\s*(\w+)\(\) *\{[^\n]*sandbox\.sh").unwrap();
     let mut runs = 0;
     let scripts = files()
         .into_iter()
         .filter(|file| file.starts_with("interop") && file.extension().is_some_and(|e| e == "sh"));
     for file in scripts {
         let script = read(&file).replace("\\\n", " ");
-        let mut sealed = vec!["--unshare-net".to_owned()];
+        let mut sealed = vec!["./sandbox.sh ".to_owned()];
         sealed.extend(
             array
                 .captures_iter(&script)
@@ -43,6 +43,24 @@ fn scripts_run_the_original_without_a_network() {
         }
     }
     assert!(runs > 4, "the search finds the scripts");
+}
+
+/// Without a network, systemd-resolved still looks up names outside for whoever reaches its file socket in /run.
+#[test]
+fn no_sandbox_shows_the_services_of_the_computer() {
+    let mut sandboxes = 0;
+    for file in files() {
+        if !file.starts_with("interop") && !file.starts_with("docs") {
+            continue;
+        }
+        for line in read(&file).replace("\\\n", " ").lines() {
+            if line.contains("bwrap ") && line.contains(" / / ") {
+                sandboxes += 1;
+                assert!(line.contains("--tmpfs /run"), "{}: {line}", file.display());
+            }
+        }
+    }
+    assert!(sandboxes > 0, "the search finds the sandboxes");
 }
 
 /// Whoever starts a program without the scripts finds this in the way.
@@ -120,5 +138,37 @@ fn its_windows_program_runs_without_a_network() {
     assert!(!starts.is_empty());
     for line in starts {
         assert!(line.contains(r#"--network "$net""#), "{line}");
+    }
+}
+
+/// Its real Linux program and its installer, next to ours.
+#[test]
+fn its_linux_program_runs_without_a_network() {
+    let outside = read(Path::new("interop/side-by-side.sh")).replace("\\\n", " ");
+    let starts: Vec<_> = outside
+        .lines()
+        .filter(|line| line.contains("/inside.sh") && !line.starts_with('#'))
+        .collect();
+    assert_eq!(starts.len(), 1);
+    for part in [
+        "--unshare-net",
+        "--tmpfs /home",
+        "--tmpfs /run",
+        "--clearenv",
+    ] {
+        assert!(starts[0].contains(part), "side-by-side.sh without {part}");
+    }
+
+    // Started by hand outside, it would install over and remove the program that somebody is using.
+    let inside = read(Path::new("interop/side-by-side/inside.sh"));
+    let (checks, rest) = inside.split_once("\necho \"sealed: ").expect("it checks");
+    for check in ["ip -brief addr", "ls -A /home /run"] {
+        assert!(checks.contains(check), "inside.sh goes on without {check}");
+    }
+    assert!(!checks.contains("$HOME") && !checks.contains("/opt/"));
+    for folder in ["$data", "$data/StremioWT"] {
+        assert!(rest.contains(&format!(
+            r#"echo '{{"telemetry":false}}' >"{folder}/config.json""#
+        )));
     }
 }

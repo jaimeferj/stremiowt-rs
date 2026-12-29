@@ -41,7 +41,11 @@ impl Core {
                     check_time(&msg)?;
                     info!("received {kind} from {}", msg.from_name());
                 }
-                self.to_page(&page::received_at(msg, unix_ms()));
+                let msg = page::received_at(msg, unix_ms());
+                match kind.as_str() {
+                    "open" | "go" => self.surely_to_page(&msg),
+                    _ => self.to_page(&msg),
+                }
             }
         }
         Ok(())

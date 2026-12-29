@@ -1,5 +1,5 @@
 // Two Stremios open with the same profile: what is left of what each one saved? Nobody is logged in.
-//   LIMIT=900 WT_NATIVE_DIR=/tmp/x interop/native/run.sh node $PWD/interop/native/beside/profile.mjs [minutes to wait]
+//   LIMIT=900 WT_NATIVE_DIR=/tmp/x interop/native/beside/run.sh profile.mjs [minutes to wait]
 import http from 'node:http';
 import { FILM, closeAll, other, ours, play, say, sleep } from './lib.mjs';
 

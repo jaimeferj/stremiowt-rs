@@ -1,0 +1,380 @@
+//! In made-up homes, with the files of the original StremioWT and of Stremio in them.
+#![cfg(target_os = "linux")]
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::io::Cursor;
+use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
+use std::path::{Path, PathBuf};
+
+use tempfile::TempDir;
+use wt_install::{Consent, Places, Program, install, uninstall};
+
+/// The original's own files (`linux/install.sh` and `src/`), the settings both could reach, and Stremio's.
+const NOT_OURS: &[&str] = &[
+    ".local/bin/stremiowt",
+    ".local/bin/stremiowt-launch",
+    ".local/bin/stremio",
+    ".local/share/applications/stremiowt.desktop",
+    ".local/share/applications/mimeinfo.cache",
+    ".config/mimeapps.list",
+    ".config/systemd/user/stremiowt-server.service",
+    ".config/systemd/user/default.target.wants/stremiowt-server.service",
+    ".local/share/StremioWT/config.json",
+    ".local/share/StremioWT/log.txt",
+    ".local/share/StremioWT/instance.lock",
+    ".local/share/StremioWT/cloudflared",
+    ".local/share/StremioWT/roulette.json",
+    ".local/share/StremioWT/genres.json",
+    ".local/share/StremioWT/server/server.js",
+    ".local/share/StremioWT/browser/Default/Preferences",
+    ".stremio-server/server-settings.json",
+    ".stremio-server/stremio-cache/abc/0",
+    ".var/app/com.stremio.Stremio/data/stremio/localstorage",
+    ".var/app/com.stremio.Stremio/data/stremio-server/server-settings.json",
+    ".var/app/com.stremio.Stremio/config/settings",
+    // Not from anybody, but they begin like ours.
+    ".local/bin/stremiowt-rs-2",
+    ".local/share/stremiowt-rs.old/settings.json",
+];
+const OURS: [&str; 3] = [
+    ".local/bin/stremiowt-rs",
+    ".local/share/applications/stremiowt-rs.desktop",
+    ".local/share/icons/hicolor/scalable/apps/stremiowt-rs.svg",
+];
+const DATA: &str = ".local/share/stremiowt-rs";
+const SERVER: &str = ".var/app/com.stremio.Stremio/data/stremiowt-rs";
+/// The person made them.
+const THEIRS: [&str; 4] = [
+    "settings.json",
+    "roulette.json",
+    "roulette-list.json",
+    "something else",
+];
+const MADE_AGAIN: [&str; 3] = ["stremiowt-rs.log", "cloudflared", "genres.json"];
+
+struct Home(TempDir);
+
+impl Home {
+    fn new() -> Home {
+        Home(tempfile::tempdir().unwrap())
+    }
+
+    fn with_the_original() -> Home {
+        let home = Home::new();
+        for file in NOT_OURS {
+            home.write(file, file);
+        }
+        home
+    }
+
+    fn path(&self, file: &str) -> PathBuf {
+        self.0.path().join(file)
+    }
+
+    fn write(&self, file: &str, content: &str) {
+        let file = self.path(file);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, content).unwrap();
+    }
+
+    fn read(&self, file: &str) -> String {
+        fs::read_to_string(self.path(file)).unwrap()
+    }
+
+    fn has(&self, file: &str) -> bool {
+        self.path(file).symlink_metadata().is_ok()
+    }
+
+    fn places(&self) -> Places {
+        Places::at(self.0.path(), &self.path(".local/share"))
+    }
+
+    fn install(&self, program: &str) -> Result<String, String> {
+        let download = tempfile::NamedTempFile::new().unwrap();
+        fs::write(&download, program).unwrap();
+        let program = Program {
+            file: download.path(),
+            icon: "<svg/>",
+        };
+        let mut out = Vec::new();
+        install(&self.places(), &program, &mut out)?;
+        Ok(String::from_utf8(out).unwrap())
+    }
+
+    /// As it is after an evening: with settings, and films in the server's folder.
+    fn use_it(&self) {
+        for name in THEIRS.iter().chain(&MADE_AGAIN) {
+            self.write(&format!("{DATA}/{name}"), name);
+        }
+        self.write(&format!("{SERVER}/server-settings.json"), "{}");
+        self.write(&format!("{SERVER}/stremio-cache/abc/0"), "a film");
+    }
+
+    fn uninstall(&self, everything: bool, consent: Consent) -> (Result<(), String>, String) {
+        let mut out = Vec::new();
+        let result = uninstall(&self.places(), everything, consent, &mut out);
+        (result, String::from_utf8(out).unwrap())
+    }
+
+    /// Every file that is not ours: which one it is, its mode, when it was written, and what is in it.
+    fn not_ours(&self) -> BTreeMap<PathBuf, (u64, u32, i64, i64, Vec<u8>)> {
+        let mut files = BTreeMap::new();
+        for file in NOT_OURS {
+            let about = self.path(file).symlink_metadata().unwrap();
+            files.insert(
+                file.into(),
+                (
+                    about.ino(),
+                    about.mode(),
+                    about.mtime(),
+                    about.mtime_nsec(),
+                    fs::read(self.path(file)).unwrap(),
+                ),
+            );
+        }
+        files
+    }
+
+    /// Relative to the home, folders left out.
+    fn files(&self) -> Vec<PathBuf> {
+        fn walk(dir: &Path, files: &mut Vec<PathBuf>) {
+            for file in fs::read_dir(dir).unwrap() {
+                let file = file.unwrap();
+                if file.file_type().unwrap().is_dir() {
+                    walk(&file.path(), files);
+                } else {
+                    files.push(file.path());
+                }
+            }
+        }
+        let mut files = Vec::new();
+        walk(self.0.path(), &mut files);
+        let mut files: Vec<_> = files
+            .iter()
+            .map(|file| file.strip_prefix(self.0.path()).unwrap().to_owned())
+            .collect();
+        files.sort();
+        files
+    }
+}
+
+fn sorted<'a>(files: impl IntoIterator<Item = &'a str>) -> Vec<PathBuf> {
+    let mut files: Vec<_> = files.into_iter().map(PathBuf::from).collect();
+    files.sort();
+    files
+}
+
+#[test]
+fn it_writes_three_files_and_nothing_of_anybody_else() {
+    let home = Home::with_the_original();
+    let before = home.not_ours();
+    let said = home.install("the program").unwrap();
+    assert_eq!(home.not_ours(), before);
+    assert_eq!(home.files(), sorted(NOT_OURS.iter().chain(&OURS).copied()));
+
+    let mode = |file| home.path(file).metadata().unwrap().mode() & 0o777;
+    assert_eq!(home.read(OURS[0]), "the program");
+    assert_eq!(OURS.map(mode), [0o755, 0o644, 0o644]);
+    for file in OURS {
+        assert!(said.contains(home.path(file).to_str().unwrap()), "{said}");
+    }
+}
+
+#[test]
+fn the_menu_entry_starts_it_and_opens_no_links() {
+    let home = Home::new();
+    home.install("the program").unwrap();
+    let entry = home.read(OURS[1]);
+    let program = home.path(OURS[0]);
+    assert!(entry.contains(&format!("\nExec=\"{}\"\n", program.display())));
+    assert!(entry.contains(&format!("\nIcon={}\n", home.path(OURS[2]).display())));
+    assert!(!entry.contains("MimeType"));
+    // The original's entry is "Stremio Watch Together".
+    assert!(entry.contains("\nName=Watch Together (stremiowt-rs)\n"));
+}
+
+#[test]
+fn a_newer_version_leaves_the_running_one_alone() {
+    let home = Home::new();
+    home.install("old").unwrap();
+    home.use_it();
+    let running = fs::File::open(home.path(OURS[0])).unwrap();
+    let said = home.install("new").unwrap();
+    assert!(said.contains("quit it and start it again"), "{said}");
+    assert_eq!(home.read(OURS[0]), "new");
+    assert_eq!(std::io::read_to_string(running).unwrap(), "old");
+    assert_eq!(home.read(&format!("{DATA}/settings.json")), "settings.json");
+}
+
+#[test]
+fn a_program_can_be_installed_over_itself() {
+    let home = Home::new();
+    home.install("the program").unwrap();
+    let file = home.path(OURS[0]);
+    let program = Program {
+        file: &file,
+        icon: "<svg/>",
+    };
+    install(&home.places(), &program, &mut Vec::new()).unwrap();
+    assert_eq!(home.read(OURS[0]), "the program");
+}
+
+#[test]
+fn it_writes_through_nobodys_link() {
+    let home = Home::new();
+    home.write("precious", "mine");
+    fs::create_dir_all(home.path(".local/bin")).unwrap();
+    for name in ["stremiowt-rs", "stremiowt-rs.new"] {
+        symlink(home.path("precious"), home.path(".local/bin").join(name)).unwrap();
+    }
+    home.install("the program").unwrap();
+    assert_eq!(home.read("precious"), "mine");
+    assert_eq!(home.read(OURS[0]), "the program");
+    assert!(!home.has(".local/bin/stremiowt-rs.new"));
+}
+
+#[test]
+fn what_cannot_be_written_is_said() {
+    let home = Home::new();
+    // Somebody has a folder with that name.
+    fs::create_dir_all(home.path(".local/bin/stremiowt-rs/x")).unwrap();
+    let why = home.install("the program").unwrap_err();
+    assert!(why.contains(".local/bin/stremiowt-rs: "), "{why}");
+    assert!(!home.has(".local/bin/stremiowt-rs.new"));
+    assert!(!home.has(OURS[1]), "a menu entry that leads to nothing");
+}
+
+#[test]
+fn removing_keeps_what_the_person_made() {
+    let home = Home::with_the_original();
+    let before = home.not_ours();
+    home.install("the program").unwrap();
+    home.use_it();
+    let (result, said) = home.uninstall(false, Consent::Given);
+    assert_eq!(result, Ok(()), "{said}");
+    let theirs = THEIRS.map(|name| format!("{DATA}/{name}"));
+    let left = NOT_OURS.iter().copied();
+    assert_eq!(
+        home.files(),
+        sorted(left.chain(theirs.iter().map(String::as_str)))
+    );
+    assert_eq!(home.not_ours(), before);
+    assert!(!home.has(SERVER));
+}
+
+#[test]
+fn removing_everything_leaves_nothing_of_ours() {
+    let home = Home::with_the_original();
+    let before = home.not_ours();
+    home.install("the program").unwrap();
+    home.use_it();
+    let (result, said) = home.uninstall(true, Consent::Given);
+    assert_eq!(result, Ok(()), "{said}");
+    assert_eq!(home.files(), sorted(NOT_OURS.iter().copied()));
+    assert_eq!(home.not_ours(), before);
+    assert!(!home.has(DATA) && !home.has(SERVER));
+
+    let (result, said) = home.uninstall(true, Consent::Given);
+    assert_eq!(result, Ok(()));
+    assert_eq!(said, "There is nothing to remove.\n");
+}
+
+#[test]
+fn without_settings_not_even_the_folder_stays() {
+    let home = Home::new();
+    home.install("the program").unwrap();
+    home.write(&format!("{DATA}/stremiowt-rs.log"), "a log");
+    home.uninstall(false, Consent::Given).0.unwrap();
+    assert!(home.files().is_empty());
+    assert!(!home.has(DATA));
+}
+
+#[test]
+fn it_says_what_goes_and_waits_for_a_yes() {
+    let home = Home::new();
+    home.install("the program").unwrap();
+    home.use_it();
+    let all = home.files();
+    for answer in ["", "\n", "n\n", "no\n", "yeah no\n", "stremiowt-rs\n"] {
+        let (result, said) = home.uninstall(false, Consent::Ask(&mut Cursor::new(answer)));
+        assert_eq!(result, Err("Nothing was removed.".to_owned()), "{answer:?}");
+        assert_eq!(home.files(), all, "{answer:?}");
+        let (goes, stays) = said.split_once("This stays").unwrap();
+        for file in OURS.iter().chain(&[SERVER]) {
+            let line = format!("  {} (", home.path(file).display());
+            assert!(goes.contains(&line), "{said}");
+        }
+        assert!(goes.contains("films"), "{said}");
+        assert!(stays.contains("settings.json") && !goes.contains("settings.json"));
+    }
+    let (result, _) = home.uninstall(false, Consent::NobodyThere);
+    assert!(result.unwrap_err().contains("--yes"));
+    assert_eq!(home.files(), all);
+
+    let (result, _) = home.uninstall(false, Consent::Ask(&mut Cursor::new("Y\n")));
+    assert_eq!(result, Ok(()));
+    assert!(!home.has(OURS[0]));
+}
+
+#[test]
+fn a_link_goes_and_what_it_leads_to_stays() {
+    let home = Home::new();
+    home.install("the program").unwrap();
+    home.write("big disk/films/a", "a film");
+    home.write("big disk/data/settings.json", "{}");
+    fs::create_dir_all(home.path(SERVER).parent().unwrap()).unwrap();
+    symlink(home.path("big disk/films"), home.path(SERVER)).unwrap();
+    symlink(home.path("big disk/data"), home.path(DATA)).unwrap();
+    home.uninstall(true, Consent::Given).0.unwrap();
+    assert_eq!(
+        home.files(),
+        sorted(["big disk/films/a", "big disk/data/settings.json"])
+    );
+}
+
+#[test]
+fn a_link_to_the_data_of_the_original_is_not_followed() {
+    let home = Home::with_the_original();
+    let before = home.not_ours();
+    home.install("the program").unwrap();
+    symlink(home.path(".local/share/StremioWT"), home.path(DATA)).unwrap();
+    let (result, said) = home.uninstall(false, Consent::Given);
+    assert_eq!(result, Ok(()), "{said}");
+    assert_eq!(home.not_ours(), before);
+    assert!(home.has(DATA) && !home.has(OURS[0]));
+}
+
+#[test]
+fn a_folder_with_the_name_of_our_file_stays() {
+    let home = Home::new();
+    let theirs = OURS.map(|file| format!("{file}/precious"));
+    let theirs = [theirs.as_slice(), &[format!("{DATA}/cloudflared/precious")]].concat();
+    for file in &theirs {
+        home.write(file, "mine");
+    }
+    for everything in [false, true] {
+        let left = if everything { &theirs[..3] } else { &theirs };
+        home.uninstall(everything, Consent::Given).0.unwrap();
+        assert_eq!(home.files(), sorted(left.iter().map(String::as_str)));
+    }
+}
+
+#[test]
+fn what_could_not_be_removed_is_said() {
+    // An administrator can remove anything.
+    if fs::metadata("/proc/self").unwrap().uid() == 0 {
+        return;
+    }
+    let home = Home::new();
+    home.install("the program").unwrap();
+    let bin = home.path(".local/bin");
+    fs::set_permissions(&bin, fs::Permissions::from_mode(0o500)).unwrap();
+    let (result, said) = home.uninstall(false, Consent::Given);
+    fs::set_permissions(&bin, fs::Permissions::from_mode(0o700)).unwrap();
+    let why = result.unwrap_err();
+    assert!(why.contains(bin.join("stremiowt-rs").to_str().unwrap()));
+    assert!(!said.contains("Removed"), "{said}");
+    // The rest is gone, and the menu entry with it.
+    assert_eq!(home.files(), sorted([OURS[0]]));
+}
