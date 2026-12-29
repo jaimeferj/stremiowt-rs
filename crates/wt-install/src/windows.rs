@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::env;
 use std::fs::{self, File, Metadata, OpenOptions};
 use std::io::{self, Write};
-use std::os::windows::fs::MetadataExt;
+use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
 use windows_registry::CURRENT_USER;
@@ -83,6 +83,28 @@ impl Places {
                 roaming.into(),
                 stremio,
             ]),
+        }
+    }
+
+    /// Until it is dropped, nobody else installs or removes. None: another one is at work.
+    pub fn alone(&self) -> io::Result<Option<File>> {
+        let file = File::options()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .share_mode(0)
+            // It goes when we end, however that is: after `uninstall`, nobody would take it away. If there is a link with
+            // that name, the link goes, and not what it leads to.
+            .custom_flags(
+                (co::FILE_FLAG::DELETE_ON_CLOSE | co::FILE_FLAG::OPEN_REPARSE_POINT).raw(),
+            )
+            .open(self.data.with_extension("installing"));
+        match file {
+            Ok(file) => Ok(Some(file)),
+            Err(e) if e.raw_os_error() == Some(co::ERROR::SHARING_VIOLATION.raw() as i32) => {
+                Ok(None)
+            }
+            Err(e) => Err(e),
         }
     }
 
@@ -183,8 +205,10 @@ pub fn install(places: &Places, program: &Program, out: &mut dyn Write) -> Resul
     say(out, &report(places, update))
 }
 
+/// A link to a file is another file.
 fn is_the_same(one: &Path, other: &Path) -> bool {
-    matches!((one.canonicalize(), other.canonicalize()), (Ok(one), Ok(other)) if one == other)
+    !other.is_symlink()
+        && matches!((one.canonicalize(), other.canonicalize()), (Ok(one), Ok(other)) if one == other)
 }
 
 fn report(places: &Places, update: bool) -> String {

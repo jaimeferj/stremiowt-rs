@@ -15,14 +15,18 @@ pub struct Listener {
 }
 
 impl Listener {
+    /// What one that was killed left. Only for whoever has the lock: then it is nobody's.
+    pub fn clear(places: &Places) -> io::Result<()> {
+        match fs::remove_file(&places.socket) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        }
+    }
+
     /// Only for whoever has the lock.
     pub fn open(places: &Places) -> io::Result<Listener> {
+        Listener::clear(places)?;
         let path = places.socket.clone();
-        // Left by one that was killed: we have the lock, so it is nobody's.
-        match fs::remove_file(&path) {
-            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
-            _ => {}
-        }
         let socket = UnixListener::bind(&path)?;
         fs::set_permissions(&path, Permissions::from_mode(0o600))?;
         Ok(Listener { socket, path })

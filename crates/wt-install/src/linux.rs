@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 use std::env;
-use std::fs::{self, File, Metadata, OpenOptions, Permissions};
+use std::fs::{self, File, Metadata, OpenOptions, Permissions, TryLockError};
 use std::io::{self, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -27,6 +27,7 @@ const THEIR_SERVER: &str = ".stremio-server";
 /// Where our things are in a person's home.
 #[derive(Clone, Debug)]
 pub struct Places {
+    home: PathBuf,
     bin: PathBuf,
     /// Settings, log, `cloudflared` and the roulette's files.
     data: PathBuf,
@@ -66,6 +67,7 @@ impl Places {
             shared.insert(data.into());
         }
         Places {
+            home: home.into(),
             bin: home.join(".local/bin"),
             data: data.join(NAME),
             menu: data.join("applications").join(format!("{NAME}.desktop")),
@@ -75,6 +77,17 @@ impl Places {
             server: stremio.join("data").join(NAME),
             theirs,
             shared,
+        }
+    }
+
+    /// Until it is dropped, nobody else installs or removes. None: another one is at work.
+    pub fn alone(&self) -> io::Result<Option<File>> {
+        // The home itself: it is always there, also without a login session, and no file of ours stays behind.
+        let home = File::open(&self.home)?;
+        match home.try_lock() {
+            Ok(()) => Ok(Some(home)),
+            Err(TryLockError::WouldBlock) => Ok(None),
+            Err(TryLockError::Error(e)) => Err(e),
         }
     }
 

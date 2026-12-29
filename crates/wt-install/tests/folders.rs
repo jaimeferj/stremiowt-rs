@@ -3,6 +3,7 @@
 
 use std::collections::BTreeSet;
 use std::fs;
+use std::os::windows::fs::symlink_file;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -290,6 +291,26 @@ fn a_folder_with_the_name_of_our_file_stays() {
     home.write(&inside, "");
     home.uninstall(false, Consent::Given).0.unwrap();
     assert_eq!(home.ours(), set(&[&inside]));
+}
+
+#[test]
+#[ignore = "Wine 10 makes no links, and Windows makes this kind only for administrators and developers"]
+fn a_link_with_the_name_of_our_file_goes_and_not_what_it_leads_to() {
+    let home = Home::new();
+    // The program that runs, which `uninstall` removes in another way.
+    let us = std::env::current_exe().unwrap();
+    let program = home.path(PROGRAM);
+    fs::create_dir_all(program.parent().unwrap()).unwrap();
+    symlink_file(&us, &program).unwrap();
+    home.uninstall(false, Consent::Given).0.unwrap();
+    assert!(us.exists() && !program.is_symlink());
+
+    let theirs = home.path("theirs.txt");
+    fs::write(&theirs, "").unwrap();
+    let ours = home.path(DATA).with_extension("installing");
+    symlink_file(&theirs, &ours).unwrap();
+    drop(home.places().alone().unwrap().unwrap());
+    assert!(theirs.exists() && !ours.is_symlink());
 }
 
 /// With the kind of link that needs no administrator.
