@@ -135,12 +135,16 @@ impl Drop for Running {
 }
 
 fn program() -> PathBuf {
-    let test = std::env::current_exe().unwrap();
-    let program = test.ancestors().nth(2).unwrap();
-    let program =
-        (program.join("examples/without-stremio")).with_extension(std::env::consts::EXE_EXTENSION);
+    // Cargo puts tests under `deps` or `build`, both next to `examples`.
+    let program = std::env::current_exe()
+        .unwrap()
+        .ancestors()
+        .find(|dir| dir.ends_with("deps") || dir.ends_with("build"))
+        .expect("test built by Cargo")
+        .with_file_name("examples")
+        .join(format!("without-stremio{}", std::env::consts::EXE_SUFFIX));
     assert!(
-        program.exists(),
+        program.is_file(),
         "`cargo test --test` does not build the examples: cargo build -p wt-app --examples"
     );
     program
