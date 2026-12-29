@@ -10,7 +10,7 @@ use wt_i18n::Texts;
 use wt_ports::{Page, PageError};
 use wt_protocol::{Value, json};
 
-use crate::view::View;
+use crate::view::{Place, View};
 
 /// The page as one room sees it. Once the room is left nothing of it reaches the page any more, whatever its
 /// session or roulette still had in hand.
@@ -42,7 +42,7 @@ impl Page for RoomPage {
     }
 }
 
-/// What needs a server that the person has to name in the settings. The page shows nothing of what is off.
+/// What the settings can turn off, or on by naming a server. The page shows nothing of what is off.
 #[derive(Clone, Copy)]
 pub struct Offers {
     pub short_codes: bool,
@@ -59,8 +59,8 @@ pub async fn keep_panel(
     mut view: watch::Receiver<View>,
     mut again: watch::Receiver<u64>,
 ) {
-    // The panel opens by itself once: the first time there is one.
-    let mut first = true;
+    // The panel opens by itself once, the first time there is one, and for every question of a link.
+    let (mut first, mut asked) = (true, None);
     loop {
         let changed = tokio::select! {
             changed = view.changed() => changed,
@@ -71,7 +71,15 @@ pub async fn keep_panel(
         }
         loop {
             again.mark_unchanged();
-            let mut state = view.borrow_and_update().panel(&texts).with("open", first);
+            let (mut state, asks) = {
+                let view = view.borrow_and_update();
+                let asks = match &view.place {
+                    Place::Start(start) => start.asks,
+                    _ => None,
+                };
+                (view.panel(&texts), asks)
+            };
+            state.set("open", first || (asks.is_some() && asks != asked));
             for (key, on) in [("shortCodes", offers.short_codes), ("gifs", offers.gifs)] {
                 if on {
                     state.set(key, true);
@@ -81,7 +89,10 @@ pub async fn keep_panel(
                 break;
             };
             match page.eval(&format!("window.__wt.panel({state})")).await {
-                Ok(_) => first = false,
+                Ok(_) => {
+                    first = false;
+                    asked = asks.or(asked);
+                }
                 // It is told when it attaches.
                 Err(PageError::Detached) => {}
                 Err(PageError::Script(e)) => tracing::warn!("panel: {e}"),

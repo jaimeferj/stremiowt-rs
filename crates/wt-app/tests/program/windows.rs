@@ -75,14 +75,15 @@ fn a_killed_one_takes_its_note_along() {
 fn it_is_installed_and_removes_itself() {
     let ana = Person::new("ana");
     let programs = ana.home().join(r"AppData\Local\Programs");
-    let is_listed = || {
-        let list = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\stremiowt-rs";
-        let output = Command::new("reg").args(["query", list]).output().unwrap();
+    let is_there = |key: &str| {
+        let output = Command::new("reg").args(["query", key]).output().unwrap();
         output.status.success()
     };
-    // That list is the only thing here that is not in a folder of our own.
+    let is_listed =
+        || is_there(r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\stremiowt-rs");
+    // These two are the only things here that are not in a folder of our own.
     assert!(
-        !is_listed(),
+        !is_listed() && !is_there(r"HKCU\Software\Classes\stremiowt-rs"),
         "stremiowt-rs is installed on this computer, and this test would take it out of Windows' list"
     );
     let alone = ana.data().with_extension("installing");

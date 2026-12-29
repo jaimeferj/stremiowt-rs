@@ -28,6 +28,7 @@ pub struct Seen {
 impl Seen {
     pub fn shown(&self, id: EndpointId) -> bool {
         self.wanted
+            && self.frames.contains_key(&id)
             && if Some(id) == self.me {
                 self.preview
             } else {
@@ -121,8 +122,8 @@ impl Pictures {
         self.seen.borrow().frames.contains_key(&id)
     }
 
-    pub fn has_window(&self) -> bool {
-        self.seen.borrow().has_window()
+    pub fn all_shown(&self) -> bool {
+        self.seen.borrow().all_shown()
     }
 
     /// Each attempt needs its own acknowledgement: a late paint must not start a later camera.
@@ -193,30 +194,36 @@ impl Pictures {
 #[cfg(test)]
 mod tests {
     use iroh::SecretKey;
-    use iroh_live::media::{OpenOptions, VideoSourceSpec};
+    use iroh_live::media::{VideoFormat, VideoSource, video};
 
     use super::*;
 
-    /// With our own camera on we go on wanting pictures, so only this keeps the offer of the codec from coming back
-    /// right after a "no thanks".
-    #[tokio::test]
-    async fn a_camera_that_could_not_be_shown_waits_for_a_press() {
-        let [me, ana] = [1, 2].map(|key| SecretKey::from_bytes(&[key; 32]).public());
-        let picture: VideoSourceSpec = "test:bounce".parse().unwrap();
-        let source = picture.open(&OpenOptions::default()).await.unwrap();
+    #[test]
+    fn a_picture_that_cannot_be_shown_leaves_the_closed_one_closed() {
+        let format = VideoFormat {
+            size: video::Size::new(640, 360),
+            rate: video::FrameRate::new(15, 1).unwrap(),
+        };
+        let frames = VideoSource::push(format).1.frames();
+        let [bea, ana, cem] = [(); 3].map(|()| SecretKey::generate().public());
         let pictures = Pictures::default();
-        let seen = pictures.follow();
-        pictures.seen.send_modify(|seen| seen.me = Some(me));
-        pictures.set(me, Some(source.frames()));
-        pictures.set(ana, Some(source.frames()));
+        pictures.seen.send_modify(|seen| seen.me = Some(bea));
+        for id in [bea, ana, cem] {
+            pictures.set(id, Some(frames.clone()));
+        }
         pictures.want(true);
-        assert!(seen.borrow().shown(ana));
+        assert!(pictures.all_shown());
+        pictures.close(Some(cem));
+        pictures.set(ana, None);
+        assert!(pictures.seen.borrow().has_window() && !pictures.all_shown());
+        // Or it would still be sent to us, for nobody.
+        assert!(!pictures.seen.borrow().shown(ana));
 
+        // With our own camera on we go on wanting pictures. Or a "no thanks" to the codec would bring its offer back.
         pictures.cannot_show(ana);
-        pictures.set(ana, Some(source.frames()));
-        assert!(!seen.borrow().shown(ana));
-
+        pictures.set(ana, Some(frames));
+        assert!(!pictures.seen.borrow().shown(ana));
         pictures.want(true);
-        assert!(seen.borrow().shown(ana));
+        assert!(pictures.seen.borrow().shown(ana));
     }
 }

@@ -104,6 +104,9 @@ pub fn this_program() -> io::Result<Program> {
     })
 }
 
+/// Windows itself looks for the program of a link each time.
+pub async fn menu_changed(_places: &wt_install::Places) {}
+
 /// Windows' list of installed apps starts `uninstall`, and there is no terminal there.
 pub const ASK: Option<fn(&str) -> io::Result<bool>> = Some(window::ask);
 

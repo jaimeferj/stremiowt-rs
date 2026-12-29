@@ -15,6 +15,10 @@ pub enum Command {
         text: String,
         name: Option<String>,
     },
+    /// A link that was clicked, whoever made it. Asks before anything else happens.
+    Link(String),
+    /// "No" to that.
+    Dismiss,
     /// "Host controls".
     Controls(bool),
     /// Whether we are in the room's call.
@@ -70,7 +74,7 @@ Watch together with the Stremio app: rooms that work with StremioWT.
 
 stremiowt-rs                           start; if it is already running, open Stremio again
 stremiowt-rs host [--name N] [--lan]   open a room (--lan: for the local network, without a tunnel)
-stremiowt-rs join <invite> [--name N]  join a room; the invite may be anywhere in the text
+stremiowt-rs join <invite> [--name N]  join a room: a short code, or a text with a link or a long code in it
 stremiowt-rs controls on|off           \"Host controls\": only the host can play, pause and seek
 {calls}stremiowt-rs pass [name]               ask someone to be the host; without a name, take the question back
 stremiowt-rs accept|decline            the answer, when you are asked
@@ -137,6 +141,8 @@ impl Command {
                 name: name.take(),
                 lan: std::mem::take(&mut lan),
             }),
+            // Nothing goes with it: a link must not be able to bring options.
+            [link] if is_link(link) => Typed::Command(Command::Link((*link).to_owned())),
             ["join"] => return Err("join needs an invite".to_owned()),
             ["join", text @ ..] => Typed::Command(Command::Join {
                 text: text.join(" "),
@@ -190,9 +196,15 @@ impl Command {
     pub fn starts_the_program(&self) -> bool {
         matches!(
             self,
-            Command::Open | Command::Host { .. } | Command::Join { .. }
+            Command::Open | Command::Host { .. } | Command::Join { .. } | Command::Link(_)
         )
     }
+}
+
+/// What the system starts us with when a link is clicked.
+fn is_link(arg: &str) -> bool {
+    let scheme = arg.split(':').next().unwrap_or("");
+    scheme.len() < arg.len() && scheme.eq_ignore_ascii_case("stremiowt-rs")
 }
 
 /// One step of the answer to a command.
@@ -294,6 +306,14 @@ mod tests {
                 "join come and see: WT-abc",
                 join("come and see: WT-abc", None),
             ),
+            (
+                "stremiowt-rs://join/WT-abc",
+                Command::Link("stremiowt-rs://join/WT-abc".to_owned()),
+            ),
+            (
+                "Stremiowt-RS:quit",
+                Command::Link("Stremiowt-RS:quit".to_owned()),
+            ),
             ("controls on", Command::Controls(true)),
             ("controls off", Command::Controls(false)),
             ("call on", Command::Call(true)),
@@ -353,6 +373,11 @@ mod tests {
             "install --yes",
             "install here",
             "quit --everything",
+            // A link brings nothing else with it.
+            "stremiowt-rs:x quit",
+            "stremiowt-rs:x --name Zoe",
+            "stremiowt://join/WT-abc",
+            "stremiowt-rs",
         ] {
             assert!(parse(line).is_err(), "{line}");
         }

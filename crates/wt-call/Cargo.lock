@@ -8078,6 +8078,7 @@ dependencies = [
  "iroh-relay",
  "moq-ext-egui",
  "moq-ext-publisher",
+ "moq-ext-sources",
  "n0-future",
  "n0-watcher",
  "noq-proto",

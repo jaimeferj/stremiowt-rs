@@ -145,6 +145,7 @@ impl Window {
             place = layout::whole(place, BADGE, &self.screens);
         }
         let surface = Surface {
+            is_on_top: false,
             place,
             resize: None,
             changed: None,
@@ -315,6 +316,11 @@ impl Picture {
         let (surface, id, slot) = (self.surface.clone(), self.id, self.slot);
         move |ui| {
             let mut surface = surface.lock().unwrap_or_else(PoisonError::into_inner);
+            if !std::mem::replace(&mut surface.is_on_top, true) {
+                // The window was made hidden, and GNOME ignores what a hidden one asks for. This arrives once it is shown.
+                let on_top = ViewportCommand::WindowLevel(egui::WindowLevel::AlwaysOnTop);
+                ui.ctx().send_viewport_cmd(on_top);
+            }
             let own = id == seen.me;
             let badge = id.is_none();
             let ready = surface.paint(ui, own);
@@ -382,6 +388,7 @@ struct Surface {
     frames: Option<VideoFrames>,
     /// The preview that waits, and whether it has been drawn.
     painted: Option<(Arc<Notify>, Arc<AtomicBool>)>,
+    is_on_top: bool,
     place: Rect,
     resize: Option<controls::Resize>,
     changed: Option<Instant>,
@@ -431,6 +438,7 @@ impl Surface {
 }
 
 fn position(ctx: &egui::Context, rect: Rect) {
-    ctx.send_viewport_cmd(ViewportCommand::OuterPosition(rect.min));
+    // The size first: GNOME keeps windows on the screen, so a larger one does not reach the place near the edge.
     ctx.send_viewport_cmd(ViewportCommand::InnerSize(rect.size()));
+    ctx.send_viewport_cmd(ViewportCommand::OuterPosition(rect.min));
 }

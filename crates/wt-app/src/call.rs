@@ -40,6 +40,7 @@ const CANCELLED: &str = "Changement de micro annulé.";
 const NO_CAMERA: &str = "Caméra indisponible ({0}).";
 const BUSY: &str = "un autre programme l'utilise";
 const NOT_FOUND: &str = "introuvable";
+const NO_ANSWER: &str = "pas de réponse";
 const BLOCKED: &str = "accès bloqué dans les paramètres de confidentialité de Windows";
 const NO_ENCODER: &str = "pas d'encodeur H.264 disponible, tu peux toujours parler";
 const NO_DECODER: &str = "Les caméras des autres ne peuvent pas s'afficher ici : pas de décodeur H.264 disponible. Tu peux toujours parler.";
@@ -48,6 +49,7 @@ const HAS_CODEC: &str =
     "Le codec vidéo est là : tu peux activer ta caméra ou voir celles des autres.";
 const NO_CODEC: &str = "Le codec vidéo n'a pas pu être téléchargé ({0}). Tu peux toujours parler.";
 const WRONG_CODEC: &str = "ce n'est pas le fichier attendu";
+const NO_COPY: &str = "Les caméras des autres ne peuvent pas s'afficher ici : la carte graphique ne donne pas leurs images. Tu peux toujours parler.";
 const NO_WINDOW: &str = "La fenêtre des caméras ne s'ouvre pas ({0}).";
 const NO_SPEAKER: &str = "Tu n'entends pas l'appel : le son ne s'ouvre pas ({0}).";
 pub const NOT_IN_CALL: &str = "Tu n'es pas dans l'appel.";
@@ -769,13 +771,14 @@ impl State {
             Some("preview") => mine.preview = msg.flag("shown"),
             Some("pictures") => {
                 mine.has_window = msg.flag("shown");
-                let text = match error.as_deref() {
-                    None => return,
-                    Some("no-decoder") if self.needs_codec() => self.setup.texts.t(NEEDS_CODEC),
-                    Some("no-decoder") => self.setup.texts.t(NO_DECODER),
-                    Some(why) => self.setup.texts.f(NO_WINDOW, &[why]),
-                };
-                self.say(text);
+                let texts = &self.setup.texts;
+                match error.as_deref() {
+                    None => {}
+                    Some("no-decoder") if self.needs_codec() => self.say(texts.t(NEEDS_CODEC)),
+                    Some("no-decoder") => self.say(texts.t(NO_DECODER)),
+                    Some("no-copy") => self.say(texts.t(NO_COPY)),
+                    Some(why) => self.say(texts.f(NO_WINDOW, &[why])),
+                }
             }
             Some("speaker") => {
                 if let Some(why) = error {
@@ -794,6 +797,7 @@ impl State {
         mine.switch(own).is_on = on;
         let texts = &self.setup.texts;
         let failed = error.map(|why| {
+            tracing::warn!("{CALL}: {own:?}: {}", for_the_log(&why));
             if own == Own::Mic
                 && !matches!(why.as_str(), "busy" | "blocked")
                 && let Some(device) = &mine.microphones.chosen
@@ -810,10 +814,7 @@ impl State {
                 "no-encoder" => texts.t(NO_ENCODER),
                 _ => why,
             };
-            match own {
-                Own::Mic => texts.f(NO_MICROPHONE, &[&why]),
-                Own::Camera => texts.f(NO_CAMERA, &[&why]),
-            }
+            own.unavailable(texts, &why)
         });
         // Something else may have been asked for meanwhile. The answer to that is still to come.
         let is_answered = |asked: &mut Asked| {
@@ -883,18 +884,27 @@ impl State {
             self.leave();
             self.say(self.setup.texts.t(NO_RELAY));
         }
+        let mut silent = Vec::new();
         if let Some(mine) = &mut self.mine {
+            let texts = &self.setup.texts;
             let is_late = |asked: &mut Asked| asked.until <= now;
             for asked in mine.asked.extract_if(.., is_late).collect::<Vec<_>>() {
-                if asked.own == Own::Mic && asked.on && mine.switching_mic {
-                    asked.talk.done(Err(self.setup.texts.t(CANCELLED)));
-                    continue;
+                let changing = asked.own == Own::Mic && mine.switching_mic;
+                let Switch { is_on, wanted } = *mine.switch(asked.own);
+                let is_silent = asked.on && wanted && (!is_on || changing);
+                if is_silent {
+                    silent.push(asked.own);
                 }
-                let on = mine.switch(asked.own).is_on;
-                let so = self.setup.texts.t(asked.own.is(on));
-                match on == asked.on {
-                    true => confirm(&asked.talk, so),
-                    false => asked.talk.done(Err(so)),
+                let so = texts.t(asked.own.is(is_on));
+                if asked.on && changing {
+                    asked.talk.done(Err(texts.t(CANCELLED)));
+                } else if is_on == asked.on {
+                    confirm(&asked.talk, so);
+                } else if is_silent {
+                    let why = asked.own.unavailable(texts, &texts.t(NO_ANSWER));
+                    asked.talk.done(Err(why));
+                } else {
+                    asked.talk.done(Err(so));
                 }
             }
             // They were told that it is off, so it must not open after all.
@@ -904,8 +914,16 @@ impl State {
                 let switch = mine.switch(own);
                 if switch.wanted && (!switch.is_on || changing) && !is_asked {
                     mine.turn(own, false);
+                } else {
+                    silent.retain(|late| *late != own);
                 }
             }
+        }
+        silent.dedup();
+        for own in silent {
+            tracing::warn!("{CALL}: {own:?}: no answer in {OPEN_AFTER:?}");
+            let texts = &self.setup.texts;
+            self.say(own.unavailable(texts, &texts.t(NO_ANSWER)));
         }
         let is_on = self.is_on();
         let mut posts = Vec::new();
@@ -1044,6 +1062,28 @@ impl Own {
             (Self::Camera, false) => "Caméra coupée.",
         }
     }
+
+    fn unavailable(self, texts: &Texts, why: &str) -> String {
+        match self {
+            Self::Mic => texts.f(NO_MICROPHONE, &[why]),
+            Self::Camera => texts.f(NO_CAMERA, &[why]),
+        }
+    }
+}
+
+/// Our own words for a reason, or the number of the error. Any other text may name a microphone or a camera.
+fn for_the_log(why: &str) -> String {
+    if why.bytes().all(|b| b.is_ascii_lowercase() || b == b'-') {
+        return why.to_owned();
+    }
+    let number = |sign: &str| {
+        let (_, rest) = why.rsplit_once(sign)?;
+        let is_other = |c: char| c != '-' && !c.is_ascii_hexdigit();
+        let number = rest.split(is_other).next()?;
+        (!number.is_empty()).then(|| format!("{sign}{number}"))
+    };
+    let number = number("os error ").or_else(|| number("0x"));
+    number.unwrap_or_else(|| "an error without a number".into())
 }
 
 impl Mine {
@@ -1496,7 +1536,8 @@ mod tests {
         // It takes too long, and then it must not open any more.
         let answer = bea.mic(true);
         call.is_told(on_line).await;
-        assert_eq!(answer.await.unwrap_err(), "Microphone off.");
+        assert_eq!(answer.await.unwrap_err(), "No microphone (no answer).");
+        bea.reads("No microphone (no answer)").await;
         call.is_told(off_line).await;
         // It was open for a moment.
         call.says(r#"{"is":"mic","on":true,"error":null}"#);
@@ -1509,6 +1550,22 @@ mod tests {
         let answer = bea.mic(true);
         bea.order(Order::Leave);
         assert_eq!(answer.await.unwrap_err(), "You are not in the call.");
+    }
+
+    #[test]
+    fn the_log_does_not_name_a_device() {
+        for (why, logged) in [
+            ("no-encoder", "no-encoder"),
+            ("device failed: Desk Cam: (os error 32)", "os error 32"),
+            (
+                "audio: Desk Mic (os error -2004287478)",
+                "os error -2004287478",
+            ),
+            ("activate Desk Cam: 0xC00D36B4", "0xC00D36B4"),
+            ("device failed: Desk Cam", "an error without a number"),
+        ] {
+            assert_eq!(for_the_log(why), logged);
+        }
     }
 
     /// Ana's computer opened the room. She is not in the call herself.
@@ -1591,11 +1648,21 @@ mod tests {
         call.says(r#"{"is":"preview","shown":false}"#);
         assert!(bea.sees(|call| !call.preview).await.camera);
         answer.await.unwrap();
-        assert_eq!(mic.await.unwrap_err(), "Microphone off.");
+        assert_eq!(mic.await.unwrap_err(), "No microphone (no answer).");
+        bea.reads("No microphone (no answer)").await;
+        // Nor may the camera fail in silence.
+        let answer = bea.turns(Own::Camera, false);
+        call.says(r#"{"is":"camera","on":false,"error":null}"#);
+        assert_eq!(answer.await.unwrap(), "Camera off.");
+        let answer = bea.turns(Own::Camera, true);
+        assert_eq!(answer.await.unwrap_err(), "No camera (no answer).");
+        bea.reads("No camera (no answer)").await;
         call.says(r#"{"is":"pictures","shown":false,"error":"no screen"}"#);
         bea.reads("does not open (no screen)").await;
         call.says(r#"{"is":"pictures","shown":false,"error":"no-decoder"}"#);
         bea.reads("no H.264 decoder available").await;
+        call.says(r#"{"is":"pictures","shown":false,"error":"no-copy"}"#);
+        bea.reads("the graphics card does not hand over").await;
         bea.order(Order::Leave);
         let now = bea.sees(|call| call.joined == Joined::No).await;
         assert!(!now.camera && !now.has_window && !now.people[0].camera);

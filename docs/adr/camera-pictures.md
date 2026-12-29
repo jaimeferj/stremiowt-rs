@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-29
 - **Decided by:** user and agent
-- **Built:** yes, on Linux; tried with made-up cameras and screens, not on a real desktop
+- **Built:** yes, on Linux; tried with made-up cameras, on virtual screens and in GNOME 50.1 in a container, not on a real desktop
 
 The rule for closing your own picture is [replaced by separate actions for hiding and stopping](hide-or-stop.md).
 

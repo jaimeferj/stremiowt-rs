@@ -2,6 +2,7 @@
 
 use std::fs::{self, File};
 use std::os::unix::fs::{PermissionsExt, symlink};
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
 use crate::{Person, Running, text};
@@ -13,16 +14,26 @@ const FILES: [&str; 3] = [
 ];
 
 impl Person {
-    /// Whether the Stremio app is there. Nobody asks the real `flatpak`.
+    /// Whether the Stremio app is there. Nobody asks the real `flatpak`, nor the desktop's own tool, which only notes
+    /// whether our menu entry is there.
     fn has_stremio(&self, has: bool) {
-        let flatpak = self.dir.path().join("bin/flatpak");
         let answer = if has {
             "echo com.stremio.Stremio"
         } else {
             "exit 1"
         };
-        fs::write(&flatpak, format!("#!/bin/sh\n{answer}\n")).unwrap();
-        fs::set_permissions(&flatpak, fs::Permissions::from_mode(0o700)).unwrap();
+        let told = self.told();
+        let told = format!("ls \"$1\" >> '{}'", told.display());
+        for (name, does) in [("flatpak", answer), ("update-desktop-database", &told)] {
+            let file = self.dir.path().join("bin").join(name);
+            fs::write(&file, format!("#!/bin/sh\n{does}\n")).unwrap();
+            fs::set_permissions(&file, fs::Permissions::from_mode(0o700)).unwrap();
+        }
+    }
+
+    /// The menu entries each time that the desktop was told to look at them.
+    fn told(&self) -> PathBuf {
+        self.dir.path().join("told")
     }
 
     /// What there is in the home, folders left out.
@@ -80,6 +91,10 @@ fn it_is_installed_used_and_removed() {
         assert!(ana.home().join(file).exists(), "{file}");
     }
 
+    // So that links open it.
+    let entry = "stremiowt-rs.desktop\n";
+    assert_eq!(fs::read_to_string(ana.told()).unwrap(), entry);
+
     // The one that was installed is the whole program.
     let running = Running::new(ana.installed("host --name Zoé"));
     ana.status_when("an invite", |status| status.str("invite").is_some());
@@ -112,6 +127,8 @@ fn it_is_installed_used_and_removed() {
     let output = ana.installed("uninstall --yes").output().unwrap();
     assert!(output.status.success(), "{output:?}");
     assert!(text(&output.stdout).ends_with("Removed.\n"), "{output:?}");
+    // Once more, and it is gone.
+    assert_eq!(fs::read_to_string(ana.told()).unwrap(), entry);
     // It wrote these, and not the program. `pid` is of the `cloudflared` that is not real.
     assert_eq!(
         ana.files(),

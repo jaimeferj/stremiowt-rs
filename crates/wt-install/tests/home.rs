@@ -216,12 +216,12 @@ fn it_can_be_installed_without_calls() {
 }
 
 #[test]
-fn the_menu_entry_starts_it_and_opens_no_links() {
+fn the_menu_entry_starts_it_and_opens_only_our_links() {
     let home = Home::new();
     home.install("the program").unwrap();
     let entry = home.read(OURS[1]);
     let program = home.path(OURS[0]);
-    assert!(entry.contains(&format!("\nExec=\"{}\"\n", program.display())));
+    assert!(entry.contains(&format!("\nExec=\"{}\" %u\n", program.display())));
     assert!(entry.contains(&format!("\nExec=\"{}\" host\n", program.display())));
     assert!(entry.contains(&format!("\nTryExec={}\n", program.display())));
     assert!(entry.contains(&format!("\nIcon={}\n", home.path(OURS[2]).display())));
@@ -233,7 +233,10 @@ fn the_menu_entry_starts_it_and_opens_no_links() {
             .collect()
     };
     assert_eq!(others(&entry), others(MENU));
-    assert!(!entry.contains("MimeType"));
+    let opens: Vec<_> = (entry.lines())
+        .filter_map(|line| line.strip_prefix("MimeType="))
+        .collect();
+    assert_eq!(opens, ["x-scheme-handler/stremiowt-rs;"]);
     // The original's entry is "Stremio Watch Together".
     assert!(entry.contains("\nName=Watch Together (stremiowt-rs)\n"));
 }
