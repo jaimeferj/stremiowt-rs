@@ -16,14 +16,13 @@ function told(who, since) {
 // What nobody meant since then: a change of a player, or something told to the room.
 const unmeant = since => people.flatMap(p => [...['pause', 'film', 'clip'].flatMap(what => p.changes(what, since)), ...p.jumps(since), ...told(p, since)].map(it => [p.name, it]));
 
-// A computer that had to do it more than once says when it began the last time.
-async function begin(act) { const now = Date.now(), last = await act(); return typeof last === 'number' ? last : now; }
 // `actor` does something and `other` has to follow. `wanted`: what the person tells the room (`type`), the changes of `pause`, how
 // many jumps and how far (`by`), and where both are at the end (`near`). A film of its own, from its start: `film`.
+// A key that was taken for `held` counts from its first press too: only how far the film has come meanwhile is let pass.
 async function step(what, actor, other, act, { type, pauses = [], jumps = 0, by, film, near = film ? 0 : undefined }) {
-  const wrong = {}, since = await begin(act);
+  const since = Date.now(), wrong = {}, held = await act() === 'held';
   // Windows can take seven seconds to open a film, and only then everybody starts.
-  await sleep(film ? 12000 : 6500);
+  await sleep(!film ? 6500 : people.some(p => p instanceof Windows) ? 12000 : 9000);
   const both = [actor, other], first = p => p.events.find(e => e.at >= since && (film ? e.what === 'film' : jumps ? e.jump : e.what === 'pause'))?.at;
   // The original's player is looked at ten times a second, but what it tells the room is noted at once.
   const begun = Math.min(first(actor), ...actor.posted.filter(m => m.at >= since && m.msg.type === type).map(m => m.at));
@@ -33,7 +32,8 @@ async function step(what, actor, other, act, { type, pauses = [], jumps = 0, by,
     [did.films, did.clips] = ['film', 'clip'].map(what => p.changes(what, since).filter(Boolean));
     // Everybody waits until all have the film: pauses are part of it, but at the end both play.
     if (film ? p.paused !== false : !same(did.pauses, pauses)) wrong[p.name + ' pauses'] = did.pauses;
-    if (!film && did.jumps.length !== jumps) wrong[p.name + ' jumps'] = did.jumps;
+    const brought = held && p === other && jumped.length === 1 && jumped[0].to > jumped[0].from && jumped[0].to - jumped[0].from < 3000;
+    if (!film && did.jumps.length !== jumps && !brought) wrong[p.name + ' jumps'] = did.jumps;
     if (by && p === actor && !jumped.every(j => Math.abs(j.to - j.from - by) < 1500)) wrong[p.name + ' jumps far'] = did.jumps;
     if (!same([did.films, did.clips], film ? [[film], [film]] : [[], []])) wrong[p.name + ' films'] = [did.films, did.clips];
     if (near !== undefined && !(p.position() > near - 1000 && p.position() < near + 12000)) wrong[p.name + ' is at'] = seconds(p.position());
@@ -43,13 +43,14 @@ async function step(what, actor, other, act, { type, pauses = [], jumps = 0, by,
   if (told(other, since).length) wrong[other.name + ' tells'] = told(other, since);
   const apart = Math.abs(actor.position() - other.position());
   // The original corrects a player that plays only from 2.5 s on.
-  if (!(apart < (actor.paused ? 1000 : 2500))) wrong.apart = seconds(apart);
+  if (!(apart < (actor.paused && !held ? 1000 : 2500))) wrong.apart = seconds(apart);
   const ok = check(!Object.keys(wrong).length, `${what}: ${other.name} follows after ${first(other) - begun} ms; ${seconds(apart)} apart`, wrong);
   if (!ok) evidence(people, since);
 }
 // `guest` tries what only `host` may do: the film of the host goes on as if nothing were, and the guest is brought back.
 async function refused(what, guest, host, act, tried) {
-  const wrong = {}, since = await begin(act);
+  const since = Date.now(), wrong = {};
+  await act();
   await sleep(6500);
   if (host.changes('pause', since).length || host.jumps(since).length || host.changes('film', since).length || !host.plays) wrong[host.name] = 'did not go on';
   if (told(guest, since).length) wrong[guest.name + ' tells'] = told(guest, since);

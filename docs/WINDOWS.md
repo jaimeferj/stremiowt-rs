@@ -39,8 +39,8 @@ its page changes. The daily tests don't need it.
 room, closing and quitting Stremio, and our program dying in the middle of the film. The part with the film is the same test as on Linux.
 
 `interop/windows/proof.sh` puts `stremiowt-rs.exe` and this Stremio in a room with the original's program, and then with ours on Linux, each as the host
-once, in about four minutes a room. Both play, pause, jump and open episodes, with the host controls off and on. It needs what the
-[same rooms on Linux](INTEROP.md#the-whole-program) need.
+once, in about four minutes a room. Both play, pause, jump and open episodes. With the host controls on, the guest cannot pause or jump, and the host
+pauses and plays; with them off again, the guest does. It needs what the [same rooms on Linux](INTEROP.md#the-whole-program) need.
 
 **Shown:** the app starts, plays through its own streaming server and mpv, and does what its page is asked to. **Not shown:** how smooth the film is, its
 sound, the graphics card, a login. It is WebView2 without a graphics card: Wine 11 lacks a part of DirectComposition, so the browser's process for

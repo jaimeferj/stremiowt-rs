@@ -185,15 +185,15 @@ export class Windows extends Ours {
     this.begin(HERE + '/../windows/stremio.sh', [node, '--experimental-websocket', '--no-warnings', ...args], env);
   }
   // Stremio plays at twice the speed while the space bar is held. Without a graphics card the page is sometimes late with a key, and takes a
-  // short press for that. Only then it is done once more, when both are together again. The time of the press that counts comes back.
+  // short press for that. Only then it is pressed once more, and the step is told, for the film has come too far by then.
   async pause() {
-    const press = async wait => { const at = Date.now(); await super.pause(); await sleep(wait); return at; };
-    const since = await press(1500);
-    if (this.changes('pause', since).length || !this.changes('speed', since).includes(2)) return since;
-    console.log(`    ${this.name}'s space bar was taken for held: once more`);
-    await press(3000);
-    await press(3000);
-    return press(0);
+    const since = Date.now();
+    await super.pause();
+    await sleep(1500);
+    if (this.changes('pause', since).length || !this.changes('speed', since).includes(2)) return;
+    console.log(`      ${this.name}'s space bar was taken for held: once more`);
+    await super.pause();
+    return 'held';
   }
 }
 

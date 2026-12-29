@@ -87,10 +87,13 @@ export async function acts(p) {
   await p.deliver({ type: 'status', ...room });
 
   console.log('\n--- leaving a room, with the film open, after a friend has gone back in it');
+  const been = [];
   for (const time of [90000, 60000]) {
     await guest('seek', { ...film('b'), time, paused: false })();
     await sleep(3000);
+    been.push((await p.state()).time);
   }
+  check(been[0] >= 90000 && been[1] < 70000, 'the film was further on, and is back', been);
   from = Date.now();
   p.say('reload');
   await p.event('attached', from);
