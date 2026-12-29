@@ -35,4 +35,4 @@ The fourth wait was still in progress at the end. Check the real shells at relea
 
 ## See also
 
-- [Waiting and going on](../PROTOCOL.md), [issue #10](https://github.com/jaimeferj/stremiowt-rs/issues/10)
+- [Waiting and going on](../PROTOCOL.md), [when it is the host's own video](paused-while-the-host-loads.md), [issue #10](https://github.com/jaimeferj/stremiowt-rs/issues/10)
