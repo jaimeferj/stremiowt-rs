@@ -35,6 +35,9 @@ its page changes. The daily tests don't need it.
 - `interop/windows/stremio.sh COMMAND…` runs a command there instead, with the way to `web.stremio.com` and the film ready.
 - To remove it: `docker image rm stremiowt-stremio-windows`.
 
+`interop/windows/link.sh` tries [our link](STREMIO.md#on-windows) there, in about ten minutes: starting Stremio, a film that both sides act on, leaving a
+room, closing and quitting Stremio, and our program dying in the middle of the film. The part with the film is the same test as on Linux.
+
 **Shown:** the app starts, plays through its own streaming server and mpv, and does what its page is asked to. **Not shown:** how smooth the film is, its
 sound, the graphics card, a login. It is WebView2 without a graphics card: Wine 11 lacks a part of DirectComposition, so the browser's process for
 drawing ends every few seconds and is started again.
@@ -94,7 +97,7 @@ How the app works:
 | **One script tag, as on Linux** | Does not work as it is: no local server is between the app and the page. `--webui-url` with the server's proxy would bring it back, but it is another address: a second login and separate settings. |
 | A fork of the app (GPL-3.0) | A second Stremio to install and keep up to date. |
 
-What the original had to learn about the port, for whoever builds this:
+What the original had to learn about the port:
 
 - Connecting a debugger turns the page's background white, which hides the film. It asks for a transparent one again every 3 s
   (`Emulation.setDefaultBackgroundColorOverride`), and reloads the page when it leaves.

@@ -37,8 +37,8 @@ Ours does not exist there yet. These are the names it should have.
 | Exports | `StremioWT\` in the documents folder | none |
 | Links | `HKCU\Software\Classes\stremiowt`, written again at each start | none |
 | Only one copy | the mutex `Local\StremioWatchTogether` | one with `stremiowt-rs` in its name |
-| Stremio | the installed Stremio 5 or 4, closed and started again with port 9333 | [not decided](WINDOWS.md#reaching-stremio-5s-page) |
-| For the whole computer | as administrator only, and only while Stremio starts: the value `stremio-shell-ng.exe` in `HKLM\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments` | nothing |
+| Stremio | the installed Stremio 5 or 4, closed and started again with port 9333 | the installed Stremio 5, with [any free port](adr/windows-debugging-port.md). It is never closed for the person |
+| For the whole computer | as administrator only, and only while Stremio starts: the value `stremio-shell-ng.exe` in `HKLM\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments` | the same value, in the same case only, and never over one that is there |
 
 There is only one Stremio 5 per person on Windows, and the original closes it to start it in its own way. So both programs can be installed,
 but it is not known yet whether both can have a room open at the same time.

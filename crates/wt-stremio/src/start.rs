@@ -19,7 +19,7 @@ use zbus::fdo::DBusProxy;
 
 use crate::Link;
 use crate::desktop::Bus;
-use crate::script;
+use crate::hook;
 
 /// Its name for Flatpak and on the session bus.
 const APP: &str = "com.stremio.Stremio";
@@ -176,9 +176,9 @@ impl Stremio {
             return Ok(());
         }
         let (mut app, proxy) = self
-            .run(&shared.script_address)
+            .run(&shared.extras.script_address)
             .inspect_err(|_| shared.did_not_open())?;
-        shared.opened(proxy);
+        shared.extras.opened(proxy);
         tokio::spawn(async move {
             // `flatpak run` ends with the app.
             match app.wait().await {
@@ -198,7 +198,7 @@ impl Stremio {
             .port();
         let proxy = format!("http://127.0.0.1:{port}");
         let mut theirs = Msg::new();
-        for name in script::PROXY_SETTINGS {
+        for name in hook::PROXY_SETTINGS {
             if let Some(value) = self.system.var(name) {
                 theirs.set(name, value);
             }
@@ -208,7 +208,7 @@ impl Stremio {
         } else {
             &proxy
         };
-        let hook = script::hook(script_address, port, &theirs);
+        let hook = hook::hook(script_address, port, &theirs);
         // In the environment and not on the command line, which other users of the computer can read.
         let mut node_options = self.system.var("NODE_OPTIONS").unwrap_or_default();
         node_options.push(' ');
@@ -219,7 +219,7 @@ impl Stremio {
         app.args(["run", "--no-session-bus"])
             .args(["--env=DBUS_SESSION_BUS_ADDRESS=disabled:", APP])
             .args(["--url", &format!("{PAGE}{MARK}{}", hook.mark)]);
-        for name in script::PROXY_SETTINGS {
+        for name in hook::PROXY_SETTINGS {
             app.env_remove(name);
         }
         let app = app

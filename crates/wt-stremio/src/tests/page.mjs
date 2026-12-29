@@ -1,11 +1,13 @@
 // Stremio's page without Stremio: the real page script against the real server of this crate, with as much of a document as the
 // script touches, and a player that answers like the app's. Every line on stdin is run in the page; what it gives goes to stdout.
 //   node page.mjs <address of page.js>
+//   node page.mjs <profile folder>: in Stremio 5 for Windows, whose browser is `browser.mjs`. Ends when the browser does.
 import readline from 'node:readline';
 import vm from 'node:vm';
+import { Browser } from './browser.mjs';
 
-const [, , SCRIPT] = process.argv;
-const ORIGIN = 'http://127.0.0.1:11470', PATH = '/proxy/d=https%3A%2F%2Fweb.stremio.com/';
+const [, , SCRIPT] = process.argv, windows = !SCRIPT.startsWith('http');
+const ORIGIN = windows ? 'https://web.stremio.com' : 'http://127.0.0.1:11470', PATH = windows ? '/' : '/proxy/d=https%3A%2F%2Fweb.stremio.com/';
 
 class Target {
   listeners = {};
@@ -39,6 +41,7 @@ function makePlayer() {
 }
 
 const page = { loads: 0, clean: null, log: [] };
+const browser = windows && new Browser(js => vm.runInContext(js, page.context));
 async function load(hash) {
   const timers = new Set(), sockets = [], player = makePlayer(), window = new Target();
   const document = Object.assign(new Target(), { readyState: 'loading', head: new Element('HEAD'), body: new Element('BODY'), activeElement: null,
@@ -46,7 +49,7 @@ async function load(hash) {
   const leave = () => { timers.forEach(clearTimeout); sockets.forEach(s => { s.onclose = null; s.close(); }); };
   const timer = set => (...args) => { const t = set(...args); timers.add(t); return t; };
   const location = {
-    host: '127.0.0.1:11470', hostname: '127.0.0.1', pathname: PATH,
+    host: new URL(ORIGIN).host, hostname: new URL(ORIGIN).hostname, pathname: PATH,
     href: ORIGIN + PATH, origin: ORIGIN,
     get hash() { return hash; },
     set hash(to) { hash = to; setTimeout(() => window.tell('hashchange')); },
@@ -60,20 +63,24 @@ async function load(hash) {
     // What the person does goes the same way as in the app: Stremio's page tells the player, and our script sees it pass.
     person: (what, ...args) => player.webview.postMessage(JSON.stringify({ id: 0, type: 6, args: [what, args] })),
     click: (href, download) => { let app = true; const link = { href, hasAttribute: () => !!download }; window.tell('click', { target: { closest: () => link }, preventDefault: () => (app = false) }); return app; },
-    drop: () => sockets.at(-1).close(), page,
+    drop: () => (windows ? browser.drop() : sockets.at(-1).close()), page, browser,
   });
-  page.context.window = page.context;
+  page.context.window = page.context.top = page.context;
   page.loads++;
-  const script = await fetch(SCRIPT, { headers: { origin: ORIGIN } });
-  vm.runInContext(await script.text(), page.context);
+  if (windows) page.clean = browser.load(page.context) ? null : PATH + hash;
+  else {
+    const script = await fetch(SCRIPT, { headers: { origin: ORIGIN } });
+    vm.runInContext(await script.text(), page.context);
+  }
   document.currentScript = null;
   document.readyState = 'complete';
   document.tell('DOMContentLoaded');
 }
 await load('#/');
+if (windows) await browser.listen(SCRIPT);
 for await (const line of readline.createInterface({ input: process.stdin })) {
   let answer;
   try { answer = vm.runInContext(line, page.context) ?? null; } catch (e) { answer = 'threw ' + e; }
   console.log(JSON.stringify(answer));
 }
-process.exit(0);
+if (!windows) process.exit(0);

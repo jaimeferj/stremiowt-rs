@@ -1,7 +1,8 @@
-# The link to Stremio for Linux
+# The link to Stremio
 
 How stremiowt-rs reaches the page inside the Stremio app from Flathub (`com.stremio.Stremio`, GTK + WebKitGTK), and why this way.
-The crate is `wt-stremio`. Checked on 2026-12-29 with version 1.3.1 and the app's source at `1b6d262`.
+The crate is `wt-stremio`. Checked on 2026-12-29 with version 1.3.1 and the app's source at `1b6d262`. Windows has [a part of its own](#on-windows);
+the page script and what the program says to it are the same there.
 
 ## How the app works
 
@@ -113,6 +114,33 @@ the page sends no `open` for it, only `need-sync`: else a room joined a moment l
 
 **If the program dies**, [the film goes on](adr/film-goes-on-if-we-die.md). Within a few seconds the script hides, frees the controls and stops
 acting. The page loads itself again, without us, once no film is open.
+
+## On Windows
+
+Stremio 5 (`stremio-shell-ng`) opens `https://web.stremio.com/` itself, so there is no server to add our tag. The script comes in through the
+debugging port of the browser in the app: [why, and who else can use it](adr/windows-debugging-port.md). How the app works is in
+[WINDOWS.md](WINDOWS.md#reaching-stremio-5s-page).
+
+`launch.rs` finds and starts Stremio:
+
+- It asks for port 0 in `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`. The browser picks a free one and writes it to `DevToolsActivePort` in its profile. A
+  file left from last time is deleted first.
+- `start` returns when the browser answers there, after a minute at most. It is `AlreadyOpen` if Stremio says goodbye at once, as a second one
+  does, and there is no port. If there is one, an earlier run of ours has left it open and we go on with it.
+- Closing the window only hides Stremio. It has ended when its process, the browser's `lockfile` and the port are all gone.
+
+`devtools.rs` keeps the script in the page. It uses one connection to the browser, with these calls:
+
+- `Page.addScriptToEvaluateOnNewDocument` puts the script before the page's own ones. If the page was there first, it is loaded again, once.
+- `Runtime.addBinding` gives the page a function to call us with, and `Runtime.evaluate` calls one in the page. Both names are random and new in
+  every run, and the script takes the first one away before the page's own scripts can see it.
+- `Emulation.setDefaultBackgroundColorOverride` keeps the page transparent, at once and every three seconds. The film is behind the page.
+
+`page/windows.js` makes a WebSocket out of that for `page/bridge.js`. A page is not told when a debugger leaves, so the program sends a beat every
+second, and after five without one the page takes the program for gone.
+
+Not needed here: the proxy, the folder for a second server, keeping the screen on and opening links, because the app does those itself or there is
+only one of it.
 
 ## Guests who play, pause and seek
 

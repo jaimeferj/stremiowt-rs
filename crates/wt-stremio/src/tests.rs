@@ -1,4 +1,5 @@
 //! Neither Stremio, its ports nor the Internet. The two scripts run in Node, which these tests need.
+#![cfg(target_os = "linux")]
 
 mod bus;
 mod hook;
@@ -6,6 +7,7 @@ mod link;
 mod page;
 mod start;
 mod streaming;
+mod windows;
 
 use std::path::Path;
 use std::process::Stdio;
@@ -21,6 +23,7 @@ use wt_i18n::Texts;
 
 use crate::Link;
 use crate::desktop::{Bus, Desktop};
+use crate::flathub;
 
 const SOON: Duration = Duration::from_secs(20);
 
@@ -90,7 +93,7 @@ fn no_desktop() -> Desktop {
 }
 
 async fn link_on(desktop: Desktop) -> (Link, mpsc::UnboundedReceiver<PageEvent>) {
-    Link::open_on(desktop, &Texts::new("en")).await.unwrap()
+    flathub::open_on(desktop, &Texts::new("en")).await.unwrap()
 }
 
 const GONE: PageEvent = PageEvent::Detached { closed: false };
@@ -98,5 +101,5 @@ const CLOSED: PageEvent = PageEvent::Detached { closed: true };
 
 /// What only Stremio's server is told.
 fn script_address(link: &Link) -> String {
-    link.shared().script_address.clone()
+    link.shared().extras.script_address.clone()
 }

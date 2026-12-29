@@ -1,14 +1,10 @@
-// Our half of the script in Stremio's page: what the original gets from Chromium's debugging port (`__wtSend`, evaluating an
-// expression, reloading the page when the program leaves), over a WebSocket. `link.rs` is the other end.
+// Our half of the script in Stremio's page: `__wtSend`, evaluating an expression, reloading the page when the program leaves.
+// `link.rs` is the other end. How the two reach each other is `linux.js` or `windows.js`, which is the `system` here.
 //
 //   from the program   eval <number> <expression> | reload | leave
 //   from the page      value <number> <JSON> | error <number> <text> | send <what the script gave to __wtSend>
 //                      playing <1 or 0> | open <address>: what the app cannot ask the desktop for (see `desktop.rs`)
-(() => {
-  const tag = document.currentScript;
-  const address = tag.src.replace(/^http/, 'ws').replace(/page\.js$/, 'link');
-  tag.remove(); // the address is a secret between the program and this function
-
+(system => {
   let socket = null, before = [], tries = 0;
   const linked = () => !!socket && socket.readyState === WebSocket.OPEN;
   const say = text => {
@@ -30,28 +26,13 @@
   }
 
   const inPlayer = () => location.hash.startsWith('#/player/');
-  const wait = ms => new Promise(done => setTimeout(done, ms));
-
-  // The part after # stays, so Stremio opens the film again, but not if its player still had the old one when the page went: the
-  // new page waits for the player's first answers, and those get lost. So it is stopped first. Pausing makes Stremio write down
-  // where the film was.
-  async function stopped() {
-    if (!inPlayer()) return;
-    window.__wt.quiet(); // none of this is for the room
-    const app = window.chrome.webview, tell = (...args) => app.postMessage(JSON.stringify({ id: 1, type: 6, args }));
-    tell('mpv-set-prop', ['pause', true]);
-    await wait(300);
-    const ended = new Promise(done => app.addEventListener('message', e => String(e.data).includes('"mpv-event-ended"') && done()));
-    tell('mpv-command', ['stop']);
-    await Promise.race([ended, wait(700)]); // no answer if the film had not been loaded yet
-  }
+  const stopped = __WT_STOPPED__;
   const reload = () => stopped().finally(() => location.reload());
-  // Without the mark in the address Stremio's server gives its page as it is.
-  const leave = () => stopped().finally(() => location.replace(location.pathname + location.hash));
+  const leave = () => stopped().finally(system.leave);
 
   // A film plays if its clock moves. Told when it changes, and to every new connection.
   let clock = null, told = null;
-  setInterval(() => {
+  if (system.hasNoDesktop) setInterval(() => {
     const film = window.__wt && window.__wt.state(), time = film && !film.paused ? film.time : null;
     const plays = time !== null && clock !== null && time !== clock;
     clock = time;
@@ -62,7 +43,7 @@
   function outside(address) {
     let url;
     try { url = new URL(address, location.href); } catch { return false; }
-    if (!linked() || !/^https?:$/.test(url.protocol) || url.origin === location.origin) return false;
+    if (!system.hasNoDesktop || !linked() || !/^https?:$/.test(url.protocol) || url.origin === location.origin) return false;
     say('open ' + url.href);
     return true;
   }
@@ -74,7 +55,7 @@
   });
 
   function connect() {
-    socket = new WebSocket(address);
+    socket = system.dial();
     socket.onopen = () => {
       tries = 0;
       told = null;
@@ -87,13 +68,14 @@
       else if (order === 'reload') reload();
       else if (order === 'leave') leave();
     };
-    socket.onclose = () => (++tries < 6 ? setTimeout(connect, 500) : alone());
+    socket.onclose = () => (++tries < system.tries ? setTimeout(connect, 500) : alone());
   }
 
   // The program ended without a goodbye, and maybe in the middle of a film. The film goes on without us; the page is reloaded once
   // no film is open. Not at the first sight of that: Stremio is still writing down where the film stopped.
   function alone() {
     socket = before = null;
+    if (system.end) system.end();
     if (window.__wt) window.__wt.quiet();
     let free = false;
     setInterval(() => {
@@ -105,4 +87,4 @@
   // Not earlier: once connected, the program shows things in the page, and that needs a <body>.
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', connect);
   else connect();
-})();
+})(__WT_SYSTEM__);
