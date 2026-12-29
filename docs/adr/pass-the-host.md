@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-28
 - **Decided by:** user and agent
-- **Built:** partly: the role can be passed, tried with two real Stremio apps in a sandbox on Linux; the room cannot move
+- **Built:** partly: the role can be passed, tried with two real Stremio apps in a sandbox on Linux and with the Windows program in Wine; the room cannot move
 
 The original cannot do this: whoever opens the room is the host until it ends.
 
@@ -49,7 +49,8 @@ Agent, 2026-12-29. The messages are in [section 8 of FAST.md](../FAST.md#8-passi
 ## Not built or not tested
 
 - Step 2, moving the room.
-- With the real Stremio on Windows, alone or together with Linux.
+- On a real Windows computer. In Wine, the program with the real Stremio 5 gives the role away and gets it back, without a film.
+- In the middle of a film between Windows and Linux. It ran once in Wine on an overloaded laptop: the role went both ways, but films fell behind and five checks failed. That looks like the load, but it is not proved, so it does not count.
 - Through a real Cloudflare tunnel, and by two people with a film.
 - After a tie in a vote, the button that opens the film anyway does not move with the role: the old host's does nothing then, and the new host has none.
 
