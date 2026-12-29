@@ -5,7 +5,7 @@ import https from 'node:https';
 import net from 'node:net';
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, readFileSync, statSync } from 'node:fs';
-import { FILM, T, asked, closeAll, forget, other, ours, play, say, service, shot, sleep, until, viewer } from './lib.mjs';
+import { FILM, T, asked, askedByOthers, closeAll, forget, other, ours, play, say, service, shot, sleep, until, viewer } from './lib.mjs';
 
 let wrong = 0;
 function check(what, ok, detail = '') {
@@ -82,11 +82,11 @@ const cases = {
     const ffmpeg = asked().filter(line => line.includes('/wt-film.mp4') && line.includes('Lavf'));
     check('the ffmpeg of ours asked ours', ffmpeg.length && ffmpeg.every(line => line.startsWith('ours ')), `${ffmpeg.length} requests`);
     // At its start each server tries out ffmpeg through itself, under names that begin with its own port.
-    const theirs = asked().filter(line => line.startsWith('service ') && !line.includes('/wt-film.mp4 ') && !line.includes('/11470-') && !line.includes('/samples/'));
+    const theirs = askedByOthers();
     check('ours asked the service for nothing', !theirs.length, theirs.slice(0, 3).join('\n'));
     await app.close();
     await sleep(2000);
-    noticedNothing(stop());
+    noticedNothing(await stop());
     check('the service goes on', !first.gone);
   },
 
@@ -108,7 +108,7 @@ const cases = {
     const stop = viewer();
     const app = await ours();
     await plays(app);
-    noticedNothing(stop());
+    noticedNothing(await stop());
     check('the other one goes on', !first.gone);
     await plays(first);
     await first.close();
@@ -127,7 +127,7 @@ const cases = {
     const stop = viewer();
     await app.close();
     await sleep(3000);
-    noticedNothing(stop());
+    noticedNothing(await stop());
     check('the Stremio that came later goes on', !third.gone && await seconds(third) > 0);
   },
 

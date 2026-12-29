@@ -129,15 +129,17 @@ export const closeAll = async () => { for (const program of [...running]) await 
 // Somebody who watches through 11470 while others come and go. Ends with what they got.
 export function viewer() {
   let [good, bad, on] = [0, 0, true];
-  (async () => {
+  const all = (async () => {
     while (on) {
-      const ok = await fetch(FILM, { headers: { range: 'bytes=0-999' } }).then(async r => (await r.arrayBuffer()).byteLength === 1000, () => false);
+      const ok = await fetch(FILM, { headers: { range: 'bytes=0-999', 'user-agent': 'viewer' }, signal: AbortSignal.timeout(5000) }).then(async r => (await r.arrayBuffer()).byteLength === 1000, () => false);
       if (ok) good++; else bad++;
       await sleep(100);
     }
   })();
-  return () => { on = false; return { good, bad }; };
+  return async () => { on = false; await all; return { good, bad }; };
 }
+// What anybody else asked the service for. At its start each server tries out ffmpeg through itself, under names that begin with its own port.
+export const askedByOthers = () => asked().filter(line => line.startsWith('service ') && !line.endsWith(' | viewer') && !line.includes('/11470-') && !line.includes('/samples/'));
 
 const preload = `--require=${HERE}/web-inside.cjs --require=${BESIDE}/preload.cjs`;
 

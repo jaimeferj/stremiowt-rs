@@ -72,8 +72,9 @@ original's installer, program, service and room are the real ones. Ours is the r
 - Removing the original in the way its README says leaves `~/.net/stremiowt/`, `~/.stremio-server/` and its line in `~/.config/mimeapps.list`.
   Ours leaves them alone too.
 
-[`interop/native/beside/original.sh`](STREMIO.md) runs both at the same time, sealed off from the Internet: ours with the real Stremio app and a
-film, the original's real program with its streaming server, and people who join each room. Whichever is there first:
+[`interop/native/beside/original.sh`](STREMIO.md) runs both at the same time, sealed off from the Internet except for `web.stremio.com`, where
+Stremio's own page comes from: ours with the real Stremio app and a film, the original's real program with its streaming server, and people
+who join each room. Whichever is there first:
 
 - Both have a room, with a port of its own, and people can join either one all the time.
 - Ours comes and goes: nobody leaves the original's room, and who watches through port 11470 misses nothing.
@@ -93,11 +94,11 @@ There the original's page is a stand-in in which nothing plays, and the film thr
 After [installing ours](../README.md#install), and with a friend who has the original. Nothing of the original has to be closed or removed.
 
 1. Open the original as always, host a room, and play a film.
-2. In a terminal, `stremiowt-rs host`. A second Stremio opens, and the terminal shows an invite when friends can get in.
+2. In a terminal, `stremiowt-rs host`. A second Stremio opens. Wait until the terminal says "Your friends can get in", and leave it open.
 3. Look at the second Stremio: if you are logged in in the Stremio app, you should be here too, with your library. Play a film there too.
 4. Your friend pastes our invite into their StremioWT. Pause, skip, and write something in the chat, from both sides.
 5. Look at the original: its film should have gone on, and its room should still be there.
-6. Close the second Stremio, and `stremiowt-rs quit`. The original should still be going.
+6. Close the second Stremio, and press Ctrl+C in that terminal. The original should still be going.
 
 If something goes wrong, `stremiowt-rs quit` ends ours and `stremiowt-rs uninstall` removes the program; [settings and films
 stay](adr/uninstall-keeps-films-and-settings.md#removing) unless you add `--everything`. While both are open, what you change in the library of one can be

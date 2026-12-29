@@ -100,6 +100,11 @@ fn every_address_is_on_the_list() {
 fn only_the_link_to_stremio_knows_its_usual_port() {
     // Whoever has it may be the Stremio, or the original's service, of somebody who is watching something else. Our
     // own Stremio answers for this address without taking the port: docs/STREMIO.md.
+    let names_it = |text: &str| {
+        text.replace('_', "")
+            .split(|c: char| !c.is_ascii_digit())
+            .any(|number| number == "11470")
+    };
     let mut found = Vec::new();
     let mut in_the_link = 0;
     for file in shipped_files() {
@@ -113,7 +118,7 @@ fn only_the_link_to_stremio_knows_its_usual_port() {
                 .map(|(i, line)| (i + 1, line.trim().to_owned()))
                 .collect()
         };
-        for (line, text) in places.iter().filter(|(_, text)| text.contains("11470")) {
+        for (line, text) in places.iter().filter(|(_, text)| names_it(text)) {
             if file.starts_with("crates/wt-stremio") {
                 in_the_link += 1;
             } else {

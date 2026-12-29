@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-28
 - **Decided by:** user and agent
-- **Built:** partly: on Linux, both can be installed and removed next to each other, and have a room each at the same time, tried without the Internet; not on Windows
+- **Built:** partly: on Linux, both can be installed and removed next to each other, and have a room each at the same time, tried in a sandbox; not on Windows
 
 ## What the user asked
 

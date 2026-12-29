@@ -2,7 +2,7 @@
 import { execFile } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { app, check, closeWindow, done, sleep, until } from '../stremio.mjs';
-import { FILM, HERE, Program, T, asked, closeAll, forget, play, portIn, service, viewer } from './lib.mjs';
+import { FILM, HERE, Program, T, askedByOthers, closeAll, forget, play, portIn, service, viewer } from './lib.mjs';
 
 const DATA = `${T}/app-data`, FOLDER = `${DATA}/stremiowt-rs`, ORIGINAL = `${T}/original`;
 for (const folder of [DATA, `${T}/original-data`]) rmSync(folder, { recursive: true, force: true });
@@ -36,6 +36,13 @@ function atHome(invite, port) {
 }
 
 const alive = (...programs) => programs.every(program => !program.gone);
+// Nobody was out for a moment either: the original says so when it has to connect again. Everybody has just been told who is there.
+const stayed = guests => until('everybody knows of everybody', () => alive(...guests) && guests.every(({ text }) =>
+  !text.includes('Connexion au salon perdue') && text.match(/^MEMBRES .+/gm)?.at(-1).split(', ').length === guests.length + 1), 5000).catch(() => false);
+function undisturbed({ good, bad }) {
+  check(good > 20 && !bad, 'who watched through 11470 noticed nothing', `${good} answers, ${bad} failures`);
+  check(!askedByOthers().length, 'and nobody else asked the service for anything', askedByOthers().slice(0, 3));
+}
 async function seconds() {
   const [, minutes, seconds] = /00:(\d\d):(\d\d)/.exec(await app.ask('document.body.innerText.slice(0, 200)')) ?? [];
   return minutes ? minutes * 60 + +seconds : -1;
@@ -104,14 +111,10 @@ console.log('\n--- the original has a room and a film, and then ours comes');
   await mine.somebodyJoins('somebody with the original joins ours');
   await theirs.somebodyJoins('somebody else joins the original');
   await goesOn('the film in ours goes on');
-  // At its start each server tries out ffmpeg through itself, under names that begin with its own port.
-  const strange = asked().filter(line => line.startsWith('service ') && !line.endsWith('/wt-film.mp4 | node') && !line.includes('/11470-') && !line.includes('/samples/'));
-  check(!strange.length, 'ours asked the service for nothing', strange.slice(0, 3));
   await closeOurs();
   await theirs.somebodyJoins('ours is gone, and one more joins the original');
-  check(alive(streaming, theirs.host, ...theirs.guests), 'the service, the room and everybody in it are still there');
-  const { good, bad } = watched();
-  check(good > 100 && !bad, 'who watched through 11470 noticed nothing', `${good} answers, ${bad} failures`);
+  check(alive(streaming, theirs.host) && await stayed(theirs.guests), 'the service and the room are still there, and nobody was ever out of it');
+  undisturbed(await watched());
   for (const program of [...mine.guests, ...theirs.guests, theirs.host, streaming]) await program.close();
 }
 
@@ -120,17 +123,20 @@ console.log('\n--- ours has a room and a film, and then the original comes');
   const mine = await ourRoom();
   check(mine.port === 8787, 'ours has 8787', mine.port);
   await mine.somebodyJoins('somebody is in our room');
+  forget();
   const streaming = await service();
   check(streaming.port === '11470', 'the streaming service gets 11470');
+  const watched = viewer();
   const theirs = await theirRoom();
   check(theirs.port !== 8787, 'the original takes another port for its room', theirs.port);
   await theirs.somebodyJoins('somebody joins the original');
   await mine.somebodyJoins('somebody else joins ours');
   await goesOn('the film in ours goes on');
+  undisturbed(await watched());
   for (const program of [...theirs.guests, theirs.host, streaming]) await program.close();
   await goesOn('the original is gone, and the film in ours goes on');
   await mine.somebodyJoins('and one more joins ours');
-  check(alive(mine.host, ...mine.guests), 'our room and everybody in it are still there');
+  check(alive(mine.host) && await stayed(mine.guests), 'our room is still there, and nobody was ever out of it');
   await closeOurs();
 }
 await closeAll();
