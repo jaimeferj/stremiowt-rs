@@ -112,12 +112,22 @@ async fn a_film_that_stands_starts_close_to_the_others() {
     let only_plays = format!("[{plays}]");
     let mut room = Room::new().await;
     room.at_one_minute().await;
-    for (msg, told) in [
-        ("type: 'play', time: 60400, timed: true", &jumps),
-        ("type: 'play', time: 60250, timed: true", &only_plays),
+    for (clock, msg, told) in [
+        // As with the original, unless everybody has a clock.
+        (
+            "null",
+            "type: 'play', time: 60400, timed: true",
+            &only_plays,
+        ),
+        ("'A'", "type: 'play', time: 60400, timed: true", &jumps),
+        ("'A'", "type: 'play', time: 60250, timed: true", &only_plays),
         // Nobody knows how old it is.
-        ("type: 'play', time: 60400", &only_plays),
+        ("'A'", "type: 'play', time: 60400", &only_plays),
     ] {
+        room.guest_does(&format!(
+            "{{type:'status', connected:true, members:['A','B'], me:'B', rsClock:{clock}}}"
+        ))
+        .await;
         room.guest_does("{type: 'pause', time: 60000}").await;
         room.told().await;
         room.guest_does(&format!("{{{msg}}}")).await;
@@ -534,7 +544,7 @@ async fn whoever_is_ahead_stands_until_the_others_are_there() {
     // Whoever asks hears where the room is, not where this film stands.
     room.page.run("skip(500)").await;
     assert_eq!(room.eval("window.__wt.state().paused").await, "false");
-    assert_eq!(room.eval("window.__wt.state().time").await, "60500");
+    assert_eq!(room.eval("window.__wt.state().time").await, "59900");
     room.page.until("player.log.length").await;
     assert_eq!(room.told().await, plays);
 

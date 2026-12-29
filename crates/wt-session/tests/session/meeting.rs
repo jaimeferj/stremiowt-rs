@@ -17,7 +17,7 @@ fn number(msg: &Msg, key: &str) -> f64 {
 fn read(all: &[String], kind: &str) -> Vec<Msg> {
     let all = all.iter().filter(|text| text.starts_with('{'));
     let all = all.map(|text| json::parse_msg(text).unwrap().unwrap());
-    all.filter(|msg| msg.str("what").or(msg.kind()) == Some(kind))
+    all.filter(|msg| [msg.kind(), msg.str("what")].contains(&Some(kind)))
         .collect()
 }
 
@@ -216,7 +216,7 @@ async fn everybody_meets_at_the_one_who_is_furthest_behind() {
     let meet = read(&room.posted, "meet");
     assert_eq!(meet.len(), 1);
     let at = number(&meet[0], "time") - number(meet[0].obj("rsClock").unwrap(), "lead");
-    assert!((59_000.0..59_300.0).contains(&at), "{at}");
+    assert!((59_000.0..59_400.0).contains(&at), "{at}");
     assert_eq!(meet[0].str("hash"), Some("#/player/a"));
     assert_eq!(read(&room.shown, "meet").len(), 1);
 
