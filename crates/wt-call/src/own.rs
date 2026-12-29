@@ -94,11 +94,21 @@ const REASONS: [(&str, &[&str]); 3] = [
 
 /// A reason the program can translate, or what the system says.
 pub fn why(error: &Error) -> String {
+    tracing::error!("{}", for_our_output(error));
     if matches!(error, Error::NoEncoder { .. }) {
         return "no-encoder".into();
     }
     // By itself the error only says "device failed". What it comes from is more use.
     reason(format!("{error:#}"))
+}
+
+/// What an encoder says is ours to show. The words of the others may name a microphone or a camera.
+fn for_our_output(error: &Error) -> String {
+    match error {
+        Error::NoEncoder { .. } | Error::Encoder { .. } => format!("{error:#}"),
+        Error::InvalidConfig { .. } => "invalid configuration".into(),
+        _ => error.to_string(),
+    }
 }
 
 fn reason(whole: String) -> String {
@@ -126,6 +136,17 @@ mod tests {
             ("Broken pipe (os error 32)", "Broken pipe (os error 32)"),
         ] {
             assert_eq!(reason(whole.into()), word);
+        }
+    }
+
+    #[test]
+    fn our_output_does_not_name_a_device() {
+        for (error, shown) in [
+            (Error::encoder_msg("no driver"), "encoder failed: no driver"),
+            (Error::device_msg("Desk Cam"), "device failed"),
+            (Error::invalid("Desk Cam"), "invalid configuration"),
+        ] {
+            assert_eq!(for_our_output(&error), shown);
         }
     }
 }
