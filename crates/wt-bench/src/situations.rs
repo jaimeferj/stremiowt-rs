@@ -89,7 +89,8 @@ pub struct Cost {
     pub received: u64,
     pub bursts: u64,
     pub connections: u64,
-    /// From someone's action until everyone sees it, in ms: the mean and the worst. `None` if nobody did anything.
+    /// From someone's action until everyone sees it, in ms: the mean and the worst. `None` if nobody did anything. For
+    /// what someone missed without a connection, from the moment they have one again.
     pub reaction: Option<(f64, f64)>,
     /// How far the guests' players were from the host's once everyone had reacted, in ms: the mean and the worst.
     /// Before that, one may still be in another film or at another minute, and `reaction` counts that time.
