@@ -8,7 +8,7 @@ use iroh::{EndpointId, TransportAddr};
 use iroh_live::layout::LiveLayout;
 use iroh_live::media::{
     AudioMode, Delay, Error as MediaError, Player, PlayerConfig, PlayerStatus, RenditionMode,
-    SlotState, SubscriptionExt,
+    SlotState, SubscriptionExt, video,
 };
 use iroh_live::{Node, Reach};
 use n0_watcher::Watcher;
@@ -138,7 +138,20 @@ async fn listen_once(
 }
 
 fn has_no_decoder(status: &PlayerStatus) -> bool {
-    matches!(&status.video, SlotState::Failed(error) if matches!(**error, MediaError::NoDecoder { .. }))
+    let SlotState::Failed(error) = &status.video else {
+        return false;
+    };
+    match &**error {
+        MediaError::NoDecoder { .. } => true,
+        // This is how a program built without any decoder says it.
+        MediaError::Decoder { source, .. } => {
+            matches!(
+                source.downcast_ref::<video::Error>(),
+                Some(video::Error::UnsupportedConfig(_))
+            )
+        }
+        _ => false,
+    }
 }
 
 fn set(player: &Mutex<Option<Arc<Player>>>, new: Option<Arc<Player>>) {
