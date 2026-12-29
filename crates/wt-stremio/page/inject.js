@@ -518,7 +518,8 @@
 
   const heard = new Set(); // stremiowt-rs: what must not be missed is said until we answer, so maybe twice
   W.onNode = msg => {
-    if (msg.said && /^(open|wait|go)$/.test(msg.type)) { // in any other it would be from somebody in the room
+    // In any other it would be from somebody in the room, who may also send a type that only looks like one of these.
+    if (msg.said && Object.hasOwn(msg, 'type') && ['open', 'wait', 'go'].includes(msg.type)) {
       if (heard.has(msg.said)) return;
       heard.add(msg.said);
     }

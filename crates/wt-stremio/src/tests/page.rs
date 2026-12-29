@@ -257,10 +257,27 @@ async fn what_is_said_twice_is_done_once() {
         .await;
         assert_eq!(paused(&mut room).await, does, "{said}");
     }
-    // The program puts no number on this one, so it is from somebody in the room.
+    // The program puts a number only on those that are done once. Here it is from somebody in the room: it counts for nothing.
+    for (said, theirs) in [
+        (9, "type: 'pause', time: 1"),
+        (10, "type: ['go']"),
+        (11, "__proto__: {type: 'go'}"),
+    ] {
+        room.eval(&format!(
+            "window.__wt.onNode({{{theirs}, said: {said}, receivedAt: Date.now()}})"
+        ))
+        .await;
+        room.eval("window.__wt.onNode({type: 'play'})").await;
+        paused(&mut room).await;
+        room.guest_does(&format!(
+            "{{type: 'go', paused: true, time: 1, said: {said}}}"
+        ))
+        .await;
+        assert!(paused(&mut room).await, "{theirs}");
+    }
     room.eval("window.__wt.onNode({type: 'play'})").await;
     paused(&mut room).await;
-    room.guest_does("{type: 'pause', time: 1, said: 8}").await;
+    room.guest_does("{type: 'pause', time: 1, said: 11}").await;
     assert!(paused(&mut room).await);
 }
 
