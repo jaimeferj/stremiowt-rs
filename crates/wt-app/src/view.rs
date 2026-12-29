@@ -91,11 +91,13 @@ impl Friends {
 impl Hosted {
     /// The one to give to a friend.
     pub fn code(&self) -> &str {
-        match &self.short_code {
-            // It stands for the address, which leads nowhere now.
-            Some(short) if self.friends != Friends::Lost => short,
-            _ => &self.invite,
-        }
+        self.short().unwrap_or(&self.invite)
+    }
+
+    /// The short code stands for the address alone, so it is worth nothing once that leads nowhere.
+    fn short(&self) -> Option<&str> {
+        let short = self.short_code.as_deref();
+        short.filter(|_| self.friends != Friends::Lost)
     }
 }
 
@@ -130,7 +132,7 @@ impl Room {
         let mut lines = Vec::new();
         if let Some(hosted) = &self.hosted {
             let name = texts.t("Code d'invitation");
-            if let Some(short) = &hosted.short_code {
+            if let Some(short) = hosted.short() {
                 lines.push(format!("{name}: {short}"));
             }
             lines.push(format!("{name}: {}", hosted.invite));
@@ -293,7 +295,7 @@ impl View {
             .with("loading", names(|s| &s.loading))
             .with("notWaited", names(|s| &s.not_waited))
             .with("invite", hosted.map(|h| h.invite.clone()))
-            .with("shortCode", hosted.and_then(|h| h.short_code.clone()))
+            .with("shortCode", hosted.and_then(Hosted::short))
             .with(
                 "friendsCanJoin",
                 hosted.map(|h| h.friends == Friends::Welcome),
@@ -439,8 +441,11 @@ mod tests {
         // The short code is for the tunnel, and only the invite knows the other way.
         room.direct = true;
         room.hosted.as_mut().unwrap().friends = Friends::Lost;
-        let told = in_room(room).panel(&Texts::new("fr"));
+        let view = in_room(room);
+        let told = view.panel(&Texts::new("fr"));
         assert_eq!(told.str("code"), Some("WT-longlonglong"));
+        assert_eq!(view.status_json().str("shortCode"), None);
+        assert!(!view.status(&Texts::new("fr")).join("").contains("K7MQ"));
         let notice = told.str("notice").unwrap();
         assert!(notice.starts_with(LOST_FOR_SOME) && notice.contains("adresse IP"));
     }

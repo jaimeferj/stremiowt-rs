@@ -8,7 +8,7 @@ use wt_protocol::Msg;
 
 use crate::endpoint::{addresses, open};
 use crate::stream::{DirectStream, becomes_direct, while_direct};
-use crate::ticket::{Target, Ticket};
+use crate::ticket::Ticket;
 use crate::{ALPN, PATIENCE, Settings};
 
 const FIRST_WAIT: Duration = Duration::from_secs(2);
@@ -30,8 +30,8 @@ pub fn reach(
     settings: &Settings,
     only_way: bool,
 ) -> Option<UnboundedReceiver<BoxStream>> {
-    let target = Ticket::read(ticket, settings)?;
-    let settings = settings.clone();
+    Ticket::read(ticket, settings)?;
+    let (ticket, settings) = (ticket.clone(), settings.clone());
     let longest = match only_way {
         true => LONGEST_WAIT_ALONE,
         false => LONGEST_WAIT,
@@ -40,7 +40,7 @@ pub fn reach(
     tokio::spawn(async move {
         let mut wait = FIRST_WAIT;
         while !found.is_closed() {
-            let lasted = attempt(&target, &settings, &found).await;
+            let lasted = attempt(&ticket, &settings, &found).await;
             if lasted.is_some_and(|time| time >= GOOD) {
                 wait = FIRST_WAIT;
             }
@@ -55,11 +55,13 @@ pub fn reach(
 
 /// How long the stream lasted, if there was one.
 async fn attempt(
-    target: &Target,
+    ticket: &Msg,
     settings: &Settings,
     found: &UnboundedSender<BoxStream>,
 ) -> Option<Duration> {
-    // A new endpoint each time: the computer may have changed network, and between two attempts nothing is open.
+    // The computer may have changed network. So the ticket is checked again, as an address in it may be our own by now,
+    // and the endpoint is a new one. It also means that between two attempts nothing is open.
+    let target = Ticket::read(ticket, settings)?;
     let here = addresses(settings);
     let endpoint = open(
         settings,
@@ -71,7 +73,7 @@ async fn attempt(
     .inspect_err(|error| tracing::debug!("{error}"))
     .ok()?;
     let connect = async {
-        let connection = endpoint.connect(target.door.clone(), ALPN).await.ok()?;
+        let connection = endpoint.connect(target.door, ALPN).await.ok()?;
         if !becomes_direct(&connection).await {
             return None;
         }

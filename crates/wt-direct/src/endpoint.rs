@@ -202,7 +202,7 @@ mod tests {
         assert!(
             found
                 .iter()
-                .all(|ip| !ip.is_loopback() && !ip.is_unspecified() && is_still_ours(*ip)),
+                .all(|ip| !ip.is_loopback() && !ip.is_unspecified() && is_ours(*ip)),
             "{found:?}"
         );
     }
