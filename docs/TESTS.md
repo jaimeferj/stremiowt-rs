@@ -1,7 +1,8 @@
 # How we test
 
 [The decision](adr/real-stremio-only-for-a-release.md) says why. In short: most tests are small, whole rooms run on a made-up
-clock, one smoke test runs the whole program, and the real Stremio is only tested for a release.
+clock, one smoke test runs the whole program, and the real Stremio is only tested for a release. What runs the original's code
+[runs only when somebody asks](adr/original-only-when-asked.md).
 
 ```
 ./check edit NAME while you work: only the tests matching NAME, in any crate
@@ -19,7 +20,7 @@ clock, one smoke test runs the whole program, and the real Stremio is only teste
 [GitHub runs `./check pr`](adr/start-the-longest-checks-first.md) on the ready pull request and again on `main` after each push,
 each part on a computer of its own. A passing `edit` does not mean the rooms or the privacy checks pass.
 
-Run `./check pr` locally only if you want an early answer on changes affecting rooms, the original or Windows.
+Run `./check pr` locally only if you want an early answer on changes affecting rooms or Windows.
 To repeat a failed part, run `./check part NAME`. On GitHub, its step "All that the failed stage said" has the full log. When it was a room, the run also
 keeps what each person in it saw and did, as `failed-rooms-…`.
 
@@ -57,6 +58,9 @@ For example, after changing `wt-session/src/chat.rs`, run `./check edit` for the
 `./check edit what_we_say_reaches_the_room` while working. `./check commit` runs all the session tests, including the ones you did not name.
 `wt-ports` has no unit tests, so an edit there gets a compiler check. `wt-protocol` keeps its tests in `tests/`, so it runs those instead.
 
+Two test targets start examples. `edit` and `commit` build `without-stremio` for `wt-app`'s `program` tests and `fake-cloudflared` for
+`wt-invite`'s library tests. A plain `cargo test --test` or `cargo test --lib` can run an old copy or find none at all.
+
 Both `edit` and `commit` also check four inputs from outside a test's own crate. Changing `docs/adr/` runs
 the index test even alongside code changes. The desktop entry in `wt-app` also runs `wt-install`'s `home` tests, the
 invite stand-in runs `wt-app`'s `app` tests, and `modes-nobody.tsv` runs `wt-bench`'s tests.
@@ -72,17 +76,30 @@ Here, "always" means in the full check, not after each edit.
 | 3 | `evening`, the smoke test: two people with the whole program spend an evening together, each with a stand-in for Stremio | always |
 | 4 | `rooms` and `polling`: the scenarios with only our program, with and without WebSocket, on a made-up clock | always |
 | 5 | `recorded`: the same rooms on real threads, recorded by `strace`: nobody reaches outside | the app is made of what changed |
-| 6 | `beside`: both programs installed on one computer | `wt-install`, `installing.rs` or `interop/side-by-side` changed |
-| 7 | `windows`: clippy for Windows, and the tests of the crates that changed, under Wine | any crate, `windows/` or `.cargo/` changed |
-| 8 | `original`: the scenarios with the original's code, and its relay | what goes between people changed, or `interop/` |
-| 9 | `call`: clippy and the tests of the voice program, which is apart from the workspace. It needs [ALSA's headers](CALLS.md#building-it) | `wt-call` or `wt-direct` changed |
-| 10 | `./check windows`: the whole workspace under Wine, who our program contacts, and the original's Windows program both in a room with ours and installed beside it | for a release, or when somebody asks |
-| 11 | Everything with the real Stremio, and [what we cost the computer](PERFORMANCE.md) | for a release, or when somebody asks |
-| 12 | `python3 interop/calls/run.py`: [local two-person calls](../interop/calls/README.md) with synthetic sound and pictures, [timed separately](adr/measure-calls-once.md) | for a release, or when somebody asks |
+| 6 | `windows`: clippy for Windows, and the tests of the crates that changed, under Wine | any crate, `windows/` or `.cargo/` changed |
+| 7 | `call`: clippy and the tests of the voice program, which is apart from the workspace. It needs [ALSA's headers](CALLS.md#building-it) | `wt-call` or `wt-direct` changed |
+| 8 | `./check windows`: the whole workspace under Wine, and who our program contacts | for a release, or when somebody asks |
+| 9 | Everything with the real Stremio, and [what we cost the computer](PERFORMANCE.md) | for a release, or when somebody asks |
+| 10 | `python3 interop/calls/run.py`: [local two-person calls](../interop/calls/README.md) with synthetic sound and pictures, [timed separately](adr/measure-calls-once.md) | for a release, or when somebody asks |
+| 11 | `original`: the scenarios with the original's code, and its relay | only when somebody asks |
+| 12 | `beside`: both programs installed on one computer | only when somebody asks |
 
-For 5 to 9, `check` has the exact list of folders. What it does not know, such as `Cargo.lock`, runs 5, 7 and 8. To run one of them
-anyway, name it: `./check original`. Changes to `check`, its workflow or its setup script also select the calls and the two installations.
-Number 9 does not wait for the pull request: `./check` runs it too when its sources change.
+For 5 to 7, `check` has the exact list of folders. What it does not know, such as `Cargo.lock`, runs 5 and 6. To run one of them
+anyway, name it: `./check recorded`. Changes to `check`, its workflow or its setup script also select the calls.
+Number 7 does not wait for the pull request: `./check` runs it too when its sources change.
+
+### With the original's code
+
+No change starts 11 and 12, and a release doesn't either. Run them when the user says so, or when you have a good reason: you changed what
+goes over the wire, who sends what when, or what an installation writes. `./check commit` and `./check plan` print a line when a file that
+you changed may be such a reason. Say in the pull request whether you ran them.
+
+```
+./check original                    # its relay, and the rooms where somebody has it
+./check beside                      # both programs installed on one computer
+./check windows original beside     # number 8 and both of the above, also with its Windows program
+gh workflow run original.yml --ref BRANCH -f what=original      # on GitHub: also beside, windows-original or windows-beside
+```
 
 ## What decides the time on GitHub
 
@@ -94,10 +111,8 @@ All the parts start at once, so the longest one decides how long it takes. To ke
 - **Starting a program is not free.** Some computers look at all of it each time, which takes up to a second. A test that can use what already runs
   is better than one that starts something of its own.
 - **The longest scenarios start first.** `LONG` in `wt-interop/src/scenarios/mod.rs` has their names. Give out places in that order,
-  before starting the tasks. The `rooms` job plays `rs` first: its log says which scenarios need a third person in `original-rooms`.
-  GitHub plays up to 40 mixed rooms at once, a local run 16. `polling` (`rp`) runs with `evening` instead. When needed, `beside` runs
-  alongside them and the relay comparison runs on its own.
-- **Setup and cache restore overlap.** The original can build while the libraries arrive. Once they are back, Rust can start building
+  before starting the tasks. `polling` (`rp`) runs with `evening` and not with `rooms`.
+- **Setup and cache restore overlap.** Once the libraries are back, Rust can start building
   while the tools are still being installed. No test starts until setup succeeds. The normal commands in `./check` still check that
   each build is up to date. `evening` builds the app and `wt-interop`, so it saves the libraries
   for `rooms` too. The Linux camera tests use the same `call-part` cache as the Linux call tests, including the same Rust environment
@@ -113,7 +128,7 @@ As far up in the table as it can fail. A fault that was found lower down leaves 
 looked for again when the dear one runs, and for the real Stremio that is the next release.
 
 - What one crate decides by itself: a small test there.
-- What people see of each other: a scenario in `wt-interop`. It then also runs with the original.
+- What people see of each other: a scenario in `wt-interop`. It can then also run with the original.
 - That the parts of the program fit together, from its command line to its end: `interop/evening.sh`, seven seconds by itself. It stays one
   story; what can go wrong inside it belongs in a test above.
 - What the player does by itself: `interop/native/`, and a stand-in that does the same for the tests above it.
@@ -123,12 +138,38 @@ cause it every time. Save extra real-time trials (calls between programs, repeat
 after approval or for a release. A test waits for something to happen, never for a time that a busy computer can miss. A limit is only
 there for a test that fails, so make it long.
 
-## One heavy job at a time
+## Local checks
 
-The computer that runs the tests is somebody's own. `interop/slot.sh <command>` waits until nothing else heavy runs, for every checkout,
-and gives the command little of the processor while others want it too. `./check` does this by itself: one turn for what every commit goes
-through, one for `recorded`, `beside` and `original` together, and one for each of the others, so that somebody else gets theirs in between. Start anything heavier than the tests of one crate through it: `interop/slot.sh interop/rooms.sh cs,rs`.
+`./check` [shares the computer between checkouts](adr/two-local-builds.md). Formatting, `plan` and `parts` do not queue.
+Only one check can write each results folder (`target/check/`, `target/check-edit/` or `target/check-commit/`) in a checkout.
+A second writer stops before it can erase the first one's logs.
 
-`interop/slot.sh --beside <command>` is for commands of seconds. They don't wait for the heavy ones, only for each other. A warm `./check edit` uses it.
-`./check commit` takes a heavy turn. A heavy command can't wait for its turn inside a quick one. One that measures how fast we are takes the lock of the
-quick ones too, `/tmp/stremiowt-rs-beside`, after its own turn has come and never before: `interop/performance.sh` shows how.
+- **Two at a time:** cold edits, ordinary crate tests in `./check commit`, workspace lint and compilation,
+  and lint and compilation for calls. Each shared turn gets at most two Cargo workers and two Rust test threads by default.
+  `interop/tests.sh` spends that test budget on up to two programs, one thread each. A limit of one stays one.
+- **One heavy job at a time:** calls, rooms, performance measurements and the workspace test runner that starts eight programs at once.
+  Windows checks also run alone because all checkouts use the same Docker image tag.
+  In a full check, the workspace tests run beside our rooms in one exclusive turn. The recorded and original rooms and `beside`
+  share another exclusive turn. Once an exclusive turn is next, new builds wait even if one build place is free.
+  For the full `wt-session` and `wt-app` suites, `./check commit` shares the build, then runs the test programs in one
+  exclusive turn. These suites spend much of their time waiting. Limiting them to two test threads tripled the wait.
+- **One quick command alongside heavy work:** a warm `./check edit` uses `interop/slot.sh --beside` for checks that take
+  seconds. To exclude even those, a measurement takes `/tmp/stremiowt-rs-beside` after it gets its heavy turn, never before.
+
+For a custom release script, **queue the steps, not the script**. For example:
+
+```sh
+interop/slot.sh --shared cargo build --release --package wt-app
+interop/slot.sh interop/rooms.sh cs,rs
+interop/slot.sh flock /tmp/stremiowt-rs-beside ./measure-calls target/release/stremiowt-rs
+```
+
+Here `./measure-calls` stands for your measurement command. Omit the `flock` if it already takes the quick lock.
+`interop/performance.sh target/release/stremiowt-rs` already takes both locks and reuses the built program.
+Use `--shared` only for an ordinary build, lint or crate test that respects the worker limits. Leave it out for each group of
+measurements, including call tests, or if unsure. All three modes run at low priority. Older checkouts still get the same heavy lock
+exclusively. A nested command uses its current turn: it cannot turn a shared build into an exclusive measurement. Finish the
+build first. Don't start an older queue helper inside a shared turn: it cannot recognize that turn.
+
+`./check commit` runs `interop/test-slot.sh` when the queue or its test changes. It uses stand-ins in a temporary
+directory, without joining the laptop's queue.

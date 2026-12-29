@@ -1,7 +1,7 @@
 # Tests against the original
 
 "Identical" is shown by running the original C# code, not by reading it. .NET 9 SDK needed (`dotnet` or `~/.dotnet/dotnet`).
-[How we test](TESTS.md) says which of these runs when.
+Nothing here with the original's code runs by itself: [ask for it](TESTS.md#with-the-originals-code) when you have a reason.
 
 ```
 interop/fetch-upstream.sh      # the original's source, at the pinned commit, in interop/upstream/
@@ -109,7 +109,7 @@ interop/slot.sh interop/rooms.sh rs,cs,rs     # an original between two of ours,
 It ends with a count, and with 1 if something failed. `interop/out/rooms/<mix>/<scenario>/transcript.txt` has every message
 between everyone, with times. With an original in the room, most of the time goes in waiting, and `--jobs N` runs N
 scenarios at once: 4 if you don't say, 16 in `./check`. More than one such room is refused outside `interop/slot.sh`, because they keep the whole computer busy:
-see [one heavy job at a time](TESTS.md#one-heavy-job-at-a-time).
+see [local checks](TESTS.md#local-checks).
 
 **Where everyone runs ours, the time is made up** (`made_up.rs`): it jumps ahead as soon as nobody has anything left to
 do. Such a mix takes one core and no .NET, and a busy computer changes nothing in it. It cannot show what depends on real

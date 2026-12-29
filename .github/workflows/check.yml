@@ -27,7 +27,7 @@ jobs:
       # Say everything that is wrong at once.
       fail-fast: false
       matrix:
-        part: [lint, tests, rooms, evening, recorded, windows, windows-changed, original, call]
+        part: [lint, tests, rooms, evening, recorded, windows, windows-changed, call]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -78,14 +78,11 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' && matrix.part != 'rooms' && (matrix.part != 'lint' || steps.plan.outputs.calls == 'yes') }}
       - name: Finish installing and run the checks
         if: steps.plan.outputs.needed
-        env:
-          SERVER_JS: ${{ runner.temp }}/server.js
         run: |
           if [ ! -f "$RUNNER_TEMP/ready" ]; then
             case $PART in
               tests) cargo test --quiet --workspace --no-run ;;
               rooms) cargo build --quiet -p wt-interop --bin rooms ;;
-              original) cargo build --quiet -p wt-relay --examples ;;
               recorded) cargo test --quiet -p wt-privacy --test rooms --no-run ;;
             esac
           fi

@@ -12,8 +12,11 @@ happen every time instead of repeating the test. No real Stremio, Internet, came
 Save real-time trials (two programs calling, repeated Wine runs, all version pairs) for one pass after approval or for a release.
 
 Run `./check commit` before committing and before review. Push once, after approval, when no other commit is planned.
-GitHub runs `./check pr` on the ready pull request. Run it locally only for an early answer on rooms, the original or
-Windows. To repeat a failed part, use `./check part NAME`. See [how we test](TESTS.md#while-you-work).
+GitHub runs `./check pr` on the ready pull request. Run it locally only for an early answer on rooms or Windows.
+To repeat a failed part, use `./check part NAME`. See [how we test](TESTS.md#while-you-work).
+
+What runs the original's code [runs only if you ask](TESTS.md#with-the-originals-code). When `./check commit` says that your change may be
+a reason, decide whether it is.
 
 ## Reuse builds
 

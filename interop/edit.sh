@@ -58,38 +58,41 @@ done <<< "$files"
 global=$(grep -m1 -E '^(Cargo\.(toml|lock)|\.cargo/|rust-toolchain)' <<< "$changed" || true)
 
 memory=target/debug/.check-edit
-turn=(--beside)
+turn=--beside
 for crate in "${mine[@]}"; do
   stamp=$memory/$crate.$action
-  if [ ! -d target/debug/deps ] || [ ! -f "$stamp" ]; then turn=(); fi
+  if [ ! -d target/debug/deps ] || [ ! -f "$stamp" ]; then turn=--shared; fi
   for input in Cargo.{toml,lock} crates/*/Cargo.toml crates/"$crate"/Cargo.lock .cargo/config* rust-toolchain*; do
-    if [ "$input" -nt "$stamp" ]; then turn=(); fi
+    if [ "$input" -nt "$stamp" ]; then turn=--shared; fi
   done
 done
-if [ "$mode" = commit ] || [ -n "$global" ]; then turn=(); fi
-if [ -z "${STREMIOWT_SLOT-}" ] && { [ -z "${STREMIOWT_BESIDE-}" ] || [ ${#turn[@]} = 0 ]; }; then
-  CHECK_STATE=$state exec interop/slot.sh "${turn[@]}" ./check "$mode" ${name:+"$name"}
-fi
+if [ "$mode" = commit ] || [ -n "$global" ]; then turn=--shared; fi
 
 notes=target/check-$mode
 start_notes
 call=(--locked --manifest-path crates/wt-call/Cargo.toml --target-dir target)
 if [ "$mode" = commit ]; then
   stage fmt cargo fmt --all --check
+  if grep -Eq '^interop/(test-)?slot\.sh$' <<< "$changed"; then stage slot interop/test-slot.sh; fi
   if [ -n "$voice" ]; then
     stage call-fmt cargo fmt --manifest-path crates/wt-call/Cargo.toml --check
-    stage commit-call-clippy cargo clippy "${call[@]}" --all-targets -- -D warnings
+    scheduled commit-call-clippy --shared cargo clippy "${call[@]}" --all-targets -- -D warnings
   fi
-  if [ -n "$global" ] || [ ${#crates[@]} -gt 0 ]; then stage commit-clippy cargo clippy --workspace --all-targets -- -D warnings; fi
+  if [ -n "$global" ] || [ ${#crates[@]} -gt 0 ]; then scheduled commit-clippy --shared cargo clippy --workspace --all-targets -- -D warnings; fi
   if [ -n "$global" ]; then
-    stage commit-workspace interop/sandbox.sh interop/tests.sh
-    stage commit-workspace-doc interop/sandbox.sh cargo test --offline --workspace --doc
+    scheduled commit-examples --shared interop/sandbox.sh cargo build --offline --workspace --example without-stremio --example fake-cloudflared
+    scheduled commit-workspace interop/sandbox.sh interop/tests.sh
+    scheduled commit-workspace-doc interop/sandbox.sh cargo test --offline --workspace --doc
   fi
 elif [ -n "$global" ] && { [ -z "$name" ] || [ "$action" = check ]; }; then
-  stage edit-workspace cargo check --offline --workspace
+  scheduled edit-workspace --shared cargo check --offline --workspace
 elif [ ${#mine[@]} = 0 ]; then
   echo 'No crate to check.'
 fi
+
+selects_test() {
+  [[ " ${selected[*]} " = *' --tests '* || " ${selected[*]} " = *" $1 "* ]]
+}
 
 total=0
 later=()
@@ -99,27 +102,37 @@ for crate in "${mine[@]}"; do
   if [ "$crate" = wt-call ]; then one=("${call[@]}"); fi
   label=$mode-$crate
   read -ra selected <<< "${targets[$crate]}"
+  test_turn=("$turn")
+  if [[ $crate = wt-call && ( $mode = commit || ${selected[*]} != --bins ) ]]; then test_turn=(); fi
+  if [ "$action" = test ]; then
+    if [ "$crate" = wt-app ] && [ "$mode" = edit ] && selects_test --test=program; then
+      scheduled "$label-example" "$turn" interop/sandbox.sh cargo build --offline "${one[@]}" --example without-stremio
+    elif [ "$crate" = wt-invite ] && { [ "$mode" = commit ] || selects_test --lib; }; then
+      scheduled "$label-example" "$turn" interop/sandbox.sh cargo build --offline "${one[@]}" --example fake-cloudflared
+    fi
+  fi
   if [ -n "${whole[$crate]-}" ]; then
     if [ -f "crates/$crate/src/lib.rs" ]; then
-      stage "$label" interop/sandbox.sh interop/tests.sh "${one[@]}"
-      stage "$label-doc" interop/sandbox.sh cargo test --offline "${one[@]}" --doc
+      if [ "$crate" = wt-session ] || [ "$crate" = wt-app ]; then
+        scheduled "$label-build" --shared interop/sandbox.sh cargo test --offline "${one[@]}" --no-run
+        test_turn=()
+      fi
+      scheduled "$label" "${test_turn[@]}" interop/sandbox.sh interop/tests.sh "${one[@]}"
+      scheduled "$label-doc" --shared interop/sandbox.sh cargo test --offline "${one[@]}" --doc
     else
-      stage "$label" interop/sandbox.sh cargo test --offline "${one[@]}"
+      scheduled "$label" "${test_turn[@]}" interop/sandbox.sh cargo test --offline "${one[@]}"
     fi
   elif [ "$action" = check ] || { [ "$crate" = wt-ports ] && [ "${selected[*]}" = --lib ] && [ -z "$name" ]; }; then
-    stage "$label-check" cargo check --offline "${one[@]}" "${selected[@]}"
+    scheduled "$label-check" "$turn" cargo check --offline "${one[@]}" "${selected[@]}"
     mkdir -p "$memory"
     touch "$memory/$crate.$action"
     continue
   else
-    stage "$label" interop/sandbox.sh cargo test --offline "${one[@]}" "${selected[@]}" ${name:+-- "$name"}
+    scheduled "$label" "${test_turn[@]}" interop/sandbox.sh cargo test --offline "${one[@]}" "${selected[@]}" ${name:+-- "$name"}
     for path in "crates/$crate"/tests/*.rs "crates/$crate"/tests/*/main.rs; do
       [ -f "$path" ] || continue
       program=${path#*/tests/}; program=${program%/main.rs}; program=${program%.rs}
-      case " ${selected[*]} " in
-        *' --tests '* | *" --test=$program "*) ;;
-        *) later+=("$crate/$program") ;;
-      esac
+      selects_test "--test=$program" || later+=("$crate/$program")
     done
   fi
   count=$(awk '/^test result: ok/ { n += $4 } END { print n+0 }' "$notes/$label.log")
@@ -136,4 +149,6 @@ if [ "$mode" = edit ]; then
   if [ ${#later[@]} -gt 0 ]; then echo "Test programs not run: ${later[*]}"; fi
   echo 'Before a commit or review: ./check commit for formatting, clippy and all tests of the changed crates.'
   echo 'GitHub runs ./check pr on the ready pull request, including rooms and privacy tests.'
+else
+  ./check plan | sed -n '/only when somebody asks/p'
 fi

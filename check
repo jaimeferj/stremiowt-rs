@@ -9,7 +9,9 @@
 #   ./check plan      only says what `./check pr` would add, and why
 #   ./check parts     the parts of `./check pr`: GitHub gives each one a computer of its own
 #   ./check part NAME only that part
-# To add something whatever has changed, name it: recorded, original, windows (then all of it), beside or call.
+# To add something whatever has changed, name it: recorded, windows (then all of it) or call.
+# What runs the original's code runs only if you name it: original (its relay, and the rooms with it) or beside (both installed). With
+# windows, its Windows program too.
 # Full checks reuse results for the same commit. Logs: target/check/, target/check-edit/ and target/check-commit/.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -17,13 +19,13 @@ cd "$(dirname "$0")"
 
 mode=all part='' name=''
 if [ "${1-}" = edit ] && [ $# = 2 ] && [[ $2 =~ ^([A-Za-z0-9_:]+|--check)$ ]]; then name=$2; set -- edit; fi
-declare -A why=()
+declare -A why=() reason=()
 for word in "$@"; do
   if [ "$mode" = part ] && [ -z "$part" ]; then part=$word; continue; fi
   case $word in
     edit | commit | pr | plan | core | waiting | parts | part) mode=$word ;;
     recorded | original | windows | beside | call) why[$word]="you asked" ;;
-    *) sed -n '2,13s/^# \?//p' check >&2; exit 2 ;;
+    *) sed -n '2,15s/^# \?//p' check >&2; exit 2 ;;
   esac
 done
 # Before it waits for its turn.
@@ -58,6 +60,9 @@ voice=$(sed -n '\,^crates/wt-\(call\|direct\)/,{p;q}' <<< "$changed")
 
 notes=target/check
 start_notes() {
+  mkdir -p target
+  exec 7>"$notes.lock"
+  flock --nonblock 7 || { echo "another check is writing $notes in this checkout" >&2; exit 1; }
   same
   if [ -n "$uncommitted" ] || [ "$(cat $notes/commit 2>/dev/null)" != "$commit" ]; then
     rm -f $notes/*
@@ -66,16 +71,15 @@ start_notes() {
   fi
 }
 
-# Which part a stage is in. A stage that is not here is a part of its own. Each part is in .github/workflows/check.yml too.
+# Which part a stage is in. A stage that is not here is a part of its own. Each part is in .github/workflows/check.yml too, or in
+# original.yml if it runs the original's code.
 part_of() {
   case $1 in
     fmt | call-fmt | clippy | call-clippy*) echo lint ;;
     build | tests | doc-tests) echo tests ;;
-    # The original's reads in the log of ours where there are three people.
-    rooms | original-rooms) echo rooms ;;
-    evening | polling | beside) echo evening ;;
+    evening | polling) echo evening ;;
     windows-clippy) echo windows ;;
-    original-relay) echo original ;;
+    original-*) echo original ;;
     call-*) echo call ;;
     *) echo "$1" ;;
   esac
@@ -89,7 +93,7 @@ stage() {
   [ -z "$part" ] || [ "$(part_of "$name")" = "$part" ] || return 0
   same
   if [ -e "$notes/$name.passed" ]; then echo "ok    $name, already"; return; fi
-  if ! "$@" > "$notes/$name.log" 2>&1; then
+  if ! "$@" > "$notes/$name.log" 2>&1 7>&-; then
     # The tests that failed (cargo's, and the rooms), or the end of what it said.
     sed -n '/^test .* FAILED$/p; /^failed  /p; /^FAIL /,/^ *again: /p' "$notes/$name.log" | sort -u | grep . || tail -n 40 "$notes/$name.log"
     echo "FAIL  $name, $((SECONDS - start)) s. All of it: $notes/$name.failed"
@@ -106,6 +110,7 @@ stage() {
   [ -n "$uncommitted" ] || [[ $mode =~ ^(edit|commit)$ ]] || touch "$notes/$name.passed"
 }
 
+scheduled() { stage "$1" interop/slot.sh "${@:2}"; }
 if [[ $mode =~ ^(edit|commit)$ ]]; then
   . interop/edit.sh
   exit
@@ -129,34 +134,27 @@ together() {
   [ -z "$failed" ] || exit 1
 }
 
-# The original's code, at the commit that we follow, if this check needs it.
-original_for() { [ "$mode" = parts ] || [ -z "${why[$1]-}" ] || interop/fetch-upstream.sh > /dev/null; }
 # What every commit goes through.
 core() {
-  stage clippy cargo clippy --workspace --all-targets -- -D warnings
-  stage build cargo test --workspace --no-run
   aside tests
-  if [ "$part" = evening ]; then original_for beside; aside heavy beside interop/side-by-side.sh; fi
-  stage evening interop/evening.sh
-  stage rooms interop/rooms.sh rs
-  stage polling interop/rooms.sh rp
+  scheduled evening interop/evening.sh
+  scheduled rooms interop/rooms.sh rs
+  scheduled polling interop/rooms.sh rp
   together
 }
 tests() {
-  stage tests interop/sandbox.sh interop/tests.sh
-  stage doc-tests interop/sandbox.sh cargo test --offline --workspace --doc
+  scheduled tests interop/sandbox.sh interop/tests.sh
+  scheduled doc-tests interop/sandbox.sh cargo test --offline --workspace --doc
 }
 # Each in a turn of its own, so that others get theirs in between.
-heavy() { [ -z "${why[${1%%-*}]-}" ] || stage "$1" interop/slot.sh "${@:2}"; }
+heavy() { [ -z "${why[${1%%-*}]-}" ] || scheduled "$@"; }
 # All of these in one turn.
 waiting() {
-  case $part in
-    '') original_for original; original_for beside ;;
-    rooms | original) original_for original ;;
-  esac
+  # At the commit that we follow.
+  if [ "$mode" != parts ] && [ -n "${why[original]-}${why[beside]-}" ]; then interop/slot.sh interop/fetch-upstream.sh > /dev/null 7>&-; fi
   aside heavy recorded cargo test -p wt-privacy --test rooms -- --ignored
   aside heavy original-relay interop/relay.sh
-  if [ "$part" != evening ]; then aside heavy beside interop/side-by-side.sh; fi
+  aside heavy beside interop/side-by-side.sh
   # A third person changes something only where there is one.
   local three=()
   [ ! -e $notes/rooms.log ] || mapfile -t three < <(awk '$1 == "ok" && $2 == "rs" && $4 > 2 { print "rs,rs,cs/" $3 }' $notes/rooms.log)
@@ -173,35 +171,42 @@ if [ "$mode" = core ] || [ "$mode" = waiting ]; then
   "$mode"
   exit
 fi
-[ "$mode" != part ] || [ -n "${STREMIOWT_SLOT-}" ] || CHECK_STATE=$state exec interop/slot.sh ./check "$@"
+if [ "$mode" = part ] && [ "${GITHUB_ACTIONS-}" = true ] && [ -z "${STREMIOWT_SLOT-}" ]; then
+  CHECK_STATE=$state exec interop/slot.sh ./check "$@"
+fi
 
 if [ "$mode" != all ]; then
   need() { for kind; do why[$kind]=${why[$kind]-$file}; done; }
+  # The original's code never runs by itself: this only says that there may be a reason to ask for it.
+  may_matter_to() { for kind; do reason[$kind]=${reason[$kind]-$file}; done; }
   while read -r file; do
     case $file in
       '' | crates/wt-call/*) ;;
-      crates/wt-install/* | crates/wt-app/src/installing.rs) need recorded beside windows ;;
+      crates/wt-install/* | crates/wt-app/src/installing.rs) need recorded windows; may_matter_to beside ;;
       # What goes from one person to another, and what plays the rooms.
       crates/wt-protocol/* | crates/wt-session/* | crates/wt-relay/* | crates/wt-fast/* | crates/wt-roulette/* | \
-        crates/wt-invite/* | crates/wt-ports/* | crates/wt-i18n/* | crates/wt-interop/*) need recorded original windows ;;
+        crates/wt-invite/* | crates/wt-ports/* | crates/wt-i18n/* | crates/wt-interop/*) need recorded windows; may_matter_to original ;;
       # Not part of the app.
       crates/wt-bench/*) need windows ;;
       crates/*) need recorded windows ;;
       windows/* | .cargo/*) need windows ;;
       # The real Stremio, only for a release.
       interop/native/* | interop/windows/stremio* | interop/windows/app.sh | interop/windows/link.sh | interop/windows/proof.sh) ;;
-      interop/side-by-side*) need beside ;;
-      # Nothing of the original: the first two are in every `./check`, the third one is for a release, and the last one is for while you work.
-      interop/evening.sh | interop/home-network.sh | interop/performance.sh | interop/edit.sh) ;;
-      interop/*) need recorded original ;;
-      check | .github/workflows/check.yml | .github/prepare-check.sh) need recorded original beside windows call ;;
+      interop/side-by-side*) may_matter_to beside ;;
+      # Nothing of the original: the first two are in every `./check`, the next two are for a release, and the last one is for while you work.
+      interop/evening.sh | interop/home-network.sh | interop/performance.sh | interop/calls/* | interop/edit.sh) ;;
+      interop/windows/*) need recorded; may_matter_to windows-original windows-beside ;;
+      interop/*) need recorded; may_matter_to original ;;
+      check | .github/workflows/check.yml | .github/prepare-check.sh) need recorded windows call ;;
       docs/* | experiments/* | .github/* | *.md) ;;
-      *) need recorded original windows ;;
+      *) need recorded windows ;;
     esac
   done <<< "$changed"
 fi
-for kind in recorded beside windows original call; do
+for kind in recorded windows call original beside windows-original windows-beside; do
   if [ -n "${why[$kind]-}" ]; then echo "with  $kind: ${why[$kind]}"
+  elif [[ $kind =~ (original|beside)$ ]]; then
+    [ -z "${reason[$kind]-}" ] || [ -n "${why[${kind#windows-}]-}" ] || echo "not   $kind: only when somebody asks. ${reason[$kind]} may be a reason: ./check ${kind//-/ }"
   elif [ "$mode" != all ]; then echo "not   $kind: nothing changed that it checks"; fi
 done >&"$([ "$mode" = parts ] && echo 2 || echo 1)"
 [ "$mode" != plan ] || exit 0
@@ -210,11 +215,13 @@ parts=()
 [ "$mode" = parts ] || start_notes
 stage fmt cargo fmt --all --check
 [ -z "${why[call]-}" ] || stage call-fmt cargo fmt --manifest-path crates/wt-call/Cargo.toml --check
+scheduled clippy --shared cargo clippy --workspace --all-targets -- -D warnings
+scheduled build --shared cargo test --workspace --no-run
 if [ "$mode" = parts ] || [ -n "$part" ]; then
   core
   waiting
 else
-  if passed clippy build tests doc-tests evening rooms polling; then echo "ok    clippy, build, tests, doc-tests, evening, rooms and polling, already"
+  if passed tests doc-tests evening rooms polling; then echo "ok    tests, doc-tests, evening, rooms and polling, already"
   else CHECK_STATE=$state ./check core; fi
   wanted=()
   for kind in recorded original beside; do [ -z "${why[$kind]-}" ] || wanted+=("$kind"); done
@@ -228,16 +235,16 @@ heavy windows-clippy windows/cargo.sh clippy --workspace --all-targets -- -D war
 if [ "${why[windows]-}" = "you asked" ]; then
   heavy windows-tests windows/cargo.sh test --workspace --no-fail-fast
   heavy windows-recorded cargo test --offline -p wt-privacy --test program -- --ignored
-  heavy windows-original interop/windows/room.sh ours
-  heavy windows-beside interop/windows/room.sh beside
+  [ -z "${why[original]-}" ] || heavy windows-original interop/windows/room.sh ours
+  [ -z "${why[beside]-}" ] || heavy windows-beside interop/windows/room.sh beside
 elif [ ${#crates[@]} -gt 0 ]; then
   heavy windows-changed windows/cargo.sh test --no-fail-fast "${crates[@]}"
 fi
 # On somebody's own disk it shares what both have. GitHub keeps each workspace's own.
 apart=(--manifest-path crates/wt-call/Cargo.toml --target-dir "${CHECK_CALL_TARGET:-target}")
-heavy call-clippy cargo clippy --locked "${apart[@]}" --all-targets -- -D warnings
-heavy call-clippy-voice cargo clippy --locked "${apart[@]}" --no-default-features --all-targets -- -D warnings
-heavy call-build cargo test --locked "${apart[@]}" --no-run
+heavy call-clippy --shared cargo clippy --locked "${apart[@]}" --all-targets -- -D warnings
+heavy call-clippy-voice --shared cargo clippy --locked "${apart[@]}" --no-default-features --all-targets -- -D warnings
+heavy call-build --shared cargo test --locked "${apart[@]}" --no-run
 heavy call-tests interop/sandbox.sh cargo test --offline "${apart[@]}"
 
 if [ "$mode" = parts ]; then printf '%s\n' "${parts[@]}" | awk '!said[$0]++'; exit; fi
