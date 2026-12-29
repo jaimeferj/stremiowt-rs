@@ -28,6 +28,10 @@ no software H.265 in the program or its downloads. On a computer without it noth
 If it cannot write H.265, it sends H.264 for the rest of that camera session. If it cannot read H.265, or reading it
 fails once, it says so on that track and everybody sends H.264 to the whole call. The panel shows which one is used.
 
+On Linux a graphics card without its video driver, or with one that leaves H.264 out, is an ordinary case and not a
+fault: the program finds out by trying. Then it uses its own H.264 codec if it was built with one, and otherwise says
+that this computer cannot send a camera. The voice does not depend on it.
+
 A program from before this change sends a single picture, 640 × 360 at 500 kbit/s, more than the default download
 target. Show it anyway: a call that worked before has to go on working, and the receiver has nothing smaller to choose.
 It does not count against the other cameras. **Receive cameras** still turns it off.

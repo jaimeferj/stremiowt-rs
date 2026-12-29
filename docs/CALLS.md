@@ -159,6 +159,10 @@ Whether a program can show H.265 is said on a track of its own in the call, `wt-
 H.265 only comes from the graphics card or from Windows: VA-API (Intel, AMD) or NVIDIA on Linux, Media Foundation on Windows. There is no software
 H.265 in the program. On a computer without it the setting does nothing: it sends H.264, tells the others that it cannot show H.265, and so gets H.264.
 
+On Linux the graphics card also needs its driver for video, which not every system installs: for Intel that is `intel-media-va-driver` on Debian and
+Ubuntu. Some systems leave H.264 or H.265 out of their drivers. The program tries the card first, and then its own H.264 codec if it was built with one.
+If nothing can write H.264, the camera does not turn on and the panel says why. The voice goes on either way.
+
 The settings are under `callQuality` in `settings.json`, not in room messages: `upload`, `download`, `height` (0 means off), `fps`, `bitrate` (0 means by
 resolution), `hevc`, `adaptive` and `receive`. [Why they are like this](adr/camera-tuning.md).
 
