@@ -490,6 +490,8 @@ fn told_by_ours(event: SessionEvent, session: &Session, me: &str) -> Msg {
             .with("rating", rating)
             .with("average", average),
         SessionEvent::FilmFinished { imdb } => ev("film").with("imdb", imdb),
+        // The original has no calls, so no comparison ever sees one.
+        SessionEvent::Call(_) => ev("call"),
         SessionEvent::Fatal(Fatal::Version { host }) => ev("fatal")
             .with("kind", "version")
             .with("host", host)

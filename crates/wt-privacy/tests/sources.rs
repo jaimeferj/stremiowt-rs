@@ -15,6 +15,9 @@ enum Role {
     Recorded,
     /// Has nothing that could reach a network.
     Quiet,
+    /// A program of its own, with its own packages. It contacts whom the app tells it to, and `docs/CALLS.md` says how
+    /// that was tested.
+    Apart,
     /// Only for tests: no other crate depends on it.
     NotShipped,
 }
@@ -23,6 +26,7 @@ use Role::*;
 const CRATES: &[(&str, Role)] = &[
     ("wt-app", Recorded),
     ("wt-bench", NotShipped),
+    ("wt-call", Apart),
     ("wt-direct", Recorded),
     ("wt-fast", Recorded),
     ("wt-i18n", Quiet),
@@ -196,9 +200,10 @@ fn nothing_of_the_originals_reporting_is_there() {
         "self_update",
         "updater",
     ];
-    let lock = read(Path::new("Cargo.lock"));
-    let found = lock
-        .lines()
+    let locks = ["Cargo.lock", "crates/wt-call/Cargo.lock"].map(|lock| read(Path::new(lock)));
+    let found = locks
+        .iter()
+        .flat_map(|lock| lock.lines())
         .filter_map(|line| line.strip_prefix("name = "))
         .filter(|name| packages.iter().any(|bad| name.contains(bad)))
         .map(str::to_owned)
@@ -271,6 +276,11 @@ fn every_crate_has_a_role() {
                 }
                 none(&format!("{name} is not quiet"), found);
             }
+            Apart => assert!(
+                read(&Path::new("crates").join(name).join("Cargo.toml"))
+                    .contains("\n[workspace]\n"),
+                "{name} is not apart"
+            ),
             NotShipped => {
                 for other in shipped_crates() {
                     let manifest = read(&Path::new("crates").join(other).join("Cargo.toml"));

@@ -8,7 +8,7 @@ use wt_protocol::Msg;
 
 use crate::{Person, two};
 
-fn is_asked(panel: &Msg) -> bool {
+pub fn is_asked(panel: &Msg) -> bool {
     panel.flag("asksMe")
 }
 
