@@ -46,6 +46,12 @@ fn is_the_chat(file: &Path, text: &str) -> bool {
     file == Path::new("crates/wt-session/src/chat.rs") && text == "StremioWT"
 }
 
+/// The program looks where these two are, only to refuse a data folder of ours that leads there.
+fn is_the_refusal(file: &Path, text: &str) -> bool {
+    file == Path::new("crates/wt-app/src/linux/paths.rs")
+        && ["StremioWT", "stremiowt"].contains(&text)
+}
+
 /// The first time, our streaming server copies its settings from the person's own Stremio, so theirs still count. It reads
 /// that one file, and nothing of ours writes in that folder.
 fn is_the_copy_of_the_settings(file: &Path, text: &str) -> bool {
@@ -90,6 +96,7 @@ fn ours_uses_no_name_and_no_port_of_the_originals() {
         for (line, text) in texts {
             if let Some(name) = theirs(&text)
                 && !is_the_chat(&file, &text)
+                && !is_the_refusal(&file, &text)
                 && !is_the_copy_of_the_settings(&file, &text)
             {
                 found.push(format!("{}:{line}: {name}", file.display()));
