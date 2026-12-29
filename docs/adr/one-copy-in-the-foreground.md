@@ -18,9 +18,12 @@ How it is used is in [APP.md](../APP.md).
 - **Everything is one loop with one state.** The panel, the tray, `status` and the notifications are drawn from that state and only ask the
   loop for changes. That is why the "Host controls" switch cannot say one thing in the tray and another in the panel.
 - **The room opens before friends can get in.** A new address of the tunnel can take minutes to work. The host is in the room meanwhile, and is
-  told in the panel, the terminal and a notification when friends can enter. They can give up at any moment.
-- **A Stremio that is already open is left alone.** The person may be watching something. Ours opens next to it, and we only ever end the
-  one we started.
+  told in the panel, the terminal and a notification when friends can enter. They can give up at any moment, also while the room is still
+  opening: in the panel, in the tray or with `leave`. The original only offers to leave a room that is open.
+- **A Stremio that is already open is left alone.** The person may be watching something. [Ours opens next to it](own-stremio-next-to-others.md), and
+  we close neither.
+- **Giving up a room can end the program.** If a Stremio of ours is still open from last time, `host` and `join` wait until it is closed.
+  Whoever gives them up with `leave` meanwhile wants no Stremio any more either, and one would open by itself later. So the program ends.
 - **The invite is never in the log.** Whoever has it can enter the room, and people send logs to each other. Terminal and `status` show it.
 
 ## Not built or not tested
