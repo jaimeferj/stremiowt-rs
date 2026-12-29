@@ -37,12 +37,28 @@ host and from a guest. Before each part everybody is left alone for 5 seconds.
 | Until a room has its invite | The same with `host --lan`, until the invite is printed. |
 | Memory, RSS | Everything the program has in memory, its own file included. |
 | Memory, PSS | The same, but what it shares with other programs, such as the C library, is divided among them. |
-| Memory, its own | Only what the program wrote. The system cannot take it back when memory is short, the rest it can read again. |
+| Memory, its own | Only what the program wrote, also when the system has moved it to the disk (swap). The rest it can throw away and read again, so on a busy computer RSS and PSS get smaller by themselves, and this does not. |
 | Processor | Time on a processor, as a part of one core. Counted by the kernel in nanoseconds, threads that ended included. |
 | Wake-ups | How often its threads went to sleep, all of them together, which is how often something had woken them up. |
 | Until another page is told | From the pause in one page until the message is at the page of another: two programs, the relay and no network delay. |
 
 Each person's program is a file of its own. The same file five times would be in memory once, and each would seem to need a fifth of it.
+
+## How the released program is built
+
+`[profile.release]` in `Cargo.toml`; [the decision](adr/optimized-as-a-whole.md) says why. Measured on TODO, at TODO.
+
+| | Size | Memory, host with 4 guests, RSS | Processor, host during a film | Pause until another page is told | Building it all | Again after a small change |
+|---|---|---|---|---|---|---|
+| Cargo's own settings, without the names of functions | 16.6 MB | | | | | |
+| + `lto = "thin"`, `codegen-units = 1` | 13.8 MB | | | | | |
+| **+ `lto = "fat"`, `codegen-units = 1`** | 13.0 MB | | | | | |
+| the same and `opt-level = "s"` | 10.2 MB | | | | | |
+| the same and only the libraries at `"s"` | 11.5 MB | | | | | |
+| `lto = "fat"` and `panic = "abort"` | 11.6 MB | | | | | |
+
+The library for direct connections (`iroh`, on its own branch) adds 13.1 MB with Cargo's settings, 9.9 MB optimized as a whole, and 6.3 MB
+for size.
 
 ## What it does not measure
 

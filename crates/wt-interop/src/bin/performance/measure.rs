@@ -61,7 +61,7 @@ struct Memory {
     resident: u64,
     /// The same, with what it shares with other programs divided among them.
     proportional: u64,
-    /// What it wrote itself: no file on the disk has it.
+    /// What it wrote itself, also the part that was moved out of memory because others needed the room.
     own: u64,
 }
 
@@ -71,7 +71,7 @@ fn memory(pid: i32) -> Outcome<Memory> {
     Ok(Memory {
         resident: kb("Rss:")?,
         proportional: kb("Pss:")?,
-        own: kb("Anonymous:")?,
+        own: kb("Anonymous:")? + kb("Swap:")?,
     })
 }
 
