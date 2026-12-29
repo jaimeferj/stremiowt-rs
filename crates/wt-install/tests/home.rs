@@ -31,7 +31,7 @@ const NOT_OURS: &[&str] = &[
     ".stremio-server/server-settings.json",
     ".stremio-server/stremio-cache/abc/0",
     ".var/app/com.stremio.Stremio/data/stremio/localstorage",
-    ".var/app/com.stremio.Stremio/data/stremio-server/server-settings.json",
+    ".var/app/com.stremio.Stremio/.stremio-server/server-settings.json",
     ".var/app/com.stremio.Stremio/config/settings",
     // Not from anybody, but they begin like ours.
     ".local/bin/stremiowt-rs-2",
@@ -456,6 +456,34 @@ fn a_link_to_one_file_of_ours_stops_it() {
 }
 
 #[test]
+fn a_link_to_one_file_of_ours_is_found_in_a_folder_that_was_moved() {
+    for server in [
+        ".stremio-server",
+        ".var/app/com.stremio.Stremio/.stremio-server",
+    ] {
+        let home = Home::new();
+        home.install("the program").unwrap();
+        home.use_it();
+        home.write("big disk/stremio-cache/a", "a film");
+        let settings = "big disk/server-settings.json";
+        symlink(
+            home.path(&format!("{SERVER}/server-settings.json")),
+            home.path(settings),
+        )
+        .unwrap();
+        fs::create_dir_all(home.path(server).parent().unwrap()).unwrap();
+        symlink(home.path("big disk"), home.path(server)).unwrap();
+        let before = home.files();
+        let why = home.uninstall(true, Consent::Given).0.unwrap_err();
+        assert!(why.contains("server-settings.json is a link"), "{why}");
+        assert_eq!(home.files(), before);
+        // Here nothing goes of what it leads to.
+        home.uninstall(false, Consent::Given).0.unwrap();
+        assert!(!home.read(settings).is_empty());
+    }
+}
+
+#[test]
 fn a_link_of_the_original_to_our_data_stops_it() {
     // The second is with `XDG_DATA_HOME`, which the original may not have.
     for data in [".local/share", "elsewhere"] {
@@ -554,6 +582,24 @@ fn a_folder_that_cannot_be_read_is_not_empty() {
         assert!(result.unwrap_err().contains(".local/bin/stremiowt-rs"));
         assert!(OURS.iter().all(|file| home.has(file)));
     }
+
+    // Deep in a folder that goes.
+    home.use_it();
+    let cache = home.path(&format!("{SERVER}/stremio-cache"));
+    fs::set_permissions(&cache, fs::Permissions::from_mode(0o000)).unwrap();
+    let (result, said) = home.uninstall(true, Consent::Given);
+    assert!(result.unwrap_err().contains("stremio-cache"));
+    assert!(OURS.iter().all(|file| home.has(file)) && said.is_empty());
+
+    // That one stays now, and the other is nobody's that we know.
+    let backup = home.path("old-stremio-backup");
+    fs::create_dir(&backup).unwrap();
+    fs::set_permissions(&backup, fs::Permissions::from_mode(0o000)).unwrap();
+    let (result, _) = home.uninstall(false, Consent::Given);
+    for dir in [cache, backup] {
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    result.unwrap();
 }
 
 #[test]

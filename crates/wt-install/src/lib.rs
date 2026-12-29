@@ -9,6 +9,7 @@
 mod install;
 mod uninstall;
 
+use std::collections::BTreeSet;
 use std::env;
 use std::fmt::Display;
 use std::io;
@@ -21,6 +22,9 @@ pub use uninstall::{Consent, uninstall};
 const NAME: &str = "stremiowt-rs";
 const USUAL: &str = ".local/share";
 const STREMIO: &str = ".var/app/com.stremio.Stremio";
+/// The folders of the original and of the person's Stremio. We only look there for links into ours.
+const THEIRS: [&str; 2] = ["StremioWT", "stremiowt"];
+const THEIR_SERVER: &str = ".stremio-server";
 
 /// Where our things are in a person's home.
 #[derive(Clone, Debug)]
@@ -32,8 +36,8 @@ pub struct Places {
     icon: PathBuf,
     /// What our Stremio's server keeps, inside the Stremio app's own data.
     server: PathBuf,
-    /// Where the original, Stremio and its server have their folders.
-    others: [PathBuf; 5],
+    /// The folders of the original, of Stremio and of its server, and where those folders are.
+    others: BTreeSet<PathBuf>,
 }
 
 impl Places {
@@ -55,6 +59,17 @@ impl Places {
     /// `data` is `$XDG_DATA_HOME`, by default `~/.local/share`.
     pub fn at(home: &Path, data: &Path) -> Places {
         let stremio = home.join(STREMIO);
+        let mut others = BTreeSet::from([
+            home.into(),
+            home.join(THEIR_SERVER),
+            stremio.join("data"),
+            stremio.join(THEIR_SERVER),
+        ]);
+        for data in [data, &home.join(USUAL)] {
+            others.extend(THEIRS.map(|name| data.join(name)));
+            others.insert(data.into());
+        }
+        others.insert(stremio.clone());
         Places {
             bin: home.join(".local/bin"),
             data: data.join(NAME),
@@ -63,13 +78,7 @@ impl Places {
                 .join("icons/hicolor/scalable/apps")
                 .join(format!("{NAME}.svg")),
             server: stremio.join("data").join(NAME),
-            others: [
-                data.into(),
-                home.join(USUAL),
-                home.into(),
-                stremio.join("data"),
-                stremio,
-            ],
+            others,
         }
     }
 
