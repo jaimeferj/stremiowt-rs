@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-28
 - **Decided by:** user and agent
-- **Built:** yes, on Linux; Windows is not recorded
+- **Built:** yes, on Linux; for Windows, under Wine only
 
 ## What the user asked
 
@@ -34,6 +34,12 @@ And later, about the error reports of `cloudflared`:
   writes down every address the page asks for and lets none through. Each part of the script that shows a picture or asks for
   something has a step with the exact hosts it may contact, and none may open the browser. It needs the app from Flathub, so it has its own command too:
   `cargo test -p wt-privacy --test page -- --ignored`.
+- **The program for Windows is recorded under Wine**, from Linux, on the same evening as the one for Linux and with the same five
+  hosts expected. Wine turns what a Windows program sends into calls of Linux, so the same `strace` sees it. It runs in a
+  container without a network, with a screen that nobody sees, so its icon, its notifications and the clipboard are in it too.
+  What stays on the computer is left out, by its exact address: Wine's own sockets, and the two addresses that `netdev`
+  gives the system to learn which one is ours, without sending anything. Stremio is a stand-in: its own connections would
+  be mixed with ours. It needs Docker, so it has its own command: `cargo test -p wt-privacy --test program -- --ignored`.
 
 ## What it does not cover
 
@@ -43,15 +49,18 @@ And later, about the error reports of `cloudflared`:
 
 ## Not built or not tested
 
-- The program is recorded without a session bus and without Stremio's window. Its tray icon, its notifications and the clipboard
+- On Linux, the program is recorded without a session bus and without Stremio's window. Its tray icon, its notifications and the clipboard
   talk to the desktop of this computer.
 - Without a network the program finds no address for a direct connection, so it never gets to asking iroh's servers there. The
   test of a host and a guest gives it an address and sees it ask.
 - The recording of the page has no film that plays and no subtitle of an add-on. Our script gets a subtitle only from the address
   that Stremio's own list has for it.
-- Nothing answers in the recordings, so they do not see where an answer sends us next. `cinemeta-catalogs.strem.io` was missing
+- Stremio's own page comes from `web.stremio.com` in the recording of our script, so that one needs the Internet. Whatever else goes
+  through the stand-in proxy gets no answer, and in the other recordings nothing answers at all. So they do not see where an
+  answer sends us next. `cinemeta-catalogs.strem.io` was missing
   from the list because of that, until we asked the real catalogue. GitHub's download is the other one we know of.
-- The checks run on Linux only. They read the code for Windows too, but nothing records what the program contacts there.
+- Wine is not Windows. What Windows itself contacts because of us is not seen: its check of unknown programs (SmartScreen), for
+  example, or a proxy that it is told to look for. Our script in the page is recorded with Stremio for Linux only.
 - The tests use a stand-in for `cloudflared`. What the real one contacts was read in its source, not recorded.
 
 ## See also

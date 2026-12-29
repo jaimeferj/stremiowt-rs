@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-29
 - **Decided by:** user and agent
-- **Built:** partly: voice on Linux
+- **Built:** partly: voice and cameras on Linux and Windows; on Windows only voice and a missing video encoder tested
 
 No browser is the user's decision. The rest is the agents'.
 
@@ -31,13 +31,13 @@ Before that, and still valid:
 
 ## What the agent chose
 
-- **The crates of `iroh-live` make the calls** (MIT or Apache-2.0, which [fit ours](private-and-mit.md)). They open the microphone and the camera, take the echo out, and send and play sound and pictures. They only do calls and cannot open a web page: that this is not a "browser engine" is the agent's reading of the user's words. Three agents from two companies compared it with the other candidate, first on paper and then with test calls, and all three chose it.
+- **The crates of `iroh-live` make the calls** (MIT or Apache-2.0, which [fit ours](public-repository.md)). They open the microphone and the camera, take the echo out, and send and play sound and pictures. They only do calls and cannot open a web page: that this is not a "browser engine" is the agent's reading of the user's words. Three agents from two companies compared it with the other candidate, first on paper and then with test calls, and all three chose it.
 - **The call is a program of its own, `stremiowt-rs-call`,** next to ours and never downloaded. It starts when somebody joins the call and ends with it. If it fails, the film and the room carry on.
 - **People connect directly.** When that fails, the call goes through a relay on the host's computer and out through [the host's tunnel](tunnel-per-host.md). The relay is iroh's own, in the same `stremiowt-rs-call`. It runs only while there is a call, even if the host is not in it. When [the host passes the role](pass-the-host.md), it stays where it is, like the room, and the call goes on.
 - **The room says who is in the call.** Our programs send each other messages that begin with `rs-call`, and only accept calls from people named there. There is no link or code for a call that somebody could pass on. The original ignores these messages, so [the protocol 3.6 does not change](same-protocol.md) and friends with the original stay in the room without voice.
 - **[iroh's free servers](direct-connections.md) only tell each computer its own public address.** Before anybody is called, the program leaves them, so they never carry a call. If they do not answer, the call starts through the host.
 - **Microphone and camera stay off** until each person turns them on. The program says once that people in the call can see each other's IP address. "Always use the tunnel" covers calls too.
-- **Voice first, then cameras.** Cameras are shown in a small window of their own, only while one is on. This is an exception to [no window](no-window.md): Stremio's page cannot show them without passing every picture through the browser in it.
+- **Voice first, then cameras.** Cameras are shown in a small window of their own. It opens when you turn your camera on or ask for it, not because somebody else turns theirs on. Closing it turns your own camera off, so that nobody is filmed without seeing it. The pictures are 640 by 360. This is an exception to [no window](no-window.md): Stremio's page cannot show them without passing every picture through the browser in it.
 
 ## Set aside
 
@@ -52,7 +52,7 @@ Before that, and still valid:
 ## What it costs
 
 - **`iroh-live` is an early preview, written almost by one person.** We pin one exact version. Changing to the other library would stay inside `stremiowt-rs-call`.
-- **Size.** Ours is 37 MB on Linux with voice only, optimized as a whole (52 MB before). The ready-made app is 87 MB, and 95 MB on Windows with our tools.
+- **Size.** Ours is 50 MB on Linux, and 37 MB with voice only. The ready-made app is 87 MB, and 95 MB on Windows with our tools.
 - **The patents on H.264**, the format of the pictures, are not covered by a licence when we build the encoder ourselves. It matters if we ever publish this for others. Voice uses Opus, which is free.
 
 ## Not built or not tested
@@ -64,14 +64,17 @@ Before that, and still valid:
 - **The whole program,** each person in a container of their own, on one local network. Not real were Stremio, the microphones and the voices. Directly
   and with only the host's relay between them: connected in less than a second, and each heard the other. After a crash of the call or of the relay the
   room went on, and nothing was left running after leaving the call or quitting. `install` put both programs there first, and `uninstall` left
-  nothing of them. Installed without the program for calls, the room opens and there are no calls.
+  nothing of them. Installed without the program for calls, the room opens and there are no calls. This was done with voice only.
+- **Our program with cameras,** two people, a moving test picture each, directly and through the relay: each saw the other's picture move in the window and
+  heard them. 183 to 206 MB of memory and 53 to 54% of a processor core each, without a graphics card.
 - When the direct connection was cut in the middle of a sentence, nobody was silent for longer than 1.3 s. Until it came back the voices had small holes.
 - If both talk without a pause from the first second, the echo canceller cuts holes into both for about ten seconds. When they take turns, it does not.
 - With the ready-made app: through a real Cloudflare tunnel with two and four people, and between Linux and its Windows version under Wine, with a
   test picture and a test tone.
-- **Windows.** The program for calls is not built for it yet. `stremiowt-rs` works there without: it shows nothing of calls, and in a room that was
-  opened on Windows nobody can talk. The parts it is made of do work: the ready-made app above is made of them.
-- **Not tested, because it needs people:** a real Windows 11, real microphones, speakers and cameras, and two real homes.
+- **Windows.** The [download checks](downloads-from-github.md) start a local relay and two copies of the helper with test tones, before and after installation. No real microphone or Stremio is involved.
+  [Our checks of calls](windows-calls.md) do the same with a camera and no H.264 encoder: the camera goes off with an error and a voice still gets through.
+- **Not tested, because it needs people:** a real Windows 11, real microphones, speakers and cameras, two real homes, and whether the window stays above a
+  film that fills the screen of a real desktop.
 - The film's sound comes from another program, so the echo canceller does not know it. In a simulation some of the film stayed audible to the others,
   28 dB quieter instead of 52. Headphones are better.
 

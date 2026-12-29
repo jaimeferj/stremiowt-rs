@@ -27,6 +27,7 @@ stremiowt-rs pass [name]              ask that person to be the host; without a 
 stremiowt-rs accept | decline         answer that question
 stremiowt-rs call on|off              join or leave the voice call of the room
 stremiowt-rs mic on|off               your microphone in it
+stremiowt-rs camera on|off|show       your camera in it; `show` opens the window with everybody's again
 stremiowt-rs status [--json]          room, people, invite, controls, call, whether friends can get in yet
 stremiowt-rs leave                    leave the room, or give up opening it
 stremiowt-rs quit
@@ -100,7 +101,7 @@ Participants (untick someone to stop waiting for them) / Join or leave the call 
 | `asks` | at the start: whether `invite` came from a link, so that the panel asks before it joins |
 | `shortCodes`, `gifs` | only sent, as `true`, when they are there: short codes unless the settings turn them off, GIFs when the settings name a server. Without them the page has no GIF button and does not speak of short codes |
 | `notice` | in a room, lines under its status: "friends cannot get in yet, the address is still being set up", who can see whose IP address, and so on |
-| `call` | in a room that can have one: `joined` (`no`, `joining`, `yes`), `mic`, `people` (`name`, `lost`, `talks`) and `hint`, what to know before joining. See [CALLS.md](CALLS.md) |
+| `call` | in a room that can have one: `joined` (`no`, `joining`, `yes`), `mic`, `camera`, `hiddenCameras` (somebody's camera is on, and the window that shows it is not there), `people` (`name`, `lost`, `talks`, `camera`) and `hint`, what to know before joining. See [CALLS.md](CALLS.md) |
 | `adminLocked`, `adminHint` | never sent |
 
 `copy-link` and `copy-code`: the page copies by itself, because it has the click that browsers ask for, and says `"done": true`. The program only

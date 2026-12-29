@@ -1,0 +1,100 @@
+# Try calls on Windows itself. No programs from these tests go into a download.
+name: Windows calls
+
+on:
+  pull_request:
+    paths:
+      - "crates/wt-call/**"
+      - "crates/wt-app/src/call.rs"
+      - "crates/wt-app/src/windows/**"
+      - "crates/wt-app/tests/app/call.rs"
+      - "crates/wt-install/**"
+      - ".github/workflows/windows.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-calls-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_INCREMENTAL: 0
+  # Only for tests: trade some size for a faster build.
+  CARGO_PROFILE_RELEASE_LTO: "off"
+  CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 16
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  call:
+    runs-on: windows-latest
+    env:
+      RUSTFLAGS: -C target-feature=+crt-static
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+        working-directory: crates/wt-call
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
+      # Cache downloaded crates only, never a program.
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: windows-call-crates-${{ hashFiles('crates/wt-call/Cargo.lock') }}
+      - name: No bundled OpenH264
+        run: |
+          cargo tree --locked --target x86_64-pc-windows-msvc --prefix none > tree.txt
+          if grep -i '^openh264' tree.txt; then exit 1; fi
+      - run: cargo build --release --locked
+      - run: ls -l target/release/stremiowt-rs-call.exe
+      - run: cargo test --release --locked
+      - run: cargo test --release --locked --test two_people -- --ignored --test-threads 1 they_hear_each_other without_an_encoder
+      - run: cargo clippy --release --locked --all-targets -- -D warnings
+
+  # The same two people, but with a software encoder and a virtual display. Never cache or upload this build.
+  pictures:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+        working-directory: crates/wt-call
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y libasound2-dev libxkbcommon-x11-0 nasm mesa-vulkan-drivers xvfb xauth
+      - run: cargo test --release --locked
+      - run: xvfb-run -a cargo test --release --locked --test two_people -- --ignored --test-threads 1 they_hear_each_other both_cameras_start
+      - run: cargo clippy --release --locked --all-targets -- -D warnings
+
+  app:
+    runs-on: windows-latest
+    env:
+      RUSTFLAGS: -C target-feature=+crt-static
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: windows-app-crates-${{ hashFiles('Cargo.lock') }}
+      - run: cargo clippy --locked -p wt-install -p wt-app --all-targets -- -D warnings
+      - run: cargo test --locked -p wt-app --lib
+      - run: cargo test --locked -p wt-app --test app -- 'call::' --test-threads 1
+      - run: cargo test --locked -p wt-install

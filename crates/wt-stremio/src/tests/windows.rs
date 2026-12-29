@@ -6,12 +6,14 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use tempfile::TempDir;
+use tokio::time::{Instant, advance};
 use wt_i18n::LANGUAGES;
 use wt_ports::{Page, PageError};
 
+use super::hook::Log;
 use super::page::{FILM, Room};
 use super::*;
-use crate::devtools::Script;
+use crate::devtools::{Coming, Script, pause_after};
 use crate::launch::{Stremio, StremioError};
 
 /// A folder with a Stremio 5. Files in it say what state it is in.
@@ -70,6 +72,16 @@ impl Place {
 /// Our script is in the page and has not given up.
 const HEARS: &str = "Object.keys(window).some(name => /^_[0-9a-f]{32}$/.test(name))";
 
+/// What happens after the page has said all it had to say.
+async fn after_messages(events: &mut mpsc::UnboundedReceiver<PageEvent>) -> PageEvent {
+    loop {
+        match next(events).await {
+            PageEvent::Message(_) => {}
+            other => return other,
+        }
+    }
+}
+
 fn script() -> Arc<Script> {
     Arc::new(Script::new(&Texts::new("en")))
 }
@@ -86,16 +98,35 @@ impl Room {
     }
 
     async fn join(place: Place, page: Node) -> Room {
+        let mut room = Self::start(place, page).await;
+        assert_eq!(room.event().await, "attached");
+        room
+    }
+
+    async fn start(place: Place, page: Node) -> Room {
         let (link, events) = link_on(no_desktop()).await;
         place.stremio().start_with(&link, script()).await.unwrap();
-        let mut room = Room {
+        Room {
             link,
             events,
             page,
             place: Some(place),
+        }
+    }
+
+    /// The page loads again, and this is what it is answered with.
+    async fn loads(&mut self, status: u32) {
+        let load = format!("browser.status = {status}; location.reload()");
+        self.page.run(&load).await;
+        let event = match status {
+            200 => "attached",
+            _ => "detached false",
         };
-        assert_eq!(room.event().await, "attached");
-        room
+        assert_eq!(self.event().await, event);
+    }
+
+    async fn asked(&mut self) -> String {
+        self.page.run("browser.asked").await
     }
 }
 
@@ -118,16 +149,30 @@ async fn from_start_to_start_again() {
             }
         }
         place.close();
-        let after = loop {
-            match next(&mut events).await {
-                PageEvent::Message(_) => {}
-                other => break other,
-            }
-        };
-        assert_eq!(after, GONE);
+        assert_eq!(after_messages(&mut events).await, GONE);
         assert_eq!(next(&mut events).await, CLOSED);
         assert_eq!(link.eval("1").await, Err(PageError::Detached));
     }
+}
+
+/// The original closes every Stremio and opens one of its own, whose browser has the same profile and a port we do not know.
+#[tokio::test]
+async fn another_program_takes_its_place() {
+    let place = Place::new(&[]);
+    let stremio = place.stremio();
+    let (link, mut events) = link_on(no_desktop()).await;
+    stremio.start_with(&link, script()).await.unwrap();
+    assert_eq!(next(&mut events).await, PageEvent::Attached);
+
+    let port = fs::read_to_string(place.profile().join("DevToolsActivePort")).unwrap();
+    let ours = port.rsplit('/').next().unwrap();
+    let killed = std::process::Command::new("kill").arg(ours).status();
+    assert!(killed.unwrap().success());
+    assert!(place.profile().join("lockfile").exists());
+    assert_eq!(after_messages(&mut events).await, GONE);
+    assert_eq!(next(&mut events).await, CLOSED);
+    let start = stremio.start_with(&link, script()).await;
+    assert!(matches!(start, Err(StremioError::AlreadyOpen)), "{start:?}");
 }
 
 #[tokio::test]
@@ -207,6 +252,162 @@ async fn a_page_that_gave_up() {
     room.page.until(HEARS).await;
     let wait = async { while room.link.eval("1").await.is_err() {} };
     timeout(SOON, wait).await.unwrap();
+}
+
+/// The network was away for a moment while the page loaded again. Nobody can load it once more in the app.
+#[tokio::test]
+async fn a_page_that_did_not_come_is_asked_for_again() {
+    let (log, _guard) = Log::start();
+    let mut room = Room::on_windows().await;
+    let home = room.page.run("location.hash").await;
+    // Without an answer, and with one from a server on the way. Our connection to the browser may break in between.
+    for (status, and) in [(0, ""), (502, "; drop()")] {
+        room.page.run("browser.asked = 0").await;
+        room.loads(status).await;
+        room.page.until("browser.asked === 1").await;
+        room.page.run(&format!("browser.status = 200{and}")).await;
+        assert_eq!(room.event().await, "attached");
+        assert_eq!(room.asked().await, "2");
+        assert_eq!(room.page.run("location.hash").await, home);
+    }
+    let lines = log.text();
+    for status in ["no answer", "502"] {
+        for pause in [1, 2] {
+            let line =
+                format!("Stremio's page did not come ({status}, asked for again in {pause} s)");
+            assert_eq!(lines.matches(&line).count(), 1, "{line}\n{lines}");
+        }
+    }
+}
+
+/// Stremio does it by itself until its page has said that it is up, and would show one message more for every time that we ask.
+#[tokio::test]
+async fn a_page_that_was_not_up_yet_is_left_to_stremio() {
+    let (log, _guard) = Log::start();
+    let place = Place::new(&[]);
+    let mut page = place.page().await;
+    page.run("browser.status = 0; location.reload()").await;
+    let mut room = Room::start(place, page).await;
+    // First nothing has come. Then the document has, and the network is gone before the rest of the page is there.
+    for _ in 0..2 {
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        assert_eq!(room.asked().await, "0");
+        room.loads(200).await;
+        room.loads(0).await;
+    }
+    assert!(!log.text().contains("did not come"), "{}", log.text());
+    room.loads(200).await;
+    room.page.run("person('app-ready')").await;
+    room.loads(0).await;
+    room.page.until("browser.asked === 1").await;
+}
+
+/// It was there before our script, so nobody has heard it say that it is up. What it shows tells.
+#[tokio::test]
+async fn a_page_that_was_there_before_us() {
+    for is_drawn in [false, true] {
+        let place = Place::new(&[]);
+        let mut page = place.page().await;
+        let away = format!("stremio.isDrawn = {is_drawn}; browser.status = 0");
+        page.run(&away).await;
+        let mut room = Room::start(place, page).await;
+        room.page.until("page.loads === 2").await;
+        if is_drawn {
+            room.page.until("browser.asked === 1").await;
+        } else {
+            tokio::time::sleep(Duration::from_secs(3)).await;
+            assert_eq!(room.asked().await, "0");
+        }
+    }
+}
+
+/// The answer takes longer than the next pause, and our connection to the browser breaks meanwhile.
+#[tokio::test]
+async fn a_page_on_its_way_is_not_asked_for_twice() {
+    let mut room = Room::on_windows().await;
+    room.page.run("browser.mood = 'wait'").await;
+    room.loads(0).await;
+    room.page.until("browser.asked === 1").await;
+    room.page.run("drop()").await;
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    assert_eq!(room.asked().await, "1");
+    room.loads(200).await;
+}
+
+#[tokio::test]
+async fn a_browser_that_refuses_is_asked_again() {
+    let mut room = Room::on_windows().await;
+    room.page.run("browser.mood = 'refuse'").await;
+    room.loads(0).await;
+    room.page.until("browser.asked === 1").await;
+    room.page
+        .run("browser.mood = null; browser.status = 200")
+        .await;
+    assert_eq!(room.event().await, "attached");
+    assert_eq!(room.asked().await, "2");
+}
+
+/// The program leaves in the very second in which it would ask.
+#[tokio::test]
+async fn nobody_asks_after_the_release() {
+    let (log, _guard) = Log::start();
+    let mut room = Room::on_windows().await;
+    room.loads(0).await;
+    log.wait_for("asked for again in 1 s").await;
+    room.page.run("browser.held = []; 0").await;
+    room.page.until("browser.held.length > 0").await;
+    room.link.release().await;
+    room.page.run("browser.release()").await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(room.asked().await, "0");
+}
+
+/// It came while our connection to the browser was broken, so without our script. Then it has to be loaded again, and that fails.
+#[tokio::test]
+async fn a_page_that_came_meanwhile_starts_the_pauses_again() {
+    let (log, _guard) = Log::start();
+    let mut room = Room::on_windows().await;
+    room.page.run("browser.mood = 'wait'").await;
+    room.loads(0).await;
+    room.page.until("browser.asked === 1").await;
+    // Our program is back after half a second.
+    let came = "browser.status = 200; browser.come(); browser.status = 0";
+    let meanwhile = format!("drop(); setTimeout(() => {{ {came} }}, 50); 0");
+    room.page.run(&meanwhile).await;
+    room.page.until("browser.asked === 2").await;
+    let first = "asked for again in 1 s";
+    assert_eq!(log.text().matches(first).count(), 2, "{}", log.text());
+}
+
+/// Every new connection to the browser looks at the page at once.
+#[tokio::test(start_paused = true)]
+async fn only_time_ends_a_pause_or_a_slow_load() {
+    let now = Instant::now();
+    let mut coming = Coming {
+        pause: Some((now, Duration::from_secs(4))),
+        asked: Some(("the old one".to_owned(), now)),
+        ..Coming::default()
+    };
+    for (seconds, is_due, is_leaving) in [(0, false, true), (3, false, true), (1, true, true)] {
+        advance(Duration::from_secs(seconds)).await;
+        for _ in 0..100 {
+            assert_eq!(coming.is_due(), is_due);
+            assert_eq!(coming.is_leaving("the old one"), is_leaving);
+        }
+    }
+    advance(Duration::from_secs(56)).await;
+    assert!(!coming.is_leaving("the old one"));
+
+    coming.asked = Some(("the old one".to_owned(), Instant::now()));
+    assert!(!coming.is_leaving("a new one"));
+    coming.pause = Some((now, Duration::ZERO));
+    assert!(!coming.is_due(), "it was the last time");
+}
+
+#[test]
+fn it_is_not_asked_for_for_ever() {
+    let pauses = (0..14).map(pause_after).collect::<Vec<_>>();
+    assert_eq!(pauses, [1, 2, 4, 8, 16, 30, 30, 30, 30, 30, 30, 30, 0, 0]);
 }
 
 #[test]

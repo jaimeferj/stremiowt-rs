@@ -7,7 +7,7 @@ use std::io::{self, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
-use crate::files::{at, failed, put, say, unfinished};
+use crate::files::{at, failed, put, say, unfinished, without_calls};
 use crate::uninstall::Thing;
 use crate::{CALL, NAME, THEIRS};
 
@@ -200,14 +200,7 @@ fn report(places: &Places, update: bool, with_calls: bool, in_path: bool) -> Str
         text += &format!("  {}\n", file.display());
     }
     if !with_calls {
-        let what = if call.symlink_metadata().is_ok() {
-            "Still the old"
-        } else {
-            "Not"
-        };
-        text += &format!(
-            "{what} {CALL}, the program for calls: it was not next to this one. The README says how to build it.\n"
-        );
+        text += &without_calls(&call);
     }
     let command = if in_path {
         NAME.to_owned()

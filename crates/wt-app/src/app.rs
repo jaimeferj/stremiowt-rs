@@ -20,7 +20,7 @@ use wt_protocol::{DEFAULT_NAME, MAX_NAME, Msg, PROTOCOL_VERSION, page, text};
 use wt_roulette::{Roulette, RouletteConfig};
 use wt_session::{Session, SessionConfig};
 
-use crate::call::{self, CallNews, CallProgram, Order};
+use crate::call::{self, CallNews, CallProgram, Order, Own};
 use crate::command::{Command, Talk};
 use crate::desktop::{Answer, Desktop};
 use crate::opened::{self, Opened};
@@ -677,6 +677,8 @@ impl App {
             "admin" => Command::Controls(msg.flag("on")),
             "call" => Command::Call(msg.flag("on")),
             "mic" => Command::Mic(msg.flag("on")),
+            "camera" => Command::Camera(msg.flag("on")),
+            "cameras" => Command::Cameras,
             "pass-host" => Command::PassHost(Some(text("to")).filter(|to| !to.is_empty())),
             "answer-host" => Command::AnswerHost(msg.flag("yes")),
             "leave" => Command::Leave,
@@ -779,10 +781,9 @@ impl App {
                 }
                 Err(why) => Err(why),
             }),
-            Command::Mic(on) => match self.call() {
-                Ok(call) => drop(call.orders.send(Order::Mic(on, talk))),
-                Err(why) => talk.done(Err(why)),
-            },
+            Command::Mic(on) => self.in_call(talk, |talk| Order::Turn(Own::Mic, on, talk)),
+            Command::Camera(on) => self.in_call(talk, |talk| Order::Turn(Own::Camera, on, talk)),
+            Command::Cameras => self.in_call(talk, Order::Cameras),
             Command::Status { json } => {
                 self.publish();
                 let view = self.remote.view.borrow().clone();
@@ -849,6 +850,14 @@ impl App {
         }
         room.session.set_admin(on);
         Ok(())
+    }
+
+    /// For somebody who is in the call. The call answers it.
+    fn in_call(&self, talk: Talk, order: impl FnOnce(Talk) -> Order) {
+        match self.call() {
+            Ok(call) => drop(call.orders.send(order(talk))),
+            Err(why) => talk.done(Err(why)),
+        }
     }
 
     fn call(&self) -> Result<&Call, String> {
@@ -1157,6 +1166,7 @@ impl App {
                 room: invite.room.clone(),
                 relay,
                 direct: (options.direct)(&options.settings),
+                name: name(options),
             })
         });
         let (session, events) = Session::start(config, page.clone(), page_events, roulette);

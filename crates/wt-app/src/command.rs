@@ -25,6 +25,10 @@ pub enum Command {
     Call(bool),
     /// Whether the others in the call can hear us.
     Mic(bool),
+    /// Whether they can see us.
+    Camera(bool),
+    /// Show the window with the cameras again.
+    Cameras,
     /// Asks someone to be the host instead of us, or takes the question back.
     PassHost(Option<String>),
     /// Yes or no, when we are asked.
@@ -46,8 +50,9 @@ pub enum Command {
 }
 
 const ABOUT_CALLS: &str = "\
-stremiowt-rs call on|off               join or leave the room's voice call; the microphone starts off
+stremiowt-rs call on|off               join or leave the room's voice call; microphone and camera start off
 stremiowt-rs mic on|off                whether the others in the call hear you
+stremiowt-rs camera on|off|show        whether they see you; show: open the window with the cameras again
 ";
 
 /// Speaks of calls only where they can be made, like the panel and the menu.
@@ -142,6 +147,10 @@ impl Command {
             ["mic", "on"] => Typed::Command(Command::Mic(true)),
             ["mic", "off"] => Typed::Command(Command::Mic(false)),
             ["mic", ..] => return Err("mic needs on or off".to_owned()),
+            ["camera", "on"] => Typed::Command(Command::Camera(true)),
+            ["camera", "off"] => Typed::Command(Command::Camera(false)),
+            ["camera", "show"] => Typed::Command(Command::Cameras),
+            ["camera", ..] => return Err("camera needs on, off or show".to_owned()),
             ["pass"] => Typed::Command(Command::PassHost(None)),
             ["pass", name @ ..] => Typed::Command(Command::PassHost(Some(name.join(" ")))),
             ["accept"] => Typed::Command(Command::AnswerHost(true)),
@@ -296,6 +305,9 @@ mod tests {
             ("call off", Command::Call(false)),
             ("mic on", Command::Mic(true)),
             ("mic off", Command::Mic(false)),
+            ("camera on", Command::Camera(true)),
+            ("camera off", Command::Camera(false)),
+            ("camera show", Command::Cameras),
             ("pass", Command::PassHost(None)),
             ("pass Bea B", Command::PassHost(Some("Bea B".to_owned()))),
             ("accept", Command::AnswerHost(true)),
@@ -331,6 +343,7 @@ mod tests {
             "call",
             "call Bea",
             "mic",
+            "camera",
             "accept it",
             "leave --lan",
             "quit --json",

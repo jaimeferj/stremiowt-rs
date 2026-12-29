@@ -85,6 +85,14 @@ fn in_room(room: &Room, texts: &Texts) -> Vec<Item> {
                 call.mic,
                 Command::Mic(!call.mic),
             ));
+            items.push(Item::Tick(
+                texts.t("Caméra"),
+                call.camera,
+                Command::Camera(!call.camera),
+            ));
+            if call.has_hidden_cameras() {
+                items.push(Item::Action(texts.t("Voir les caméras"), Command::Cameras));
+            }
             items.push(Item::Action(
                 texts.t("Quitter l'appel"),
                 Command::Call(false),
@@ -239,11 +247,14 @@ mod tests {
                 name: "Bea".into(),
                 way: view::Way::Direct,
                 talks,
+                camera: true,
             };
             let call = Some(view::Call {
                 id: None,
                 joined,
                 mic,
+                camera: false,
+                has_window: false,
                 shows_address: true,
                 people: vec![caller],
             });
@@ -255,6 +266,8 @@ mod tests {
         assert!(!lines.iter().any(|line| line.contains("Microphone")));
         let lines = in_call(Joined::Yes, true, false);
         assert!(lines.contains(&"[x] Microphone".to_owned()), "{lines:?}");
+        assert!(lines.contains(&"[ ] Camera".to_owned()), "{lines:?}");
+        assert!(lines.contains(&"Show the cameras".to_owned()));
         assert!(lines.contains(&"Leave the call".to_owned()));
         // The menu does not change because somebody talks: `linux/tray.rs` counts on it.
         assert_eq!(lines, in_call(Joined::Yes, true, true));

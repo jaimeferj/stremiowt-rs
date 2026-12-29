@@ -22,8 +22,9 @@ None at the moment.
 | --- | --- | --- |
 | [A new program in Rust, in its own repository, that uses the Stremio app and not Chromium](rust-version.md) | user and agent | yes, on Linux: the program itself, tried with the real Stremio app in a sandbox, not yet with a film and friends |
 | [First the original's protocol, then the Stremio app, then everything new](order-of-work.md) | user and agent | partly: the first stage passes its comparison with the original; of the second, the link to Stremio and the program are there on Linux, and nobody has watched a film with friends in it yet |
-| [The repository is private, the code is MIT, and GPL code stays apart](private-and-mit.md) | agent | yes |
-| [Speed and memory are measured first, and improved against numbers](performance.md) | user and agent | partly: the measuring and the limit for the size; some targets have no final number yet |
+| [Measure typical messages in seconds instead of timing a whole film](message-costs.md) | user and agent | yes: the size has a limit, and one quick command shows what each message costs |
+| [The repository is public, the code is MIT, and GPL code stays apart](public-repository.md) | user and agent | yes |
+| [GitHub builds the programs to download, when a version gets its tag](downloads-from-github.md) | user and agent | yes, voice on both systems |
 | [The released program is optimized as a whole, and an error in one connection does not end the room](optimized-as-a-whole.md) | agent | yes |
 
 ### Rooms
@@ -49,29 +50,30 @@ None at the moment.
 | Decision | Who decided | Built |
 | --- | --- | --- |
 | [No window: a panel inside Stremio, a tray icon and commands](no-window.md) | agent | yes, on Linux |
-| [It installs and runs next to the original StremioWT](next-to-the-original.md) | user and agent | partly: on Linux, both can be installed and removed next to each other, and have a room each at the same time, tried in a sandbox; not on Windows |
-| [On Linux, the program is one file that installs and removes itself, and films and settings stay unless everything has to go](uninstall-keeps-films-and-settings.md) | user and agent | yes, on Linux; there is no file to download yet, it is built from the source |
+| [It installs and runs next to the original StremioWT](next-to-the-original.md) | user and agent | partly: on Linux, both can be installed and removed next to each other, and have a room each at the same time, tried in a sandbox; on Windows, both can be installed and removed next to each other, but only one of them can have Stremio at a time, tried under Wine |
+| [On Linux, the program is one file that installs and removes itself, and films and settings stay unless everything has to go](uninstall-keeps-films-and-settings.md) | user and agent | yes, on Linux |
 | [Our script gets into Stremio's own page through one added script tag](script-in-stremio-page.md) | agent | yes, on Linux |
 | [Our program opens a Stremio of its own, next to any other](own-stremio-next-to-others.md) | agent | yes, on Linux, and tried with the real Stremio app in a sandbox |
 | [One copy of the program runs, in the foreground, and the panel, the tray and the commands all go through it](one-copy-in-the-foreground.md) | agent | yes, on Linux; tried with the real Stremio app in a sandbox, without the Internet |
 | [Without a name of your own, the room sees your first name](default-name.md) | agent | yes, on Linux |
 | [If our program dies, the film goes on without us](film-goes-on-if-we-die.md) | agent | yes, on Linux |
 | [The screen stays on while a film plays, and for one minute after it stops](screen-on-while-a-film-plays.md) | agent | yes, on Linux; tried in a sandbox with GNOME's own service, not on a real desktop |
-| [Voice and camera run in our own program, without a browser](voice-without-a-browser.md) | user and agent | partly: voice on Linux |
+| [Voice and camera run in our own program, without a browser](voice-without-a-browser.md) | user and agent | partly: voice and cameras on Linux and Windows; on Windows only voice and a missing video encoder tested |
 
 ### Privacy
 
 | Decision | Who decided | Built |
 | --- | --- | --- |
-| [No telemetry, and nothing goes to the original author's servers](no-telemetry.md) | user and agent | yes, on Linux; Windows is not recorded |
 | [GIF search and the invite page are off, and no server is built in for them](gif-search-and-invite-page-off.md) | user and agent | yes |
+| [No telemetry, and nothing goes to the original author's servers](no-telemetry.md) | user and agent | yes, on Linux; for Windows, under Wine only |
 
 ### Windows
 
 | Decision | Who decided | Built |
 | --- | --- | --- |
+| [Windows uses its own H.264 encoder and decoder for calls](windows-calls.md) | user and agent | yes, tested with made-up sound in both directions and without a video encoder; pictures not yet seen on Windows |
 | [On Windows it is the same program, with a named pipe, an icon near the clock and no window of its own](windows-program.md) | agent | yes, tried under Wine only |
-| [On Windows too, the program is one file that installs and removes itself](windows-install.md) | agent | yes, tried under Wine only |
+| [On Windows too, the program is one file that installs and removes itself](windows-install.md) | agent | yes, tests under Wine and a Windows check of installation, help, version, voice and removal |
 | [It runs on Windows too](windows.md) | user and agent | yes, tried under Wine only |
 | [Windows is tested from Linux, in a container with Wine and without a virtual machine](windows-tests-in-wine.md) | user and agent | yes |
 | [The Windows tests can also run the real Stremio 5, as a step of its own](windows-real-stremio.md) | user and agent | yes |
@@ -101,7 +103,9 @@ No longer true. Kept to know why things changed.
 | --- | --- |
 | [On Linux, the program is one file that installs and removes itself](install-from-one-file.md) | [On Linux, the program is one file that installs and removes itself, and films and settings stay unless everything has to go](uninstall-keeps-films-and-settings.md) |
 | [Short codes, GIF search and the invite page are off, and no server is built in](short-codes-and-gifs-off.md) | [A room has a short code and a link, and iroh's public lookup keeps what they lead to](short-codes-in-irohs-lookup.md) |
+| [The repository is private, the code is MIT, and GPL code stays apart](private-and-mit.md) | [The repository is public, the code is MIT, and GPL code stays apart](public-repository.md) |
 | [Voice and camera run in a browser page, directly between people, or through the host's computer](voice-and-camera.md) | [Voice and camera run in our own program, without a browser](voice-without-a-browser.md) |
+| [Speed and memory are measured first, and improved against numbers](performance.md) | [Measure typical messages in seconds instead of timing a whole film](message-costs.md) |
 
 ## Adding or changing a decision
 

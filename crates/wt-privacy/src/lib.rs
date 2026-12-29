@@ -2,7 +2,8 @@
 //!
 //! - `tests/sources.rs` reads the code we ship: no address outside [`SERVICES`], nothing of the original author's.
 //! - `tests/network.rs` runs a host and a guest without a network and lists what they tried to reach.
-//! - `tests/program.rs` does it with the program itself, from its installation to its removal.
+//! - `tests/program.rs` does it with the program itself, from its installation to its removal. Also with
+//!   the one for Windows, under Wine.
 //! - `tests/rooms.rs` does the same with every room of `wt-interop`.
 //! - `tests/original.rs` checks how we run the original's own code.
 
@@ -11,7 +12,7 @@ pub mod source;
 
 use std::path::Path;
 
-pub use recorder::{is_recorded, is_sealed, record};
+pub use recorder::{is_recorded, is_sealed, record, record_windows};
 
 /// Who makes the connection.
 #[derive(Clone, Copy, Debug, PartialEq)]
