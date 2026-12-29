@@ -3,9 +3,9 @@
 - **Status:** accepted
 - **Date:** 2026-12-29
 - **Decided by:** user and agent
-- **Built:** no
+- **Built:** no: being built on the branch `call`
 
-No browser is the user's decision. Which library makes the calls is not chosen yet.
+No browser is the user's decision. The rest is the agents'.
 
 ## What the user asked
 
@@ -31,34 +31,37 @@ Before that, and still valid:
 
 ## What the agent chose
 
-- **The call runs in a small program of its own** that ships with ours. If it fails, the film and the room carry on.
-- **An existing library makes the calls**, with a licence that fits [MIT](private-and-mit.md). A library that only does calls is not a browser engine: it cannot open web pages. That is the agent's reading of the user's words. We write what a browser would have brought: opening the microphone and the camera, and showing the pictures.
-- **People connect directly.** When that fails, the call goes through a relay inside the host's program and out through [the host's tunnel](tunnel-per-host.md).
-- **Microphone and camera stay off** until each person turns them on.
-- **The protocol 3.6 does not change.** Friends with the original stay in the room without voice.
-
-## Not settled between the agents
-
-- **The library.** To be chosen by running both against the same relay:
-  - LiveKit's `libwebrtc` (Apache-2.0): the call engine of Chrome without the browser, about 10 MB. It has echo cancellation. The first recommendation in the issue.
-  - `iroh-live` (Apache-2.0 or MIT): closer to a finished product, but an early preview of 75 to 85 MB. It would share iroh with [direct connections](direct-connections.md).
-- How the call is set up: through the room or separately.
-- Where the cameras are shown. A window for them would be an exception to [no window](no-window.md).
+- **The crates of `iroh-live` make the calls** (MIT or Apache-2.0, which [fit ours](private-and-mit.md)). They open the microphone and the camera, take the echo out, and send and play sound and pictures. They only do calls and cannot open a web page: that this is not a "browser engine" is the agent's reading of the user's words. Three agents from two companies compared it with the other candidate, first on paper and then with test calls, and all three chose it.
+- **The call is a program of its own, `stremiowt-rs-call`,** next to ours and never downloaded. It starts when somebody joins the call and ends with it. If it fails, the film and the room carry on.
+- **People connect directly.** When that fails, the call goes through a relay on the host's computer and out through [the host's tunnel](tunnel-per-host.md). The relay is iroh's own, in the same `stremiowt-rs-call`. It runs only while there is a call, even if the host is not in it.
+- **The room says who is in the call.** Our programs send each other messages that begin with `rs-call`, and only accept calls from people named there. There is no link or code for a call that somebody could pass on. The original ignores these messages, so [the protocol 3.6 does not change](same-protocol.md) and friends with the original stay in the room without voice.
+- **[iroh's free servers](direct-connections.md) only tell each computer its own public address.** Before anybody is called, the program leaves them, so they never carry a call. If they do not answer, the call starts through the host.
+- **Microphone and camera stay off** until each person turns them on. The program says once that people in the call can see each other's IP address. "Always use the tunnel" covers calls too.
+- **Voice first, then cameras.** Cameras are shown in a small window of their own, only while one is on. This is an exception to [no window](no-window.md): Stremio's page cannot show them without passing every picture through the browser in it.
 
 ## Set aside
 
+- **LiveKit's `libwebrtc`** (Apache-2.0), the call engine of Chrome without the browser. The first recommendation, and what we go back to if `iroh-live` fails. It passed the same tests with less memory (20 to 49 MB for each person, against 195 to 240 MB with cameras) and it is older and used by many. But it needs a second kind of relay and of connection next to iroh, we would write the call around it ourselves, and its Windows library is made for Microsoft's tools, not for [the ones we use](windows-tests-in-wine.md).
 - **A page in the browser people already have**, [the agents' earlier proposal](voice-and-camera.md). It was less work, because the browser brings the microphone, the camera, the echo cancellation and a window. The user does not want to rely on one.
-- **The ready-made apps Peer Calls (Apache-2.0) and Piik (MIT).** Both worked in a sandbox, but their client is a web page. No ready-made app without a browser that fits has been found.
-- **A web engine inside our own window**, such as WebView2 on Windows. The user does not want a browser engine to run a call. It would have been less work on Windows, for the same reasons as the page.
+- **The ready-made apps Peer Calls (Apache-2.0) and Piik (MIT).** Both worked in a sandbox, but their client is a web page.
+- **`irl`, the ready-made app of `iroh-live`.** It has no browser and it is what we tested. But it opens a window for every call, invites with links of its own, and always goes through iroh's servers. We use the crates it is made of.
+- **A web engine inside our own window**, such as WebView2 on Windows. The user does not want a browser engine to run a call.
 - **Electron.** It brings a whole Chromium with it, 118 to 151 MB.
 - **The web engine of Stremio's Linux app.** It has calls turned off.
 
+## What it costs
+
+- **`iroh-live` is an early preview, written almost by one person.** We pin one exact version. Changing to the other library would stay inside `stremiowt-rs-call`.
+- **Size.** The ready-made app is 87 MB on Linux, and 95 MB on Windows with our tools. Ours should be smaller without its window.
+- **The patents on H.264**, the format of the pictures, are not covered by a licence when we build the encoder ourselves. It matters if we ever publish this for others. Voice uses Opus, which is free.
+
 ## Not built or not tested
 
-- Neither library has been built or run here. What is said about them was read.
-- The relay worked in a sandbox and through a real tunnel, but with browsers at both ends.
-- Nothing was tried on Windows, or with a film on real speakers next to a real microphone.
+- Tested with the ready-made app in a sandbox: calls directly, through a relay only, through a real Cloudflare tunnel with two and four people, and between Linux and its Windows version under Wine. All with a test picture and a test tone.
+- Not tested, because it needs people: a real Windows 11, real microphones, speakers and cameras, and two real homes.
+- The film's sound comes from another program, so the echo canceller does not know it. In a simulation some of the film stayed audible to the others, 28 dB quieter instead of 52. Headphones are better.
+- In simulated networks, a call that lost its direct connection was silent for 15 seconds before it went through the host. It has to be under two.
 
 ## See also
 
-- [Issue 1](https://github.com/jaimeferj/stremiowt-rs/issues/1)
+- [Issue 1](https://github.com/jaimeferj/stremiowt-rs/issues/1), [iroh-live](https://github.com/n0-computer/iroh-live)
