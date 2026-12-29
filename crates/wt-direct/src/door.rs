@@ -33,6 +33,7 @@ type Look = Box<dyn Fn() -> Vec<IpAddr> + Send + Sync>;
 /// Where people come in directly. Dropping it closes it and every connection that came through it.
 pub struct Door {
     ticket: Msg,
+    can_be_found: bool,
     _open: oneshot::Sender<()>,
 }
 
@@ -59,9 +60,11 @@ impl Door {
     ) -> Result<Door, DirectError> {
         let (key, listening) = (SecretKey::generate(), look());
         let endpoint = open(settings, &settings.meeting_servers, key.clone(), &listening).await?;
+        let nearest = nearest(&endpoint, &settings.meeting_servers).await;
+        let can_be_found = nearest.as_ref().is_none_or(|nearest| nearest.answers);
         let door = Hinge {
             settings: settings.clone(),
-            meeting: nearest(&endpoint, &settings.meeting_servers).await,
+            meeting: nearest.map(|nearest| nearest.server),
             key,
             look,
             serve,
@@ -79,6 +82,7 @@ impl Door {
         tokio::spawn(door.keep_open(endpoint, listening, closed));
         Ok(Door {
             ticket: ticket.write(),
+            can_be_found,
             _open,
         })
     }
@@ -87,6 +91,13 @@ impl Door {
     /// without a meeting server it only leads to where this computer was.
     pub fn ticket(&self) -> Msg {
         self.ticket.clone()
+    }
+
+    /// Whether the meeting server in the ticket answered when the door was opened. If not, this computer has no Internet,
+    /// or something on the way blocks UDP, and nobody would get in now. Without meeting servers there is nobody to ask,
+    /// and it is true.
+    pub fn can_be_found(&self) -> bool {
+        self.can_be_found
     }
 }
 
@@ -140,16 +151,15 @@ impl Hinge {
     }
 }
 
+pub(crate) struct Nearest {
+    pub server: MeetingServer,
+    pub answers: bool,
+}
+
 /// Stays with the server that answers first and leaves the others. iroh would change to another when that one is faster,
 /// and then the ticket would lead nowhere.
-pub(crate) async fn nearest(
-    endpoint: &Endpoint,
-    servers: &[MeetingServer],
-) -> Option<MeetingServer> {
-    let (first, others) = servers.split_first()?;
-    if others.is_empty() {
-        return Some(first.clone());
-    }
+pub(crate) async fn nearest(endpoint: &Endpoint, servers: &[MeetingServer]) -> Option<Nearest> {
+    let first = servers.first()?;
     let mut watch = endpoint.home_relay_status();
     let chosen = async {
         loop {
@@ -160,15 +170,18 @@ pub(crate) async fn nearest(
         }
     };
     let chosen = timeout(NEAREST, chosen).await.ok().flatten();
-    // If none answers, one of them may still do it later.
-    let nearest = servers
+    let answers = servers
         .iter()
-        .find(|server| Some(&server.url) == chosen.as_ref())
-        .unwrap_or(first);
+        .find(|server| Some(&server.url) == chosen.as_ref());
+    // If none answers, one of them may still do it later.
+    let nearest = answers.unwrap_or(first);
     for other in servers.iter().filter(|other| other.url != nearest.url) {
         endpoint.remove_relay(&other.url).await;
     }
-    Some(nearest.clone())
+    Some(Nearest {
+        server: nearest.clone(),
+        answers: answers.is_some(),
+    })
 }
 
 async fn another_network(look: &Look, old: &[IpAddr]) -> Vec<IpAddr> {

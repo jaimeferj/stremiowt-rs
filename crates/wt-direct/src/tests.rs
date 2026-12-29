@@ -159,7 +159,7 @@ async fn a_door_forgets_the_other_meeting_servers() {
     let endpoint = open(&on(HERE), &servers, SecretKey::generate(), &[HERE])
         .await
         .unwrap();
-    let chosen = nearest(&endpoint, &servers).await.unwrap();
+    let chosen = nearest(&endpoint, &servers).await.unwrap().server;
     for server in servers {
         let known = endpoint.remove_relay(&server.url).await.is_some();
         assert_eq!(known, server == chosen);
@@ -177,6 +177,32 @@ async fn silent_meeting_servers_do_not_hold_the_room_up() {
     let (door, _guests) = door(&settings).await;
     let named = Ticket::read(&door.ticket(), &settings).unwrap().meeting;
     assert_eq!(named, Some(silent(1)));
+    assert!(!door.can_be_found());
+}
+
+#[tokio::test]
+async fn a_door_knows_whether_it_can_be_found() {
+    let meeting = meeting().await;
+    for (servers, can_be_found) in [
+        (vec![meeting.server.clone()], true),
+        (
+            vec![MeetingServer::new("https://127.0.0.1:1").unwrap()],
+            false,
+        ),
+        (vec![], true),
+    ] {
+        let settings = Settings {
+            meeting_servers: servers,
+            ..on(HERE)
+        };
+        let (door, _guests) = door(&settings).await;
+        assert_eq!(
+            door.can_be_found(),
+            can_be_found,
+            "{:?}",
+            settings.meeting_servers
+        );
+    }
 }
 
 /// One has only IPv4 and the other only IPv6, so they can meet but never connect directly.
