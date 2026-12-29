@@ -40,5 +40,7 @@ unsafe_code = "forbid"
 debug = "line-tables-only"
 
 [profile.release]
+# Everything at once: 37 MB and not 52, for a few minutes more.
+lto = "fat"
+codegen-units = 1
 strip = true
-lto = "thin"

@@ -87,4 +87,5 @@ headers (`libasound2-dev` on Debian and Ubuntu, `alsa-lib-devel` on Fedora). To 
 cargo build --release --manifest-path crates/wt-call/Cargo.toml --target-dir target
 ```
 
-That puts it next to our other programs, where `stremiowt-rs` looks for it and `install` takes it from. Without `--release` it is too slow for live sound. The result is 52 MB, and each person's takes about 55 MB of memory and 10% of a processor core.
+That puts it next to our other programs, where `stremiowt-rs` looks for it and `install` takes it from. Without `--release` it is too slow for live sound. The result is 37 MB, and each
+person's takes about 50 MB of memory and 10% of a processor core.
