@@ -347,7 +347,7 @@ mod tests {
         for rung in plan(5000, 480, 15, Codec::H264).rungs {
             let sent = size(&rung);
             assert_eq!(sent.height.next_multiple_of(16) % 32, 0, "{sent:?}");
-            assert!(sent.height.abs_diff(rung.height) <= 8 && sent.width % 2 == 0);
+            assert!(sent.height.abs_diff(rung.height) <= 8 && sent.width.is_multiple_of(2));
         }
     }
 
@@ -393,12 +393,13 @@ mod tests {
                 for row in 0..height / 2 {
                     pixels.extend(vec![255 - blue(row); width / 2]);
                 }
-                let picture = Surface::I420(I420::new(size, pixels).unwrap());
+                let picture = I420::new(size, pixels).unwrap();
 
                 let mut shown = 0;
                 for at in 0..5 {
                     let at = Timestamp::from_millis(at * 66).unwrap();
-                    encoder.encode(&Frame::new(at, picture.clone())).unwrap();
+                    let picture = Surface::I420(picture.clone());
+                    encoder.encode(&Frame::new(at, picture)).unwrap();
                     while let Some(sent) = encoder.receive().unwrap() {
                         let (payload, at) = (&sent.payload, sent.timestamp);
                         decoder.decode(payload, at, sent.keyframe).unwrap();
