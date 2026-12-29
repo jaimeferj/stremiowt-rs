@@ -3,9 +3,8 @@
 The people in a room can talk to each other, and see each other. Why it is made like this is in
 [Voice and camera run in our own program, without a browser](adr/voice-without-a-browser.md).
 
-**Built:** voice and cameras on Linux and Windows. **Not tested yet:** pictures on Windows.
-Both [downloads](https://github.com/jaimeferj/stremiowt-rs/releases) include the call program. The Linux one has
-[voice only](adr/linux-download-without-pictures.md): for cameras there, [build it](#building-it).
+**Built:** voice and cameras on Linux and Windows. **Not tested yet:** pictures on a real Windows computer, and a real camera with
+the downloaded Linux program. Both [downloads](https://github.com/jaimeferj/stremiowt-rs/releases) include the call program.
 Everybody who wants to join a call needs that program, and so does whoever opens the room. Use the same version.
 
 ## For the people in the room
@@ -19,23 +18,27 @@ Everybody who wants to join a call needs that program, and so does whoever opens
   The choice stays on this computer for future calls. Change it while talking or while muted. If a chosen microphone goes away, you stay in the
   call with the microphone off. Plug it back in or choose another, then turn the microphone on yourself.
 - **Only people who can be seen in the room** and who joined the call can hear and see you.
-- Each camera has [its own window](adr/camera-pictures.md) above the film. Turn your camera on or choose **Show the cameras** to see them.
+- The cameras are [inside Stremio's window](adr/cameras-in-stremio.md), above the film, also in full screen. Turn your camera on or choose **Show the cameras** to see them.
   Drag a picture to move it. Pull a corner to resize it. Close someone else's picture to stop receiving it. **Show the cameras** brings it back.
-  While you have pictures open, somebody else's new camera opens too. Otherwise nothing opens on its own.
+  While you look at pictures, somebody else's new camera shows up too. Otherwise nothing shows up on its own.
 - **The crossed-out eye hides your picture only for you.** Use **Show my own picture** or `stremiowt-rs camera preview on|off` to change that.
-  [Closing your own window](adr/hide-or-stop.md) with Alt+F4 turns your camera off.
-  Positions, sizes and whether to show your own picture are saved in `camera-pictures.json`, not the names or identifiers of the people in the call.
-- **To stop sending, turn Camera off.** While it is on, a red dot stays on the pictures. If you hide them all, the sign stays on its own.
-  Closing that sign turns your camera off. Nothing is sent until the program has drawn your picture or, if you hid it, the sign.
-- Each picture has its person's name on it. The window has letters for European languages only: a name in Chinese, Hindi, Arabic or Bengali shows as squares.
+  Stremio's page remembers the positions and sizes, and the settings whether to show your own picture. Neither keeps the names or identifiers of the people in the call.
+- **To stop sending, turn Camera off.** While it is on, a red dot stays on your picture. If you hide that, the sign stays on its own.
+  Closing that sign turns your camera off. Nothing is sent until Stremio has drawn your picture or, if you hid it, the sign.
+- **Your camera is shown in Stremio, so Stremio has to be open.** While it cannot show it, for example when you minimize it, your camera is paused and
+  the panel says so. It opens again by itself when Stremio is back within a minute, unless you turned it off meanwhile.
+  After that it stays off until you turn it on. The voices go on.
 - **The people in the call can see each other's IP address**, except with "Always use the tunnel" in the icon's menu. The panel says so before you
   join. The computer that opened the room sees every address either way: see [direct connections](DIRECT.md#with-real-servers).
 - **Use headphones.** Without them your microphone also hears the film. The echo filter knows the voices, but not the film, which comes from another
   program: some of it stays audible to the others.
 - Friends with the original StremioWT stay in the room, and notice nothing. A room that one of them opened has no calls, because their computer has no relay
   for them.
-- **Without a video codec you can still talk**, as in our download for Linux. The panel says so when you turn your camera on or ask to see the others. The others
+- **Without a video codec you can still talk.** The panel says so when you turn your camera on or ask to see the others. The others
   hear you as always.
+- **On Linux the panel then offers one**: [Cisco's](adr/linux-cameras-with-ciscos-codec.md), 630 KB, under "Voice call". Press **Download**, and when it is there turn
+  your camera on, or choose **Show the cameras**. Nothing is downloaded before you press. **Remove the video codec**, in the same place, deletes it:
+  a camera that is on stays on until you turn it off, and the next time you are asked again. Only for 64-bit Intel and AMD processors.
 - If the call fails, the film goes on.
 - `stremiowt-rs-call` has to be in the same folder as `stremiowt-rs` when that starts. Without it the panel, the icon's menu and `--help` say nothing of calls, and the rest works.
 
@@ -92,7 +95,9 @@ In a room with friends only on direct connections, because its tunnel failed, th
 ### The two programs
 
 They tell each other everything in lines of JSON, on the input and output of `stremiowt-rs-call`. The words are in `crates/wt-call/src/wire.rs`. Closing its
-input ends it. `STREMIOWT_CALL_LOG=debug` makes it write what it does to the terminal of `stremiowt-rs`; that includes people's addresses.
+input ends it. The pictures go the same way: `stremiowt-rs-call` says `picture` with a JPEG. `stremiowt-rs` hands it to Stremio's page
+(`cameras.js`) and answers `drawn` with the width it has there, or 0 if nobody can see it. Only then comes the next, sized to that width rounded up to
+16 pixels at a time, never wider than the original. `STREMIOWT_CALL_LOG=debug` makes it write what it does to the terminal of `stremiowt-rs`; that includes people's addresses.
 
 It has to be in the same folder as `stremiowt-rs`.
 
@@ -127,11 +132,16 @@ program at a time can use a camera. If another one has it, the panel says so, an
 
 Both systems send 640 by 360 at up to 15 pictures a second, as H.264. More would cost each computer in the call more work while it plays the film.
 
+#### In windows of their own
+
+Until somebody has seen the pictures inside Stremio on a real Windows computer, the older way is still there. Write `"cameraWindows": true` in the
+[settings](APP.md#settings) and start the program again. Then each camera has [its own window](adr/camera-pictures.md) that asks to stay above the film.
+[Closing your own](adr/hide-or-stop.md) with Alt+F4 turns your camera off. These windows have letters for European languages only, and keep their places in `camera-pictures.json`.
+
 ## Building it
 
 `crates/wt-call` is apart from the other crates, with a lock file of its own: it brings about a thousand packages. On Linux it needs a C compiler,
-`pkg-config` and ALSA's headers (`libasound2-dev` on Debian and Ubuntu, `alsa-lib-devel` on Fedora). Install `nasm` too: without it the build works, but
-the pictures cost much more of the processor. To run, it needs only what every desktop has.
+`pkg-config` and ALSA's headers (`libasound2-dev` on Debian and Ubuntu, `alsa-lib-devel` on Fedora). To run, it needs only what every desktop has.
 
 ```sh
 cargo build --release --manifest-path crates/wt-call/Cargo.toml --target-dir target
@@ -141,7 +151,8 @@ That puts it next to our other programs, where `stremiowt-rs` looks for it and `
 sound. The Linux result is 50 MB. In a sandbox without a graphics card, each person's took 50 to 55 MB of memory and 10% of a processor core with voice only,
 and 183 to 206 MB and up to 54% of a core with two cameras on.
 
-The Linux program has OpenH264 inside, built from source. `--no-default-features` leaves it out, and the cameras with it: that is how our downloads are built.
+The Linux program has no H.264 inside. It loads Cisco's file, which `stremiowt-rs` downloads into its data folder when its person says so, and only if the file
+has the SHA-256 that we know.
 
 On 64-bit Windows, install Rust for `x86_64-pc-windows-msvc` and Visual Studio Build Tools with **Desktop development with C++**. In PowerShell:
 

@@ -1,0 +1,21 @@
+[package]
+name = "openh264-sys2"
+description = "openh264-sys2 without OpenH264: it loads the file that Cisco publishes"
+# The version it stands in for. README.md says what is different.
+version = "0.9.10"
+edition = "2024"
+authors = ["Ralf Biedert <rb@xr.io>"]
+license = "BSD-2-Clause"
+repository = "https://github.com/ralfbiedert/openh264-rs"
+
+# What the library above asks for. Neither changes anything here.
+[features]
+default = ["source"]
+source = []
+libloading = []
+
+[dependencies]
+libloading = "0.8"
+sha2 = "0.11"
+
+[workspace]

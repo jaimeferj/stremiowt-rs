@@ -46,3 +46,4 @@ again every 1.5 seconds.
 ## See also
 
 - [The protocol](../PROTOCOL.md), [how it is compared](../INTEROP.md)
+- [What the host says while everyone waits for its own video](paused-while-the-host-loads.md), which differs too

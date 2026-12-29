@@ -644,11 +644,13 @@ impl Core {
     /// play on while they wait, or stay paused when everyone goes on.
     async fn send_sync(&self, force: bool) {
         let sent = loop {
-            let turns = {
-                let _told = self.wait_turn.lock().await;
-                self.state().waiting.turns
+            let (turns, for_us) = {
+                let told = self.wait_turn.lock().await;
+                let names = told.shown.as_ref().map(|(names, _)| names);
+                let for_us = names.is_some_and(|names| names.contains(&self.name));
+                (self.state().waiting.turns, for_us)
             };
-            let Some(state) = self.page_state().await else {
+            let Some(mut state) = self.page_state().await else {
                 return;
             };
             let st = self.state();
@@ -656,6 +658,11 @@ impl Core {
                 return;
             }
             if st.waiting.turns == turns {
+                // Nobody pauses our player when it is our own video that they wait for. "Playing" would start them again.
+                // In any other wait it is paused, unless somebody has pressed play, and then everyone plays.
+                if for_us {
+                    state.set("paused", true);
+                }
                 // Before anybody can begin the next one.
                 break self.post(&room::sync(state, force));
             }

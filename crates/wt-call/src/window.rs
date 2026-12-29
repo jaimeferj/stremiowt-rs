@@ -1,5 +1,7 @@
-//! A window for each picture, or just a sign when we hide our own and there are no others.
+//! A window for each picture, or just a sign when we hide our own and there are no others. Only for who chose windows: the
+//! others have the pictures on Stremio's page.
 
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -15,7 +17,7 @@ use moq_ext_egui::FrameView;
 use moq_ext_egui::egui_wgpu::{Callback, CallbackResources, CallbackTrait, RenderState, wgpu};
 use n0_future::task::{AbortOnDropHandle, spawn};
 use tokio::runtime::Runtime;
-use tokio::sync::{Notify, watch};
+use tokio::sync::watch;
 
 use crate::controls;
 use crate::layout::{self, BADGE, MIN};
@@ -47,6 +49,10 @@ pub fn follow(runtime: &Runtime, pictures: &Pictures) {
     }
 }
 
+fn title(seen: &Seen) -> &str {
+    seen.windows.as_ref().map_or("", |windows| &windows.title)
+}
+
 fn viewport(title: &str) -> ViewportBuilder {
     ViewportBuilder::default()
         .with_title(title)
@@ -59,7 +65,7 @@ fn viewport(title: &str) -> ViewportBuilder {
 }
 
 fn show(pictures: Pictures) -> eframe::Result {
-    let title = pictures.follow().borrow().title.clone();
+    let title = title(&pictures.follow().borrow()).to_owned();
     let options = NativeOptions {
         renderer: Renderer::Wgpu,
         wgpu_options: moq_ext_egui::egui_wgpu_config(),
@@ -173,7 +179,7 @@ impl Window {
             closing.map(|(_, picture)| picture.id).collect()
         });
         for id in ids {
-            self.pictures.close(id);
+            self.pictures.close_window(id);
         }
         // Otherwise the program ends all the windows by itself.
         if ctx.input(|i| i.viewport().close_requested()) && self.changes.borrow().has_window() {
@@ -199,15 +205,17 @@ impl eframe::App for Window {
             return;
         }
         let old_root = self.windows.first().map(|w| w.id);
-        let visible: Vec<_> = seen
-            .frames
-            .keys()
-            .copied()
-            .filter(|&id| seen.shown(id))
+        let visible = seen.visible().into_iter();
+        let visible: BTreeMap<_, _> = visible
+            .filter_map(|(id, (film, is_sign))| Some((id, film.frames.filter(|_| !is_sign)?)))
             .collect();
-        self.windows
-            .retain(|w| w.id.map_or(visible.is_empty(), |id| visible.contains(&id)));
-        for id in visible {
+        // Another camera of our own.
+        let turn = |seen: &Seen| seen.own().map(|film| film.turn);
+        let is_new = turn(&seen).is_some() && turn(&seen) != turn(&previous);
+        self.windows.retain(|w| {
+            w.id.map_or(visible.is_empty(), |id| visible.contains_key(&id))
+        });
+        for &id in visible.keys() {
             if !self.windows.iter().any(|w| w.id == Some(id)) {
                 self.add(Some(id));
             }
@@ -234,18 +242,18 @@ impl eframe::App for Window {
         for (i, picture) in self.windows.iter_mut().enumerate() {
             let target = picture.target(i);
             if let Some(id) = picture.id {
-                let mut frames = seen.frames[&id].clone();
+                let mut frames = visible[&id].clone();
                 let mut surface = picture
                     .surface
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner);
                 // A rapid off/on can leave the same window alive. Never acknowledge its old texture.
-                if surface.video.is_none() || (Some(id) == seen.me && seen.previewed.is_some()) {
+                if surface.video.is_none() || (Some(id) == seen.me && is_new) {
                     surface.video = Some(FrameView::new(ctx, "camera", self.graphics.as_ref()));
                     surface.painted = None;
                 }
                 // Our camera is about to start, and its sign can be on a picture that was moved half off the screen.
-                if seen.previewed.is_some() {
+                if is_new {
                     let place = layout::whole(surface.place, surface.place.size(), &self.screens);
                     if place != surface.place {
                         ctx.send_viewport_cmd_to(target, ViewportCommand::OuterPosition(place.min));
@@ -280,7 +288,7 @@ impl eframe::App for Window {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .place;
-            let builder = viewport(&self.seen.title)
+            let builder = viewport(title(&self.seen))
                 .with_min_inner_size(MIN)
                 .with_position(rect.min)
                 .with_inner_size(rect.size());
@@ -327,38 +335,41 @@ impl Picture {
             let name = id
                 .and_then(|id| seen.names.get(&id))
                 .map_or("", String::as_str);
-            controls::label(ui, name, seen.filming().then_some(&seen.filming));
+            let Some(texts) = &seen.windows else { return };
+            let mine = seen.own();
+            controls::label(ui, name, mine.map(|_| texts.filming.as_str()));
             if let Some(rect) = controls::drag(ui, badge, &mut surface.resize) {
                 position(ui.ctx(), rect);
             }
             // The first window's is in `Window::close`.
             let is_first = ui.ctx().viewport_id() == ViewportId::ROOT;
             let close = !is_first && ui.input(|i| i.viewport().close_requested());
-            if close || controls::clicked(ui, badge, own.then_some(&seen.hide)) {
+            if close || controls::clicked(ui, badge, own.then_some(&texts.hide)) {
                 if own && !close {
                     pictures.preview(false);
                 } else {
-                    pictures.close(id);
+                    pictures.close_window(id);
                 }
                 return;
             }
-            if let Some(preview) = &seen.previewed
+            if let Some(film) = mine
+                && !pictures.was_seen(film)
                 && ((!seen.preview && !own) || (own && ready))
             {
                 // This runs also when the window is covered and nothing is drawn. So the drawing itself has to tell us.
                 let painted = match &surface.painted {
-                    Some((of, painted)) if Arc::ptr_eq(of, preview) => painted.clone(),
+                    Some((turn, painted)) if *turn == film.turn => painted.clone(),
                     _ => Arc::default(),
                 };
                 if painted.load(Ordering::Acquire) {
-                    preview.notify_one();
+                    pictures.is_drawn(film);
                 } else {
                     let whole = ui.max_rect();
                     let tell = Callback::new_paint_callback(whole, Painted(painted.clone()));
                     ui.painter().add(tell);
                     ui.ctx().request_repaint_after(RETRY);
                 }
-                surface.painted = Some((preview.clone(), painted));
+                surface.painted = Some((film.turn, painted));
             } else {
                 surface.painted = None;
             }
@@ -386,8 +397,8 @@ impl CallbackTrait for Painted {
 struct Surface {
     video: Option<FrameView>,
     frames: Option<VideoFrames>,
-    /// The preview that waits, and whether it has been drawn.
-    painted: Option<(Arc<Notify>, Arc<AtomicBool>)>,
+    /// The turn of our own camera that waits to be seen, and whether it has been drawn.
+    painted: Option<(u64, Arc<AtomicBool>)>,
     is_on_top: bool,
     place: Rect,
     resize: Option<controls::Resize>,

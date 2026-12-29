@@ -3,6 +3,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use wt_protocol::Msg;
+
 use super::{FILM, FILM_KEY, FILM_V5, scenarios, together, watch};
 use crate::person::{Person, Side, Who};
 use crate::script::Shell;
@@ -99,6 +101,46 @@ scenarios! {
         room.step("Cleo's goes on");
         cleo.page.stall(false);
         all_go_on(&[&ana, &bea, &cleo]).await
+    }
+
+    /// It is the host's own video that stops, and nothing pauses that one. What the host answers to somebody who arrives then
+    /// starts nobody, also once the host's video goes on and it is a guest's that still loads.
+    async fn the_host_runs_out_of_data(room) {
+        let [ana, bea] = room.gather(["Ana", "Bea"]).await?;
+        watch(&room, &[&ana, &bea], FILM).await?;
+        room.step("Ana's video stops");
+        ana.page.stall(true);
+        ana.posts(r#"{"type":"wait","names":["Ana"],"progress":{"Ana":0}}"#).await?;
+        bea.sees(r#"{"type":"wait","names":["Ana"],"mine":false,"progress":{"Ana":0}}"#).await?;
+        bea.page.is("paused", |s| s.paused()).await?;
+
+        // The original says that its player plays, which is true. They play on without Ana, and are taken back again and again.
+        let still_waits = |person: &Person| {
+            if ana.side == Side::Cs || person.page.script(|s| s.paused()) { Ok(()) }
+            else { Err(format!("{} plays while they wait for Ana", person.name)) }
+        };
+        let cleo = room.enter("Cleo").await?;
+        still_waits(&bea)?;
+        // While Cleo's video loads they are told to wait once more.
+        cleo.page.is("at the film", |s| s.location() == FILM && s.is_playing_something()).await?;
+        room.wait(500).await;
+        still_waits(&bea)?;
+        still_waits(&cleo)?;
+
+        let dora = room.prepare("Dora").await?;
+        dora.page.script(|s| s.load_ms += 2500);
+        dora.join(&room.place);
+        ana.posts(r#"{"type":"wait","names":["Ana","Dora"],…"#).await?;
+        room.step("Ana's video goes on, and Dora's still loads");
+        ana.page.stall(false);
+        // From here on it is Ana's own player that is paused.
+        ana.sees(r#"{"type":"wait","names":["Dora"],"mine":false,"progress":{"Dora":0}}"#).await?;
+        for person in [&ana, &bea, &cleo] {
+            person.page.is("waiting", |s| s.paused()).await?;
+        }
+        bea.page.send(Msg::typed("need-sync"));
+        ana.posts(&format!(r#"{{"hash":"{FILM}","paused":true,"time":*,"length":*,"type":"sync","force":true}}"#)).await?;
+        all_go_on(&[&ana, &bea, &cleo, &dora]).await
     }
 
     /// Stremio Web makes a reserve before it goes on: everyone sees how far it is, and all start from its place.

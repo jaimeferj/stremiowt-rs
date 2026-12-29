@@ -2,6 +2,7 @@
 
 use std::io::{BufRead, Write};
 use std::net::IpAddr;
+use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
@@ -40,8 +41,19 @@ pub enum Do {
     Preview {
         shown: bool,
     },
-    /// Show the other pictures again.
+    /// Show the pictures that were closed again.
     Pictures,
+    /// Do not show this one any more.
+    Close {
+        of: u64,
+    },
+    /// The answer to each `Picture`: how many pixels wide it is shown, or 0 if it cannot be seen.
+    Drawn {
+        id: u64,
+        width: u32,
+    },
+    /// Whoever could not be shown can be asked for again: there is a codec now, or its offer was turned down.
+    Codec,
     /// The same as closing our input.
     Leave,
 }
@@ -56,20 +68,30 @@ pub struct Join {
     pub direct: bool,
     /// For tests: listen here instead of on the address that leads to the Internet.
     pub listen_on: Option<IpAddr>,
-    /// What the window with the pictures is called, and what is written on our own.
-    #[serde(default)]
-    pub title: String,
-    #[serde(default)]
-    pub filming: String,
-    #[serde(default)]
-    pub hide: String,
-    pub places: Option<std::path::PathBuf>,
+    /// What is written on our own picture.
     #[serde(default)]
     pub name: String,
+    /// Whether we see ourselves when our camera is on.
+    #[serde(default)]
+    pub preview: bool,
+    /// Shows the pictures in windows of our own, and then there is no `Picture`.
+    pub windows: Option<Windows>,
+    /// Where Cisco's codec is, or will be once the person has downloaded it. Without it there are no pictures.
+    #[cfg(target_os = "linux")]
+    pub codec: Option<std::path::PathBuf>,
     /// For tests: a made-up sound instead of the microphone.
     pub sound: Option<String>,
     /// For tests: a made-up picture instead of the camera.
     pub picture: Option<String>,
+}
+
+/// What they are called, what is written in them, and the file that keeps their places.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Windows {
+    pub title: String,
+    pub filming: String,
+    pub hide: String,
+    pub places: Option<PathBuf>,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
@@ -116,6 +138,9 @@ pub enum Is {
     },
     Camera {
         on: bool,
+        /// Closed because Stremio does not show our picture, and open again when it does.
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        paused: bool,
         error: Option<String>,
     },
     Preview {
@@ -125,6 +150,19 @@ pub enum Is {
     Pictures {
         shown: bool,
         error: Option<String>,
+    },
+    /// A picture to show: a JPEG in base64. `of` is 0 for our own, and the others count from 1. Without a picture, our
+    /// camera is on but we do not want to see ourselves, and only its sign is shown. The next one waits for the answer.
+    Picture {
+        id: u64,
+        of: u64,
+        name: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        jpeg: Option<String>,
+    },
+    /// Nothing is shown of that one any more.
+    NoPicture {
+        of: u64,
     },
     Speaker {
         on: bool,
@@ -215,6 +253,14 @@ mod tests {
             serde_json::from_str(r#"{"do":"pictures"}"#),
             Ok(Do::Pictures)
         ));
+        assert!(matches!(
+            serde_json::from_str(r#"{"do":"close","of":1}"#),
+            Ok(Do::Close { of: 1 })
+        ));
+        assert!(matches!(
+            serde_json::from_str(r#"{"do":"drawn","id":7,"width":426}"#),
+            Ok(Do::Drawn { id: 7, width: 426 })
+        ));
     }
 
     #[test]
@@ -239,6 +285,17 @@ mod tests {
         assert_eq!(
             text(mic),
             r#"{"is":"mic","on":false,"error":"no microphone"}"#
+        );
+        let sign = Is::Picture {
+            id: 7,
+            of: 0,
+            name: "Bea".into(),
+            jpeg: None,
+        };
+        assert_eq!(text(sign), r#"{"is":"picture","id":7,"of":0,"name":"Bea"}"#);
+        assert_eq!(
+            text(Is::NoPicture { of: 1 }),
+            r#"{"is":"no-picture","of":1}"#
         );
     }
 }

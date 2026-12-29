@@ -56,7 +56,11 @@ fn a_host_and_a_guest_reach_only_known_services() {
         "not in SERVICES (crates/wt-privacy/src/lib.rs): {strangers:?}"
     );
     // Otherwise the scenario does too little to prove anything.
+    let no_codec = wt_app::Codec::in_folder(Path::new("")).is_none();
     for service in expected() {
+        if no_codec && service.host == "ciscobinary.openh264.org" {
+            continue;
+        }
         assert!(
             reached.iter().any(|name| service.covers_host(name)),
             "the scenario never contacted {}",
@@ -226,6 +230,11 @@ async fn an_evening() {
     )
     .await;
     assert!(hosting.is_err(), "the tunnel cannot work here");
+
+    // Somebody presses the button for the codec.
+    if let Some(codec) = wt_app::Codec::in_folder(data.path()) {
+        assert!(codec.get().await.is_err());
+    }
 
     // The original's short codes need a server, and none is set.
     let invite = Invite {

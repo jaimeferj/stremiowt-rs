@@ -381,6 +381,36 @@ async fn at_home_the_wait_goes_on_for_who_still_loads() {
     assert_eq!(me.posted().await, r#"{"type":"go","paused":false}"#);
 }
 
+/// It is our own video, so nothing paused our player. Everyone hears "paused" from us all the same until they go on, Zoe too,
+/// who asked the last host.
+#[tokio::test(start_paused = true)]
+async fn at_home_they_still_wait_for_our_own_video() {
+    let mut me = Someone::who_gave_it().await;
+    *me.page.state.lock().unwrap() = Some(PLAYING_AT_5.to_owned());
+    me.page_says(r#"{"type":"buffer","on":true}"#);
+    assert_eq!(me.posted().await, r#"{"type":"buffer","on":true}"#);
+    let wait = r#""type":"wait","names":["Hote"],"progress":{}"#;
+    me.server.say(&[
+        &from("Invite", wait),
+        &from("Zoe", r#""type":"need-sync""#),
+        &you_are("Hote", r#","can":[],"asked":null"#),
+    ]);
+    let answer = |force: bool, paused: bool| {
+        format!(
+            r##"{{"hash":"#/player/a","paused":{paused},"time":5000,"length":60000,"type":"sync","force":{force}}}"##
+        )
+    };
+    let told = [me.posted().await, me.posted().await];
+    assert!(told.contains(&format!("{{{wait}}}")), "{told:?}");
+    assert!(told.contains(&answer(true, true)), "{told:?}");
+    assert_eq!(flow(me.server.posted()).await.0, answer(false, true));
+
+    me.page_says(r#"{"type":"buffer","on":false}"#);
+    let go = r##"{"type":"go","paused":false,"time":5000,"hash":"#/player/a"}"##;
+    assert_eq!(me.posted().await, go);
+    assert_eq!(flow(me.server.posted()).await.0, answer(false, false));
+}
+
 /// The other side of it: our connection was away for too long, and we hear that we are not the host any more.
 #[tokio::test(start_paused = true)]
 async fn whoever_lost_the_role_goes_where_the_room_is() {

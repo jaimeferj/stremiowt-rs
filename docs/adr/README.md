@@ -25,7 +25,7 @@ None at the moment.
 | [Measure typical messages in seconds instead of timing a whole film](message-costs.md) | user and agent | yes: the size has a limit, and one quick command shows what each message costs |
 | [The repository is public, the code is MIT, and GPL code stays apart](public-repository.md) | user and agent | yes |
 | [GitHub builds the programs to download, when a version gets its tag](downloads-from-github.md) | user and agent | yes, voice on both systems, and cameras on Windows that nobody has tried on a real computer |
-| [The Linux download has voice but no cameras, and a build from source has both](linux-download-without-pictures.md) | agent | yes, the program without the codec is tested in calls on GitHub |
+| [On Linux, cameras use Cisco's ready-made codec, which each person downloads by pressing a button](linux-cameras-with-ciscos-codec.md) | user and agent | yes |
 | [The released program is optimized as a whole, and an error in one connection does not end the room](optimized-as-a-whole.md) | agent | yes |
 
 ### Rooms
@@ -38,6 +38,7 @@ None at the moment.
 | [Between our own programs, the same messages travel a faster way](fast-protocol.md) | user and agent | yes, but a whole film through a real tunnel is not proved yet |
 | [One person's subtitle can be used for everyone, from each one's own list if it is there](share-the-subtitle.md) | user and agent | yes, on Linux; seen between two real Stremio apps in a sandbox, and in rooms with the original |
 | [After a stall, mpv too loads a reserve while the others wait](reserve-after-a-stall.md) | agent | yes, with a model of mpv |
+| [While everyone waits for the host's own video, the host says that the film is paused](paused-while-the-host-loads.md) | agent | yes, in rooms with a model of Stremio's page |
 
 ### How people connect
 
@@ -61,6 +62,7 @@ None at the moment.
 | [If our program dies, the film goes on without us](film-goes-on-if-we-die.md) | agent | yes, on Linux |
 | [The screen stays on while a film plays, and for one minute after it stops](screen-on-while-a-film-plays.md) | agent | yes, on Linux; tried in a sandbox with GNOME's own service, not on a real desktop |
 | [Move and resize each picture and hide your own without turning the camera off](camera-pictures.md) | user and agent | yes, on Linux; tried with made-up cameras, on virtual screens and in GNOME 50.1 in a container, not on a real desktop |
+| [The cameras are inside Stremio's window, not in windows of their own](cameras-in-stremio.md) | user and agent | yes, on Linux; tried in a sandbox with Stremio and made-up cameras, not yet on Windows |
 | [Closing your own picture stops the camera, hiding it does not](hide-or-stop.md) | agent | yes, on Linux; tried with made-up cameras and screens, not on a real desktop |
 | [You can choose the microphone for the call](choose-the-microphone.md) | user and agent | yes, on PipeWire and Windows; tried with made-up microphones on Linux |
 | [Voice and camera run in our own program, without a browser](voice-without-a-browser.md) | user and agent | partly: voice and cameras on Linux and Windows; on Windows only voice and a missing video encoder tested |
@@ -112,6 +114,7 @@ No longer true. Kept to know why things changed.
 | [On Linux, the program is one file that installs and removes itself](install-from-one-file.md) | [On Linux, the program is one file that installs and removes itself, and films and settings stay unless everything has to go](uninstall-keeps-films-and-settings.md) |
 | [Short codes, GIF search and the invite page are off, and no server is built in](short-codes-and-gifs-off.md) | [A room has a short code and a link, and iroh's public lookup keeps what they lead to](short-codes-in-irohs-lookup.md) |
 | [The repository is private, the code is MIT, and GPL code stays apart](private-and-mit.md) | [The repository is public, the code is MIT, and GPL code stays apart](public-repository.md) |
+| [The Linux download has voice but no cameras, and a build from source has both](linux-download-without-pictures.md) | [On Linux, cameras use Cisco's ready-made codec, which each person downloads by pressing a button](linux-cameras-with-ciscos-codec.md) |
 | [Voice and camera run in a browser page, directly between people, or through the host's computer](voice-and-camera.md) | [Voice and camera run in our own program, without a browser](voice-without-a-browser.md) |
 | [GitHub runs the checks for each pull request and each push to main](check-on-github.md) | [The checks for a pull request run side by side on several of GitHub's computers, and end in about four minutes](checks-side-by-side.md) |
 | [Speed and memory are measured first, and improved against numbers](performance.md) | [Measure typical messages in seconds instead of timing a whole film](message-costs.md) |

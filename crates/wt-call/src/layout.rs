@@ -15,7 +15,6 @@ pub const BADGE: Vec2 = Vec2::new(192.0, 32.0);
 pub struct Layout {
     #[serde(skip)]
     file: Option<PathBuf>,
-    pub hidden: bool,
     // Left, top and width. Height follows from width.
     places: BTreeMap<usize, [f32; 3]>,
 }
@@ -31,7 +30,7 @@ impl Layout {
         layout
     }
 
-    pub fn save(&self) {
+    fn save(&self) {
         if let Some(path) = &self.file
             && let Ok(json) = serde_json::to_vec(self)
         {

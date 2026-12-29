@@ -8,6 +8,9 @@ accepted = [
   "BSD-3-Clause",
   "BSL-1.0",
   "CDLA-Permissive-2.0",
+  # The JPEG of the camera pictures.
+  "IJG",
+  "bzip2-1.0.6",
   "ISC",
   "MPL-2.0",
   # The fonts in the camera windows. Neither covers the program itself.

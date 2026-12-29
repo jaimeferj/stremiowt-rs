@@ -312,7 +312,8 @@ impl Shared {
                 };
                 let Ok(number) = number.parse() else { return };
                 // Not there any more if it took too long.
-                if let Some(connection) = &mut self.page().connection
+                if let Some(mut page) = self.page_of(from)
+                    && let Some(connection) = &mut page.connection
                     && let Some(waiting) = connection.waiting.remove(&number)
                 {
                     let _ = waiting.send(answer);

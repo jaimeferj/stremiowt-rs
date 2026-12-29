@@ -1,6 +1,6 @@
 # The Linux download has voice but no cameras, and a build from source has both
 
-- **Status:** accepted
+- **Status:** replaced by [On Linux, cameras use Cisco's ready-made codec, which each person downloads by pressing a button](linux-cameras-with-ciscos-codec.md)
 - **Date:** 2026-12-29
 - **Decided by:** agent
 - **Built:** yes, the program without the codec is tested in calls on GitHub

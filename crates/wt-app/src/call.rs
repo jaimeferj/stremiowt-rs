@@ -13,6 +13,8 @@
 
 use std::collections::BTreeMap;
 use std::io;
+use std::path::PathBuf;
+use std::pin::Pin;
 use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
@@ -22,11 +24,16 @@ use tokio::sync::mpsc;
 use tokio::time::{Instant, sleep_until, timeout};
 use wt_i18n::Texts;
 use wt_install::CALL;
+use wt_ports::Page;
 use wt_protocol::{Msg, Value, json};
 use wt_relay::Relay;
 
+use crate::codec::Codec;
 use crate::command::Talk;
-use crate::view::{Call, Caller, DEFAULT_MIC, Input, Joined, LOST_MIC, Microphones, Way, one_line};
+use crate::pictures::Pictures;
+use crate::view::{
+    self, Call, Caller, DEFAULT_MIC, Input, Joined, LOST_MIC, Microphones, Way, one_line,
+};
 
 const MISSING: &str = "L'appel ne peut pas démarrer : « {0} » ne se lance pas ({1}).";
 const NO_RELAY: &str = "L'appel ne marche pas dans ce salon : l'ordinateur qui l'a ouvert n'a pas stremiowt-rs, ou pas sa partie pour les appels.";
@@ -38,8 +45,16 @@ const BUSY: &str = "un autre programme l'utilise";
 const NOT_FOUND: &str = "introuvable";
 const NO_ANSWER: &str = "pas de réponse";
 const BLOCKED: &str = "accès bloqué dans les paramètres de confidentialité de Windows";
+/// Our camera is only on while Stremio shows its picture.
+const UNSEEN: &str = "Ta caméra est coupée. Son image s'affiche dans Stremio : ouvre d'abord sa fenêtre, puis active la caméra.";
+const PAUSED: &str = "Caméra en pause : Stremio n'affiche pas ton image. Elle revient toute seule si Stremio l'affiche de nouveau d'ici une minute.";
 const NO_ENCODER: &str = "pas d'encodeur H.264 disponible, tu peux toujours parler";
 const NO_DECODER: &str = "Les caméras des autres ne peuvent pas s'afficher ici : pas de décodeur H.264 disponible. Tu peux toujours parler.";
+const NEEDS_CODEC: &str = "Les caméras ont besoin d'un codec vidéo : tu peux le télécharger dans le panneau, sous « Appel vocal ». Tu peux toujours parler.";
+const HAS_CODEC: &str =
+    "Le codec vidéo est là : tu peux activer ta caméra ou voir celles des autres.";
+const NO_CODEC: &str = "Le codec vidéo n'a pas pu être téléchargé ({0}). Tu peux toujours parler.";
+const WRONG_CODEC: &str = "ce n'est pas le fichier attendu";
 const NO_COPY: &str = "Les caméras des autres ne peuvent pas s'afficher ici : la carte graphique ne donne pas leurs images. Tu peux toujours parler.";
 const NO_WINDOW: &str = "La fenêtre des caméras ne s'ouvre pas ({0}).";
 const NO_SPEAKER: &str = "Tu n'entends pas l'appel : le son ne s'ouvre pas ({0}).";
@@ -150,7 +165,12 @@ fn run(mut command: tokio::process::Command) -> io::Result<Program> {
 
 /// What a call in this room needs to know.
 pub struct Setup {
-    pub places: std::path::PathBuf,
+    /// Shows the cameras.
+    pub page: Arc<dyn Page>,
+    /// Or they have windows of their own, which keep their places in this file.
+    pub windows: Option<PathBuf>,
+    /// Cisco's, where it is of use.
+    pub codec: Option<Codec>,
     pub program: CallProgram,
     pub texts: Texts,
     /// Where we reach the room's server.
@@ -166,6 +186,8 @@ pub struct Setup {
     /// What is written on our own picture.
     pub name: String,
     pub microphone: Option<Input>,
+    /// Whether we see ourselves when our camera is on.
+    pub preview: bool,
 }
 
 /// What each turns on for themselves.
@@ -182,9 +204,13 @@ pub enum Order {
     Turn(Own, bool, Talk),
     Microphones(Talk),
     UseMic(Option<String>, Talk),
-    /// Show the window with the cameras again.
+    /// Show the cameras that were closed again.
     Cameras(Talk),
+    /// Do not show this one any more, by its number on the page.
+    CloseCamera(i64),
     Preview(bool, Talk),
+    /// Download it, or do without it.
+    Codec(bool, Talk),
     /// An `rs-call…` message from the room.
     Heard(Msg),
     /// Who is in the room now, us included. Only when that has changed, or when we are back in it.
@@ -198,6 +224,7 @@ pub enum CallNews {
     Say(String),
     Now(Call),
     Keep(Option<Input>),
+    KeepPreview(bool),
 }
 
 /// Until the other end of `orders` is gone. Then the programs end too.
@@ -215,7 +242,14 @@ pub async fn follow(
         say_so_at: None,
         said_at: None,
     });
+    let has_codec = setup.codec.as_ref().is_some_and(Codec::is_there);
     let mut state = State {
+        pictures: Pictures::new(setup.page.clone()),
+        codec: match has_codec {
+            true => view::Codec::Here,
+            false => view::Codec::Quiet,
+        },
+        download: None,
         setup,
         report: Box::new(report),
         members: Vec::new(),
@@ -233,6 +267,15 @@ pub async fn follow(
             },
             line = says(state.mine.as_mut().map(|mine| &mut mine.program)) => state.on_mine(line),
             line = says(state.host.as_mut().and_then(|host| host.program.as_mut())) => state.on_relay(line),
+            drawn = state.pictures.answer() => if let Some(mine) = &state.mine {
+                tell(&mine.program, &drawn);
+            },
+            result = async {
+                match &mut state.download {
+                    Some(download) => download.await,
+                    None => std::future::pending().await,
+                }
+            } => state.on_codec(result),
             () = async {
                 match next {
                     Some(next) => sleep_until(next).await,
@@ -280,8 +323,13 @@ struct State {
     people: BTreeMap<String, Person>,
     /// Our own end, if we are in the call.
     mine: Option<Mine>,
+    pictures: Pictures,
     host: Option<Host>,
+    codec: view::Codec,
+    download: Option<Download>,
 }
+
+type Download = Pin<Box<dyn Future<Output = io::Result<()>> + Send>>;
 
 struct Person {
     /// In the room.
@@ -303,6 +351,7 @@ struct Mine {
     microphones: Microphones,
     listed: bool,
     camera: Switch,
+    camera_hint: Option<&'static str>,
     preview: bool,
     /// Whether all the other cameras are shown.
     has_window: bool,
@@ -405,6 +454,11 @@ impl State {
                 }
                 None => Err(self.setup.texts.t(NOT_IN_CALL)),
             }),
+            Order::CloseCamera(n) => {
+                if let Some(mine) = &self.mine {
+                    tell(&mine.program, &Msg::new().with("do", "close").with("of", n));
+                }
+            }
             Order::Preview(on, talk) => talk.done(match &self.mine {
                 Some(mine) => {
                     tell(
@@ -415,6 +469,10 @@ impl State {
                 }
                 None => Err(self.setup.texts.t(NOT_IN_CALL)),
             }),
+            Order::Codec(on, talk) => {
+                self.use_codec(on);
+                talk.done(Ok(()));
+            }
             Order::Heard(msg) => self.on_room(&msg),
             Order::Members(members) => {
                 // The room says when somebody in the call is gone. But we may have been away then.
@@ -429,6 +487,68 @@ impl State {
                 self.say_soon();
             }
         }
+    }
+
+    fn use_codec(&mut self, on: bool) {
+        let Some(codec) = self.setup.codec.clone() else {
+            return;
+        };
+        if on {
+            if self.download.is_none() {
+                self.codec = view::Codec::Loading;
+                self.download = Some(Box::pin(async move { codec.get().await }));
+            }
+            return;
+        }
+        self.download = None;
+        // Else saying no to the offer.
+        if self.codec == view::Codec::Here
+            && let Err(e) = codec.remove()
+        {
+            return tracing::warn!("Cisco's codec stays: {e}");
+        }
+        self.codec = view::Codec::Quiet;
+        // The cameras that failed can be asked for again, and then the offer comes back.
+        if let Some(mine) = &self.mine {
+            tell(&mine.program, &Msg::new().with("do", "codec"));
+        }
+    }
+
+    /// Its download has ended.
+    fn on_codec(&mut self, result: io::Result<()>) {
+        self.download = None;
+        let texts = &self.setup.texts;
+        let text = match result {
+            Ok(()) => {
+                self.codec = view::Codec::Here;
+                if let Some(mine) = &self.mine {
+                    tell(&mine.program, &Msg::new().with("do", "codec"));
+                }
+                texts.t(HAS_CODEC)
+            }
+            Err(e) => {
+                tracing::warn!("no codec: {e}");
+                self.codec = view::Codec::Offered;
+                let why = match e.kind() {
+                    io::ErrorKind::InvalidData => texts.t(WRONG_CODEC),
+                    _ => e.to_string(),
+                };
+                texts.f(NO_CODEC, &[&why])
+            }
+        };
+        self.say(text);
+    }
+
+    /// Nothing here could do H.264. Whether Cisco's file may help, which the panel offers from now on.
+    fn needs_codec(&mut self) -> bool {
+        match &self.setup.codec {
+            Some(codec) if self.download.is_some() || !codec.is_there() => {}
+            _ => return false,
+        }
+        if self.download.is_none() {
+            self.codec = view::Codec::Offered;
+        }
+        true
     }
 
     fn choose(&mut self, name: Option<&str>, talk: Talk) {
@@ -504,17 +624,25 @@ impl State {
             .with("do", "join")
             .with("finders", Value::Arr(finders.collect()))
             .with("direct", direct.is_some())
-            .with("title", self.setup.texts.t("Caméras"))
             .with("name", &self.setup.name)
-            .with("filming", self.setup.texts.t("caméra activée"))
-            .with(
-                "hide",
-                self.setup
-                    .texts
-                    .t("Masquer mon image. Les autres me voient toujours."),
-            );
-        if let Some(path) = self.setup.places.to_str() {
-            join.set("places", path.to_owned());
+            .with("preview", self.setup.preview);
+        if let Some(places) = &self.setup.windows {
+            let texts = &self.setup.texts;
+            let hide = "Masquer mon image. Les autres me voient toujours.";
+            let windows = Msg::new()
+                .with("title", texts.t("Caméras"))
+                .with("filming", texts.t("caméra activée"))
+                .with("hide", texts.t(hide))
+                .with("places", places.to_str());
+            join.set("windows", windows);
+        }
+        if let Some(path) = self
+            .setup
+            .codec
+            .as_ref()
+            .and_then(|codec| codec.file.to_str())
+        {
+            join.set("codec", path.to_owned());
         }
         if let Some(ip) = direct.and_then(|direct| direct.listen_on) {
             join.set("listen_on", ip.to_string());
@@ -533,8 +661,9 @@ impl State {
             },
             listed: false,
             camera: Switch::default(),
+            camera_hint: None,
             has_window: false,
-            preview: true,
+            preview: self.setup.preview,
             asked: Vec::new(),
             has_relay: false,
             patience: now + PATIENCE,
@@ -549,6 +678,7 @@ impl State {
 
     fn leave(&mut self) {
         let Some(mine) = self.mine.take() else { return };
+        self.pictures.end();
         for asked in &mine.asked {
             asked.talk.done(Err(self.setup.texts.t(NOT_IN_CALL)));
         }
@@ -664,17 +794,31 @@ impl State {
                 mine.switching_mic = false;
                 self.on_turned(Own::Mic, on, error);
             }
-            Some("camera") => self.on_turned(Own::Camera, msg.flag("on"), error),
-            Some("preview") => mine.preview = msg.flag("shown"),
+            Some("camera") => {
+                mine.camera_hint = match error.as_deref() {
+                    _ if msg.flag("paused") => Some(PAUSED),
+                    Some("unseen") => Some(UNSEEN),
+                    _ => None,
+                };
+                self.on_turned(Own::Camera, msg.flag("on"), error);
+            }
+            Some("preview") => {
+                mine.preview = msg.flag("shown");
+                self.setup.preview = mine.preview;
+                (self.report)(CallNews::KeepPreview(mine.preview));
+            }
+            Some("picture") => self.pictures.show(&msg),
+            Some("no-picture") => self.pictures.hide(&msg),
             Some("pictures") => {
                 mine.has_window = msg.flag("shown");
-                let texts = &self.setup.texts;
-                match error.as_deref() {
-                    None => {}
-                    Some("no-decoder") => self.say(texts.t(NO_DECODER)),
-                    Some("no-copy") => self.say(texts.t(NO_COPY)),
-                    Some(why) => self.say(texts.f(NO_WINDOW, &[why])),
-                }
+                let text = match error.as_deref() {
+                    None => return,
+                    Some("no-decoder") if self.needs_codec() => self.setup.texts.t(NEEDS_CODEC),
+                    Some("no-decoder") => self.setup.texts.t(NO_DECODER),
+                    Some("no-copy") => self.setup.texts.t(NO_COPY),
+                    Some(why) => self.setup.texts.f(NO_WINDOW, &[why]),
+                };
+                self.say(text);
             }
             Some("speaker") => {
                 if let Some(why) = error {
@@ -688,6 +832,7 @@ impl State {
 
     /// It is on or off now, or could not be opened.
     fn on_turned(&mut self, own: Own, on: bool, error: Option<String>) {
+        let needs_codec = error.as_deref() == Some("no-encoder") && self.needs_codec();
         let Some(mine) = &mut self.mine else { return };
         mine.switch(own).is_on = on;
         let texts = &self.setup.texts;
@@ -699,7 +844,11 @@ impl State {
             {
                 return texts.f(LOST_MIC, &[&device.name]);
             }
+            if needs_codec {
+                return texts.t(NEEDS_CODEC);
+            }
             let why = match why.as_str() {
+                "unseen" => return texts.t(UNSEEN),
                 "busy" => texts.t(BUSY),
                 "missing" => texts.t(NOT_FOUND),
                 "blocked" => texts.t(BLOCKED),
@@ -896,9 +1045,11 @@ impl State {
                 .filter(|mine| mine.listed)
                 .map(|mine| Box::new(mine.microphones.clone())),
             camera: self.mine.as_ref().is_some_and(|mine| mine.camera.is_on),
+            camera_hint: self.mine.as_ref().and_then(|mine| mine.camera_hint),
             preview: self.mine.as_ref().is_some_and(|mine| mine.preview),
             has_window: self.mine.as_ref().is_some_and(|mine| mine.has_window),
             shows_address: self.setup.direct.is_some() && !self.setup.is_lan,
+            codec: self.codec,
             people,
         }
     }
@@ -1015,7 +1166,9 @@ fn is_id(text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::codec::tests::codec;
     use crate::command::Line;
+    use wt_ports::PageError;
 
     /// A part of the program, played by the test.
     struct Fake {
@@ -1037,6 +1190,31 @@ mod tests {
         }
     }
 
+    struct NoPage;
+
+    #[async_trait::async_trait]
+    impl Page for NoPage {
+        async fn eval(&self, _: &str) -> Result<Value, PageError> {
+            Err(PageError::Detached)
+        }
+    }
+
+    /// Everything is seen, 426 pixels wide.
+    struct OnPage(mpsc::UnboundedSender<String>);
+
+    #[async_trait::async_trait]
+    impl Page for OnPage {
+        async fn eval(&self, js: &str) -> Result<Value, PageError> {
+            let what = js.strip_prefix("window.__wt && window.__wt.cameras ? window.__wt.cameras.");
+            let what = what.and_then(|js| js.strip_suffix(" : 0")).unwrap();
+            let _ = self.0.send(what.to_owned());
+            Ok(match what.starts_with("off") {
+                true => Value::Null,
+                false => Value::Int(426),
+            })
+        }
+    }
+
     /// Bea, a guest. No time passes unless there is nothing else to do.
     struct Bea {
         orders: mpsc::UnboundedSender<Order>,
@@ -1051,7 +1229,9 @@ mod tests {
     fn bea(change: impl FnOnce(&mut Setup)) -> Bea {
         let (start, started) = mpsc::unbounded_channel();
         let mut setup = Setup {
-            places: "camera-pictures.json".into(),
+            page: Arc::new(NoPage),
+            windows: None,
+            codec: None,
             program: Arc::new(move |part| {
                 let (tell, told) = mpsc::unbounded_channel();
                 let (say, says) = mpsc::unbounded_channel();
@@ -1066,6 +1246,7 @@ mod tests {
             direct: None,
             name: "Bea".to_owned(),
             microphone: None,
+            preview: true,
         };
         change(&mut setup);
         let (orders, to_do) = mpsc::unbounded_channel();
@@ -1162,7 +1343,7 @@ mod tests {
                         assert!(kind != "rs-call-here" || msg.str("id") == Some(&id('b')));
                         return;
                     }
-                    CallNews::Now(_) | CallNews::Keep(_) => {}
+                    CallNews::Now(_) | CallNews::Keep(_) | CallNews::KeepPreview(_) => {}
                     CallNews::Say(text) => panic!("{text}"),
                 }
             }
@@ -1211,7 +1392,7 @@ mod tests {
         assert_eq!(answer.unwrap_err(), "You are not in the call.");
         bea.order(Order::Join);
         let mut call = bea.starts(Part::Call).await;
-        let join = r#"{"do":"join","finders":[],"direct":false,"title":"Cameras","name":"Bea","filming":"camera on","hide":"Hide my picture. Others still see me.","places":"camera-pictures.json"}"#;
+        let join = r#"{"do":"join","finders":[],"direct":false,"name":"Bea","preview":true}"#;
         call.is_told(join).await;
         assert_eq!(bea.sees(|_| true).await.joined, Joined::Joining);
         call.says(&format!(r#"{{"is":"ready","id":"{}"}}"#, id('b')));
@@ -1539,15 +1720,43 @@ mod tests {
         answer.await.unwrap();
         assert_eq!(mic.await.unwrap_err(), "No microphone (no answer).");
         bea.reads("No microphone (no answer)").await;
+        call.is_told(r#"{"do":"mic","on":false}"#).await;
         // Nor may the camera fail in silence.
         let answer = bea.turns(Own::Camera, false);
+        call.is_told(r#"{"do":"camera","on":false}"#).await;
         call.says(r#"{"is":"camera","on":false,"error":null}"#);
         assert_eq!(answer.await.unwrap(), "Camera off.");
         let answer = bea.turns(Own::Camera, true);
+        call.is_told(r#"{"do":"camera","on":true}"#).await;
         assert_eq!(answer.await.unwrap_err(), "No camera (no answer).");
         bea.reads("No camera (no answer)").await;
-        call.says(r#"{"is":"pictures","shown":false,"error":"no screen"}"#);
-        bea.reads("does not open (no screen)").await;
+        call.is_told(r#"{"do":"camera","on":false}"#).await;
+        let answer = bea.turns(Own::Camera, true);
+        call.is_told(r#"{"do":"camera","on":true}"#).await;
+        call.says(r#"{"is":"camera","on":false,"error":"unseen"}"#);
+        let why = "Your camera is off. Its picture is shown in Stremio, so open Stremio's window first, and then turn the camera on.";
+        assert_eq!(answer.await.unwrap_err(), why);
+        bea.reads(why).await;
+        // The panel says it for as long as it is so.
+        bea.sees(|call| call.camera_hint == Some(UNSEEN)).await;
+        call.is_told(r#"{"do":"camera","on":false}"#).await;
+        let answer = bea.turns(Own::Camera, true);
+        call.is_told(r#"{"do":"camera","on":true}"#).await;
+        call.says(r#"{"is":"camera","on":true,"error":null}"#);
+        assert!(bea.sees(|call| call.camera).await.camera_hint.is_none());
+        assert_eq!(answer.await.unwrap(), "Camera on.");
+        // It waits for Stremio, and it can be turned off meanwhile.
+        call.says(r#"{"is":"camera","on":true,"paused":true,"error":null}"#);
+        assert!(
+            bea.sees(|call| call.camera_hint == Some(PAUSED))
+                .await
+                .camera
+        );
+        let answer = bea.turns(Own::Camera, false);
+        call.is_told(r#"{"do":"camera","on":false}"#).await;
+        call.says(r#"{"is":"camera","on":false,"error":null}"#);
+        assert!(bea.sees(|call| !call.camera).await.camera_hint.is_none());
+        assert_eq!(answer.await.unwrap(), "Camera off.");
         call.says(r#"{"is":"pictures","shown":false,"error":"no-decoder"}"#);
         bea.reads("no H.264 decoder available").await;
         call.says(r#"{"is":"pictures","shown":false,"error":"no-copy"}"#);
@@ -1555,6 +1764,99 @@ mod tests {
         bea.order(Order::Leave);
         let now = bea.sees(|call| call.joined == Joined::No).await;
         assert!(!now.camera && !now.has_window && !now.people[0].camera);
+    }
+
+    /// Whatever happens to the codec, the call goes on.
+    #[tokio::test]
+    async fn cameras_with_ciscos_codec() {
+        const NO_ENCODER: &str = r#"{"is":"camera","on":false,"error":"no-encoder"}"#;
+        const NO_DECODER: &str = r#"{"is":"pictures","shown":false,"error":"no-decoder"}"#;
+        let folder = tempfile::tempdir().unwrap();
+        let wrong = codec(folder.path(), "another codec").await;
+        let file = wrong.file.clone();
+        let mut bea = bea(|setup| setup.codec = Some(wrong));
+        let mut call = bea.joins().await;
+        let says = |bea: &Bea, on| bea.order(Order::Codec(on, Talk::nobody()));
+
+        // Somebody asks to see the others, and then does not want to download anything.
+        call.says(NO_DECODER);
+        bea.reads("need a video codec").await;
+        bea.sees(|call| call.codec == view::Codec::Offered).await;
+        says(&bea, false);
+        bea.sees(|call| call.codec == view::Codec::Quiet).await;
+        call.is_told(r#"{"do":"codec"}"#).await;
+
+        let answer = bea.turns(Own::Camera, true);
+        call.is_told(r#"{"do":"camera","on":true}"#).await;
+        call.says(NO_ENCODER);
+        assert!(answer.await.unwrap_err().contains("need a video codec"));
+        call.is_told(r#"{"do":"camera","on":false}"#).await;
+        says(&bea, true);
+        bea.sees(|call| call.codec == view::Codec::Loading).await;
+        bea.reads("not the expected file").await;
+        bea.sees(|call| call.codec == view::Codec::Offered).await;
+        // Nobody answers there any more.
+        says(&bea, true);
+        bea.reads("could not be downloaded").await;
+        assert!(!file.exists() && call.told.is_empty());
+
+        // The next time it is there.
+        let right = codec(folder.path(), "a codec").await;
+        let mut bea = self::bea(|setup| setup.codec = Some(right));
+        let mut call = bea.joins().await;
+        says(&bea, true);
+        call.is_told(r#"{"do":"codec"}"#).await;
+        bea.reads("video codec is here").await;
+        bea.sees(|call| call.codec == view::Codec::Here).await;
+        // It does not help here, so it is not offered again.
+        call.says(NO_DECODER);
+        bea.reads("no H.264 decoder available").await;
+        says(&bea, false);
+        bea.sees(|call| call.codec == view::Codec::Quiet).await;
+        assert!(!file.exists());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn pictures_go_to_the_page() {
+        let (send, mut page) = mpsc::unbounded_channel();
+        let mut bea = bea(|setup| (setup.page, setup.preview) = (Arc::new(OnPage(send)), false));
+        let mut call = bea.joins().await;
+        call.says(r#"{"is":"picture","id":7,"of":1,"name":"A\"na","jpeg":"/9j="}"#);
+        assert_eq!(page.recv().await.unwrap(), r#"draw(1,"A\u0022na","/9j=")"#);
+        call.is_told(r#"{"do":"drawn","id":7,"width":426}"#).await;
+        call.says(r#"{"is":"picture","id":8,"of":0,"name":"Bea"}"#);
+        assert_eq!(page.recv().await.unwrap(), "hidden()");
+        call.is_told(r#"{"do":"drawn","id":8,"width":426}"#).await;
+        bea.order(Order::CloseCamera(1));
+        call.is_told(r#"{"do":"close","of":1}"#).await;
+        call.says(r#"{"is":"no-picture","of":1}"#);
+        assert_eq!(page.recv().await.unwrap(), "off(1)");
+        bea.order(Order::Leave);
+        bea.posts("rs-call-gone").await;
+        assert_eq!(page.recv().await.unwrap(), "off()");
+
+        // And when the room is left with the call in it. Ana is still there.
+        bea.order(Order::Join);
+        let call = bea.starts(Part::Call).await;
+        call.says(r#"{"is":"picture","id":1,"of":1,"name":"Ana","jpeg":"/9j="}"#);
+        assert!(page.recv().await.unwrap().starts_with("draw(1"));
+        drop(bea);
+        assert_eq!(page.recv().await.unwrap(), "off()");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_way_back_to_windows() {
+        let mut bea = bea(|setup| setup.windows = Some("places.json".into()));
+        bea.order(Order::Join);
+        let mut call = bea.starts(Part::Call).await;
+        let join = call.told.recv().await.unwrap();
+        assert!(
+            join.contains(r#""windows":{"title":"Cameras","filming":"#),
+            "{join}"
+        );
+        assert!(join.contains(r#""places":"places.json"}"#), "{join}");
+        call.says(r#"{"is":"pictures","shown":false,"error":"no screen"}"#);
+        bea.reads("(no screen)").await;
     }
 
     #[tokio::test(start_paused = true)]
