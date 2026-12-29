@@ -11,7 +11,7 @@ use iroh_live::media::{
     VideoSourceSpec,
 };
 
-use tokio::time::timeout;
+use tokio::time::{Instant, timeout_at};
 
 use crate::memory::in_memory;
 use crate::own::{self, Own};
@@ -56,11 +56,11 @@ impl Camera {
     }
 
     /// Shows our picture, or without `frames` only the sign, and waits until it was seen.
-    async fn is_seen(&self, frames: Option<VideoFrames>, within: Duration) -> bool {
+    async fn is_seen(&self, frames: Option<VideoFrames>, until: Instant) -> bool {
         let turn = self.pictures.film(self.me, frames);
         let seen = self.pictures.seen(turn);
         if self.on_page {
-            return timeout(within, seen).await.is_ok();
+            return timeout_at(until, seen).await.is_ok();
         }
         // The first window can take long to open. The person may stop it at any time.
         seen.await;
@@ -110,11 +110,12 @@ async fn best() -> Option<String> {
 impl Own for Camera {
     async fn run(&mut self, _: Option<&str>) -> Option<String> {
         self.pictures.want(true);
-        let mut is_on = false;
+        // The time for the sign goes on while the picture is tried again. Or a page that only shows the sign would open the
+        // camera for ever.
+        let mut until = Instant::now() + SHOWN_WITHIN;
         loop {
             // The sign is there before the camera opens.
-            let within = if is_on { AWAY } else { SHOWN_WITHIN };
-            if self.on_page && !self.is_seen(None, within).await {
+            if self.on_page && !self.is_seen(None, until).await {
                 return Some("unseen".into());
             }
             let (source, encoding) = match self.open().await {
@@ -123,19 +124,15 @@ impl Own for Camera {
             };
             let (frames, mut copying) = in_memory(source.frames());
             let is_seen = tokio::select! {
-                is_seen = self.is_seen(Some(frames), SHOWN_WITHIN) => is_seen,
+                is_seen = self.is_seen(Some(frames), Instant::now() + SHOWN_WITHIN) => is_seen,
                 why = copying.failed() => return Some(why),
             };
             if !is_seen {
-                if is_on {
-                    continue;
-                }
-                return Some("unseen".into());
+                continue;
             }
             if let Err(error) = self.broadcast.set_video(source, encoding) {
                 return Some(own::why(&error));
             }
-            is_on = true;
             Self::say(true, None, None);
             tokio::select! {
                 error = own::failed(&self.broadcast, |status| &status.video, || {}) => return Some(error),
@@ -143,6 +140,7 @@ impl Own for Camera {
                 why = copying.failed() => return Some(why),
                 () = self.pictures.unseen() => self.broadcast.clear_video(),
             }
+            until = Instant::now() + AWAY;
             say(&Is::Camera {
                 on: true,
                 paused: true,

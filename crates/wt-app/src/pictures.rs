@@ -85,7 +85,8 @@ impl Pictures {
 
     fn width(&mut self, answer: Result<Value, PageError>) -> i64 {
         let wrong = match answer {
-            Ok(Value::Int(width)) => {
+            // Our end of the call would not understand another one, and wait for ever.
+            Ok(Value::Int(width)) if u32::try_from(width).is_ok() => {
                 self.wrong = None;
                 return width;
             }

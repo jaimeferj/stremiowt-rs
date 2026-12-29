@@ -152,10 +152,9 @@
     return tile;
   }
 
-  // The roulette fills the window. It must not cover the sign.
-  function lift(tile) {
-    const roulette = document.getElementById('wt-roulette');
-    if (roulette && tile.box.compareDocumentPosition(roulette) & Node.DOCUMENT_POSITION_FOLLOWING) document.body.append(tile.box);
+  // On the same layer, what comes later in the page is above.
+  function lift(tile, over) {
+    if (tile.box.compareDocumentPosition(over) & Node.DOCUMENT_POSITION_FOLLOWING) document.body.append(tile.box);
   }
 
   // As a badge there is no picture, only the sign, and its cross turns the camera off.
@@ -171,8 +170,12 @@
   function signs() {
     if (!filming) { if (sign) sign.remove(); return; }
     if (!sign) sign = make('div', 'wt-cam-sign', T('caméra activée'));
-    const own = tileFor(0);
-    tiles.forEach(lift);
+    const own = tileFor(0), roulette = document.getElementById('wt-roulette');
+    // It fills the window, on the highest layer there is. Neither it nor a friend's picture may cover the sign.
+    if (roulette) {
+      tiles.forEach(tile => lift(tile, roulette));
+      tiles.forEach(tile => lift(own, tile.box));
+    }
     if (!own.painted && !own.badge) face(own, true);
     if (sign.parentNode !== own.box) own.box.append(sign);
   }
