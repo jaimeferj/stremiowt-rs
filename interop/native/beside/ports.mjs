@@ -4,7 +4,7 @@ import http from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { FILM, T, asked, closeAll, forget, other, ours, play, say, service, shot, sleep, until } from './lib.mjs';
 
 let wrong = 0;
@@ -61,8 +61,12 @@ const cases = {
     await sleep(2000);
     await theirs.close();
     forget();
+    const settings = `${process.env.HOME}/.stremio-server/server-settings.json`;
+    const before = [statSync(settings).mtimeMs, readFileSync(settings, 'utf8')].join();
     const app = await ours();
     check('ours did not take 11470', app.port !== '11470', app.port);
+    check('ours left the folder of Stremio\'s server alone', before === [statSync(settings).mtimeMs, readFileSync(settings, 'utf8')].join());
+    check('ours has a folder of its own', existsSync(`${process.env.XDG_DATA_HOME}/stremiowt-rs/server-settings.json`), process.env.XDG_DATA_HOME.replace(T, ''));
     check('ours has the profile that was there', await app.run('localStorage.getItem("wt_login")') === 'kept');
     await plays(app);
     askedOnly('ours', '/wt-film.mp4');

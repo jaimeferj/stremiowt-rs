@@ -124,15 +124,20 @@ class Program {
 export const closeAll = async () => { for (const program of [...running]) await program.close(); };
 
 const preload = `--require=${HERE}/web-inside.cjs --require=${BESIDE}/preload.cjs`;
+const route = () => module(`${BESIDE}/proxy.mjs`);
 const module = file => `--import=data:text/javascript,${encodeURIComponent(readFileSync(file, 'utf8'))}`;
 
-// The streaming server alone, as the original StremioWT or its service runs it. `docs/STREMIO.md` says where the file comes from.
-export async function service() {
-  mkdirSync(`${T}/home-service`, { recursive: true });
-  const program = new Program('service', 'node', [`${T}/server.js`], { HOME: `${T}/home-service`, NODE_OPTIONS: preload }, `${T}/home-service`);
+// A streaming server alone, without the app.
+export async function server(name, file, home, { own = false } = {}) {
+  mkdirSync(home, { recursive: true });
+  const env = { HOME: home, XDG_DATA_HOME: `${home}/data`, NODE_OPTIONS: preload };
+  if (own) Object.assign(env, { NODE_OPTIONS: `${route()} ${preload}`, WT_PROXY: ports++ });
+  const program = new Program(name, 'node', [file], env, home);
   await until(() => program.port);
   return program;
 }
+// The one the original StremioWT or its service runs. `docs/STREMIO.md` says where the file comes from.
+export const service = () => server('service', `${T}/server.js`, `${T}/home-service`);
 
 async function app(name, env, options = '') {
   const page = new Page();
@@ -158,7 +163,7 @@ export async function ours(env = {}) {
   const program = await app('ours', {
     GIO_USE_PROXY_RESOLVER: 'libproxy', http_proxy: `http://127.0.0.1:${proxy}`, https_proxy: 'direct://', WT_PROXY: proxy,
     DBUS_SESSION_BUS_ADDRESS: 'disabled:', ...env,
-  }, module(`${BESIDE}/proxy.mjs`));
+  }, route());
   program.proxy = proxy;
   return program;
 }

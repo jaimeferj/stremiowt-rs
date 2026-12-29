@@ -2722,6 +2722,7 @@ dependencies = [
  "tokio",
  "wt-app",
  "wt-i18n",
+ "wt-interop",
  "wt-invite",
  "wt-ports",
  "wt-protocol",

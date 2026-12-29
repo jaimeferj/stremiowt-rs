@@ -40,6 +40,8 @@ pub struct Rust {
     /// Line and content, without the quotes.
     pub strings: Vec<(usize, String)>,
     pub names: Vec<(usize, String)>,
+    /// As they are written, without the underscores.
+    pub numbers: Vec<(usize, String)>,
     /// `mod x;` that only the tests have.
     pub test_modules: Vec<String>,
 }
@@ -95,6 +97,8 @@ fn walk(tokens: TokenStream, code: &mut Rust) {
                     && start < end
                 {
                     code.strings.push((line, text[start + 1..end].to_owned()));
+                } else if text.starts_with(|c: char| c.is_ascii_digit()) {
+                    code.numbers.push((line, text.replace('_', "")));
                 }
             }
             TokenTree::Punct(_) => {}

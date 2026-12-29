@@ -12,6 +12,7 @@ nobody has watched a film with it.
 - [docs/INTEROP.md](docs/INTEROP.md): how it is tested against the original
 - [docs/STREMIO.md](docs/STREMIO.md): how it reaches the Stremio app
 - [docs/APP.md](docs/APP.md): the program itself
+- [docs/SIDE-BY-SIDE.md](docs/SIDE-BY-SIDE.md): what it uses on a computer that also has StremioWT
 - [docs/WINDOWS.md](docs/WINDOWS.md): building and testing for Windows, from Linux
 - [docs/adr](docs/adr/README.md): what has been decided, why and by whom
 
