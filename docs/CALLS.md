@@ -13,8 +13,8 @@ The people in a room can talk to each other, and see each other. Why it is made 
   out too.
 - **Only people who can be seen in the room** and who joined the call can hear and see you.
 - **The cameras are in a small window of their own**, which stays above the film. It opens when you turn your camera on. When somebody
-  else turns theirs on, the panel shows that and has a button "Show the cameras". Once the window has been there, it comes and goes with the
-  cameras, until you close it. Pictures that you don't look at are not even sent to you.
+  else turns theirs on, the panel shows that and has a button "Show the cameras". When the last camera turns off, the window closes.
+  It stays closed until you ask again or turn on your camera. Pictures that you don't look at are not even sent to you.
 - **Closing that window turns your camera off**, so that nobody is filmed without seeing it.
 - Each picture has its person's name on it. The window has letters for European languages only: a name in Chinese, Hindi, Arabic or Bengali shows as squares.
 - **The people in the call can see each other's IP address**, except with "Always use the tunnel" in the icon's menu. The panel says so before you

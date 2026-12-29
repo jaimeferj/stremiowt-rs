@@ -15,7 +15,8 @@ pub trait Own {
 pub async fn follow<T: Own>(mut own: T, mut on: watch::Receiver<Option<u64>>) {
     while on.wait_for(Option::is_some).await.is_ok() {
         let ended = tokio::select! {
-            _ = on.wait_for(Option::is_none) => None,
+            biased;
+            _ = on.changed() => None,
             error = own.run() => Some(error),
         };
         own.close();

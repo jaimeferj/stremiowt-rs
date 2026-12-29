@@ -93,12 +93,8 @@ pub async fn run() -> Result<(), Box<dyn Error + Send + Sync>> {
         .port();
     say(&Is::Relay { port });
     while let Some(what) = wire::next(&mut lines).await {
-        if let Do::People { list } = what {
-            lent.is_for(
-                list.iter()
-                    .filter_map(|person| person.id.parse().ok())
-                    .collect(),
-            );
+        if let Do::People { list, .. } = what {
+            lent.is_for(list.iter().filter_map(|id| id.parse().ok()).collect());
         }
     }
     lent.server.shutdown().await?;
