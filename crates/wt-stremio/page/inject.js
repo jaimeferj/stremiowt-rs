@@ -762,7 +762,12 @@
     const ahead = typeof d.ahead === 'number' ? d.ahead : null;
     const need = Math.min(fill.margin, Math.max(0, d.length - d.time - 1000));
     let progress;
-    if (ahead === null) progress = (now() - fill.since) / Math.max(1, fill.margin); // pas de mesure : on attend le temps de la réserve
+    // stremiowt-rs: a jump during a reserve leaves the old place's growth timer behind. Neither timeout means mpv can play yet.
+    if (!WEB && (d.jumping || d.state === 2)) {
+      fill.since = fill.grewAt = now();
+      fill.best = -1;
+      progress = 0;
+    } else if (ahead === null) progress = (now() - fill.since) / Math.max(1, fill.margin); // pas de mesure : on attend le temps de la réserve
     else {
       if (ahead > fill.best + 300) { fill.best = ahead; fill.grewAt = now(); }
       progress = need <= 0 ? 1 : ahead / need;

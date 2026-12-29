@@ -210,9 +210,9 @@ function reserve({ players, skipped, oneSecond, minutes = 5, who = 1, does = [] 
 }
 
 // A stalled film jumps back before it goes on. mpv has not said how much of the new place is loaded yet.
-function afterJump({ fresh }) {
+function afterJump({ fresh, again }) {
   const clock = new Clock(), sent = [];
-  const page = new Page(clock, { cuts: [[3000, 10000]] }, m => { if (m.type === 'buffer' && !m.on) sent.push(clock.ms); });
+  const page = new Page(clock, { cuts: [[3000, 35000]] }, m => { if (m.type === 'buffer' && !m.on) sent.push(clock.ms); });
   page.opens(FILM);
   clock.runs(3000);
   sent.length = 0;
@@ -229,6 +229,17 @@ function afterJump({ fresh }) {
   clock.runs(300);
   if (fresh) player.tells('demuxer-cache-time', 2.5);
   clock.runs(700);
+  if (again) {
+    player.tells('seeking', true);
+    player.tells('time-pos', 0.5);
+    clock.runs(21000);
+    player.tells('paused-for-cache', true);
+    player.tells('seeking', false);
+    player.tells('demuxer-cache-time', 2);
+    clock.runs(1000);
+    player.tells('paused-for-cache', false);
+    clock.runs(1000);
+  }
   player.tells('demuxer-cache-time', 4);
   clock.runs(300);
   return { sent };

@@ -93,4 +93,7 @@ async fn a_jump_does_not_count_what_was_loaded_at_the_old_place() {
     // A jump inside the cache may never get another value. Give it two of mpv's periods.
     let unchanged = run(r#"{"jump":true}"#).await;
     assert_eq!(numbers(&unchanged, "sent"), [5500.0]);
+    // Another jump during the reserve outlasts the old place's 20 s limit. Enough arrives at 29000.
+    let again = run(r#"{"jump":true,"fresh":true,"again":true}"#).await;
+    assert_eq!(numbers(&again, "sent"), [29250.0]);
 }
