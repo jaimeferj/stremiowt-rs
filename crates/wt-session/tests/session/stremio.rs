@@ -62,6 +62,42 @@ async fn a_page_that_reloads_is_told_the_status_and_nobody_else_anything() {
     me.nothing_more().await;
 }
 
+/// Nothing says it again later: a `sync` is only about the position.
+#[tokio::test(start_paused = true)]
+async fn what_the_room_opens_meanwhile_is_opened_when_the_page_is_back() {
+    for closed in [false, true] {
+        let mut me = Someone::guest().await;
+        me.detach(closed);
+        if closed {
+            assert_eq!(me.posted().await, CLOSED);
+        }
+        let open = |n| format!(r##"{{"type":"open","hash":"#/player/s/a/k/{n}","from":"Hote"}}"##);
+        me.server.say(&[
+            &open(1),
+            &open(2),
+            r#"{"type":"pause","time":1,"from":"Hote"}"#,
+        ]);
+        pass(secs(1.0)).await;
+        assert!(me.log.try_recv().is_err());
+
+        me.attach();
+        assert!(me.shown().await.starts_with(r#"{"type":"status""#));
+        assert_eq!(me.shown().await, open(2));
+        if closed {
+            assert_eq!(me.posted().await, BACK);
+            assert!(me.shown().await.starts_with(r#"{"type":"chat""#));
+            assert_eq!(me.posted().await, r#"{"type":"need-sync"}"#);
+        }
+        me.nothing_more().await;
+
+        // Once is enough.
+        me.detach(false);
+        me.attach();
+        assert!(me.shown().await.starts_with(r#"{"type":"status""#));
+        me.nothing_more().await;
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn closing_before_ever_being_attached_says_nothing() {
     let mut me = Someone::new("Invite", false, false).await;
