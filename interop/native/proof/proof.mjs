@@ -72,6 +72,24 @@ async function controls(host, guest, on) {
   await sleep(1000); // what a player does is told a little later
   if (!check(!unmeant(since).length, `${host.name} turns the host controls ${on ? 'on' : 'off'}: ${guest.name} knows, and no film notices`, unmeant(since))) evidence(people, since);
 }
+// `from` offers the role of the host to `to`, who says yes or no, all in the middle of the film: it must not notice.
+async function pass(from, to, yes = true) {
+  const since = Date.now(), host = yes ? to : from, wrong = {};
+  await from.offers();
+  await until(`${to.name} is asked`, () => to.asked(), 10000);
+  await to.picture('asked');
+  await to.answers(yes);
+  await until(`both know that ${host.name} is the host`, async () => await from.hostNow() === host.name && await to.hostNow() === host.name && !await to.asked(), 10000);
+  await sleep(6500);
+  const apart = Math.abs(from.position() - to.position());
+  if (unmeant(since).length) wrong.unmeant = unmeant(since);
+  // Nor may the room wait, or be told again where it is: the sync of every 5 s is all there is.
+  const more = people.flatMap(p => [...p.posted, ...p.heard]).filter(({ at, msg }) => at >= since && (['wait', 'go'].includes(msg.type) || msg.type === 'sync' && msg.force));
+  if (more.length) wrong.more = more.map(({ msg }) => msg);
+  if (!from.plays || !to.plays || !(apart < 2500)) wrong.end = { [from.name]: seconds(from.came()), [to.name]: seconds(to.came()), apart: seconds(apart) };
+  const what = `${from.name} offers the role of the host, and ${to.name} says ${yes ? 'yes' : 'no'}: both know that ${host.name} is the host, and no film notices`;
+  if (!check(!Object.keys(wrong).length, `${what}; ${seconds(apart)} apart`, wrong)) evidence(people, since);
+}
 
 // Two of our program talk over one stream all the time, or in numbered requests where none gets through. In the room of an original,
 // ours does as an original guest does, and tries no stream.
@@ -82,7 +100,55 @@ function way(host, guest, through, since) {
   check(tried && all.length && !otherwise, `${guest.name} and the relay talked in ${how} all the time: ${all.length} messages`, { streams, otherwise, all: all.length });
 }
 
-async function room(part, title, host, guest, through = true) {
+// What two people do in a room.
+async function everything(host, guest) {
+  const both = { host: [host, guest], guest: [guest, host] };
+  await step(`${host.name} opens the first episode`, ...both.host, () => host.open('a'), { type: 'open', film: 'a' });
+  for (const [who, [me, other]] of Object.entries(both)) {
+    const next = who === 'host' ? 'b' : 'a';
+    say(`--- ${me.name} (${who}) acts`);
+    await pauses(me, other);
+    await step(`${me.name} goes 10 s on`, me, other, () => me.on(), { type: 'seek', jumps: 1, by: 10000 });
+    await step(`${me.name} goes to the middle`, me, other, () => me.middle(), { type: 'seek', jumps: 1, near: LENGTH / 2 });
+    await step(`${me.name} opens the ${next === 'a' ? 'first' : 'next'} episode`, me, other, () => me.open(next), { type: 'open', film: next });
+  }
+  await chat(guest, host, 'nice film', 'page');
+  await chat(host, guest, 'it is a good one', 'page');
+  await host.picture('film'); await guest.picture('film');
+  say('--- host controls');
+  await locks(host, guest);
+}
+async function pauses(me, other, when = '') {
+  await step(`${when}${me.name} pauses`, me, other, () => me.pause(), { type: 'pause', pauses: [true] });
+  await step(`${when}${me.name} resumes`, me, other, () => me.play(), { type: 'play', pauses: [false] });
+}
+async function locks(host, guest) {
+  await controls(host, guest, true);
+  await refused(`on, and ${guest.name} pauses`, guest, host, () => guest.pause(), since => guest.changes('pause', since).includes(true));
+  await refused(`on, and ${guest.name} goes to the middle`, guest, host, () => guest.middle(), since => guest.jumps(since).length);
+  await pauses(host, guest, 'on, and ');
+  await controls(host, guest, false);
+  await pauses(guest, host, 'off again, and ');
+}
+// The role of the host goes to the guest and back, and at the end the guest has it.
+async function passing(home, guest) {
+  await step(`${home.name} opens the first episode`, home, guest, () => home.open('a'), { type: 'open', film: 'a' });
+  await pass(home, guest);
+  say(`--- ${guest.name} is the host`);
+  await pauses(guest, home);
+  await pauses(home, guest);
+  await step(`${guest.name} goes to the middle`, guest, home, () => guest.middle(), { type: 'seek', jumps: 1, near: LENGTH / 2 });
+  await step(`${guest.name} opens the next episode`, guest, home, () => guest.open('b'), { type: 'open', film: 'b' });
+  await locks(guest, home);
+  await pass(guest, home, false);
+  await pass(guest, home);
+  say(`--- ${home.name} is the host again`);
+  await locks(home, guest);
+  await step(`${guest.name} opens the first episode`, guest, home, () => guest.open('a'), { type: 'open', film: 'a' });
+  await pass(home, guest);
+}
+
+async function room(part, title, host, guest, through = true, acts = everything) {
   say(`\n=== ${title}`);
   people = [host, guest];
   const begin = Date.now();
@@ -98,34 +164,12 @@ async function room(part, title, host, guest, through = true) {
     await chat(host, guest, 'hello from the host');
     await chat(guest, host, 'hello from the guest');
 
-    const both = { host: [host, guest], guest: [guest, host] };
-    await step(`${host.name} opens the first episode`, ...both.host, () => host.open('a'), { type: 'open', film: 'a' });
-    for (const [who, [me, other]] of Object.entries(both)) {
-      const next = who === 'host' ? 'b' : 'a';
-      say(`--- ${me.name} (${who}) acts`);
-      await step(`${me.name} pauses`, me, other, () => me.pause(), { type: 'pause', pauses: [true] });
-      await step(`${me.name} resumes`, me, other, () => me.play(), { type: 'play', pauses: [false] });
-      await step(`${me.name} goes 10 s on`, me, other, () => me.on(), { type: 'seek', jumps: 1, by: 10000 });
-      await step(`${me.name} goes to the middle`, me, other, () => me.middle(), { type: 'seek', jumps: 1, near: LENGTH / 2 });
-      await step(`${me.name} opens the ${next === 'a' ? 'first' : 'next'} episode`, me, other, () => me.open(next), { type: 'open', film: next });
-    }
-    await chat(guest, host, 'nice film', 'page');
-    await chat(host, guest, 'it is a good one', 'page');
-    await host.picture('film'); await guest.picture('film');
-
-    say('--- host controls');
-    await controls(host, guest, true);
-    await refused(`on, and ${guest.name} pauses`, guest, host, () => guest.pause(), since => guest.changes('pause', since).includes(true));
-    await refused(`on, and ${guest.name} goes to the middle`, guest, host, () => guest.middle(), since => guest.jumps(since).length);
-    await step(`on, and ${host.name} pauses`, host, guest, () => host.pause(), { type: 'pause', pauses: [true] });
-    await step(`on, and ${host.name} resumes`, host, guest, () => host.play(), { type: 'play', pauses: [false] });
-    await controls(host, guest, false);
-    await step(`off again, and ${guest.name} pauses`, guest, host, () => guest.pause(), { type: 'pause', pauses: [true] });
-    await step(`off again, and ${guest.name} resumes`, guest, host, () => guest.play(), { type: 'play', pauses: [false] });
+    await acts(host, guest);
 
     say(`--- ${guest.name} goes`);
     const since = Date.now(), at = guest.position(), { clip } = guest;
     await guest.leaves();
+    if (acts === passing) { await until(`${host.name} is the host again`, async () => await host.hostNow() === host.name, 5000); check(true, `${guest.name} was the host, and with that ${host.name} is it again`); }
     await until(`${host.name} sees that ${guest.name} is gone`, () => host.isWith(host.name), 70000);
     if (guest instanceof Ours) way(host, guest, through, talk);
     await sleep(8000); // our program loads the page again, and Stremio opens the film again
@@ -149,13 +193,14 @@ const parts = {
   guest: ['the original hosts, ours is the guest', Original, 'Carla', Ours, 'Dani'],
   both: ['ours hosts, and ours is the guest', Ours, 'Eva', Ours, 'Fran'],
   requests: ['ours hosts, and ours is the guest, where no stream gets through', Ours, 'Ida', Ours, 'Jon', false],
+  pass: ['two of ours, and the role of the host goes from one to the other', Ours, 'Kim', Ours, 'Lou', true, passing],
   original: ['the original with itself', Original, 'Gil', Original, 'Hana'],
 };
 const wanted = process.argv.slice(2);
 for (const part of wanted.length ? wanted : ['host', 'guest', 'both']) {
   if (!parts[part]) throw new Error('no such part: ' + part);
-  const [title, Host, host, Guest, guest, through] = parts[part];
+  const [title, Host, host, Guest, guest, ...how] = parts[part];
   clear(part);
-  await room(part, title, new Host(host, part), new Guest(guest, part), through);
+  await room(part, title, new Host(host, part), new Guest(guest, part), ...how);
 }
 verdict();

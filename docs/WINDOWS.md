@@ -45,7 +45,8 @@ drawing ends every few seconds and is started again.
 ## The program
 
 `interop/windows/app.sh` builds `stremiowt-rs.exe` and uses it there as a person would, with the real Stremio 5: installing it, starting it from the Start
-menu, a room with a friend, the icon and its menu, ending it in every way Windows has, a newer version, and removing it from the list of installed apps.
+menu, a room with a friend who is the host for a while, the icon and its menu, ending it in every way Windows has, a newer version, and removing it from
+the list of installed apps.
 Pictures of each step are in `interop/out/windows/stremio/app-*.png`. The tunnel is a stand-in, and nobody watches a film in it.
 
 ## What passing there means

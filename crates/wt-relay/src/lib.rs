@@ -3,6 +3,7 @@
 
 mod fast;
 mod http;
+mod role;
 mod rooms;
 
 use std::future::poll_fn;
@@ -181,11 +182,15 @@ impl Drop for Relay {
 
 impl RelayControl for Relay {
     fn set_host_id(&self, id: &str) {
-        self.shared.rooms().host_id = Some(id.to_owned());
+        self.shared.rooms().role.home = Some(id.to_owned());
     }
 
     fn set_admin(&self, on: bool) {
-        self.shared.rooms().admin = on;
+        let mut rooms = self.shared.rooms();
+        // The role may have gone before the program here has heard of it.
+        if !rooms.role.is_away() {
+            rooms.admin = on;
+        }
     }
 }
 
