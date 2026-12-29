@@ -56,6 +56,7 @@ interop/rooms.sh                      # the original on every side: the referenc
 interop/rooms.sh cs,rs rs,cs rs       # host first; the last one stands for everyone after
 interop/rooms.sh --list               # the scenarios
 interop/rooms.sh --only host_controls cs,rs
+interop/rooms.sh rs,cs,rs             # an original between two of ours, for what only ours have
 ```
 
 It ends with a count, and with 1 if something failed. `interop/out/rooms/<mix>/<scenario>/transcript.txt` has every message

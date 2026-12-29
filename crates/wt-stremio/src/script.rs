@@ -10,6 +10,7 @@ use crate::random_name;
 const HOOK: &str = include_str!("../page/hook.mjs");
 const BRIDGE: &str = include_str!("../page/bridge.js");
 const INJECT: &str = include_str!("../page/inject.js");
+const SUBTITLES: &str = include_str!("../page/subtitles.js");
 
 /// What Stremio's page loads. The original fills these two in the same way, see `StremioApp.ReadInject`.
 pub fn page(texts: &Texts) -> String {
@@ -22,7 +23,7 @@ pub fn page(texts: &Texts) -> String {
     let inject = INJECT
         .replace("__WT_VERSION__", &version)
         .replace("__WT_I18N__", &table);
-    format!("{BRIDGE}\n{inject}")
+    format!("{BRIDGE}\n{inject}\n{SUBTITLES}")
 }
 
 /// The proxy settings that programs look for in their environment.
