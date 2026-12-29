@@ -21,6 +21,7 @@ use Role::*;
 
 const CRATES: &[(&str, Role)] = &[
     ("wt-i18n", Quiet),
+    ("wt-install", Quiet),
     ("wt-interop", NotShipped),
     ("wt-invite", Recorded),
     ("wt-ports", Quiet),

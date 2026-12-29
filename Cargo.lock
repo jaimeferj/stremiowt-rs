@@ -2143,6 +2143,14 @@ name = "wt-i18n"
 version = "0.1.0"
 
 [[package]]
+name = "wt-install"
+version = "0.1.0"
+dependencies = [
+ "nix",
+ "tempfile",
+]
+
+[[package]]
 name = "wt-interop"
 version = "0.1.0"
 dependencies = [

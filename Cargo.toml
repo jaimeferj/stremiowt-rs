@@ -20,6 +20,7 @@ wt-roulette = { path = "crates/wt-roulette" }
 wt-interop = { path = "crates/wt-interop" }
 wt-invite = { path = "crates/wt-invite" }
 wt-i18n = { path = "crates/wt-i18n" }
+wt-install = { path = "crates/wt-install" }
 
 async-trait = "0.1"
 base64 = "0.22"
