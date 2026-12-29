@@ -30,7 +30,7 @@ The delay did not come from the network. The original corrects nobody who is les
 - **Jumps stay for what they are for today**, a gap over 1 or 2.5 seconds. What a jump leaves is closed with the speed.
 - **The host is the clock.** Only guests change their speed, so two people never chase each other. What anybody else does ends a correction, until the host's next message.
 - **The person's own speed wins.** The correction is a few percent of the speed that they chose, and it ends when they choose another. Stremio is not told of it, so it neither shows it nor remembers it.
-- **A host at another speed is not followed**, or that would never end: one that is faster or slower than the guest by more than 2 %, or by more than 0.3 % at three of its messages in a row (15 seconds). Then only the jumps of today are left. Below 0.3 % the guest stays within the 40 ms.
+- **A host at another speed is not followed**, or that would never end: one that is faster or slower than the guest by more than 2 %, or by more than 0.3 % at three of its messages in a row (15 seconds). Then only the jumps of today are left. Below 0.3 % the guest stays within 55 ms (the page's script with a simulated player, for 6 minutes).
 - **It ends at once** with a pause, a jump, a film that has to load, another film, leaving the room, and when our program is gone. The film never goes on at a speed of ours: the page itself ends the correction, without our program, and also when the player says nothing more.
 - **A guest's own action counts first.** What the host said before it can have heard of that action corrects nothing here.
 - **Nothing new goes over the network**, in no room.
