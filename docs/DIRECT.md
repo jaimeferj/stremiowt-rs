@@ -65,11 +65,13 @@ invite. Run it again with `interop/invite.sh` and `interop/android.sh`.
 Measured on this laptop with `experiments/cost`: a relay, a guest's session and the tunnel's code, with and without a door. Without debug
 information, on Linux.
 
-| | As we build today | Optimised as a whole (`lto = "fat"`, `codegen-units = 1`) |
-|---|---|---|
-| without iroh | 10.7 MB | 9.0 MB |
-| with iroh | 22.6 MB | 18.2 MB |
-| **iroh adds** | **11.9 MB** | **9.2 MB** |
+| | As we build today | Optimised as a whole (`lto = "fat"`, `codegen-units = 1`) | The same, and for size (`opt-level = "s"`) |
+|---|---|---|---|
+| without iroh | 11.1 MB | 9.3 MB | 7.6 MB |
+| with iroh | 24.3 MB | 19.2 MB | 13.9 MB |
+| **iroh adds** | **13.2 MB** | **9.8 MB** | **6.3 MB** |
+
+What building for size costs in speed is not measured.
 
 Memory and CPU: **not measured yet**, because the user's own app has been open.
 
