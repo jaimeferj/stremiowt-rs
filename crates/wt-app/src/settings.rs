@@ -50,11 +50,8 @@ impl Settings {
     }
 
     pub(crate) fn set_microphone(&mut self, mic: Option<&Input>) {
-        self.all.set(
-            "microphone",
-            mic.map(|d| Msg::new().with("id", &d.id).with("name", &d.name)),
-        );
-        self.keep();
+        let mic = mic.map(|d| Msg::new().with("id", &d.id).with("name", &d.name));
+        self.keep("microphone", mic.into());
     }
 
     pub fn language(&self) -> Option<&str> {
@@ -290,13 +287,18 @@ mod tests {
             id: "input-1".into(),
             name: "Desk Mic".into(),
         };
+        // By hand, while we run.
+        fs::write(&file, r#"{"name":"Ana","shortCodes":false}"#).unwrap();
         settings.set_microphone(Some(&input));
+        settings.set_always_tunnel(true);
         let mut settings = Settings::load(&file);
         assert_eq!(settings.microphone(), Some(input));
+        assert!(!settings.short_codes() && settings.always_tunnel());
         settings.set_microphone(None);
         let settings = Settings::load(&file);
         assert_eq!(settings.microphone(), None);
         assert_eq!(settings.name(), Some("Ana"));
+        assert!(!settings.short_codes() && settings.always_tunnel());
     }
 
     #[test]
