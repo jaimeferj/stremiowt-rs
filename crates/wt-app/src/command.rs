@@ -25,6 +25,9 @@ pub enum Command {
     Call(bool),
     /// Whether the others in the call can hear us.
     Mic(bool),
+    Microphones,
+    /// No name means the system default.
+    UseMic(Option<String>),
     /// Whether they can see us.
     Camera(bool),
     /// Show the window with the cameras again.
@@ -52,6 +55,8 @@ pub enum Command {
 const ABOUT_CALLS: &str = "\
 stremiowt-rs call on|off               join or leave the room's voice call; microphone and camera start off
 stremiowt-rs mic on|off                whether the others in the call hear you
+stremiowt-rs mic list                  list the microphones in a call; * marks your choice
+stremiowt-rs mic use [name]            choose one for this and future calls; no name: system default
 stremiowt-rs camera on|off|show        whether they see you; show: open the window with the cameras again
 ";
 
@@ -146,7 +151,10 @@ impl Command {
             ["call", ..] => return Err("call needs on or off".to_owned()),
             ["mic", "on"] => Typed::Command(Command::Mic(true)),
             ["mic", "off"] => Typed::Command(Command::Mic(false)),
-            ["mic", ..] => return Err("mic needs on or off".to_owned()),
+            ["mic", "list"] => Typed::Command(Command::Microphones),
+            ["mic", "use"] => Typed::Command(Command::UseMic(None)),
+            ["mic", "use", name @ ..] => Typed::Command(Command::UseMic(Some(name.join(" ")))),
+            ["mic", ..] => return Err("mic needs on, off, list or use".to_owned()),
             ["camera", "on"] => Typed::Command(Command::Camera(true)),
             ["camera", "off"] => Typed::Command(Command::Camera(false)),
             ["camera", "show"] => Typed::Command(Command::Cameras),
@@ -305,6 +313,9 @@ mod tests {
             ("call off", Command::Call(false)),
             ("mic on", Command::Mic(true)),
             ("mic off", Command::Mic(false)),
+            ("mic list", Command::Microphones),
+            ("mic use", Command::UseMic(None)),
+            ("mic use Desk Mic", Command::UseMic(Some("Desk Mic".into()))),
             ("camera on", Command::Camera(true)),
             ("camera off", Command::Camera(false)),
             ("camera show", Command::Cameras),

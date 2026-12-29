@@ -15,3 +15,5 @@ pub mod scenarios;
 pub mod script;
 pub mod tap;
 pub mod text;
+#[cfg(target_os = "linux")]
+pub mod whole;

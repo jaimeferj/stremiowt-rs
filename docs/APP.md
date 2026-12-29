@@ -27,6 +27,8 @@ stremiowt-rs pass [name]              ask that person to be the host; without a 
 stremiowt-rs accept | decline         answer that question
 stremiowt-rs call on|off              join or leave the voice call of the room
 stremiowt-rs mic on|off               your microphone in it
+stremiowt-rs mic list                 list microphones in a call; * marks your choice
+stremiowt-rs mic use [name]           choose by name; without a name, use the system default
 stremiowt-rs camera on|off|show       your camera in it; `show` opens the window with everybody's again
 stremiowt-rs status [--json]          room, people, invite, controls, call, whether friends can get in yet
 stremiowt-rs leave                    leave the room, or give up opening it
@@ -109,7 +111,7 @@ copies when `done` is missing or false.
 
 ## Settings
 
-A JSON file in the data folder, read when the program starts: `name`, `language`, and three addresses that are absent by default and never filled in by the program:
+A JSON file in the data folder: `name`, `language`, `microphone` (local `id` and `name`, absent or null for the system default), and three addresses that are absent by default and never filled in by the program:
 `shortCodeServer`, `gifServer`, `invitePage`. They are for somebody who runs a server of their own. The original's author has such a
 server, and it is [never to be used](adr/no-telemetry.md). Without `gifServer` the panel has no GIF search, and without `invitePage` the link
 opens the program itself.

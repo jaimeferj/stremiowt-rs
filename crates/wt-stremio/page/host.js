@@ -1,5 +1,6 @@
-// Passing the host to someone else in the room: docs/FAST.md, section 8. The relay decides, this only shows what the program says.
-// Runs right after inject.js, which hands over what it needs in `W.parts`. Without `hostName` the relay does not know of it.
+// What the panel says about each person, and what the host can do there: not wait for somebody, and pass the role on.
+// For the role see docs/FAST.md, section 8. The relay decides, this only shows what the program says. Without `hostName` the relay does
+// not know of it. Runs right after inject.js, which hands over what it needs in `W.parts`.
 (() => {
   const W = window.__wt, P = W && W.parts;
   if (!P) return;
@@ -7,21 +8,42 @@
 
   const pass = to => send('pass-host', { to });
   const small = b => { b.style.cssText = 'flex: none; width: auto; min-height: 30px; margin-left: auto; padding: 0 12px; font-size: 12px;'; return b; };
+
+  // Who the host is, and to whom they can pass that.
+  const role = (row, name, s) => {
+    if (!s.hostName) return;
+    if (name === s.hostName) {
+      const crown = make('span', 'wt-row-ic', '👑');
+      crown.title = T("L'hôte");
+      row.append(crown);
+    }
+    if (!s.host) return;
+    if (s.asked) { if (name === s.asked) row.append(small(button('x', T('Annuler'), '', () => pass('')))); }
+    else if (s.canHost.includes(name)) row.append(small(button('crown', T('Rendre hôte'), '', () => pass(name))));
+  };
+
+  // Who holds the room up, or may load without holding it up, on a line of its own under the name.
+  const waitLine = (row, name, s) => {
+    const skipped = (s.notWaited || []).includes(name);
+    if (!skipped && !(s.loading || []).includes(name)) return;
+    const line = make('div');
+    line.style.cssText = 'flex: 1 0 100%; box-sizing: border-box; display: flex; align-items: center; margin: 4px 0 0; padding-left: 40px;';
+    // Texts of the original for a list, with blanks in front.
+    line.append(make('span', 'wt-hint', T(skipped ? "   ⏩ on ne l'attend pas" : '   ⏳ chargement…').trim()));
+    if (s.host && name !== s.name)
+      line.append(small(button('users', T(skipped ? "L'attendre" : "Ne plus l'attendre"), '', () => send('wait-for', { who: name, on: skipped }))));
+    row.style.flexWrap = 'wrap';
+    row.append(line);
+  };
+
   let card = null, shown = '';
 
   W.host = {
     // One person in the panel's list. `names` has them as they are; what the list shows may be cut.
     row(row, at, s) {
-      if (!s.hostName) return;
-      const name = s.names[at];
-      if (name === s.hostName) {
-        const crown = make('span', 'wt-row-ic', '👑');
-        crown.title = T("L'hôte");
-        row.append(crown);
-      }
-      if (!s.host) return;
-      if (s.asked) { if (name === s.asked) row.append(small(button('x', T('Annuler'), '', () => pass('')))); }
-      else if (s.canHost.includes(name)) row.append(small(button('crown', T('Rendre hôte'), '', () => pass(name))));
+      const name = (s.names || [])[at];
+      role(row, name, s);
+      if (name) waitLine(row, name, s);
     },
 
     // What is to be said under that list.

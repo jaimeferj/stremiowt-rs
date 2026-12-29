@@ -122,7 +122,8 @@ stremiowt-rs call on           talk to the others in it
 - **Whoever has the invite can get in.** Give it only to those you want there.
 - **Everybody can pause and skip** until you, as the host, switch on "Host controls": in the panel, near the clock, or with
   `stremiowt-rs controls on`.
-- **Talk to each other** with "Voice call" in the panel. Your microphone stays off until you turn it on. Use headphones. It needs the second program,
+- **Talk to each other** with "Voice call" in the panel. Choose your microphone below its switch. It stays off until you turn it on.
+  Use headphones. Calls need the second program,
   `stremiowt-rs-call`: see [docs/CALLS.md](docs/CALLS.md).
 - **Someone else can be the host**: "Make host" next to their name in the panel. They have to accept, and they need this program, not the
   original. The room stays on your computer and still ends when you leave it.

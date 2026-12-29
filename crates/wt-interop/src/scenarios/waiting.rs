@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use super::{FILM, FILM_KEY, FILM_V5, scenarios, together, watch};
-use crate::person::Who;
+use crate::person::{Side, Who};
 use crate::script::Shell;
 
 scenarios! {
@@ -110,39 +110,12 @@ scenarios! {
 
     /// Stremio Web makes a reserve before it goes on: everyone sees how far it is, and all start from its place.
     async fn stremio_web_makes_a_reserve(room) {
-        let [ana, bea] = room.gather([Who::new("Ana").on(Shell::Five), Who::new("Bea").on(Shell::Web)]).await?;
-        watch(&room, &[&ana, &bea], FILM_V5).await?;
-        room.step("Bea's video stops");
-        let ids = format!(r#""hash":"{FILM_KEY}","v5":"{FILM_V5}""#);
-        bea.page.ahead(0.0);
-        bea.page.stall(true);
-        ana.sees(r#"{"type":"wait","names":["Bea"],"mine":false,"progress":{"Bea":0}}"#).await?;
-        bea.sees(r#"{"type":"wait","names":["toi"],"mine":true,"progress":{"toi":0}}"#).await?;
+        reserve(&room, Shell::Web).await
+    }
 
-        room.step("half of the reserve is there");
-        bea.page.ahead(1500.0);
-        bea.page.stall(false);
-        bea.posts(&format!(r#"{{"type":"buffer","on":true,"progress":50,{ids}}}"#)).await?;
-        ana.posts(r#"{"type":"wait","names":["Bea"],"progress":{"Bea":50}}"#).await?;
-        ana.sees(r#"{"type":"wait","names":["Bea"],"mine":false,"progress":{"Bea":50}}"#).await?;
-        bea.sees(r#"{"type":"wait","names":["toi"],"mine":true,"progress":{"toi":50}}"#).await?;
-
-        room.step("the reserve is there");
-        bea.page.ahead(3500.0);
-        let done = bea.posts(&format!(r#"{{"type":"buffer","on":false,"time":*,{ids}}}"#)).await?;
-        let time = done.get("time").map(crate::text::js).unwrap_or_default();
-        let go = format!(r#""type":"go","paused":false,"time":{time},"hash":"{FILM_KEY}","exact":true"#);
-        ana.posts(&format!("{{{go}}}")).await?;
-        ana.sees(&format!(r#"{{{go},"receivedAt":*}}"#)).await?;
-        bea.sees(&format!(r#"{{{go},"from":"Ana","receivedAt":*}}"#)).await?;
-        for person in [&ana, &bea] {
-            person.page.is("playing", |s| !s.paused()).await?;
-        }
-        let gap = ana.page.script(|s| s.time()) - bea.page.script(|s| s.time());
-        if gap.abs() > 350.0 {
-            return Err(format!("`exact` should leave them within 300 ms, not {gap}"));
-        }
-        Ok(())
+    /// Our mpv makes the same reserve, even with an original host.
+    async fn mpv_makes_a_reserve(room) {
+        reserve(&room, Shell::Five).await
     }
 
     /// The host can stop waiting for someone, and start again.
@@ -210,4 +183,63 @@ scenarios! {
         ana.posts(r#"{"type":"go","paused":false,…"#).await?;
         cleo.page.is("playing", |s| !s.paused()).await
     }
+}
+
+async fn reserve(room: &super::Room, shell: Shell) -> super::Outcome {
+    let [ana, bea] = room
+        .gather([Who::new("Ana").on(Shell::Five), Who::new("Bea").on(shell)])
+        .await?;
+    watch(room, &[&ana, &bea], FILM_V5).await?;
+    room.step("Bea's video stops");
+    let ids = format!(r#""hash":"{FILM_KEY}","v5":"{FILM_V5}""#);
+    bea.page.ahead(0.0);
+    bea.page.stall(true);
+    ana.sees(r#"{"type":"wait","names":["Bea"],"mine":false,"progress":{"Bea":0}}"#)
+        .await?;
+    bea.sees(r#"{"type":"wait","names":["toi"],"mine":true,"progress":{"toi":0}}"#)
+        .await?;
+
+    room.step("half of the reserve is there");
+    bea.page.ahead(1500.0);
+    bea.page.stall(false);
+    if bea.side == Side::Cs && shell == Shell::Five {
+        // The original goes on as soon as mpv does.
+        bea.posts(&format!(r#"{{"type":"buffer","on":false,{ids}}}"#))
+            .await?;
+        ana.posts(r#"{"type":"go",…"#).await?;
+        return Ok(());
+    }
+    bea.posts(&format!(
+        r#"{{"type":"buffer","on":true,"progress":50,{ids}}}"#
+    ))
+    .await?;
+    ana.posts(r#"{"type":"wait","names":["Bea"],"progress":{"Bea":50}}"#)
+        .await?;
+    ana.sees(r#"{"type":"wait","names":["Bea"],"mine":false,"progress":{"Bea":50}}"#)
+        .await?;
+    bea.sees(r#"{"type":"wait","names":["toi"],"mine":true,"progress":{"toi":50}}"#)
+        .await?;
+
+    room.step("the reserve is there");
+    bea.page.ahead(3500.0);
+    let done = bea
+        .posts(&format!(r#"{{"type":"buffer","on":false,"time":*,{ids}}}"#))
+        .await?;
+    let time = done.get("time").map(crate::text::js).unwrap_or_default();
+    let go =
+        format!(r#""type":"go","paused":false,"time":{time},"hash":"{FILM_KEY}","exact":true"#);
+    ana.posts(&format!("{{{go}}}")).await?;
+    ana.sees(&format!(r#"{{{go},"receivedAt":*}}"#)).await?;
+    bea.sees(&format!(r#"{{{go},"from":"Ana","receivedAt":*}}"#))
+        .await?;
+    for person in [&ana, &bea] {
+        person.page.is("playing", |s| !s.paused()).await?;
+    }
+    let gap = ana.page.script(|s| s.time()) - bea.page.script(|s| s.time());
+    if gap.abs() > 350.0 {
+        return Err(format!(
+            "`exact` should leave them within 300 ms, not {gap}"
+        ));
+    }
+    Ok(())
 }

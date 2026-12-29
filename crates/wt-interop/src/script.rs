@@ -13,7 +13,8 @@ use crate::text::js;
 
 const LOAD_QUIET_MS: i64 = 1500;
 const SEEK_EPS_FORCED: f64 = 1000.0;
-const SEEK_EPS_SYNC: f64 = 2500.0;
+/// How far from the host a page stays without being moved.
+pub const SEEK_EPS_SYNC: f64 = 2500.0;
 const SEEK_EPS_EXACT: f64 = 300.0;
 const REOPEN_GUARD_MS: i64 = 10_000;
 const BUFFER_REPORT_MS: i64 = 800;
@@ -69,7 +70,7 @@ struct Device {
     paused: bool,
     /// Out of data in the middle of the video.
     stalled: bool,
-    /// Loaded beyond the current position; only Stremio Web can tell.
+    /// Loaded beyond the current position in Stremio Web and Stremio 5.
     ahead: f64,
 }
 
@@ -121,7 +122,7 @@ impl Order {
     }
 }
 
-/// Stremio Web making a reserve of video while the others wait.
+/// A reserve of video while the others wait.
 #[derive(Clone, Debug)]
 struct Fill {
     margin: f64,
@@ -160,6 +161,7 @@ pub struct Script {
     /// Expressions the page did not understand. A test should end with none.
     pub unknown: Vec<String>,
     version: Option<String>,
+    ours: bool,
     needs_reload: bool,
     said: Vec<String>,
 
@@ -211,6 +213,7 @@ impl Script {
             history: "[]".to_owned(),
             unknown: Vec::new(),
             version: None,
+            ours: false,
             needs_reload: false,
             said: Vec::new(),
             now,
@@ -267,6 +270,7 @@ impl Script {
 
     /// The script in the page, as if whoever links to it had put it there from the start.
     pub fn install_plain(&mut self, version: &str) {
+        self.ours = true;
         self.version = Some(version.to_owned());
     }
 
@@ -280,6 +284,7 @@ impl Script {
             .and_then(|(_, rest)| rest.split_once('\''));
         if let Some((version, _)) = version {
             self.version = Some(version.to_owned());
+            self.ours = source.contains("stremiowt-rs:");
             self.needs_reload = late && self.shell == Shell::Five;
         }
     }
@@ -308,6 +313,13 @@ impl Script {
     /// The video can be paused and moved, and the script shares it.
     pub fn is_playing_something(&self) -> bool {
         self.in_player() && self.device.length > 0.0 && !self.loading
+    }
+
+    /// Nobody waits for anybody: what a room does by itself while films load is over.
+    pub fn waits_for_nobody(&self) -> bool {
+        let waits = self.waiting || self.waited_for;
+        let loads = self.loading || self.buf_reported || self.fill.is_some();
+        !waits && !loads
     }
 
     pub fn paused(&self) -> bool {
@@ -903,7 +915,8 @@ impl Script {
         if !self.buf_reported {
             return;
         }
-        if self.shell == Shell::Web && self.buf_stall && self.room_size != 1 && self.in_player() {
+        let fills = self.shell == Shell::Web || (self.shell == Shell::Five && self.ours);
+        if fills && self.buf_stall && self.room_size != 1 && self.in_player() {
             if self.waited_for {
                 return self.start_fill();
             }
