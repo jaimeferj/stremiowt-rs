@@ -388,9 +388,9 @@ impl Core {
             }
             answer
         };
-        // The number of the last one that was to be said when the page went away. Every `Eval` still in the queue came after
-        // it, so a new page hears it first.
-        let mut missed = 0;
+        // The number of the last one whose turn has come, and of the last one this page was asked to hear. Every `Eval` still
+        // in the queue came after the first of the two, so a new page hears what is between them before it.
+        let (mut past, mut asked) = (0, 0);
         while let Some(call) = queue.recv().await {
             let mut then = None;
             let (these, _space) = match call {
@@ -404,32 +404,25 @@ impl Core {
                     let unheard = &self.state().unheard;
                     let first = unheard
                         .iter()
-                        .filter(|last| last.number <= missed && !is_status);
+                        .filter(|last| (asked + 1..=past).contains(&last.number) && !is_status);
                     (first.cloned().collect(), _space)
                 }
                 PageCall::Say(said, space) => (after_the_older(&self.state(), said), Some(space)),
                 PageCall::SayAgain(turn) => (self.whose_turn(turn), None),
             };
             let newest = these.last().map_or(0, |said| said.number);
+            past = past.max(newest);
             let mut away = false;
-            let mut these = these.iter();
-            while let Some(said) = these.next() {
+            for said in &these {
                 match eval(&said.js).await {
                     // Again once it is attached, and what comes after it too: the next one can be a new page.
                     Err(PageError::Detached) => {
-                        missed = missed.max(newest);
                         away = true;
                         break;
                     }
-                    // It hangs. Whether it goes on and hears this, or never does, only an answer tells.
-                    Err(PageError::Timeout) => {
-                        missed = 0;
-                        let mut st = self.state();
-                        for said in std::iter::once(said).chain(these) {
-                            self.say_again(&mut st, said.number);
-                        }
-                        break;
-                    }
+                    // It hangs. Whether it goes on and hears this, or never does, only an answer tells. The next one follows
+                    // it all the same: a page that goes on hears them in this order, and before what is behind them.
+                    Err(PageError::Timeout) => self.say_again(&mut self.state(), said.number),
                     Ok(_) | Err(PageError::Script(_)) => {
                         let unheard = &mut self.state().unheard;
                         unheard.retain(|last| last.number != said.number);
@@ -442,8 +435,10 @@ impl Core {
                     true => Err(PageError::Detached),
                     false => eval(&js).await,
                 };
+                away = matches!(answer, Err(PageError::Detached));
                 let _ = reply.send(answer);
             }
+            asked = if away { 0 } else { asked.max(newest) };
         }
     }
 

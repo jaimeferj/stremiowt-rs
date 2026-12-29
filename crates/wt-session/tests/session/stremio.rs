@@ -212,6 +212,52 @@ async fn a_new_page_hears_the_go_before_what_came_after_it() {
     }
 }
 
+/// It hangs instead, and what it did not answer waits behind the pause. It goes on after a while, or another one takes its
+/// place while it is asked to pause, and hears the next thing the room says.
+#[tokio::test(start_paused = true)]
+async fn after_a_page_that_hung_the_go_comes_before_what_came_after_it() {
+    let open = r##"{"type":"open","hash":"#/player/s/a/k/1","from":"Hote"}"##;
+    let go = r#"{"type":"go","paused":false,"time":5,"exact":true,"from":"Hote"}"#;
+    let pause = r##"{"type":"pause","time":6,"hash":"#/player/s/a/k/1","from":"Hote"}"##;
+    let seek = r##"{"type":"seek","time":9,"hash":"#/player/s/a/k/1","from":"Hote"}"##;
+    for (is_new, hangs, expected) in [
+        (false, 17.0, [open, go, pause, seek]),
+        (false, 32.0, [open, go, pause, seek]),
+        (true, 17.0, [open, go, pause, seek]),
+        (true, 32.0, [open, go, seek, ""]),
+    ] {
+        let mut me = Someone::guest().await;
+        me.detach(false);
+        me.server.say(&[open, go]);
+        pass(secs(0.5)).await;
+        *me.page.hangs.lock().unwrap() = Some(Vec::new());
+        me.attach();
+        // Behind the `status`, which it does not answer either.
+        pass(secs(16.0)).await;
+        me.server.say(&[pause, seek]);
+        pass(secs(hangs)).await;
+        match is_new {
+            true => {
+                me.detach(false);
+                me.page.is_new();
+                me.attach();
+            }
+            false => me.page.goes_on(),
+        }
+        pass(secs(60.0)).await;
+        let mut heard = Vec::new();
+        while let Ok(msg) = me.log.try_recv() {
+            heard.push(without_received_at(&readable(&msg)));
+        }
+        heard.retain(|msg| !msg.contains("status"));
+        assert_eq!(
+            heard.join("\n"),
+            expected.join("\n").trim_end(),
+            "{is_new} {hangs}"
+        );
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_page_that_was_only_slow_hears_it_once() {
     let go = r#"{"type":"go","paused":false,"time":5,"exact":true,"from":"Hote"}"#;
