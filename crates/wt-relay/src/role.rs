@@ -424,6 +424,24 @@ mod tests {
         assert!(room.is_silent("home"));
     }
 
+    /// The relay for calls is at home and stays there.
+    #[test]
+    fn a_call_does_not_notice() {
+        let mut room = Room::of(&["home", "bea", "cleo"]);
+        let relay = r#"{"type":"rs-call-relay"}"#;
+        for passes in [false, true] {
+            if passes {
+                room.passes_to_bea();
+            }
+            for id in ["bea", "home"] {
+                room.says(id, relay);
+            }
+            let from_home = r#"{"type":"rs-call-relay","from":"home"}"#;
+            assert_eq!(room.hears("cleo"), [from_home]);
+            assert!(room.is_silent("home"));
+        }
+    }
+
     #[test]
     fn nobody_takes_it() {
         let mut room = Room::of(&["home", "bea", "cleo"]);

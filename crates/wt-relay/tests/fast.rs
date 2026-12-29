@@ -430,7 +430,7 @@ async fn the_rules_are_the_same_over_a_stream() {
     let pause = r#"{"type":"pause","time":1}"#;
     let paused = r#"{"type":"pause","time":1,"from":"new"}"#;
     // Only the host sends these.
-    for kind in HOST_ONLY_TYPES {
+    for kind in HOST_ONLY_TYPES.into_iter().chain(["rs-call-relay"]) {
         stream.say(&format!(r#"{{"type":"{kind}"}}"#)).await;
     }
     stream.say(pause).await;

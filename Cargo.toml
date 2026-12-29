@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
+# A program of its own, with its own lock file: `crates/wt-call/Cargo.toml` says why.
+exclude = ["crates/wt-call"]
 
 [workspace.package]
 version = "0.1.0"

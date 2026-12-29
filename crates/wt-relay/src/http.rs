@@ -14,13 +14,13 @@ use wt_protocol::{
 };
 
 use crate::rooms::{Claim, Heard, Poll};
-use crate::{Shared, fast};
+use crate::{Shared, call, fast};
 
 /// What the relay says to anyone who does not ask for a room.
 pub(crate) const GREETING: &str = "Stremio Watch Together relay";
 
 const FULL: &str = "salon plein";
-const TEXT: &str = "text/plain; charset=utf-8";
+pub(crate) const TEXT: &str = "text/plain; charset=utf-8";
 const JSON: &str = "application/json; charset=utf-8";
 
 /// Bytes of messages in the answer to a numbered poll, or one message. A guest that does not have all of it in 40 s
@@ -54,6 +54,9 @@ async fn serve(stream: &mut TcpStream, shared: &Shared) -> io::Result<()> {
         stream.write_all(head.as_bytes()).await?;
         fast::serve(WebSocket::server(stream).await, shared).await;
         return Ok(());
+    }
+    if let Some(port) = call::port(&request, shared) {
+        return call::pass_on(stream, shared, port, &request).await;
     }
     let Some((room, action)) = request.route() else {
         let status = if request.path == "/" {
@@ -194,7 +197,12 @@ async fn send(
     }
 }
 
-async fn respond(stream: &mut TcpStream, status: &str, kind: &str, body: &str) -> io::Result<()> {
+pub(crate) async fn respond(
+    stream: &mut TcpStream,
+    status: &str,
+    kind: &str,
+    body: &str,
+) -> io::Result<()> {
     let head = format!(
         "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nCache-Control: no-store\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
         body.len()
@@ -205,7 +213,7 @@ async fn respond(stream: &mut TcpStream, status: &str, kind: &str, body: &str) -
 
 /// Everything up to the empty line, one character per byte. None when it is too long or never ends. What follows
 /// is left unread, because that decides how the connection closes.
-async fn read_head(stream: &mut TcpStream) -> io::Result<Option<String>> {
+pub(crate) async fn read_head(stream: &mut TcpStream) -> io::Result<Option<String>> {
     let mut head = Vec::new();
     let mut seen = vec![0; MAX_HEAD];
     while head.len() < MAX_HEAD {
@@ -229,11 +237,11 @@ async fn read_head(stream: &mut TcpStream) -> io::Result<Option<String>> {
     Ok(None)
 }
 
-struct Request<'a> {
+pub(crate) struct Request<'a> {
     method: &'a str,
-    path: &'a str,
+    pub(crate) path: &'a str,
     query: &'a str,
-    head: &'a str,
+    pub(crate) head: &'a str,
 }
 
 impl<'a> Request<'a> {
@@ -275,9 +283,13 @@ impl<'a> Request<'a> {
     /// The key of a WebSocket handshake from one of our apps. Anything else gets what 3.6 says about this path.
     fn asks_for_stream(&self) -> Option<&'a str> {
         let ours = self.header(HEADER).is_some_and(is_ours);
-        let upgrade = self.header("Upgrade")?.eq_ignore_ascii_case("websocket");
-        (self.method == "GET" && self.path == websocket::PATH && ours && upgrade)
+        (self.path == websocket::PATH && ours && self.wants_websocket())
             .then(|| self.header("Sec-WebSocket-Key"))?
+    }
+
+    pub(crate) fn wants_websocket(&self) -> bool {
+        let upgrade = self.header("Upgrade");
+        self.method == "GET" && upgrade.is_some_and(|to| to.eq_ignore_ascii_case("websocket"))
     }
 
     /// Room and action: `^/r/([^/]+)/(poll|send)$`, where .NET's `$` also stands before a last line feed.

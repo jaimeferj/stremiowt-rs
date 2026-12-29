@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use crate::files::{at, failed, put, say, unfinished};
 use crate::uninstall::Thing;
-use crate::{NAME, THEIRS};
+use crate::{CALL, NAME, THEIRS};
 
 pub const CLOUDFLARED: &str = "cloudflared";
 
@@ -95,6 +95,10 @@ impl Places {
         self.bin.join(NAME)
     }
 
+    fn call(&self) -> PathBuf {
+        self.bin.join(CALL)
+    }
+
     pub(crate) fn data(&self) -> &Path {
         &self.data
     }
@@ -122,7 +126,7 @@ impl Places {
     /// What we have outside of folders of our own. The menu entry first: if something fails later, no entry leads to
     /// nothing.
     pub(crate) fn things(&self) -> Result<Vec<Thing>, String> {
-        let program = self.program();
+        let (program, call) = (self.program(), self.call());
         Thing::files([
             unfinished(&self.menu),
             self.menu.clone(),
@@ -130,6 +134,8 @@ impl Places {
             self.icon.clone(),
             unfinished(&program),
             program,
+            unfinished(&call),
+            call,
         ])
     }
 }
@@ -138,6 +144,8 @@ impl Places {
 pub struct Program<'a> {
     /// `/proc/self/exe` for the one that is running, which is there even when its file has been replaced or deleted.
     pub file: &'a Path,
+    /// The one for calls. It is built apart, and without it all the rest works.
+    pub call: Option<PathBuf>,
     /// An SVG.
     pub icon: &'a str,
     /// Its menu entry, with the bare name of the program and of the icon.
@@ -150,7 +158,11 @@ pub fn install(places: &Places, program: &Program, out: &mut dyn Write) -> Resul
     let update = target.symlink_metadata().is_ok();
     let menu = menu_entry(program.menu, &target, &places.icon)?;
 
-    let file = File::open(program.file).map_err(at(program.file))?;
+    let open = |file| File::open(file).map_err(at(file));
+    let file = open(program.file)?;
+    if let Some(call) = &program.call {
+        put(&places.call(), open(call)?, 0o755)?;
+    }
     put(&target, file, 0o755)?;
     put(&places.icon, program.icon.as_bytes(), 0o644)?;
     // Last: a menu entry never leads to something that is not there yet.
@@ -158,10 +170,13 @@ pub fn install(places: &Places, program: &Program, out: &mut dyn Write) -> Resul
 
     let in_path = env::var_os("PATH")
         .is_some_and(|path| env::split_paths(&path).any(|dir| dir == places.bin));
-    say(out, &report(places, update, in_path))
+    say(
+        out,
+        &report(places, update, program.call.is_some(), in_path),
+    )
 }
 
-fn report(places: &Places, update: bool, in_path: bool) -> String {
+fn report(places: &Places, update: bool, with_calls: bool, in_path: bool) -> String {
     let program = places.program();
     let mut text = if update {
         "Installed again. If it is running, that is still the old one: quit it and start it again.\n"
@@ -172,8 +187,22 @@ fn report(places: &Places, update: bool, in_path: bool) -> String {
         )
     };
     text += "These are its files:\n";
-    for file in [&program, &places.menu, &places.icon] {
+    let call = places.call();
+    for file in [&program, &places.menu, &places.icon]
+        .into_iter()
+        .chain(with_calls.then_some(&call))
+    {
         text += &format!("  {}\n", file.display());
+    }
+    if !with_calls {
+        let what = if call.symlink_metadata().is_ok() {
+            "Still the old"
+        } else {
+            "Not"
+        };
+        text += &format!(
+            "{what} {CALL}, the program for calls: it was not next to this one. The README says how to build it.\n"
+        );
     }
     let command = if in_path {
         NAME.to_owned()

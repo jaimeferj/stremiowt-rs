@@ -18,6 +18,7 @@ is up to whoever builds it.
 | `wt-bench` | tests only: what a room costs on the network; see `BENCH.md` | |
 | `wt-privacy` | tests only: whom the app may contact, and that it contacts nobody else | |
 | `wt-stremio` | starts the Stremio app, puts the script in its page | `src/Stremio/`; see `STREMIO.md` |
+| `wt-call` | calls: the program `stremiowt-rs-call`, apart from the others and with a lock file of its own; see `CALLS.md` | |
 | `wt-app` | the program, `stremiowt-rs` | `src/UI/MainForm*.cs`, `src/Program.cs`; see `APP.md` |
 
 Code taken from Stremio's own Linux app is GPL-3.0-only and
