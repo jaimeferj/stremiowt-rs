@@ -43,6 +43,8 @@ pub enum Do {
     },
     /// Show the other pictures again.
     Pictures,
+    /// There is a codec now. Try again to show whoever could not be shown.
+    Codec,
     /// The same as closing our input.
     Leave,
 }

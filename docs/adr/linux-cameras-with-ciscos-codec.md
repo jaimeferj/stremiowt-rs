@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-29
 - **Decided by:** user and agent
-- **Built:** no
+- **Built:** yes
 
 ## What the user asked
 
@@ -17,10 +17,11 @@ An agent proposed Cisco's file: the panel offers it the first time somebody turn
 
 ## What the agent chose
 
+- **It is the fallback.** The panel offers it only when the call program finds no H.264 on this computer. That program is the one place that knows: it says `no-encoder` or `no-decoder`. When it can use the graphics card, computers where that works never see the offer.
 - **The file goes from Cisco to the person's computer.** It is never in our archive, our repository or a cache that people download from. Cisco pays the patent fees only for its own file, and only if it arrives that way. [Our own build of the same codec stays out](downloads-from-github.md#set-aside).
 - **One version, known by its SHA-256.** A file with any other content is neither kept nor loaded.
-- **It is next to our other data, and being there means it is on.** Removing it turns cameras off, and downloading it again turns them on. `uninstall` removes it too. The place where people control it shows the words that Cisco asks for, and its full terms are with the licences in the download.
-- **Without it, the call is what it was: voice.** Nobody contacts Cisco because somebody else turned a camera on.
+- **It is next to our other data, and being there means it is on.** Removing it means that it is not loaded again: a camera that is on stays on until its person turns it off. Downloading it again brings it back. `uninstall` removes it too. The place where people control it shows the words that Cisco asks for, and its full terms are with the licences in the download.
+- **Without it, the call is what it was: voice.** Nobody contacts Cisco because somebody else turned a camera on. And no camera turns on because a download ended: its person presses the button again.
 - **Builds from source do the same.** So there is one call program for Linux, not two, and the one we test is the one we publish.
 - **We keep our own copy of `openh264-sys2` only**, the thin layer under the video library, without its C++. The video library asks it for "the codec from source", and our copy answers with Cisco's file. The video library itself stays as it is.
 
@@ -32,7 +33,7 @@ An agent proposed Cisco's file: the panel offers it the first time somebody turn
 
 ## Not built or not tested
 
-- **The codec inside the graphics card**, which would need no download: [issue 51](https://github.com/jaimeferj/stremiowt-rs/issues/51).
+- **The codec inside the graphics card**, which needs no download: [issue 51](https://github.com/jaimeferj/stremiowt-rs/issues/51).
 - **A real camera with the downloaded program.** The tests use a made-up picture.
 
 ## See also

@@ -31,6 +31,7 @@ wt-app = { path = "crates/wt-app" }
 arboard = { version = "3.7", default-features = false, features = ["wayland-data-control"] }
 async-trait = "0.1"
 base64 = "0.22"
+bzip2 = "0.6"
 filedescriptor = "0.8"
 futures-util = { version = "0.3", default-features = false, features = ["std", "sink"] }
 icu_collator = { version = "2", features = ["compiled_data"] }
@@ -52,6 +53,7 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 rustls-pki-types = "1"
 self-replace = "1.5"
+sha2 = "0.11"
 socket2 = { version = "0.6", features = ["all"] }
 tempfile = "3"
 thiserror = "2"

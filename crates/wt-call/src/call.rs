@@ -91,6 +91,7 @@ pub async fn run(pictures: Pictures) -> Result<(), Box<dyn Error + Send + Sync>>
             }
             Some(Do::Preview { shown }) => pictures.preview(shown),
             Some(Do::Pictures) => pictures.want(true),
+            Some(Do::Codec) => pictures.codec.send_replace(()),
             Some(Do::People { list, names }) => {
                 let mut people = BTreeSet::new();
                 for (i, id) in list.iter().enumerate() {

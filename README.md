@@ -33,6 +33,7 @@ These are all the outside services. Each of them sees your IP address, as any se
 | `*.argotunnel.com` | while you host over the Internet; `cloudflared` contacts it | the same, from the host's side |
 | `sentry.io` | when `cloudflared` fails; it has no option against it | Cloudflare's own error report about `cloudflared` |
 | `*.relay.n0.iroh.link` | while you host over the Internet, or are in the room of someone who uses this program too, and once when you join a call. "Always use the tunnel" turns it off | that you and the others connect, when, and how much you send until there is a direct way; it cannot read it. They are [iroh](https://www.iroh.computer)'s free servers |
+| `ciscobinary.openh264.org` | on Linux, when you press the button in the panel that downloads a video codec for the cameras | a request for Cisco's codec |
 | `v3-cinemeta.strem.io`, which redirects to `cinemeta-catalogs.strem.io` | when the roulette is used, or a film is looked up for the room's list; Stremio's page asks it too | which genres, years and films, and what you type in that search. It is Stremio's catalogue |
 | `*.metahub.space` | when the roulette or the room's list shows a film's poster; Stremio's page loads it | which film. It is where Stremio's catalogue keeps its posters |
 | `*.giphy.com`, `*.tenor.com` | when a GIF is shown in the chat; Stremio's page loads it | which GIF |
@@ -78,7 +79,7 @@ You can keep the original StremioWT installed. On Linux, here is [how to try bot
 
 ### From the source
 
-On Linux, with [Rust](https://rustup.rs). The program for calls needs `sudo apt install pkg-config libasound2-dev nasm` on Ubuntu; other systems are in
+On Linux, with [Rust](https://rustup.rs). The program for calls needs `sudo apt install pkg-config libasound2-dev` on Ubuntu; other systems are in
 [docs/CALLS.md](docs/CALLS.md#building-it). Without its line everything but calls works.
 
 ```

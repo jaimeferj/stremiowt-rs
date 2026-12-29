@@ -57,6 +57,8 @@ pub struct Pictures {
     layout: Arc<Mutex<Layout>>,
     /// Both the panel and the windows can turn the camera off, including while it is opening.
     pub camera: watch::Sender<Option<crate::own::Request>>,
+    /// Changes when a codec has been downloaded.
+    pub codec: watch::Sender<()>,
 }
 
 impl Pictures {

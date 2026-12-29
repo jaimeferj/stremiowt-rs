@@ -208,6 +208,10 @@ async fn an_evening() {
     .await;
     assert!(hosting.is_err(), "the tunnel cannot work here");
 
+    // Somebody presses the button for the codec.
+    let codec = wt_app::Codec::in_folder(data.path()).unwrap();
+    assert!(codec.get().await.is_err());
+
     // Without a server there are no short codes.
     let invite = Invite {
         server: Some(TUNNEL.to_owned()),

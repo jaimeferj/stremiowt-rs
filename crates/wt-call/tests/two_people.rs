@@ -181,11 +181,13 @@ fn without_an_encoder_voice_still_works() {
     assert_eq!(off["error"], "no-encoder", "{off}");
 }
 
-/// Bea has not downloaded the codec.
+/// Bea has not downloaded the codec. Then they do.
 #[test]
 #[ignore = "needs Linux, and Cisco's codec in STREMIOWT_CODEC"]
 fn without_a_decoder_voice_still_works() {
-    let mut call = call(codec(), None);
+    let beas = concat!(env!("CARGO_TARGET_TMPDIR"), "/beas-codec.so");
+    let _ = std::fs::remove_file(beas);
+    let mut call = call(codec(), Some(beas.into()));
     call.ana.tell(json!({"do": "camera", "on": true}));
     call.ana.says(json!({"is": "camera", "on": true}));
     call.bea
@@ -204,6 +206,17 @@ fn without_a_decoder_voice_still_works() {
     call.bea.tell(json!({"do": "mic", "on": true}));
     call.ana
         .says(json!({"is": "person", "id": call.bea_is, "talks": true}));
+    std::fs::copy(codec().unwrap(), beas).unwrap();
+    call.bea.tell(json!({"do": "codec"}));
+    call.bea
+        .says(json!({"is": "person", "id": call.ana_is, "camera": true}));
+    call.bea.tell(json!({"do": "pictures"}));
+    call.bea.says(json!({"is": "pictures", "shown": true}));
+    call.ana.tell(json!({"do": "mic", "on": false}));
+    let quiet = json!({"is": "person", "id": call.ana_is, "talks": false});
+    call.bea.until(&quiet, |said| {
+        assert_ne!(said["error"], "no-decoder");
+    });
     call.ends();
 }
 

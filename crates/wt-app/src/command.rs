@@ -30,6 +30,8 @@ pub enum Command {
     Cameras,
     /// Whether we see ourselves. Never turns the camera on.
     Preview(bool),
+    /// Only in the panel: download Cisco's codec for the cameras, or do without it.
+    Codec(bool),
     /// Asks someone to be the host instead of us, or takes the question back.
     PassHost(Option<String>),
     /// Yes or no, when we are asked.
