@@ -9,12 +9,9 @@ use std::path::PathBuf;
 
 use interprocess::os::windows::named_pipe::PipeListenerOptions;
 use interprocess::os::windows::named_pipe::pipe_mode::Bytes;
-use interprocess::os::windows::named_pipe::tokio::{
-    DuplexPipeStream, PipeListener, PipeListenerOptionsExt,
-};
+use interprocess::os::windows::named_pipe::tokio::{DuplexPipeStream, PipeListener};
 use interprocess::os::windows::security_descriptor::SecurityDescriptor;
 use widestring::U16CString;
-use winsafe::prelude::*;
 use winsafe::{ConvertSidToStringSid, HPROCESS, SysResult, TokenInfo, co};
 
 use super::Places;

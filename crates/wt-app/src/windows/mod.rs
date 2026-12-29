@@ -13,7 +13,6 @@ use std::os::windows::io::{AsRawHandle, IntoRawHandle};
 
 use filedescriptor::{FileDescriptor, StdioDescriptor};
 use tokio::signal::windows::{CtrlBreak, CtrlC, CtrlClose, ctrl_break, ctrl_c, ctrl_close};
-use winsafe::prelude::*;
 use winsafe::{FreeConsole, GetCurrentProcessId, HPROCESSLIST, SysResult, co};
 use wt_install::Program;
 

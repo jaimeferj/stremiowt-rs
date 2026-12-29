@@ -51,14 +51,12 @@ struct Icon {
 
 impl Tray {
     fn new(window: HWND) -> Tray {
-        let data = NOTIFYICONDATA {
-            hWnd: window,
-            uID: 1,
-            uCallbackMessage: co::WM::APP,
-            hIcon: our_icon(),
-            dwInfoFlags: co::NIIF::USER,
-            ..NOTIFYICONDATA::default()
-        };
+        let mut data = NOTIFYICONDATA::default();
+        data.hWnd = window;
+        data.uID = 1;
+        data.uCallbackMessage = co::WM::APP;
+        data.hIcon = our_icon();
+        data.dwInfoFlags = co::NIIF::USER;
         let icon = Icon {
             data,
             is_set_up: false,

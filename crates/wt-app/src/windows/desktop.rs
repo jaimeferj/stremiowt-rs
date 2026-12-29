@@ -9,7 +9,7 @@ use tokio::runtime::Handle;
 use tokio::sync::{SetOnce, oneshot};
 use tokio::task::spawn_blocking;
 use tokio::time::{sleep, timeout};
-use winsafe::prelude::*;
+use winsafe::prelude::Handle as _;
 use winsafe::{CoInitializeEx, HWND, co};
 use wt_i18n::Texts;
 
