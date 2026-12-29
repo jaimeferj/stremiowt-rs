@@ -44,6 +44,10 @@ pub async fn run(pictures: Pictures) -> Result<(), Box<dyn Error + Send + Sync>>
     let Do::Join(join) = first else {
         return Err("nobody said which call this is".into());
     };
+    #[cfg(target_os = "linux")]
+    if let Some(codec) = &join.codec {
+        openh264_sys2::use_file(codec.clone());
+    }
     // A new name for each call: nobody can tell that two calls had the same person in them.
     let key = SecretKey::generate();
     let me = key.public();

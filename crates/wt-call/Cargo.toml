@@ -37,18 +37,18 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # Here only for its feature: it turns OpenH264 on for sending and for receiving. Windows uses Media Foundation instead.
-moq-ext-publisher = { git = "https://github.com/n0-computer/iroh-live", rev = "f17a5d50", default-features = false, features = ["openh264"], optional = true }
+moq-ext-publisher = { git = "https://github.com/n0-computer/iroh-live", rev = "f17a5d50", default-features = false, features = ["openh264"] }
+openh264-sys2 = "0.9.10"
 pulseaudio = "0.3.2"
 winit = { version = "0.30", default-features = false, features = ["x11"] }
 
-[features]
-default = ["openh264"]
-# Pictures on Linux, with OpenH264 built from source. Never publish a program that has it: our downloads are built
-# without, and downloads/check-codec.sh looks. See docs/adr/linux-download-without-pictures.md.
-openh264 = ["dep:moq-ext-publisher"]
-
 [build-dependencies]
 winresource = { version = "0.1", default-features = false }
+
+# OpenH264 without OpenH264: this one loads Cisco's file. Never publish a program that has the original, which builds the
+# codec itself: downloads/check-codec.sh looks. See docs/adr/linux-cameras-with-ciscos-codec.md.
+[patch.crates-io]
+openh264-sys2 = { path = "../../vendor/openh264-sys2" }
 
 [lints.rust]
 unsafe_code = "forbid"

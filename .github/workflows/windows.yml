@@ -9,6 +9,7 @@ on:
       - "crates/wt-app/src/windows/**"
       - "crates/wt-app/tests/app/call.rs"
       - "crates/wt-install/**"
+      - "vendor/**"
       - ".github/workflows/windows.yml"
   workflow_dispatch:
 
@@ -61,10 +62,12 @@ jobs:
       - run: cargo test --release --locked --test two_people -- --ignored --test-threads 1 they_hear_each_other without_an_encoder
       - run: cargo clippy --release --locked --all-targets -- -D warnings
 
-  # The same two people, but with a software encoder and a virtual display. Never cache or upload this build.
+  # The same two people on Linux, with Cisco's codec and a virtual display.
   pictures:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    env:
+      CODEC: libopenh264-2.7.0-linux64.8.so
     defaults:
       run:
         shell: bash
@@ -73,19 +76,24 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
-      - run: sudo apt-get update && sudo apt-get install -y libasound2-dev libxkbcommon-x11-0 nasm mesa-vulkan-drivers xvfb xauth
-      - run: cargo test --release --locked
-      - run: xvfb-run -a cargo test --release --locked --test two_people -- --ignored --test-threads 1 they_hear_each_other both_cameras_start
-      - run: cargo clippy --release --locked --all-targets -- -D warnings
-      # The program in our download for Linux, which has no codec, in a call with the one above, which has.
-      - run: cp target/release/stremiowt-rs-call "$RUNNER_TEMP"
-      - run: bash downloads/check-codec.sh --no-default-features
+      - run: sudo apt-get update && sudo apt-get install -y libasound2-dev libxkbcommon-x11-0 mesa-vulkan-drivers xvfb xauth
+      - run: bash downloads/check-codec.sh
         working-directory: .
-      - run: cargo clippy --release --locked --no-default-features --all-targets -- -D warnings
-      - run: cargo test --release --locked --no-default-features
-      - run: xvfb-run -a cargo test --release --locked --no-default-features --test two_people -- --ignored --test-threads 1 they_hear_each_other without_an_encoder without_a_decoder
-        env:
-          STREMIOWT_CALL_WITH_PICTURES: ${{ runner.temp }}/stremiowt-rs-call
+      # Kept, so that not every run asks Cisco for it. Only for these tests: never put it in an artifact or a download.
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/codec
+          key: ${{ env.CODEC }}
+      - name: Cisco's codec
+        run: |
+          mkdir -p ~/codec && cd ~/codec
+          test -f $CODEC.bz2 || curl -sSfO https://ciscobinary.openh264.org/$CODEC.bz2
+          bunzip2 -c $CODEC.bz2 > "$RUNNER_TEMP/$CODEC"
+          grep "$CODEC" "$GITHUB_WORKSPACE/vendor/openh264-sys2/src/blobs/hashes-2.7.0.txt" | (cd "$RUNNER_TEMP" && sha256sum --check)
+          echo "STREMIOWT_CODEC=$RUNNER_TEMP/$CODEC" >> "$GITHUB_ENV"
+      - run: cargo test --release --locked
+      - run: xvfb-run -a cargo test --release --locked --test two_people -- --ignored --test-threads 1
+      - run: cargo clippy --release --locked --all-targets -- -D warnings
 
   app:
     runs-on: windows-latest

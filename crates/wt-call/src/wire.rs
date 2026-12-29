@@ -2,6 +2,7 @@
 
 use std::io::{BufRead, Write};
 use std::net::IpAddr;
+use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
@@ -58,6 +59,8 @@ pub struct Join {
     pub title: String,
     #[serde(default)]
     pub name: String,
+    /// On Linux: where Cisco's codec is, or will be once the person has downloaded it. Without it there are no pictures.
+    pub codec: Option<PathBuf>,
     /// For tests: a made-up sound instead of the microphone.
     pub sound: Option<String>,
     /// For tests: a made-up picture instead of the camera.
