@@ -70,8 +70,8 @@ the other.
 | **Stremio, when ours has it** | The original closes every Stremio, also one with a film, and opens its own | cannot avoid it. Our room goes on, but its person has no Stremio in it. Once the original's is closed, ours can open Stremio again, in the same room |
 | **Port 9333** | The original takes over any page there that looks like Stremio's | opens no such port, so the original never has our Stremio in its hands, and no page gets both scripts |
 | **Port 8787**, for the room | [As on Linux](#where-both-want-the-same-thing-on-linux) | the same |
-| **Port 11470 and the streaming server's folder** | They are Stremio's, whoever opened it | asks nobody there for anything outside Stremio's page |
-| **Stremio's profile** | Both have the person's own: one login, one library. As it is never open twice, nothing gets lost | nothing |
+| **Port 11470 and the streaming server's folder** | They are Stremio's, whoever opened it | while its own Stremio is open, asks that one how fast the film comes in, and to forget the film before. Once it has seen that its Stremio is gone, it asks nothing there |
+| **Stremio's profile** | Both have the person's own: one login, one library. It is never open twice | nothing |
 | **The policy for the browser**, as administrator | Both write the same value while Stremio starts | never writes over one that is there, and takes away only its own |
 | **The invite in the clipboard**, **`stremiowt://` links** | As on Linux | the same |
 
@@ -106,7 +106,7 @@ There the original's page is a stand-in in which nothing plays, and the film thr
 first and for one who has ours first. The original's real `StremioWT.exe` runs there, and our whole program. Stremio is a stand-in that is open
 only once, as the real one, and in which nothing plays. The tunnel and the friends' Stremio are stand-ins too.
 
-- Installing, updating and removing ours changes no file and no registry key of the original. Its links, its start and its rooms still work.
+- Installing, updating and removing ours changes no file and no registry value of the original. Its links, its start and its rooms still work.
 - Starting the original for the first time changes nothing of ours, and neither does deleting it. It has no installer: it is one file.
 - With a room of the original open, ours can be installed, updated and removed: nobody leaves the room, and more people can join. Ours does
   not start then, says why, and never talks to the original's Stremio.
@@ -120,7 +120,8 @@ by hand.
 
 - A film in the original's own browser window while ours plays another one.
 - A real login, the Internet with its tunnels, and friends on other computers. [Only you can try that](#to-try-it-yourself).
-- On a real Windows, and there with the real Stremio, a film, or somebody who is not an administrator.
+- On a real Windows, and there with the real Stremio, a film, or somebody who is not an administrator. Under Wine no film played either, so
+  ours had nothing to ask Stremio's streaming server.
 - Stremio 4 on Linux.
 
 ## To try it yourself

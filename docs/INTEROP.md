@@ -181,10 +181,11 @@ interop/windows/room.sh host COMMAND…      # COMMAND hosts, says "INVITE WT-�
 
 - **`ours`** is `crates/wt-interop/src/bin/windows.rs`: our session and relay, both programs in one container, and a fake page for each. Each
   of the two writes in the chat, opens two films, pauses, jumps and plays; the other has to follow and not send it back. It takes a minute.
-- **`beside`** (`beside.sh`) is a person with both programs, who has the original first, and another who has ours first. After each step it
-  compares every file and registry key of the other program. Stremio is a stand-in there (`crates/wt-interop/src/bin/stremio.rs`) that is
-  open only once, as the real one, and in which nothing plays; the tunnel and the friends' Stremio are stand-ins too. It takes five
-  minutes. What it found is in [SIDE-BY-SIDE.md](SIDE-BY-SIDE.md#on-windows).
+- **`beside`** (`beside.sh`) is a person with both programs, who has the original first, and another who has ours first. It compares every file
+  and registry value of one program before and after the other is installed, has a room and is removed. While the original has a room open,
+  its own files change, so there it looks at its links, its Stremio and who is in the room. Stremio is a stand-in
+  (`crates/wt-interop/src/bin/stremio.rs`) that is open only once, as the real one, and in which nothing plays; the tunnel and the friends'
+  Stremio are stand-ins too. It takes five minutes. What it found is in [SIDE-BY-SIDE.md](SIDE-BY-SIDE.md#on-windows).
 - **COMMAND runs in a container like the original's**, from the root of the repository. For ours on Windows: `windows/cargo.sh build …`, then
   `wine target/windows/x86_64-pc-windows-gnu/debug/….exe`. For ours on Linux, add `--target x86_64-unknown-linux-gnu` and run the file as it
   is; a program built outside may want a newer Linux than the container's. Its result is the script's.

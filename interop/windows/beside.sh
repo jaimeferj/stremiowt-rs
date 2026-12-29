@@ -141,7 +141,8 @@ a_newer_one() { echo newer >>"$home/Downloads/stremiowt-rs.exe"; }
 is_newest() { cmp "$home/Downloads/stremiowt-rs.exe" "$ours_exe"; }
 type_ours() { in_windows "@\"$(dos "$ours_exe")\" $*"; }
 remove_ours() { type_ours uninstall --yes >"$said/uninstall"; }
-only_our_settings() { ! ours | grep -vF -e "$appdata/stremiowt-rs/" -e "$home/Downloads/" >&2; }
+# The friends have a folder each, with settings of their own.
+only_our_settings() { ! ours | grep -vF -e "$appdata/stremiowt-rs/" -e "$home/Downloads/" -e "$WINEPREFIX/drive_c/Bea/" -e "$WINEPREFIX/drive_c/Cleo/" >&2; }
 # status: what the program says of itself, and a question about it.
 ours_is() { type_ours status --json 2>/dev/null | python3 -I -c "import json, sys; now = json.load(sys.stdin); sys.exit(not ($1))" 2>/dev/null; }
 a_tunnel() {
@@ -195,7 +196,10 @@ is_with() { [ "$(people_of "$1" | wc -l)" = "$2" ]; }
 happened() { tail -n "+$((${1:-0} + 1))" "$stremio/stremio.txt"; }
 so_far() { wc -l <"$stremio/stremio.txt"; }
 opened_with() { happened "$1" | grep -q "opened with port $2$"; }
-is_let_alone() { [ "$(pids stremio-shell-ng.exe)" = "$1" ] && ! happened "$2" | grep "/devtools/browser" >&2; }
+is_let_alone() {
+  local since
+  [ -n "$1" ] && [ "$(pids stremio-shell-ng.exe)" = "$1" ] && since=$(happened "$2") && ! grep "/devtools/browser" <<<"$since" >&2
+}
 
 listening() { awk '$4 == "0A" { split($2, at, ":"); print at[2] }' /proc/net/tcp /proc/net/tcp6 | while read -r port; do echo $((16#$port)); done; }
 none_of_their_ports() { ! listening | grep -xE '9333|11470|12470' >&2; }
@@ -243,7 +247,9 @@ check "the original's Stremio is let alone" is_let_alone "$their_stremio" "$from
 check "somebody else joins the room" somebody_joins Cleo "$their_invite"
 a_newer_one
 check "a newer one installs meanwhile" install_ours
+check "and is in its place" is_newest
 check "ours can be removed meanwhile" remove_ours
+check "and nothing is left but its settings" only_our_settings
 check "one more joins the room" somebody_joins Dan "$their_invite"
 check "nobody has left it" until_so 10 is_with Bea 4
 check "its links are its own" links_are_theirs
