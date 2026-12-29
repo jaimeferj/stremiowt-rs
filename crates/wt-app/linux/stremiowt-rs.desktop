@@ -5,6 +5,7 @@ Comment=Watch Stremio together with friends
 Comment[es]=Ver Stremio en compañía
 Comment[fr]=Regarder Stremio à plusieurs
 Exec=stremiowt-rs
+TryExec=stremiowt-rs
 Icon=stremiowt-rs
 Terminal=false
 StartupNotify=false

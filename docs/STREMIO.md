@@ -190,8 +190,8 @@ opens a torrent: beyond the limit it deletes the files read longest ago, whole, 
 
 - Never close a Stremio, never wait for one to close, and never take port 11470. If a Stremio app is open at the start, say once that the
   two share one profile.
-- Started from its usual icon, Stremio is untouched. The one thing of ours in its data is the folder for our server, and removing our program
-  removes it.
+- Started from its usual icon, Stremio is untouched. The one thing of ours in its data is the folder for our server, and `stremiowt-rs uninstall
+  --everything` removes it.
 - Whatever goes wrong in our lines, Stremio starts and works.
 
 ## Not tested yet
