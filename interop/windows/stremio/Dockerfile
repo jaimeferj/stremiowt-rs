@@ -42,6 +42,9 @@ RUN cd /tmp && for part in \
       && echo "$2  wine.deb" | sha256sum --check && dpkg-deb -x wine.deb / && rm wine.deb || exit 1; \
     done; rm /opt/wine-stable/lib/wine/*/*.a
 
+# A mouse and a keyboard, for ../proof.sh.
+RUN apt-get update && apt-get install -y --no-install-recommends xdotool && rm -rf /var/lib/apt/lists/*
+
 ARG USER_ID GROUP_ID
 # The app keeps its browser's profile next to itself.
 RUN groupadd --gid "$GROUP_ID" dev && useradd --uid "$USER_ID" --gid "$GROUP_ID" --create-home --no-log-init dev && chown dev /opt/stremio

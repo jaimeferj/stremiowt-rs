@@ -5,7 +5,7 @@ import { copyFileSync, createWriteStream, existsSync, linkSync, mkdirSync } from
 import readline from 'node:readline';
 import { film, player } from '../clips.mjs';
 
-export const { BASE, HERE, OURS, ORIGINAL, CLIPS } = process.env, LENGTH = +process.env.LENGTH;
+export const { BASE, HERE, OURS, OURS_WINDOWS, ORIGINAL, CLIPS } = process.env, LENGTH = +process.env.LENGTH;
 // An address on a local network, as an invite may have it. Only the proxy in ours.mjs knows it.
 const ADDRESS = '10.0.0.7:8787';
 export const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -92,11 +92,14 @@ export class Ours extends Person {
   #number = 0; #answers = {};
   constructor(name, part) {
     super(name, part);
-    copyFileSync(OURS, this.dir + '/stremiowt-rs');
     mkdirSync(this.dir + '/clips');
     for (const clip of ['a.mp4', 'b.mp4']) linkSync(`${CLIPS}/${clip}`, `${this.dir}/clips/${clip}`);
-    this.begin(HERE + '/run.sh', ['node', HERE + '/proof/ours.mjs', name], { WT_NATIVE_DIR: this.dir, WT_SHARE: `${BASE}/${part}`, LIMIT: process.env.LIMIT || '1500' });
+    this.on_a_computer(['node', HERE + '/proof/ours.mjs', name], { WT_NATIVE_DIR: this.dir, WT_SHARE: `${BASE}/${part}`, LIMIT: process.env.LIMIT || '1500' });
     this.gone.then(() => Object.values(this.#answers).forEach(([, no]) => no(new Error(`${name}'s computer is gone (${this.code}): ${this.log.at(-1)?.[2]}`))));
+  }
+  on_a_computer(command, env) {
+    copyFileSync(OURS, this.dir + '/stremiowt-rs');
+    this.begin(HERE + '/run.sh', command, env);
   }
   line({ id, answer, error, rows, at, log, text, ended, ready }) {
     if (id !== undefined) { const [yes, no] = this.#answers[id]; delete this.#answers[id]; return error === undefined ? yes(answer) : no(new Error(`${this.name}: ${error}`)); }
@@ -160,6 +163,14 @@ export class Ours extends Person {
     await this.do('press', { selector: '#wt-panel button', text: 'Quit' });
   }
   picture(as) { return this.do('screenshot', { as }); }
+}
+
+// The same program for Windows, with the real Stremio 5, on a PC of ../../windows/stremio.sh.
+export class Windows extends Ours {
+  on_a_computer([node, ...args], env) {
+    for (const file of ['stremiowt-rs.exe', 'fake-cloudflared.exe']) copyFileSync(`${OURS_WINDOWS}/${file}`, `${this.dir}/${file}`);
+    this.begin(HERE + '/../windows/stremio.sh', [node, '--experimental-websocket', '--no-warnings', ...args], env);
+  }
 }
 
 // The original's own session, from its C# sources.

@@ -4,10 +4,13 @@
 #   interop/windows/stremio.sh COMMAND…    runs COMMAND there instead, from the root of the repository; Stremio is not started
 # The first time downloads about 500 MB: Stremio, and Microsoft's WebView2, which comes with Microsoft's licence.
 # What was said and seen stays in interop/out/windows/stremio/.
+# WT_NATIVE_DIR and WT_SHARE, as in ../native/run.sh, for a PC that takes orders on stdin: a folder of its own, inside one that
+# several computers see. The pictures are in its `shots` then.
 set -euo pipefail
 cd "$(dirname "$0")"
 root=$(cd ../.. && pwd)
-out=$root/interop/out/windows/stremio
+out=${WT_NATIVE_DIR:+$WT_NATIVE_DIR/shots}
+out=${out:-$root/interop/out/windows/stremio}
 image=stremiowt-stremio-windows
 command -v node >/dev/null || { echo "needs Node.js outside the container too" >&2; exit 1; }
 
@@ -26,8 +29,10 @@ trap 'docker rm --force "$name" >/dev/null 2>&1 || true; kill "$outside" 2>/dev/
 
 light=()
 if pgrep -x stremiowt >/dev/null; then light=(--cpus 2); fi
+shared=()
+if [ -n "${WT_SHARE:-}" ]; then shared=(--interactive --env T="$WT_NATIVE_DIR" --env HERE="$root/interop/native" --volume "$WT_SHARE:$WT_SHARE"); fi
 rm -rf "$out"
 mkdir -p "$out"
-timeout "${LIMIT:-900}" docker run --rm --init --name "$name" --network none --add-host web.stremio.com:127.0.0.1 --shm-size 512m "${light[@]}" \
+timeout "${LIMIT:-900}" docker run --rm --init --name "$name" --network none --add-host web.stremio.com:127.0.0.1 --shm-size 512m "${light[@]}" "${shared[@]}" \
   --volume "$root:$root:ro" --volume "$out:/out" --volume "$way:/way" --workdir "$root" \
   "$image" nice interop/windows/stremio/inside.sh "$@"

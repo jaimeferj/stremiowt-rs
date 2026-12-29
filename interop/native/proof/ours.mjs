@@ -1,9 +1,9 @@
 // A computer of ../proof.sh with our program and the real Stremio, in the sandbox of ../run.sh. Takes orders on stdin and answers on
 // stdout, one JSON object per line. Whatever a person does, it does with a real mouse and real keys.
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import readline from 'node:readline';
-import { FOLDER, attached, command, env, findPage, memory, panel, prepare, press, run, says, status } from '../program.mjs';
-import { app, closeWindow, keys, player, screenshot, sleep, until } from '../stremio.mjs';
+import { FOLDER, TUNNEL, attached, command, env, findPage, memory, panel, prepare, press, run, says, status } from '../program.mjs';
+import { WINDOWS, app, closeWindow, keys, player, screenshot, sleep, until } from '../stremio.mjs';
 import { proxy, serve } from './net.mjs';
 
 const [name] = process.argv.slice(2);
@@ -25,12 +25,14 @@ const WATCH = `(() => {
     } catch {} });
   }, 10);
   window.__watch = /^(time-pos|pause|duration|paused-for-cache|seeking)$/;
-  setInterval(() => rows.length && fetch('http://127.0.0.1:8798/tell', { method: 'POST', body: JSON.stringify(rows.splice(0)) }), 200);
+  setInterval(() => rows.length && (${app.tell})(JSON.stringify(rows.splice(0))), 200);
 })();`;
 app.told = text => tell({ rows: JSON.parse(text) });
 // The tunnel only notes where the relay is.
 prepare('#!/bin/sh\necho "$@" >"${0%/*}/tunnel"\necho "|  https://quiet-fake-name.trycloudflare.com  |" >&2\nexec sleep 100000\n', app.spy + ';' + WATCH);
-Object.assign(env, { USER: name, LOGNAME: name });
+// The name for the room: the one of the account, and on Windows, where that is always the same, the one in the settings.
+if (WINDOWS) writeFileSync(FOLDER + '/settings.json', JSON.stringify({ name }));
+else Object.assign(env, { USER: name, LOGNAME: name });
 
 let ours = null;
 const ticks = pid => readFileSync(`/proc/${pid}/stat`, 'utf8').replace(/.*\) /, '').split(' ').slice(11, 13).reduce((a, b) => a + +b, 0);
@@ -47,7 +49,7 @@ const does = {
   },
   // Our relay, for the others.
   async serve({ file }) {
-    const [, port] = await until('the tunnel', () => existsSync(FOLDER + '/tunnel') && /:(\d+)/.exec(readFileSync(FOLDER + '/tunnel', 'utf8')));
+    const [, port] = await until('the tunnel', () => existsSync(TUNNEL) && /:(\d+)/.exec(readFileSync(TUNNEL, 'utf8')));
     await serve(+port, file);
     return +port;
   },

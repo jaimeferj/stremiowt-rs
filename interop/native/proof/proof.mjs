@@ -1,7 +1,7 @@
 // The rooms of ../proof.sh. Every person has a computer of their own (computers.mjs); here they act, one after the other, and
 // after every act both players must have done exactly what was meant, once, and nothing may have gone back to the room.
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { BASE, LENGTH, Original, Ours, sleep, stopAll, until } from './computers.mjs';
+import { BASE, LENGTH, Original, Ours, Windows, sleep, stopAll, until } from './computers.mjs';
 
 const ACTIONS = ['play', 'pause', 'seek', 'open'];
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -133,6 +133,11 @@ const parts = {
   host: () => room('ours hosts, the original is the guest', new Ours('Ana', 'host'), new Original('Bea', 'host')),
   guest: () => room('the original hosts, ours is the guest', new Original('Carla', 'guest'), new Ours('Dani', 'guest')),
   both: () => room('ours hosts, and ours is the guest', new Ours('Eva', 'both'), new Ours('Fran', 'both')),
+  // For ../../windows/proof.sh.
+  'windows-host': () => room('ours on Windows hosts, the original is the guest', new Windows('Ines', 'windows-host'), new Original('Jan', 'windows-host')),
+  'windows-guest': () => room('the original hosts, ours on Windows is the guest', new Original('Kim', 'windows-guest'), new Windows('Leo', 'windows-guest')),
+  'windows-linux': () => room('ours on Windows hosts, ours on Linux is the guest', new Windows('Mara', 'windows-linux'), new Ours('Nils', 'windows-linux')),
+  'linux-windows': () => room('ours on Linux hosts, ours on Windows is the guest', new Ours('Olga', 'linux-windows'), new Windows('Pau', 'linux-windows')),
   original: () => room('the original with itself', new Original('Gil', 'original'), new Original('Hana', 'original')),
 };
 const wanted = process.argv.slice(2);
