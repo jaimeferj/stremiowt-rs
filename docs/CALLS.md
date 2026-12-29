@@ -151,6 +151,8 @@ Allow 64 per other person for voice and its overhead, plus a quarter extra on to
 | 640 × 360 | 225 | 346 |
 | 854 × 480 | 300 | 439 |
 
+Linux sends 260 × 146, 430 × 242 and 626 × 352 instead of the first, third and fourth, [because of Intel's driver](adr/linux-cameras-in-the-graphics-card.md).
+
 These are for 15 frames/s, the default. With 30 frames/s the bitrate stays the same, so each frame gets less of it. A bitrate you choose yourself replaces
 the target of the largest picture only, and never goes over what the upload target leaves. The smallest one in the table is always on offer too. H.265 uses the same targets.
 

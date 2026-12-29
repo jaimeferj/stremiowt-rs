@@ -21,10 +21,14 @@ They meant [the settings for the camera](camera-tuning.md), with H.265 from the 
 - **A card without its video driver is an ordinary case.** Then the panel says that this computer cannot send a camera or show the others', and the
   voice goes on. Installing a driver needs `sudo`, so we only name it.
 - **A build from source has its own H.264 codec as well**, and uses it only after the card.
+- **On Linux, 146 lines go out for 144p, 242 for 240p and 352 for 360p.** Intel's driver (iHD 26.1.2) moves the colours 32 lines up in the pictures
+  that the library gives it to encode, and leaves the bottom green, unless the height rounded up to 16 is a multiple of 32. Everybody sees that, not
+  only people with such a card. Every card gets these sizes, because we do not know which others do it.
 
 ## Not built or not tested
 
-- **A real camera, an AMD card, an NVIDIA card and the older laptop.** With Intel's driver, H.264 and H.265 worked both ways, from 144p to 480p. Without
+- **A real camera, an AMD card, an NVIDIA card and the older laptop.** With Intel's driver, made-up pictures moved in both
+  directions. Whether their colours are right with these sizes has not been tried yet. Without
   the driver there were no pictures, and the voice worked.
 - **Somebody who built the cameras from the source did not see their own picture.** We do not know why yet.
 
