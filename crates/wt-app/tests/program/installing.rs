@@ -1,6 +1,11 @@
 //! `install` and `uninstall`. What they do to each file is tested in `wt-install`.
 
-use super::*;
+use std::fs;
+use std::os::unix::fs::{PermissionsExt, symlink};
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+
+use crate::{Person, Running, text, until};
 
 const FILES: [&str; 3] = [
     ".local/bin/stremiowt-rs",
