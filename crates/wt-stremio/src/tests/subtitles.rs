@@ -241,6 +241,19 @@ async fn the_file_when_it_is_in_no_list() {
 }
 
 #[tokio::test]
+async fn the_file_when_their_add_on_does_not_give_it() {
+    let msg = shared("7", VTT).await;
+    let mut room = Room::watching("", &listed("7", VTT)).await;
+    room.run("stremio.files = {}").await;
+    room.gets(&msg).await;
+    room.says("subtitle-need").await;
+    room.gets_text(VTT).await;
+    assert_eq!(room.done().await, "file");
+    assert_eq!(room.run("stremio.inUse").await, "\"LOCAL_0\"");
+    room.silence().await;
+}
+
+#[tokio::test]
 async fn one_inside_the_video() {
     let tracks = "{id: 'EMBEDDED_1', lang: 'eng'}, {id: 'EMBEDDED_2', lang: 'fre'}";
     let msg = Msg::typed("subtitle")
