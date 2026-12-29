@@ -14,6 +14,10 @@ Everybody who wants to join a call needs that program, and so does whoever opens
   menu has the same, and so has a terminal: `stremiowt-rs call on|off`, `mic on|off` and `camera on|off|show`.
 - **The microphone and the camera are off** when you join, each time, until you turn them on. Off means closed: your system's own sign for them goes
   out too.
+- **Choose a microphone** below the microphone switch or in the icon's menu. In a terminal, `stremiowt-rs mic list` marks your choice with `*`.
+  Use the full name, for example `stremiowt-rs mic use Desk Mic`. Use `stremiowt-rs mic use` without a name to go back to the system default.
+  The choice stays on this computer for future calls. Change it while talking or while muted. If a chosen microphone goes away, you stay in the
+  call with the microphone off. Plug it back in or choose another, then turn the microphone on yourself.
 - **Only people who can be seen in the room** and who joined the call can hear and see you.
 - **The cameras are in a small window of their own**, which stays above the film. It opens when you turn your camera on. When somebody
   else turns theirs on, the panel shows that and has a button "Show the cameras". When the last camera turns off, the window closes.
@@ -100,7 +104,13 @@ Keep `stremiowt-rs-call.exe` next to `stremiowt-rs.exe`. Start only `stremiowt-r
 
 ### The microphone on Linux
 
-It is opened through ALSA's `default`, which PipeWire and PulseAudio answer on every usual desktop. Asked directly, both hand over the sound in blocks of
+[Choosing by name](adr/choose-the-microphone.md) needs PipeWire with `pipewire-pulse` for names and `pipewire-alsa` for recording. No `pactl` is needed.
+If PipeWire groups several inputs under one source, such as a headset jack and a built-in microphone, they are not listed separately or as a group:
+unplugging the headset could otherwise turn on the built-in microphone. The system default still follows your computer's choice.
+The call uses a private ALSA configuration, not the computer's settings. Plain PulseAudio can move a stream to another microphone on unplug, so on
+plain PulseAudio and plain ALSA there is only the system default.
+
+The system default opens through ALSA's `default`, which PipeWire and PulseAudio answer on every usual desktop. Asked directly, both hand over the sound in blocks of
 two seconds unless told otherwise, and the library does not tell them. On a system with PipeWire but without its ALSA part (`pipewire-alsa`, which Arch
 leaves to you), `default` is the bare hardware: install it if the microphone does not open.
 

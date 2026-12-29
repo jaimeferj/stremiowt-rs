@@ -1007,6 +1007,8 @@
 #wt-panel .wt-code { text-align: center; font-size: 22px; font-weight: 800; letter-spacing: .12em; padding: 6px 0; color: #fff; user-select: all; }
 #wt-panel .wt-btn { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 44px; padding: 0 16px; border-radius: 999px; cursor: pointer;
   font-weight: 700; font-size: 14px; color: #fff; border: 1px solid transparent; background: rgba(255,255,255,.08); transition: background .15s, box-shadow .15s, transform .1s, opacity .15s; }
+#wt-panel .wt-input-choice { display: block; width: 100%; padding: 8px 12px; border: 0; border-radius: 9px; background: rgba(255,255,255,.07); color: inherit; text-align: start; font: inherit; font-size: 13px; overflow-wrap: anywhere; cursor: pointer; }
+#wt-panel .wt-input-choice:hover, #wt-panel .wt-input-choice[aria-pressed=true] { background: rgba(123,91,245,.32); }
 #wt-panel .wt-btn:hover { background: rgba(255,255,255,.14); }
 #wt-panel .wt-btn:active { transform: scale(.98); }
 #wt-panel .wt-btn.primary { background: var(--wt-accent); }
@@ -1446,6 +1448,30 @@
   window.addEventListener('hashchange', () => { placeFab(); if (panelOpen) renderPanel(); if (box) wake(); });
 
   // stremiowt-rs: the call of the room. Its sound is in a program of our own, this only shows and asks.
+  // Keep the list open across panel updates, even when a headset appears or disappears.
+  let choosingMic = false;
+  function microphoneChoices(sec, call) {
+    if (!call.microphones) return;
+    if (call.missingMic) sec.append(make('div', 'wt-hint', call.missingMic));
+    const title = T('Choisir le micro');
+    const current = call.microphones[call.selectedMic] || title;
+    const open = make('button', 'wt-input-choice', current + (choosingMic ? ' ▴' : ' ▾'));
+    open.title = title;
+    open.ariaExpanded = String(choosingMic);
+    open.onclick = () => { choosingMic = !choosingMic; renderPanel(); };
+    sec.append(open);
+    if (choosingMic) call.microphones.forEach((name, i) => {
+      const chosen = i === call.selectedMic;
+      const option = make('button', 'wt-input-choice', (chosen ? '✓ ' : '') + name);
+      option.ariaPressed = String(chosen);
+      option.onclick = () => {
+        choosingMic = false;
+        send('use-mic', { name: i === 0 ? null : name });
+        renderPanel();
+      };
+      sec.append(option);
+    });
+  }
   function callSection(call) {
     const sec = section('phone', T('Appel vocal'));
     call.people.forEach(p => {
@@ -1456,6 +1482,7 @@
       sec.append(row);
     });
     if (call.joined === 'no') {
+      choosingMic = false;
       sec.append(button('phone', T("Rejoindre l'appel"), '', () => send('call', { on: true })));
       sec.append(make('div', 'wt-hint', call.hint));
       return sec;
@@ -1463,6 +1490,7 @@
     if (call.joined === 'joining') sec.append(make('div', 'wt-hint', T("Connexion à l'appel…")));
     else if (!call.people.length) sec.append(make('div', 'wt-hint', T("Personne d'autre dans l'appel pour l'instant.")));
     sec.append(toggle('mic', T('Micro'), call.mic, true, on => send('mic', { on })));
+    microphoneChoices(sec, call);
     sec.append(toggle('camera', T('Caméra'), call.camera, true, on => send('camera', { on })));
     if (call.hiddenCameras) sec.append(button('camera', T('Voir les caméras'), '', () => send('cameras')));
     sec.append(button('leave', T("Quitter l'appel"), 'danger', () => send('call', { on: false })));
