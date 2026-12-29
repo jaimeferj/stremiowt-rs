@@ -471,15 +471,15 @@ impl Page for FakePage {
         if !*self.attached.lock().unwrap() {
             return Err(PageError::Detached);
         }
-        drop(self.frozen.lock().await);
         let older = *self.older.lock().unwrap();
+        drop(self.frozen.lock().await);
         let trip = *self.trip.lock().unwrap();
         tokio::time::sleep(trip).await;
+        // As a real one: the answer takes a trip.
+        tokio::task::yield_now().await;
         if *self.older.lock().unwrap() != older {
             return Err(PageError::Detached);
         }
-        // As a real one: the answer takes a trip.
-        tokio::task::yield_now().await;
         let told = js
             .strip_prefix("window.__wt && window.__wt.onNode(")
             .and_then(|js| js.strip_suffix(")"));

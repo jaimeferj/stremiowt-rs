@@ -174,6 +174,44 @@ async fn a_new_page_hears_the_film_before_the_go() {
     }
 }
 
+/// The other way round, the film goes on although it was paused since.
+#[tokio::test(start_paused = true)]
+async fn a_new_page_hears_the_go_before_what_came_after_it() {
+    let open = r##"{"type":"open","hash":"#/player/s/a/k/1","from":"Hote"}"##;
+    let go = r#"{"type":"go","paused":false,"time":5,"exact":true,"from":"Hote"}"#;
+    let pause = r##"{"type":"pause","time":6,"hash":"#/player/s/a/k/1","from":"Hote"}"##;
+    for (was_away, said) in [
+        (false, &[go][..]),
+        (false, &[open, go]),
+        (true, &[open, go]),
+    ] {
+        let mut me = Someone::guest().await;
+        *me.page.trip.lock().unwrap() = secs(1.0);
+        if was_away {
+            me.detach(false);
+        }
+        me.server.say(said);
+        pass(secs(0.5)).await;
+        if was_away {
+            me.attach();
+            pass(secs(1.5)).await;
+        }
+        // While the first of them is on its way.
+        me.server.say(&[pause]);
+        pass(secs(0.1)).await;
+        me.detach(false);
+        me.page.is_new();
+        me.attach();
+        pass(secs(30.0)).await;
+        let mut heard = Vec::new();
+        while let Ok(msg) = me.log.try_recv() {
+            heard.push(without_received_at(&readable(&msg)));
+        }
+        heard.retain(|msg| !msg.contains("status"));
+        assert_eq!(heard, [said, &[pause]].concat(), "{was_away} {said:?}");
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_page_that_was_only_slow_hears_it_once() {
     let go = r#"{"type":"go","paused":false,"time":5,"exact":true,"from":"Hote"}"#;

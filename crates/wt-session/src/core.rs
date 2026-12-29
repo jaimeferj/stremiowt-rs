@@ -66,8 +66,6 @@ pub(crate) struct State {
     /// The last `open` of the room, and its last `wait` or `go`, until our page has heard them.
     unheard: Vec<Said>,
     said: i64,
-    /// The last [`PageCall::SayAgain`] in the queue, unless a [`PageCall::Say`] is behind it.
-    turn: Option<i64>,
     syncs_asked: usize,
     /// Someone asked when there were [`SYNCS_ASKED`] already.
     sync_again: bool,
@@ -87,11 +85,35 @@ enum PageCall {
     Eval {
         js: String,
         reply: oneshot::Sender<Result<Value, PageError>>,
+        /// It says nothing about the film, so it need not wait for what the page missed of that.
+        is_status: bool,
         _space: Option<OwnedSemaphorePermit>,
     },
     Say(Said, OwnedSemaphorePermit),
     /// By the time it is its turn, the page may have heard them, or the room have said something newer.
     SayAgain(i64),
+}
+
+/// The queue to the page.
+struct Calls {
+    queue: mpsc::UnboundedSender<PageCall>,
+    /// The [`PageCall::SayAgain`] at its end. What joins it is said in its place, so nothing may be behind it.
+    turn: Option<i64>,
+}
+
+impl Calls {
+    fn send(&mut self, call: PageCall) {
+        self.turn = None;
+        let _ = self.queue.send(call);
+    }
+
+    /// One turn is enough for all, or whoever says a lot to a page that hangs would fill the queue with them.
+    fn turn(&mut self, number: i64) -> i64 {
+        *self.turn.get_or_insert_with(|| {
+            let _ = self.queue.send(PageCall::SayAgain(number));
+            number
+        })
+    }
 }
 
 pub(crate) struct Core {
@@ -108,7 +130,8 @@ pub(crate) struct Core {
     events: mpsc::UnboundedSender<SessionEvent>,
     posts: mpsc::UnboundedSender<Post>,
     long_posts: mpsc::UnboundedSender<Post>,
-    calls: mpsc::UnboundedSender<PageCall>,
+    /// After `state`, for whoever needs both.
+    calls: Mutex<Calls>,
     page_space: Arc<Semaphore>,
     roulette: OnceLock<Arc<dyn RoulettePort>>,
     pub runtime: Handle,
@@ -166,7 +189,10 @@ impl Core {
             events,
             posts,
             long_posts,
-            calls,
+            calls: Mutex::new(Calls {
+                queue: calls,
+                turn: None,
+            }),
             page_space: Arc::new(Semaphore::new(PAGE_SPACE)),
             roulette: OnceLock::new(),
             runtime: Handle::current(),
@@ -188,6 +214,10 @@ impl Core {
     /// Never held while calling anything else here: [`Core::begin`] may need it.
     pub fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap()
+    }
+
+    fn calls(&self) -> MutexGuard<'_, Calls> {
+        self.calls.lock().unwrap()
     }
 
     /// Runs `work` at once up to its first wait and the rest in a task, like a C# async method nobody awaits.
@@ -246,16 +276,22 @@ impl Core {
     /// Everything for the page goes through one queue, questions included, so an answer always reflects
     /// what was sent before the question.
     pub fn eval(&self, js: String) -> oneshot::Receiver<Result<Value, PageError>> {
-        self.call(js, None)
+        self.call(js, false, None)
     }
 
     fn call(
         &self,
         js: String,
+        is_status: bool,
         _space: Option<OwnedSemaphorePermit>,
     ) -> oneshot::Receiver<Result<Value, PageError>> {
         let (reply, answer) = oneshot::channel();
-        let _ = self.calls.send(PageCall::Eval { js, reply, _space });
+        self.calls().send(PageCall::Eval {
+            js,
+            reply,
+            is_status,
+            _space,
+        });
         answer
     }
 
@@ -263,7 +299,7 @@ impl Core {
         match page::deliver(msg) {
             Ok(js) => {
                 if let Some(space) = self.space_for(&js) {
-                    drop(self.call(js, Some(space)));
+                    drop(self.call(js, msg.kind() == Some("status"), Some(space)));
                 }
             }
             Err(e) => warn!("message for the page: {e}"),
@@ -299,31 +335,24 @@ impl Core {
         st.unheard.push(said.clone());
         // Before anybody else can say something newer, so that the page hears that one last.
         match self.space_for(&said.js) {
-            Some(space) => {
-                st.turn = None;
-                let _ = self.calls.send(PageCall::Say(said, space));
-            }
+            Some(space) => self.calls().send(PageCall::Say(said, space)),
             None => self.say_again(&mut st, number),
         }
     }
 
-    /// Once in the queue is enough, however often the page comes back before its turn. And one turn is enough for all, or
-    /// whoever says a lot to a page that hangs would fill the queue with them.
+    /// Once in the queue is enough, however often the page comes back before its turn.
     fn say_again(&self, st: &mut State, number: i64) {
         let mut unheard = st.unheard.iter_mut();
         if let Some(last) = unheard.find(|last| last.number == number)
             && last.again.is_none()
         {
-            last.again = Some(*st.turn.get_or_insert_with(|| {
-                let _ = self.calls.send(PageCall::SayAgain(number));
-                number
-            }));
+            last.again = Some(self.calls().turn(number));
         }
     }
 
     fn whose_turn(&self, turn: i64) -> Vec<Said> {
         let mut st = self.state();
-        st.turn.take_if(|last| *last == turn);
+        self.calls().turn.take_if(|last| *last == turn);
         let mut newest = None;
         for last in st.unheard.iter_mut() {
             if last.again.take_if(|its| *its == turn).is_some() {
@@ -345,22 +374,42 @@ impl Core {
             }
             answer
         };
+        // The number of the last one that was to be said when the page went away. Every `Eval` still in the queue came after
+        // it, so a new page hears it first.
+        let mut missed = 0;
         while let Some(call) = queue.recv().await {
+            let mut then = None;
             let (these, _space) = match call {
-                PageCall::Eval { js, reply, _space } => {
-                    let _ = reply.send(eval(&js).await);
-                    continue;
+                PageCall::Eval {
+                    js,
+                    reply,
+                    is_status,
+                    _space,
+                } => {
+                    then = Some((js, reply));
+                    let unheard = &self.state().unheard;
+                    let first = unheard
+                        .iter()
+                        .filter(|last| last.number <= missed && !is_status);
+                    (first.cloned().collect(), _space)
                 }
                 PageCall::Say(said, space) => (after_the_older(&self.state(), said), Some(space)),
                 PageCall::SayAgain(turn) => (self.whose_turn(turn), None),
             };
+            let newest = these.last().map_or(0, |said| said.number);
+            let mut away = false;
             let mut these = these.iter();
             while let Some(said) = these.next() {
                 match eval(&said.js).await {
                     // Again once it is attached, and what comes after it too: the next one can be a new page.
-                    Err(PageError::Detached) => break,
+                    Err(PageError::Detached) => {
+                        missed = missed.max(newest);
+                        away = true;
+                        break;
+                    }
                     // It hangs. Whether it goes on and hears this, or never does, only an answer tells.
                     Err(PageError::Timeout) => {
+                        missed = 0;
                         let mut st = self.state();
                         for said in std::iter::once(said).chain(these) {
                             self.say_again(&mut st, said.number);
@@ -372,6 +421,14 @@ impl Core {
                         unheard.retain(|last| last.number != said.number);
                     }
                 }
+            }
+            if let Some((js, reply)) = then {
+                let answer = match away {
+                    // Not to the next page either, which may be there by now.
+                    true => Err(PageError::Detached),
+                    false => eval(&js).await,
+                };
+                let _ = reply.send(answer);
             }
         }
     }
