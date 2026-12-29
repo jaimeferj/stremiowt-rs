@@ -56,7 +56,16 @@ async function load(hash) {
   page.context = vm.createContext({
     document, location, player, console, URL, TextDecoder, clearTimeout, clearInterval: clearTimeout, setTimeout: timer(setTimeout), setInterval: timer(setInterval), cancelAnimationFrame() {},
     chrome: { webview: player.webview }, open: address => 'the app opens ' + address, addEventListener: window.addEventListener.bind(window),
-    WebSocket: class extends WebSocket { constructor(address) { super(address, { headers: { origin: ORIGIN } }); sockets.push(this); } },
+    WebSocket: class extends WebSocket {
+      constructor(address) {
+        super(address, { headers: { origin: ORIGIN } });
+        sockets.push(this);
+        // Every browser says `close` after a connection that failed. Node 22 only says `error`.
+        let closed = false;
+        this.addEventListener('close', () => (closed = true));
+        this.addEventListener('error', () => setTimeout(() => closed || this.dispatchEvent(new Event('close')), 20));
+      }
+    },
     // What the person does goes the same way as in the app: Stremio's page tells the player, and our script sees it pass.
     person: (what, ...args) => player.webview.postMessage(JSON.stringify({ id: 0, type: 6, args: [what, args] })),
     click: (href, download) => { let app = true; const link = { href, hasAttribute: () => !!download }; window.tell('click', { target: { closest: () => link }, preventDefault: () => (app = false) }); return app; },

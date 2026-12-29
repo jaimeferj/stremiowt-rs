@@ -27,11 +27,7 @@ build=(--version)
 if [ "$mode" = ours ]; then build=(build --quiet --package wt-interop --bin windows); fi
 ../windows/cargo.sh "${build[@]}" >/dev/null
 image=stremiowt-interop-windows
-docker image inspect "$image" >/dev/null 2>&1 || echo "First time: making the image takes a few minutes." >&2
-if ! log=$(docker build --tag "$image" windows 2>&1); then
-  echo "$log" >&2
-  exit 1
-fi
+../windows/image.sh "$image" windows
 
 light=()
 if pgrep -x stremiowt >/dev/null; then light=(--cpus 2); fi

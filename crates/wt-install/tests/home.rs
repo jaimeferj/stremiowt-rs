@@ -348,6 +348,33 @@ fn a_link_goes_and_what_it_leads_to_stays() {
 }
 
 #[test]
+fn a_link_to_the_data_of_the_original_is_not_followed() {
+    let home = Home::with_the_original();
+    let before = home.not_ours();
+    home.install("the program").unwrap();
+    symlink(home.path(".local/share/StremioWT"), home.path(DATA)).unwrap();
+    let (result, said) = home.uninstall(false, Consent::Given);
+    assert_eq!(result, Ok(()), "{said}");
+    assert_eq!(home.not_ours(), before);
+    assert!(home.has(DATA) && !home.has(OURS[0]));
+}
+
+#[test]
+fn a_folder_with_the_name_of_our_file_stays() {
+    let home = Home::new();
+    let theirs = OURS.map(|file| format!("{file}/precious"));
+    let theirs = [theirs.as_slice(), &[format!("{DATA}/cloudflared/precious")]].concat();
+    for file in &theirs {
+        home.write(file, "mine");
+    }
+    for everything in [false, true] {
+        let left = if everything { &theirs[..3] } else { &theirs };
+        home.uninstall(everything, Consent::Given).0.unwrap();
+        assert_eq!(home.files(), sorted(left.iter().map(String::as_str)));
+    }
+}
+
+#[test]
 fn what_could_not_be_removed_is_said() {
     // An administrator can remove anything.
     if fs::metadata("/proc/self").unwrap().uid() == 0 {

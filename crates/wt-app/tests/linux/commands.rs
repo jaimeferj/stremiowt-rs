@@ -74,6 +74,7 @@ fn the_next_one_can_start_right_away() {
     let ana = Person::new("Ana");
     let mut program = ana.starts("");
     for _ in 0..5 {
+        ana.status_when("the program", |status| status.flag("running"));
         ana.gets("quit");
         let next = ana.starts("");
         assert!(program.ends().success());

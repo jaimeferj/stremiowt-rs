@@ -21,11 +21,13 @@ cargo test -p wt-privacy --test rooms -- --ignored   # our rooms again, and whom
    processes by name, never open a real Stremio profile. Everything that runs the original code runs without a network:
 
    ```
-   bwrap --dev-bind / / --unshare-net --unshare-pid --proc /proc --die-with-parent <command>
+   interop/sandbox.sh <command>
    ```
 
-   Inside, only `127.0.0.1` exists and it is empty, so any port is free, 9333 included. Prove it first: in the sandbox,
-   `ip -brief addr` lists `lo` alone. A test must refuse to start when it sees another interface.
+   Inside, only `127.0.0.1` exists and it is empty, so any port is free, 9333 included. It is `bwrap --unshare-net` and one
+   thing more: `/run` is hidden, because `systemd-resolved` listens there on a file socket, which needs no network, and would
+   look up names outside. The script proves both before it starts the command; any other sandbox has to do the same.
+   A test must refuse to start when it sees another interface.
    `interop/dotnet/Sealed.cs` does that for every C# program, and `wt-privacy` checks the scripts.
 2. **No traffic to the original author's servers.** Set `Program.Config["telemetry"] = false` before anything else in any
    C# program, and give it its own `XDG_DATA_HOME`. The sandbox stops what is left.
