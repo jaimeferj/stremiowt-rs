@@ -3,7 +3,8 @@
 use super::page::{FILM, Room};
 
 impl Room {
-    /// A film plays and is at one minute. The clock of the page can be moved with `skip`.
+    /// A film plays and is at one minute. From now on the clocks of the page stand, and `skip` moves them. `set_clock` moves only the
+    /// time of day, as somebody would who sets it.
     async fn at_one_minute(&mut self) {
         self.play_film().await;
         self.goes_there().await;
@@ -12,8 +13,9 @@ impl Room {
     async fn goes_there(&mut self) {
         self.page
             .run(
-                "person('mpv-set-prop', 'speed', 1); player.tell('time-pos', 60); \
-                 window.skip = (real => { let ms = 0; Date.now = () => real() + ms; return by => { ms += by; }; })(Date.now)",
+                "{ let day = Date.now(), ms = 0; Date.now = () => day; performance.now = () => ms; \
+                 window.set_clock = by => { day += by; }; window.skip = by => { day += by; ms += by; }; } \
+                 person('mpv-set-prop', 'speed', 1); player.tell('time-pos', 60)",
             )
             .await;
         self.told().await;
@@ -29,6 +31,13 @@ impl Room {
             .run(&format!(
                 "window.__wt.onNode({{type: 'sync', paused: false, time: player.props['time-pos'] * 1000 + {before}, receivedAt: Date.now(), {more}}})"
             ))
+            .await;
+        self.told().await
+    }
+
+    /// Somebody jumps back to one minute, so the host's next message has nothing to do with its last one.
+    async fn starts_over(&mut self) -> String {
+        self.guest_does("{type: 'seek', time: 60000, paused: false}")
             .await;
         self.told().await
     }
@@ -80,6 +89,38 @@ async fn a_film_that_stands_is_lined_up() {
     }
 }
 
+/// Nobody sees that jump either. A smaller gap would only grow with it: a player that has just jumped is late.
+#[tokio::test]
+async fn a_film_that_stands_starts_close_to_the_others() {
+    let plays = r#"["mpv-set-prop","pause",false]"#;
+    let jumps = format!(r#"[["mpv-set-prop","time-pos",60.4],{plays}]"#);
+    let only_plays = format!("[{plays}]");
+    let mut room = Room::new().await;
+    room.at_one_minute().await;
+    for (msg, told) in [
+        ("type: 'play', time: 60400, timed: true", &jumps),
+        ("type: 'play', time: 60250, timed: true", &only_plays),
+        // Nobody knows how old it is.
+        ("type: 'play', time: 60400", &only_plays),
+    ] {
+        room.guest_does("{type: 'pause', time: 60000}").await;
+        room.told().await;
+        room.guest_does(&format!("{{{msg}}}")).await;
+        assert_eq!(&room.told().await, told, "{msg}");
+        // It plays now, so a jump would be seen.
+        room.guest_does("{type: 'play', time: 60900, timed: true}")
+            .await;
+        assert_eq!(room.told().await, NOTHING, "{msg}");
+    }
+    // After a wait the speed does the rest at once.
+    room.guest_does("{type: 'pause', time: 60000}").await;
+    room.told().await;
+    room.guest_does("{type: 'go', time: 60250, exact: true, timed: true}")
+        .await;
+    let both = format!(r#"[{plays},["mpv-set-prop","speed",1.025]]"#);
+    assert_eq!(room.told().await, both);
+}
+
 #[tokio::test]
 async fn a_small_gap_is_closed_with_the_speed() {
     for mut room in Room::both().await {
@@ -93,13 +134,16 @@ async fn a_small_gap_is_closed_with_the_speed() {
             assert_eq!(room.host_is(gap).await, speed(ours), "{gap}");
             assert_eq!(room.plays_on(ms - 100, ms).await, NOTHING, "{gap}");
             assert_eq!(room.plays_on(200, 200).await, speed("1"), "{gap}");
-            // So the host's next message is from another line.
-            room.guest_does("{type: 'seek', time: 60000, paused: false}")
-                .await;
-            room.told().await;
+            room.starts_over().await;
         }
-        for gap in [70, -70] {
+        // Two guests, one on each side, are twice as far from each other.
+        for gap in [40, -40] {
             assert_eq!(room.host_is(gap).await, NOTHING, "{gap}");
+            assert_eq!(room.starts_over().await, NOTHING, "{gap}");
+        }
+        for (gap, ours) in [(60, "1.006"), (-60, "0.994")] {
+            assert_eq!(room.host_is(gap).await, speed(ours), "{gap}");
+            assert_eq!(room.starts_over().await, speed("1"), "{gap}");
         }
         // It does not say when it was said, so the gap may be the way it came.
         assert_eq!(room.host_says(900, "timed: false").await, NOTHING);
@@ -109,6 +153,33 @@ async fn a_small_gap_is_closed_with_the_speed() {
         assert!(jumped.starts_with(r#"[["mpv-set-prop","time-pos","#));
         assert!(!jumped.contains("speed"), "{jumped}");
     }
+}
+
+/// mpv tells where the film is with every picture, and it goes on in between.
+#[tokio::test]
+async fn a_film_is_further_than_its_last_picture() {
+    let mut room = Room::new().await;
+    room.at_one_minute().await;
+    let time = "window.__wt.state().time";
+    room.page.run("skip(30)").await;
+    assert_eq!(room.page.run(time).await, "60030");
+    assert_eq!(room.host_is(30 + 35).await, NOTHING);
+    // No picture for so long: it may have stopped.
+    room.page.run("skip(5000)").await;
+    assert_eq!(room.page.run(time).await, "60100");
+    room.page.run("player.tell('time-pos', 65)").await;
+    for stop in ["pause", "seeking", "paused-for-cache"] {
+        let js = format!("player.tell('{stop}', true); skip(30); {time}");
+        assert_eq!(room.page.run(&js).await, "65000", "{stop}");
+        let js = format!("player.tell('{stop}', false); {time}");
+        assert_eq!(room.page.run(&js).await, "65000", "{stop}");
+    }
+    room.page.run("person('mpv-set-prop', 'speed', 2)").await;
+    assert_eq!(
+        room.page.run(&format!("skip(30); {time}")).await,
+        "65060",
+        "twice as fast"
+    );
 }
 
 /// The host hears of a guest's action, and waits for nobody.
@@ -122,7 +193,17 @@ async fn only_the_host_is_followed() {
         ))
         .await;
         assert_eq!(room.told().await, NOTHING, "{kind}");
+        // What the host said before is over.
+        assert_eq!(room.host_is(500).await, speed("1.05"));
+        room.guest_does(&format!(
+            "{{type: '{kind}', time: 60500, paused: false, timed: true}}"
+        ))
+        .await;
+        assert_eq!(room.told().await, speed("1"), "{kind}");
     }
+    // Nor does it follow a host whose messages say no longer when they were said.
+    assert_eq!(room.host_is(500).await, speed("1.05"));
+    assert_eq!(room.host_says(450, "timed: false").await, speed("1"));
 }
 
 #[tokio::test]
@@ -132,13 +213,13 @@ async fn a_plan_that_works_is_not_changed() {
     assert_eq!(room.host_is(500).await, speed("1.05"));
     // A quarter of a second is closed after five seconds, as measured by somebody who is not exact.
     room.plays_on(5000, 5250).await;
-    assert_eq!(room.host_is(250 - 60).await, NOTHING);
+    assert_eq!(room.host_is(250 - 30).await, NOTHING);
     // It lost time on the way.
     room.plays_on(2000, 1800).await;
-    assert_eq!(room.host_is(190 + 200).await, speed("1.039"));
+    assert_eq!(room.host_is(220 + 200).await, speed("1.042"));
     // All of it at once.
-    room.plays_on(1000, 1400).await;
-    assert_eq!(room.host_is(390 - 400).await, speed("1"));
+    room.plays_on(1000, 1420).await;
+    assert_eq!(room.host_is(420 - 420).await, speed("1"));
 }
 
 #[tokio::test]
@@ -161,6 +242,7 @@ async fn the_speed_that_the_person_chose_wins() {
         assert_eq!(room.host_is(100).await, NOTHING);
         assert_eq!(room.plays_on(5100, 7750).await, speed("1.5"));
 
+        room.starts_over().await;
         assert_eq!(room.host_is(500).await, speed("1.55"));
         choose(&mut room, "1.25").await;
         assert_eq!(room.plays_on(60_000, 75_000).await, NOTHING);
@@ -188,6 +270,72 @@ async fn a_host_at_another_speed_is_left_alone() {
     // Now it has chosen ours.
     room.plays_on(5000, 5000).await;
     assert_eq!(room.host_is(100 + 2400).await, speed("1.05"));
+}
+
+/// Even one that is hardly faster would be followed for ever, at a speed of ours.
+#[tokio::test]
+async fn a_host_that_is_a_little_faster_is_left_alone() {
+    let mut room = Room::new().await;
+    room.at_one_minute().await;
+    room.host_is(0).await;
+    for message in 1..5 {
+        room.plays_on(5000, 5000).await;
+        assert_eq!(room.host_is(message * 500).await, NOTHING, "{message}");
+    }
+    // It only stood still for a moment: known at the message after that.
+    room.plays_on(5000, 5000).await;
+    assert_eq!(room.host_is(2000 - 300).await, NOTHING);
+    room.plays_on(5000, 5000).await;
+    assert_eq!(room.host_is(2000 - 300).await, speed("1.05"));
+}
+
+/// The time of day is not for measuring how long something takes: somebody sets it, or the computer does.
+#[tokio::test]
+async fn a_clock_that_is_set_changes_nothing() {
+    let mut room = Room::new().await;
+    room.at_one_minute().await;
+    for hours in [-1, 1] {
+        assert_eq!(room.host_is(500).await, speed("1.05"));
+        let set = format!("set_clock({hours} * 3600000)");
+        room.page.run(&set).await;
+        assert_eq!(room.plays_on(4900, 5150).await, NOTHING, "{hours}");
+        assert_eq!(room.host_is(250).await, NOTHING, "{hours}");
+        assert_eq!(room.plays_on(5200, 5450).await, speed("1"), "{hours}");
+
+        room.page
+            .run("person('mpv-set-prop', 'time-pos', 60)")
+            .await;
+        room.page.run(&set).await;
+        room.told().await;
+        assert_eq!(room.host_is(500).await, NOTHING, "{hours}");
+        room.plays_on(1600, 1600).await;
+    }
+}
+
+/// Stremio's own player takes a moment for everything.
+#[tokio::test]
+async fn a_player_that_answers_late_changes_nothing() {
+    let mut room = Room::new().await;
+    room.at_one_minute().await;
+    room.page
+        .run(
+            "window.heard = []; player.late = 30; chrome.webview.addEventListener('message', \
+             e => { const [, prop] = JSON.parse(e.data).args; if (prop.name === 'speed') heard.push(prop.data); })",
+        )
+        .await;
+    assert_eq!(room.host_is(500).await, speed("1.05"));
+    // It chose before the player told of ours.
+    room.page.run("person('mpv-set-prop', 'speed', 1.25)").await;
+    room.page.until("player.props.speed === 1.25").await;
+    assert_eq!(room.page.run("heard").await, "[1.25]");
+    room.told().await;
+    room.plays_on(5000, 6250).await;
+    assert_eq!(room.host_is(500).await, speed("1.3"));
+    room.page.until("player.props.speed === 1.3").await;
+    room.guest_does("{type: 'pause', time: 0}").await;
+    room.page.until("player.props.pause").await;
+    room.page.until("page.speed === 1.25").await;
+    assert_eq!(room.page.run("heard").await, "[1.25,1.25]");
 }
 
 #[tokio::test]
@@ -218,6 +366,7 @@ async fn nothing_goes_on_at_a_speed_of_ours() {
             let told = room.told().await;
             assert!(told.contains(r#"["mpv-set-prop","speed",1]"#), "{end}");
             assert!(told.matches("mpv-").count() <= others + 1, "{end}: {told}");
+            assert_eq!(room.page.run("page.speed").await, "1", "{end}");
             // As it was.
             if !end.contains("reload") && !end.contains("quiet") {
                 room.page
@@ -228,8 +377,8 @@ async fn nothing_goes_on_at_a_speed_of_ours() {
                 room.page
                     .run("for (const p of ['pause', 'seeking', 'paused-for-cache']) player.tell(p, false)")
                     .await;
-                room.page.until("window.__wt.state()").await;
-                room.page.run("skip(60000)").await;
+                room.page.until("(skip(60000), window.__wt.state())").await;
+                room.page.run("player.tell('time-pos', 60)").await;
                 room.guest_does("{type: 'go', time: 60000, paused: false}")
                     .await;
             } else if end.contains("reload") {
@@ -244,6 +393,22 @@ async fn nothing_goes_on_at_a_speed_of_ours() {
     }
 }
 
+/// Our script is still in the page, but Stremio is as if it were not.
+#[tokio::test]
+async fn without_our_program_stremio_hears_of_every_speed() {
+    let mut room = Room::new().await;
+    room.at_one_minute().await;
+    assert_eq!(room.host_is(500).await, speed("1.05"));
+    room.page
+        .run(
+            "window.__wt.quiet(); window.heard = []; \
+             chrome.webview.addEventListener('message', e => heard.push(JSON.parse(e.data).args[1].data)); \
+             person('mpv-set-prop', 'speed', 1.05)",
+        )
+        .await;
+    assert_eq!(room.page.run("heard").await, "[1.05]");
+}
+
 /// The host may have said it before it heard of what the person did.
 #[tokio::test]
 async fn the_persons_own_action_comes_first() {
@@ -254,15 +419,26 @@ async fn the_persons_own_action_comes_first() {
         .await;
     room.told().await;
     assert_eq!(room.host_is(500).await, NOTHING);
+    // It answers somebody who has just joined, and everybody hears that.
+    assert_eq!(
+        room.host_says(500, "timed: true, force: true").await,
+        NOTHING
+    );
     room.plays_on(1600, 1600).await;
     assert_eq!(room.host_is(500).await, speed("1.05"));
 
     room.page.run("person('mpv-set-prop', 'pause', true)").await;
     room.told().await;
-    let paused = "{type: 'sync', paused: true, time: player.props['time-pos'] * 1000 + 900}";
-    room.guest_does(paused).await;
-    assert_eq!(room.told().await, NOTHING);
+    let paused = |force: bool| {
+        format!(
+            "{{type: 'sync', force: {force}, paused: true, time: player.props['time-pos'] * 1000 + 900}}"
+        )
+    };
+    for force in [false, true] {
+        room.guest_does(&paused(force)).await;
+        assert_eq!(room.told().await, NOTHING, "{force}");
+    }
     room.page.run("skip(1600)").await;
-    room.guest_does(paused).await;
+    room.guest_does(&paused(false)).await;
     assert!(room.told().await.contains("time-pos"));
 }

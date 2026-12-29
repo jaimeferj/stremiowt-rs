@@ -18,10 +18,12 @@
   // stremiowt-rs: two of our own programs stay closer than that (docs/adr/stay-close.md). A film that stands is lined up from the first
   // on. One that plays gets there with its speed: from the second on, in so many ms, by so much at the most.
   const STANDING_EPS = 50;
-  const PLAYING_EPS = 80;
+  const PLAYING_EPS = 40; // two guests, one on each side of the host, are twice as far from each other
   const CLOSE_MS = 10000;
   const CLOSE_MOST = 0.05;
   const HEARD_MS = 1500; // what the host says up to so long after an action of ours may be from before it heard of it
+  const DRIFT = 0.02; // a host whose film goes faster or slower than ours by more than that is not followed
+  const PICTURE_MS = 100; // the longest that a picture stays, in a film that plays
 
   let applying = false;
   let loading = false;
@@ -39,7 +41,7 @@
   let waiting = false;
   let held = false; // stremiowt-rs: the film stands still because we paused it for someone, see `W.quiet`
   let gone = false; // stremiowt-rs: the program is gone, see `W.quiet`
-  let acted = 0; // stremiowt-rs: when the person last did something that the others were told
+  let acted = -Infinity; // stremiowt-rs: when the person last did something that the others were told, by `steady`
   let stood = null; // stremiowt-rs: where the film was last lined up in a pause
   // Coupure en pleine lecture alors que les autres nous attendent : on reste en pause le temps de faire une réserve
   // de vidéo d'avance, qui grandit si les coupures se répètent (connexion plus lente que la vidéo). Sans réserve,
@@ -81,6 +83,8 @@
   // référence à postMessage, nos espions ne verraient rien. Le programme recharge alors la page.
   W.needsReload = V5 && !WEB && document.readyState !== 'loading';
   const now = () => Date.now();
+  // stremiowt-rs: nobody sets this clock, so it tells how long something takes. The program tells the time of day at which something was said.
+  const steady = () => performance.now(), saidAt = msg => steady() - (now() - msg.receivedAt);
   const toNode = m => { if (gone) return; try { window.__wtSend(JSON.stringify(m)); } catch (e) {} };
   const debug = text => toNode({ type: 'debug', text: String(text).slice(0, 500) });
   // "#/player/series/tt0121955/tt0121955:18:1/<source>" → "#/player/series/tt0121955/tt0121955:18:1" :
@@ -146,7 +150,7 @@
   W.state = () => {
     const d = device();
     if (!inPlayer() || !isReady(d) || loading) return null;
-    return Object.assign(ids(), { paused: !!d.paused, time: d.time || 0, length: d.length || 0 });
+    return Object.assign(ids(), { paused: !!d.paused, time: d.now || d.time || 0, length: d.length || 0 }); // stremiowt-rs: `d.now`
   };
 
   function onOut(m) {
@@ -181,7 +185,7 @@
     if (args[0] !== 'pause' && args[0] !== 'time-pos') return;
     stood = null; // stremiowt-rs
     if (adminLock) return blocked();
-    acted = now(); // stremiowt-rs
+    acted = steady(); // stremiowt-rs
     if (args[0] === 'pause') held = false;
     const d = device();
     if (args[0] === 'pause') toNode(Object.assign({ type: args[1] ? 'pause' : 'play', time: (d && d.time) || 0 }, ids()));
@@ -208,24 +212,26 @@
         props[a[1].name] = a[1].data;
         // stremiowt-rs
         if (a[1].name === 'speed' && a[1].data > 0 && !isOurs(a[1].data)) speed = a[1].data;
-        if (until && (now() >= until || dev.state !== 3 || !inPlayer())) ownSpeed();
+        if (['time-pos', 'pause', 'seeking', 'paused-for-cache'].includes(a[1].name)) moved = steady();
+        if (until && (steady() >= until || dev.state !== 3 || !inPlayer())) ownSpeed();
       } else if (a[0] === 'mpv-event-video-ready' && a[1]) ready = !!a[1].ready;
     };
     // stremiowt-rs: this app never sends « mpv-event-video-ready », so a film that played counted as loading for ever and the
     // room waited for it. It is ready once mpv knows its length and its position.
     const isLoaded = () => ready || (FLATHUB && props.duration > 0 && typeof props['time-pos'] === 'number');
     // stremiowt-rs: `speed` is the person's. While a small gap is closed the film plays at one of `ours`, until `until`, and comes closer by
-    // `closing` ms in each. `host` is where the host's film was when it last said so.
-    let speed = 1, until = 0, closing = 0, host = null;
+    // `closing` ms in each. `host` is where the host's film was when it last said so. `moved` is when mpv last said where ours is, or that
+    // it goes on. All by `steady`.
+    let speed = 1, until = 0, closing = 0, host = null, moved = 0;
     const ours = new Set(), isOurs = v => v !== speed && ours.has(v);
     const ownSpeed = () => { if (until) { until = 0; send('mpv-set-prop', ['speed', speed]); } };
     const close = gap => {
-      if (until && Math.abs(gap - closing * (until - now())) <= PLAYING_EPS) return; // on its way
+      if (until && Math.abs(gap - closing * (until - steady())) <= PLAYING_EPS) return; // on its way
       if (Math.abs(gap) <= PLAYING_EPS || dev.state !== 3) return ownSpeed();
       const most = CLOSE_MOST * speed;
       const v = Math.round((speed + Math.max(-most, Math.min(most, gap / CLOSE_MS))) * 1000) / 1000;
       closing = v - speed;
-      until = now() + gap / closing;
+      until = steady() + gap / closing;
       ours.add(v);
       send('mpv-set-prop', ['speed', v]);
     };
@@ -239,9 +245,11 @@
     };
     const dev = {
       get time() { return (props['time-pos'] || 0) * 1000; },
-      set time(ms) { ownSpeed(); if (ms < dev.time) noteBack(ms); props['time-pos'] = ms / 1000; send('mpv-set-prop', ['time-pos', ms / 1000]); },
+      // stremiowt-rs: `time` is the last picture's, and the film goes on until the next.
+      get now() { return dev.time + (dev.state === 3 ? (props.speed || speed) * Math.min(steady() - moved, PICTURE_MS) : 0); },
+      set time(ms) { ownSpeed(); if (ms < dev.time) noteBack(ms); moved = steady(); props['time-pos'] = ms / 1000; send('mpv-set-prop', ['time-pos', ms / 1000]); },
       get paused() { return !!props.pause; },
-      set paused(v) { ownSpeed(); props.pause = !!v; send('mpv-set-prop', ['pause', !!v]); },
+      set paused(v) { ownSpeed(); moved = steady(); props.pause = !!v; send('mpv-set-prop', ['pause', !!v]); },
       get length() { return (props.duration || 0) * 1000; },
       get state() { return !isLoaded() ? 1 : props['paused-for-cache'] || props.seeking ? 2 : props.pause ? 4 : 3; },
     };
@@ -249,21 +257,22 @@
       device: () => dev,
       reset: () => { ownSpeed(); host = null; props = {}; ready = false; },
       // stremiowt-rs: what follows is ours, up to `install`.
-      ownSpeed,
+      quiet() { ownSpeed(); ours.clear(); },
       person(name, value) {
         if (name === 'speed' && value > 0) { speed = value; until = 0; }
         else if (name === 'pause' || name === 'time-pos') { ownSpeed(); host = null; }
       },
       // `timed` comes from our program: the message says when it was said, not only when it came. An original host's does not, and its
-      // way here would look like a gap. The host itself hears no « sync » with it, so it follows nobody.
+      // way here would look like a gap. The host itself hears no « sync » with it, so it follows nobody. After any other message the
+      // film may be somewhere else, and what the host said before is over.
       follow(msg) {
-        if (msg.type !== 'sync' || !msg.timed || msg.paused || !Number.isFinite(msg.time)) { host = null; return; }
-        const before = host || { time: msg.time, at: msg.receivedAt };
-        host = { time: msg.time, at: msg.receivedAt };
+        if (msg.type !== 'sync' || !msg.timed || msg.paused || !Number.isFinite(msg.time)) { host = null; return ownSpeed(); }
+        const said = { time: msg.time, at: saidAt(msg) }, before = host || said;
+        host = said;
         // At another speed than ours the gap would never be closed.
-        const passed = host.at - before.at;
-        if (Math.abs(host.time - before.time - speed * passed) > 0.1 * passed + PLAYING_EPS) return ownSpeed();
-        close(msg.time + speed * (now() - msg.receivedAt) - dev.time);
+        const passed = said.at - before.at;
+        if (Math.abs(said.time - before.time - speed * passed) > DRIFT * passed + PLAYING_EPS) return ownSpeed();
+        close(said.time + speed * (steady() - said.at) - dev.now);
       },
       install() {
         const wv = window.chrome && window.chrome.webview;
@@ -371,11 +380,12 @@
     let target = msg.time;
     if (!paused && msg.receivedAt) target += now() - msg.receivedAt;
     // Départ après une attente : tout le monde est en pause sur ce qu'il a chargé, on se cale au plus près.
-    // stremiowt-rs: nobody sees a jump in a pause. Only once to one place: not every film has a picture there.
-    const early = msg.type === 'sync' && !msg.force && msg.receivedAt < acted + HEARD_MS;
+    // stremiowt-rs: nobody sees a jump in a pause. Only once to one place: not every film has a picture there. One that is about to play
+    // is late after a jump, by up to half a second. So a gap below that is for the speed.
+    const early = msg.type === 'sync' && saidAt(msg) < acted + HEARD_MS;
     const near = V5 && !WEB && !early;
     const eps = near && paused && target !== stood ? STANDING_EPS
-      : msg.exact ? SEEK_EPS_EXACT : msg.type === 'sync' && !msg.force ? SEEK_EPS_SYNC : SEEK_EPS_FORCED;
+      : msg.exact || (near && msg.timed && d.paused && !paused) ? SEEK_EPS_EXACT : msg.type === 'sync' && !msg.force ? SEEK_EPS_SYNC : SEEK_EPS_FORCED;
     // En retard sur l'hôte sans avoir chargé la suite : sauter en avant viderait notre réserve et couperait aussitôt.
     // On fait plutôt attendre les autres, qui repartent de notre position.
     const behind = typeof target === 'number' ? target - (d.time || 0) : 0;
@@ -584,7 +594,7 @@
     adminLock = waiting = waitedFor = W.inRoom = panelOpen = false;
     fill = pending = remoteOpenKey = panelState = null;
     clearTimeout(resyncTimer);
-    mpv.ownSpeed();
+    mpv.quiet();
     rouletteClose();
     closeChatInput();
     const style = make('style', null, '[id^="wt-"] { display: none !important; }');
@@ -639,7 +649,7 @@
       if (msg.hash && !sameVideo(msg.hash, location.hash)) return;
       // stremiowt-rs: only for the film that is open. This was kept for whatever was opened next, also when none was.
       if (!inPlayer()) return;
-      const go = { type: 'sync', force: true, exact: !!msg.exact, time: msg.time, paused: !!msg.paused, receivedAt: msg.receivedAt, film: videoKey(location.hash) };
+      const go = { type: 'sync', force: true, exact: !!msg.exact, time: msg.time, paused: !!msg.paused, timed: msg.timed, receivedAt: msg.receivedAt, film: videoKey(location.hash) };
       if (loading || !isReady(device())) { pending = go; return; }
       applyState(go);
       return;

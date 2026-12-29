@@ -32,11 +32,12 @@ class Element extends Target {
 function makePlayer() {
   const webview = new Target(), player = { log: page.log, webview, props: {} };
   const say = (...args) => webview.tell('message', { data: JSON.stringify({ id: 1, type: 1, args }) });
-  const tell = (name, data) => { player.props[name] = data; say('mpv-prop-change', { name, data }); };
+  // mpv keeps its speed when the page goes.
+  const tell = (name, data) => { player.props[name] = data; if (name === 'speed') page.speed = data; say('mpv-prop-change', { name, data }); };
   webview.postMessage = text => {
     const [what, args] = JSON.parse(text).args;
     player.log.push([what, ...args]);
-    if (what === 'mpv-set-prop') tell(...args);
+    if (what === 'mpv-set-prop') player.late ? setTimeout(tell, player.late, ...args) : tell(...args);
     else if (args[0] === 'stop') say('mpv-event-ended', { error: null, reason: 'stop' });
     else if (args[0] === 'loadfile') setTimeout(() => { for (const p of [['pause', false], ['duration', 120], ['time-pos', 0]]) tell(...p); if (windows) say('mpv-event-video-ready', { ready: true }); }, 20);
   };
@@ -44,7 +45,7 @@ function makePlayer() {
   return player;
 }
 
-const page = { loads: 0, clean: null, log: [] };
+const page = { loads: 0, clean: null, log: [], speed: 1 };
 const browser = windows && new Browser(js => vm.runInContext(js, page.context));
 async function load(hash) {
   const timers = new Set(), sockets = [], player = makePlayer(), window = new Target(), stremio = new Stremio();
@@ -61,7 +62,7 @@ async function load(hash) {
     replace(to) { leave(); page.clean = to; },
   };
   page.context = vm.createContext({
-    document, location, player, stremio, console, URL, TextDecoder, TextEncoder, crypto, AbortSignal, fetch: stremio.fetch, clearTimeout, clearInterval: clearTimeout, setTimeout: timer(setTimeout), setInterval: timer(setInterval), cancelAnimationFrame() {},
+    document, location, player, stremio, console, URL, TextDecoder, TextEncoder, crypto, AbortSignal, fetch: stremio.fetch, performance: { now: () => performance.now() }, clearTimeout, clearInterval: clearTimeout, setTimeout: timer(setTimeout), setInterval: timer(setInterval), cancelAnimationFrame() {},
     chrome: { webview: player.webview }, open: address => 'the app opens ' + address, addEventListener: window.addEventListener.bind(window),
     WebSocket: class extends WebSocket {
       constructor(address) {
