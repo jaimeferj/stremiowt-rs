@@ -33,6 +33,8 @@ pub enum Side {
     Cs,
     /// Ours.
     Rs,
+    /// Ours, where no WebSocket gets through.
+    Rp,
 }
 
 impl Side {
@@ -40,6 +42,7 @@ impl Side {
         match self {
             Side::Cs => "cs",
             Side::Rs => "rs",
+            Side::Rp => "rp",
         }
     }
 }
@@ -123,6 +126,8 @@ pub struct Place {
 pub struct Person {
     pub name: String,
     pub side: Side,
+    /// They and the relay run our program, so what they say and hear has numbers, whichever way it goes.
+    pub fast: bool,
     pub page: Arc<FakePage>,
     pub tap: Tap,
     /// What their window shows, in the words of `interop/dotnet/session`.
@@ -148,13 +153,15 @@ enum Hands {
 }
 
 impl Person {
-    /// `relay`: where it is, or `None` for the host, who starts it.
+    /// `host`: whose program the relay is, and its port; `None` for the host, who starts it.
     pub async fn start(
         place: &Place,
         who: Who,
         side: Side,
-        relay: Option<u16>,
+        host: Option<(Side, u16)>,
     ) -> Outcome<Arc<Self>> {
+        let relay = host.map(|(_, port)| port);
+        let ours = |side| side != Side::Cs;
         let data = place.dir.join(&who.name);
         fs::create_dir_all(data.join("StremioWT")).map_err(|e| e.to_string())?;
         for (name, text) in &who.files {
@@ -165,12 +172,16 @@ impl Person {
         let app = Arc::new(Log::new(&place.book, format!("{} app", who.name)));
         let (hands, relay) = match side {
             Side::Cs => start_original(place, &who.name, &page, &app, &data, relay).await?,
-            Side::Rs => start_ours(place, &who.name, relay).await?,
+            Side::Rs | Side::Rp => start_ours(place, &who.name, relay).await?,
         };
         let tap = Tap::start(&place.book, &who.name, relay).await?;
+        if side == Side::Rp {
+            tap.only_requests();
+        }
         Ok(Arc::new(Self {
             name: who.name,
             side,
+            fast: ours(side) && host.is_none_or(|(program, _)| ours(program)),
             page,
             tap,
             app,
@@ -196,7 +207,7 @@ impl Person {
             Hands::Rs {
                 session, config, ..
             } => {
-                config.server = server;
+                config.server = Some(server);
                 *session = Some(self.join_ours(place, config));
             }
         }
@@ -220,6 +231,7 @@ impl Person {
         });
         let config = SessionConfig {
             server: config.server.clone(),
+            streams: None,
             room: config.room.clone(),
             name: config.name.clone(),
             relay: config.relay.clone(),
@@ -380,7 +392,8 @@ async fn start_ours(place: &Place, name: &str, relay_at: Option<u16>) -> Outcome
         }
     };
     let config = SessionConfig {
-        server: String::new(),
+        server: None,
+        streams: None,
         room: place.room.clone(),
         name: name.to_owned(),
         relay: relay.map(|r| r as Arc<dyn RelayControl>),

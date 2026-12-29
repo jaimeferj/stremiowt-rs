@@ -2,41 +2,38 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::future::Future;
-use std::pin::{Pin, pin};
+use std::pin::pin;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::task::{Context, Waker};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use async_trait::async_trait;
-use reqwest::StatusCode;
-use reqwest::header::CONTENT_TYPE;
 use tokio::runtime::Handle;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot};
 use tokio::task::{AbortHandle, JoinSet};
-use tokio::time::{Instant, sleep, timeout};
+use tokio::time::{Instant, sleep};
 use tracing::{debug, info, warn};
 use wt_i18n::Texts;
 use wt_ports::{
-    Fatal, Page, PageError, PageEvent, RelayControl, RoomPort, RoomState, RoulettePort,
-    SessionEvent,
+    Page, PageError, PageEvent, RelayControl, RoomPort, RoomState, RoulettePort, SessionEvent,
 };
-use wt_protocol::text::{escape_url, sort_names};
-use wt_protocol::{Msg, PROTOCOL_VERSION, Value, json, page, room};
+use wt_protocol::text::sort_names;
+use wt_protocol::{MAX_CLIENTS_PER_ROOM, Msg, Value, json, page, room};
 
 use crate::SessionConfig;
 use crate::health::Torrent;
 use crate::http::Http;
+use crate::line::{Line, News, Post, Way};
 use crate::subtitles::Shared;
 use crate::waiting::{WaitTurn, Waiting};
 
-/// The relay answers after 25 s at the latest.
-const POLL_TIMEOUT: Duration = Duration::from_secs(40);
-const RETRY_AFTER: Duration = Duration::from_millis(1500);
 const NEED_SYNC_AFTER: Duration = Duration::from_millis(300);
 const SYNC_EVERY: Duration = Duration::from_secs(5);
-/// A message given up is lost, those behind it are not. The original has no limit, but its posts do not wait for
-/// each other.
-const POST_TIMEOUT: Duration = Duration::from_secs(10);
+/// Bytes of messages that may wait for the page. Someone in the room may say more than it can take, and the rest of the
+/// evening it would only fall further behind.
+const PAGE_SPACE: usize = 16 * 1024 * 1024;
+/// Answers to `need-sync` that may wait for the page. Everyone hears each of them, so whoever asks beyond that shares one.
+const SYNCS_ASKED: usize = MAX_CLIENTS_PER_ROOM;
 
 /// Why a message was dropped. The original drops one when reading it throws.
 #[derive(Debug)]
@@ -68,6 +65,9 @@ pub(crate) struct State {
     /// The last `open` of the room, and its last `wait` or `go`, until our page has heard them.
     unheard: Vec<Said>,
     said: i64,
+    syncs_asked: usize,
+    /// Someone asked when there were [`SYNCS_ASKED`] already.
+    sync_again: bool,
 }
 
 /// What our page must hear, also when it is away.
@@ -80,28 +80,16 @@ struct Said {
     again: bool,
 }
 
-struct Post {
-    kind: String,
-    body: String,
-    done: oneshot::Sender<()>,
-}
-
 enum PageCall {
     Eval {
         js: String,
         reply: oneshot::Sender<Result<Value, PageError>>,
+        _space: Option<OwnedSemaphorePermit>,
     },
-    Say(Said),
+    Say(Said, OwnedSemaphorePermit),
     /// By the time it is its turn, the page may have heard it, or the room have said something newer.
     SayAgain(i64),
 }
-
-enum Polled {
-    Messages(Vec<Msg>),
-    Failed(String),
-    Fatal(Fatal),
-}
-type NextPoll = Pin<Box<dyn Future<Output = Polled> + Send>>;
 
 pub(crate) struct Core {
     pub room: String,
@@ -113,12 +101,12 @@ pub(crate) struct Core {
     pub http: Http,
     pub relay: Option<Arc<dyn RelayControl>>,
     pub wait_turn: tokio::sync::Mutex<WaitTurn>,
-    poll_url: String,
     state: Mutex<State>,
     events: mpsc::UnboundedSender<SessionEvent>,
     posts: mpsc::UnboundedSender<Post>,
     long_posts: mpsc::UnboundedSender<Post>,
     calls: mpsc::UnboundedSender<PageCall>,
+    page_space: Arc<Semaphore>,
     roulette: OnceLock<Arc<dyn RoulettePort>>,
     pub runtime: Handle,
     /// `None` once the session is over.
@@ -137,23 +125,28 @@ impl Core {
             relay.set_host_id(&client_id);
         }
         let http = Http::new();
-        let base = format!("{}/r/{}", config.server, config.room);
         let (events, session_events) = mpsc::unbounded_channel();
         let (posts, post_queue) = mpsc::unbounded_channel();
         let (long_posts, long_queue) = mpsc::unbounded_channel();
         let (calls, call_queue) = mpsc::unbounded_channel();
+        let (news_queue, news) = mpsc::unbounded_channel();
+        let (go, joining) = oneshot::channel();
+        let way = Way {
+            http: http.clone(),
+            server: config.server,
+            streams: config.streams,
+            room: config.room.clone(),
+            client_id,
+            name: config.name.clone(),
+        };
         let core = Arc::new(Core {
-            poll_url: format!(
-                "{base}/poll?id={client_id}&name={}&v={PROTOCOL_VERSION}",
-                escape_url(&config.name)
-            ),
             room: config.room,
             name: config.name,
             is_host: config.relay.is_some(),
             texts: config.texts,
             gif_server: config.gif_server,
             streaming_server: config.streaming_server,
-            http: http.clone(),
+            http,
             relay: config.relay,
             wait_turn: Default::default(),
             state: Mutex::new(State {
@@ -165,6 +158,7 @@ impl Core {
             posts,
             long_posts,
             calls,
+            page_space: Arc::new(Semaphore::new(PAGE_SPACE)),
             roulette: OnceLock::new(),
             runtime: Handle::current(),
             tasks: Mutex::new(Some(JoinSet::new())),
@@ -174,11 +168,9 @@ impl Core {
             name: core.name.clone(),
         };
         let _ = core.roulette.set(roulette(Arc::new(port)));
-        let send_url = format!("{base}/send?id={client_id}");
-        core.begin(send_posts(http.clone(), send_url.clone(), post_queue));
-        core.begin(send_posts(http, send_url, long_queue));
+        core.begin(Line::new(way, joining, post_queue, long_queue, news_queue).run());
         core.begin(core.clone().call_page(stremio, call_queue));
-        core.begin(core.clone().run(page_events));
+        core.begin(core.clone().run(page_events, news, go));
         (core, session_events)
     }
 
@@ -225,11 +217,17 @@ impl Core {
     }
 
     fn queue(&self, posts: &mpsc::UnboundedSender<Post>, msg: &Msg) -> oneshot::Receiver<()> {
-        let (done, sent) = oneshot::channel();
+        let (_done, sent) = oneshot::channel();
+        let said = Instant::now();
         let kind = msg.kind().unwrap_or("?").to_owned();
         match json::write_msg(msg) {
             Ok(body) => {
-                let _ = posts.send(Post { kind, body, done });
+                let _ = posts.send(Post {
+                    kind,
+                    body,
+                    said,
+                    _done,
+                });
             }
             Err(e) => warn!("post {kind}: {e}"),
         }
@@ -239,16 +237,38 @@ impl Core {
     /// Everything for the page goes through one queue, questions included, so an answer always reflects
     /// what was sent before the question.
     pub fn eval(&self, js: String) -> oneshot::Receiver<Result<Value, PageError>> {
+        self.call(js, None)
+    }
+
+    fn call(
+        &self,
+        js: String,
+        _space: Option<OwnedSemaphorePermit>,
+    ) -> oneshot::Receiver<Result<Value, PageError>> {
         let (reply, answer) = oneshot::channel();
-        let _ = self.calls.send(PageCall::Eval { js, reply });
+        let _ = self.calls.send(PageCall::Eval { js, reply, _space });
         answer
     }
 
     pub fn to_page(&self, msg: &Msg) {
         match page::deliver(msg) {
-            Ok(js) => drop(self.eval(js)),
+            Ok(js) => {
+                if let Some(space) = self.space_for(&js) {
+                    drop(self.call(js, Some(space)));
+                }
+            }
             Err(e) => warn!("message for the page: {e}"),
         }
+    }
+
+    /// `None` when too much waits for the page already.
+    fn space_for(&self, js: &str) -> Option<OwnedSemaphorePermit> {
+        let space = self.page_space.clone();
+        let space = space.try_acquire_many_owned(js.len() as u32).ok();
+        if space.is_none() {
+            warn!("message for the page dropped: too many wait");
+        }
+        space
     }
 
     /// The page can be away for a moment, or Stremio be closed. What the room says meanwhile about the film is made good by
@@ -269,7 +289,9 @@ impl Core {
         st.unheard.retain(|last| last.is_open != is_open);
         st.unheard.push(said.clone());
         // Before anybody else can say something newer, so that the page hears that one last.
-        let _ = self.calls.send(PageCall::Say(said));
+        if let Some(space) = self.space_for(&said.js) {
+            let _ = self.calls.send(PageCall::Say(said, space));
+        }
     }
 
     /// Once in the queue is enough, however often the page comes back before its turn.
@@ -295,12 +317,12 @@ impl Core {
             answer
         };
         while let Some(call) = queue.recv().await {
-            let said = match call {
-                PageCall::Eval { js, reply } => {
+            let (said, _space) = match call {
+                PageCall::Eval { js, reply, _space } => {
                     let _ = reply.send(eval(&js).await);
                     continue;
                 }
-                PageCall::Say(said) => said,
+                PageCall::Say(said, space) => (said, Some(space)),
                 PageCall::SayAgain(number) => {
                     let mut st = self.state();
                     let mut unheard = st.unheard.iter_mut();
@@ -308,7 +330,7 @@ impl Core {
                         continue;
                     };
                     last.again = false;
-                    last.clone()
+                    (last.clone(), None)
                 }
             };
             match eval(&said.js).await {
@@ -388,29 +410,33 @@ impl Core {
 
     // ---- The loop: one thing at a time, from the page or from the room ----
 
-    async fn run(self: Arc<Self>, mut page_events: mpsc::UnboundedReceiver<PageEvent>) {
-        let mut joined = false;
-        let mut next: NextPoll = Box::pin(std::future::pending());
+    async fn run(
+        self: Arc<Self>,
+        mut page_events: mpsc::UnboundedReceiver<PageEvent>,
+        mut news: mpsc::UnboundedReceiver<News>,
+        go: oneshot::Sender<()>,
+    ) {
+        let mut go = Some(go);
         loop {
             tokio::select! {
                 Some(event) = page_events.recv() => match event {
-                    PageEvent::Attached if !joined => {
-                        joined = true;
-                        self.push_status();
-                        next = Box::pin(self.clone().join());
-                    }
                     PageEvent::Attached => {
                         self.push_status();
-                        let unheard: Vec<_> = self.state().unheard.iter().map(|last| last.number).collect();
-                        for number in unheard {
-                            self.say_again(number);
+                        match go.take() {
+                            Some(go) => drop(self.begin(self.clone().join(go))),
+                            None => {
+                                let unheard: Vec<_> = self.state().unheard.iter().map(|last| last.number).collect();
+                                for number in unheard {
+                                    self.say_again(number);
+                                }
+                                self.remind_page_of_subtitle();
+                                self.stremio_back();
+                            }
                         }
-                        self.remind_page_of_subtitle();
-                        self.stremio_back();
                     }
                     PageEvent::Detached { closed } => {
                         info!(closed, "link to Stremio lost");
-                        if closed && joined {
+                        if closed && go.is_none() {
                             self.stremio_closed();
                         }
                     }
@@ -420,71 +446,37 @@ impl Core {
                         }
                     }
                 },
-                polled = &mut next => {
-                    let wait = match polled {
-                        Polled::Messages(messages) => {
-                            self.on_answer(messages);
-                            Duration::ZERO
-                        }
-                        Polled::Failed(why) => {
-                            warn!("room: {why}");
-                            self.state().connected = false;
-                            self.push_status();
-                            RETRY_AFTER
-                        }
-                        Polled::Fatal(fatal) => {
-                            self.state().connected = false;
-                            self.emit(SessionEvent::Fatal(fatal));
-                            // Last: it ends this task too.
-                            self.close();
-                            return;
-                        }
-                    };
-                    let core = self.clone();
-                    next = Box::pin(async move {
-                        if !wait.is_zero() {
-                            sleep(wait).await;
-                        }
-                        core.poll().await
-                    });
-                }
+                Some(news) = news.recv() => match news {
+                    News::Messages(messages) => self.on_answer(messages),
+                    News::Failed(why) => {
+                        warn!("room: {why}");
+                        self.state().connected = false;
+                        self.push_status();
+                    }
+                    News::Fatal(fatal) => {
+                        self.state().connected = false;
+                        self.emit(SessionEvent::Fatal(fatal));
+                        // Last: it ends this task too.
+                        self.close();
+                        return;
+                    }
+                },
+                // Both are gone when the program closes, and this may be the last task to hear of it.
+                else => return,
             }
         }
     }
 
-    async fn join(self: Arc<Self>) -> Polled {
+    async fn join(self: Arc<Self>, go: oneshot::Sender<()>) {
         self.read_my_shell().await;
         self.begin(self.clone().watch_download());
         if self.is_host {
             self.begin(self.clone().keep_in_sync());
         }
-        self.poll().await
+        let _ = go.send(());
     }
 
-    async fn poll(&self) -> Polled {
-        let answer = timeout(POLL_TIMEOUT, async {
-            let answer = self.http.get(&self.poll_url).send().await?;
-            let status = answer.status();
-            Ok((status, answer.text().await?))
-        });
-        match answer.await {
-            Err(_) => Polled::Failed("no answer in time".to_owned()),
-            Ok(Err(e)) => Polled::Failed(reason(e)),
-            Ok(Ok((StatusCode::CONFLICT, body))) => Polled::Fatal(Fatal::Version {
-                host: body.trim().to_owned(),
-            }),
-            Ok(Ok((StatusCode::FORBIDDEN, body))) if body.contains("plein") => {
-                Polled::Fatal(Fatal::RoomFull)
-            }
-            Ok(Ok((status, _))) if !status.is_success() => Polled::Failed(status.to_string()),
-            Ok(Ok((_, body))) => match json::parse_msgs(&body) {
-                Ok(messages) => Polled::Messages(messages),
-                Err(e) => Polled::Failed(e.to_string()),
-            },
-        }
-    }
-
-    fn on_answer(self: &Arc<Self>, messages: Vec<Msg>) {
+    fn on_answer(self: &Arc<Self>, messages: Vec<(Msg, i64)>) {
         let was_connected = std::mem::replace(&mut self.state().connected, true);
         if !was_connected {
             info!("connected to the room");
@@ -498,8 +490,8 @@ impl Core {
                 });
             }
         }
-        for msg in messages {
-            if self.on_room(msg).is_err() {
+        for (msg, said) in messages {
+            if self.on_room(msg, said).is_err() {
                 warn!("message from the room dropped: unreadable");
             }
         }
@@ -516,7 +508,31 @@ impl Core {
         }
     }
 
-    pub async fn send_sync(&self, force: bool) {
+    /// Someone asked where we are.
+    pub fn answer_need_sync(self: &Arc<Self>) {
+        {
+            let mut st = self.state();
+            if st.syncs_asked == SYNCS_ASKED {
+                st.sync_again = true;
+                return;
+            }
+            st.syncs_asked += 1;
+        }
+        let core = self.clone();
+        self.begin(async move {
+            loop {
+                core.send_sync(true).await;
+                let mut st = core.state();
+                // What the room did before they asked is ahead of a new question to the page, but not of the old ones.
+                if !std::mem::take(&mut st.sync_again) {
+                    st.syncs_asked -= 1;
+                    return;
+                }
+            }
+        });
+    }
+
+    async fn send_sync(&self, force: bool) {
         if let Some(state) = self.page_state().await {
             let _ = self.post(&room::sync(state, force)).await;
         }
@@ -546,51 +562,20 @@ impl Core {
     }
 }
 
-/// One at a time, so a message never overtakes another. The original posts them side by side.
-async fn send_posts(http: Http, url: String, mut queue: mpsc::UnboundedReceiver<Post>) {
-    while let Some(post) = queue.recv().await {
-        let kind = post.kind;
-        let sending = async {
-            let answer = http
-                .post(&url)
-                .header(CONTENT_TYPE, "application/json; charset=utf-8")
-                .body(post.body)
-                .send()
-                .await?;
-            let status = answer.status();
-            // Read to the end, or the connection cannot be used again.
-            answer.bytes().await?;
-            Ok(status)
-        };
-        match timeout(POST_TIMEOUT, sending).await {
-            Ok(Ok(status)) if status.is_success() => {}
-            Ok(Ok(status)) => warn!("post {kind}: {status}"),
-            Ok(Err(e)) => warn!("post {kind}: {}", reason(e)),
-            Err(_) => warn!("post {kind}: no answer in time"),
-        }
-        let _ = post.done.send(());
-    }
-}
-
-/// Without the address, which holds our client id.
-fn reason(e: reqwest::Error) -> String {
-    let e = e.without_url();
-    let mut text = e.to_string();
-    let mut cause = std::error::Error::source(&e);
-    while let Some(e) = cause {
-        text = format!("{text}: {e}");
-        cause = e.source();
-    }
-    text
-}
-
 /// `Guid.NewGuid().ToString("N").Substring(0, 16)`: the 13th digit is the GUID's version, always 4.
 fn random_client_id() -> String {
     let random: u64 = rand::random();
     format!("{:016x}", random & !0xf000 | 0x4000)
 }
 
+/// For `wt-bench`, whose time is made up: without this, a slow computer would seem to be a slow network.
+#[doc(hidden)]
+pub static MADE_UP_DATE: OnceLock<fn() -> i64> = OnceLock::new();
+
 pub(crate) fn unix_ms() -> i64 {
+    if let Some(made_up) = MADE_UP_DATE.get() {
+        return made_up();
+    }
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as i64)
@@ -651,5 +636,48 @@ mod tests {
         assert!(id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')));
         assert_eq!(&id[12..13], "4");
         assert_ne!(id, random_client_id());
+    }
+
+    #[tokio::test]
+    async fn the_loop_ends_when_nothing_more_can_come() {
+        let (_streams, streams) = mpsc::unbounded_channel();
+        let config = SessionConfig {
+            server: None,
+            streams: Some(streams),
+            room: "ABC123".to_owned(),
+            name: "Ana".to_owned(),
+            relay: None,
+            client_id: None,
+            texts: Texts::new("en"),
+            gif_server: None,
+            streaming_server: String::new(),
+        };
+        let (_, page_events) = mpsc::unbounded_channel();
+        let (core, _events) = Core::start(
+            config,
+            Arc::new(Nobody),
+            page_events,
+            Box::new(|_| Arc::new(Nobody)),
+        );
+        let ((_, page_events), (_, news)) = (mpsc::unbounded_channel(), mpsc::unbounded_channel());
+        core.clone()
+            .run(page_events, news, oneshot::channel().0)
+            .await;
+        core.close();
+    }
+
+    struct Nobody;
+
+    #[async_trait]
+    impl Page for Nobody {
+        async fn eval(&self, _js: &str) -> Result<Value, PageError> {
+            Err(PageError::Detached)
+        }
+    }
+
+    impl RoulettePort for Nobody {
+        fn on_room(&self, _kind: &str, _msg: Msg) {}
+        fn on_page(&self, _kind: &str, _msg: Msg) {}
+        fn on_watched(&self, _imdb: &str) {}
     }
 }

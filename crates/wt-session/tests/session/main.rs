@@ -2,6 +2,7 @@
 
 mod chat;
 mod connection;
+mod fast;
 mod harness;
 mod host_controls;
 mod messages;

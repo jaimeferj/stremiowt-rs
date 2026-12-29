@@ -3,22 +3,29 @@
 
 use std::io;
 use std::net::Shutdown;
-use std::time::SystemTime;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
+use tokio::time::timeout;
+use wt_fast::notes::{Answered, HEADER, KEY, Numbered, Place, is_ours};
+use wt_fast::websocket::{self, WebSocket};
 use wt_protocol::{
     DEFAULT_NAME, MAX_BODY, MAX_HEAD, MAX_ID, MAX_NAME, PROTOCOL_VERSION, json, text,
 };
 
-use crate::Shared;
-use crate::rooms::Poll;
+use crate::rooms::{Claim, Heard, Poll};
+use crate::{Shared, fast};
 
 /// What the relay says to anyone who does not ask for a room.
 pub(crate) const GREETING: &str = "Stremio Watch Together relay";
 
+const FULL: &str = "salon plein";
 const TEXT: &str = "text/plain; charset=utf-8";
 const JSON: &str = "application/json; charset=utf-8";
+
+/// Bytes of messages in the answer to a numbered poll, or one message. A guest that does not have all of it in 40 s
+/// asks for the same again, so it has to be little for a slow connection too.
+const MAX_ANSWER: usize = 64 * 1024;
 
 pub(crate) async fn handle(mut stream: TcpStream, shared: &Shared) {
     let _ = stream.set_nodelay(true);
@@ -38,6 +45,16 @@ async fn serve(stream: &mut TcpStream, shared: &Shared) -> io::Result<()> {
     let Some(request) = Request::parse(&head) else {
         return Ok(());
     };
+    if let Some(key) = request.asks_for_stream() {
+        let head = format!(
+            "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {}\r\n{HEADER}: {}\r\n\r\n",
+            websocket::derive_accept_key(key.as_bytes()),
+            wt_fast::VERSION,
+        );
+        stream.write_all(head.as_bytes()).await?;
+        fast::serve(WebSocket::server(stream).await, shared).await;
+        return Ok(());
+    }
     let Some((room, action)) = request.route() else {
         let status = if request.path == "/" {
             "200 OK"
@@ -48,7 +65,7 @@ async fn serve(stream: &mut TcpStream, shared: &Shared) -> io::Result<()> {
     };
     let room = room.to_ascii_uppercase();
     let id = request.query("id").unwrap_or_default();
-    if !is_room(&room) || id.is_empty() || text::len_utf16(&id) > MAX_ID {
+    if !is_room(&room) || !is_id(&id) {
         return respond(stream, "400 Bad Request", TEXT, "bad room or id").await;
     }
     match (action, request.method) {
@@ -68,22 +85,80 @@ async fn poll(
     if request.query("v").as_deref() != Some(PROTOCOL_VERSION) {
         return respond(stream, "409 Conflict", TEXT, PROTOCOL_VERSION).await;
     }
-    let name = match request.query("name") {
-        Some(name) if !text::is_blank(&name) => text::cut_utf16(&name, MAX_NAME),
-        _ => DEFAULT_NAME.to_owned(),
-    };
-    let poll = shared.rooms().poll(room, id, &name, SystemTime::now());
+    let name = name(request.query("name"));
+    if let Some(place) = request.note().as_deref().and_then(Place::read) {
+        return numbered_poll(stream, shared, room, id, &name, place).await;
+    }
+    let now = shared.now();
+    let poll = shared.rooms().poll(room, id, &name, now);
     let answer = match poll {
-        Poll::Full => return respond(stream, "403 Forbidden", TEXT, "salon plein").await,
+        Poll::Full => return respond(stream, "403 Forbidden", TEXT, FULL).await,
         Poll::Answer(answer) => answer,
         // The connection is not watched meanwhile: like the original, a poll whose client is gone still counts as
         // one, and takes with it what arrives.
         Poll::Hold(waiter) => {
-            let _ = tokio::time::timeout(shared.timings.hold, waiter.notified()).await;
-            shared.rooms().release(room, id, &waiter, SystemTime::now())
+            let _ = timeout(shared.timings.hold, waiter.notified()).await;
+            let now = shared.now();
+            shared.rooms().release(room, id, &waiter, now)
         }
     };
     respond(stream, "200 OK", JSON, &answer).await
+}
+
+/// A poll of a guest that counts messages. The first line of the answer says what their numbers are and how old they
+/// are, and each has a line of its own: with a header instead, someone between the two who drops headers would make
+/// it look like the answer of an original.
+async fn numbered_poll(
+    stream: &mut TcpStream,
+    shared: &Shared,
+    room: &str,
+    id: &str,
+    name: &str,
+    place: Place,
+) -> io::Result<()> {
+    let now = shared.now();
+    let claim = shared.rooms().claim(room, id, name, place, now);
+    let held = match claim {
+        Claim::Full => return respond(stream, "403 Forbidden", TEXT, FULL).await,
+        // Nobody reads this: the guest has gone on with something newer.
+        Claim::Late => return Ok(()),
+        Claim::Yours(held) => held,
+    };
+    let after = || shared.rooms().after(room, id, &held.waiter, held.seen);
+    let mut news = after();
+    if news
+        .as_ref()
+        .is_some_and(|(messages, _)| messages.is_empty())
+    {
+        let _ = timeout(shared.timings.hold, held.waiter.notified()).await;
+        news = after();
+    }
+    let now = shared.now();
+    shared.rooms().hang_up(room, id, &held.waiter, now);
+    // Overtaken while it was held, which is late too.
+    let Some((mut messages, _)) = news else {
+        return Ok(());
+    };
+    let mut bytes = 0;
+    let fit = messages.iter().take_while(|message| {
+        bytes += message.text.len();
+        bytes <= MAX_ANSWER
+    });
+    messages.truncate(fit.count().max(1));
+    let ago = |said| wt_fast::clock::since(now.clock, said);
+    let note = Answered {
+        visit: held.visit,
+        last: held.seen + messages.len() as u32,
+        ago: messages.iter().map(|message| ago(message.said)).collect(),
+    };
+    let mut answer = note.to_string();
+    for message in &messages {
+        answer.push('\n');
+        answer.push_str(&message.text);
+    }
+    // It is a copy: what is in it stays in the queue. So nobody keeps it for longer than this by not reading it.
+    let answer = respond(stream, "200 OK", TEXT, &answer);
+    timeout(shared.timings.gone, answer).await.unwrap_or(Ok(()))
 }
 
 async fn send(
@@ -93,26 +168,30 @@ async fn send(
     room: &str,
     id: &str,
 ) -> io::Result<()> {
-    let length = request.content_length;
+    let length = request.content_length();
     if length <= 0 || length > MAX_BODY {
         return respond(stream, "400 Bad Request", TEXT, "bad length").await;
     }
     let mut body = vec![0; length as usize];
     stream.read_exact(&mut body).await?;
-    if !shared.rooms().seen(room, id, SystemTime::now()) {
+    // `hear` asks this too, but reading JSON for a stranger would be work for nothing.
+    if !shared.rooms().has(room, id) {
         return respond(stream, "403 Forbidden", TEXT, "not in room").await;
     }
-    let msg = match json::parse_msg(&String::from_utf8_lossy(&body)) {
-        Ok(Some(msg)) => msg,
-        Ok(None) => return respond(stream, "400 Bad Request", TEXT, "bad msg").await,
-        Err(_) => return respond(stream, "400 Bad Request", TEXT, "bad json").await,
-    };
-    let sent = shared.rooms().send(room, id, msg, SystemTime::now());
-    // Nesting that can be read but not written makes the original throw, and close without an answer.
-    if sent.is_err() {
-        return Ok(());
+    let msg = json::parse_msg(&String::from_utf8_lossy(&body));
+    let note = request.note().as_deref().and_then(Numbered::read);
+    let now = shared.now();
+    let said = now.clock.wrapping_sub(note.map_or(0, |note| note.ago));
+    let number = note.map(|note| (note.visit, note.number));
+    let heard = shared.rooms().hear(room, id, number, said, msg, now);
+    match heard {
+        Heard::Fine => respond(stream, "204 No Content", TEXT, "").await,
+        Heard::NotHere => respond(stream, "403 Forbidden", TEXT, "not in room").await,
+        Heard::BadMsg => respond(stream, "400 Bad Request", TEXT, "bad msg").await,
+        Heard::BadJson => respond(stream, "400 Bad Request", TEXT, "bad json").await,
+        // Nesting that can be read but not written makes the original throw, and close without an answer.
+        Heard::Unwritable => Ok(()),
     }
-    respond(stream, "204 No Content", TEXT, "").await
 }
 
 async fn respond(stream: &mut TcpStream, status: &str, kind: &str, body: &str) -> io::Result<()> {
@@ -154,28 +233,51 @@ struct Request<'a> {
     method: &'a str,
     path: &'a str,
     query: &'a str,
-    /// 0 when missing or unreadable.
-    content_length: i32,
+    head: &'a str,
 }
 
 impl<'a> Request<'a> {
     /// None when the first line has no space. Nothing looks at the HTTP version.
     fn parse(head: &'a str) -> Option<Self> {
-        let mut lines = head.split("\r\n");
-        let mut words = lines.next()?.split(' ');
+        let mut words = head.split("\r\n").next()?.split(' ');
         let (method, target) = (words.next()?, words.next()?);
         let (path, query) = target.split_once('?').unwrap_or((target, ""));
-        let content_length = lines
-            .filter_map(|line| line.split_once(':'))
-            .find(|(name, _)| name.trim().eq_ignore_ascii_case("content-length"))
-            .and_then(|(_, value)| text::parse_i32(value.trim()))
-            .unwrap_or(0);
         Some(Self {
             method,
             path,
             query,
-            content_length,
+            head,
         })
+    }
+
+    fn header(&self, name: &str) -> Option<&'a str> {
+        let mut fields = self.head.split("\r\n").skip(1);
+        fields
+            .find_map(|line| {
+                let (key, value) = line.split_once(':')?;
+                key.trim().eq_ignore_ascii_case(name).then_some(value)
+            })
+            .map(str::trim)
+    }
+
+    /// What only our app says: in the address, or in the header of whoever does not know us yet.
+    fn note(&self) -> Option<String> {
+        let header = || self.header(HEADER).map(str::to_owned);
+        self.query(KEY).or_else(header)
+    }
+
+    /// 0 when missing or unreadable.
+    fn content_length(&self) -> i32 {
+        let length = self.header("Content-Length").and_then(text::parse_i32);
+        length.unwrap_or(0)
+    }
+
+    /// The key of a WebSocket handshake from one of our apps. Anything else gets what 3.6 says about this path.
+    fn asks_for_stream(&self) -> Option<&'a str> {
+        let ours = self.header(HEADER).is_some_and(is_ours);
+        let upgrade = self.header("Upgrade")?.eq_ignore_ascii_case("websocket");
+        (self.method == "GET" && self.path == websocket::PATH && ours && upgrade)
+            .then(|| self.header("Sec-WebSocket-Key"))?
     }
 
     /// Room and action: `^/r/([^/]+)/(poll|send)$`, where .NET's `$` also stands before a last line feed.
@@ -195,8 +297,19 @@ impl<'a> Request<'a> {
     }
 }
 
+pub(crate) fn name(given: Option<String>) -> String {
+    match given {
+        Some(name) if !text::is_blank(&name) => text::cut_utf16(&name, MAX_NAME),
+        _ => DEFAULT_NAME.to_owned(),
+    }
+}
+
+pub(crate) fn is_id(id: &str) -> bool {
+    !id.is_empty() && text::len_utf16(id) <= MAX_ID
+}
+
 /// `^[A-Z0-9]{3,16}$`, with the same `$`.
-fn is_room(room: &str) -> bool {
+pub(crate) fn is_room(room: &str) -> bool {
     let room = room.strip_suffix('\n').unwrap_or(room);
     (3..=16).contains(&room.len())
         && room
