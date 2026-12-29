@@ -35,6 +35,7 @@ None at the moment.
 | [The host can pass their role to someone else in the room](pass-the-host.md) | user and agent | no |
 | [Between our own programs, the same messages travel a faster way](fast-protocol.md) | user and agent | yes, apart from the limits in the automatic checks; a whole film through a real tunnel is not proved yet |
 | [Our own programs stay within a tenth of a second of each other, by playing a little faster or slower for a moment](stay-close.md) | user and agent | no |
+| [Between our own programs, the same messages travel a faster way](fast-protocol.md) | user and agent | yes, but a whole film through a real tunnel is not proved yet |
 | [One person's subtitle can be used for everyone, from each one's own list if it is there](share-the-subtitle.md) | user and agent | yes, on Linux; seen between two real Stremio apps in a sandbox, and in rooms with the original |
 
 ### How people connect
@@ -84,6 +85,7 @@ None at the moment.
 | [Every feature has a decision record, and one index says what holds today](decision-records.md) | user and agent | yes |
 | [Each part is a crate built on its own branch, on the computer that has CPU to spare](one-crate-per-part.md) | user and agent | yes |
 | [Tests run sealed off from the Stremio and the room somebody may be using](tests-in-a-sandbox.md) | user and agent | yes |
+| [Every change is measured on the network, and one that costs more than its limit does not pass](network-limits.md) | user and agent | yes, and it has run on GitHub |
 
 ## Proposed
 

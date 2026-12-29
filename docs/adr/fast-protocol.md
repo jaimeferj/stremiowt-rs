@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-28
 - **Decided by:** user and agent
-- **Built:** yes, apart from the limits in the automatic checks; a whole film through a real tunnel is not proved yet
+- **Built:** yes, but a whole film through a real tunnel is not proved yet
 
 ## What the user asked
 
@@ -24,7 +24,7 @@ Asked whether two of our own programs should stay closer together than the origi
 - **JSON, compressed as one stream.** 28 typical messages take 812 bytes that way, 7317 as they are.
 - **It does not depend on how the two connect**: the tunnel, the home network or [directly](direct-connections.md).
 - **How close two of our programs stay** has [its own page](stay-close.md) since 29 December 2026. Before, they could drift 2.5 seconds apart, as in the original.
-- **Network use gets hard limits in the automatic checks**: bytes, messages and round trips. Times are only shown.
+- **Network use gets [hard limits in the automatic checks](network-limits.md)**: bytes, messages and round trips. Times are only shown.
 
 ## Set aside
 
@@ -36,7 +36,6 @@ Asked whether two of our own programs should stay closer together than the origi
 ## Not built or not tested
 
 - A whole film through a real Cloudflare tunnel. In a test of two hours, both connections opened once and stayed open for at least 110 minutes. The test was stopped just before its end, so nobody has counted whether every message arrived.
-- The hard limits in the automatic checks. The numbers and the limits exist ([how to run them](../BENCH.md)), but by hand.
 - Whether the program shows which protocol is in use. The agent would show it only in the details.
 
 ## See also
