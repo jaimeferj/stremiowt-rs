@@ -516,7 +516,12 @@
     if (resume) device().paused = false;
   };
 
+  const heard = new Set(); // stremiowt-rs: what must not be missed is said until we answer, so maybe twice
   W.onNode = msg => {
+    if (msg.said) {
+      if (heard.has(msg.said)) return;
+      heard.add(msg.said);
+    }
     if (/^subtitle/.test(msg.type)) return W.subtitle(msg); // stremiowt-rs: subtitles.js
     if (msg.type === 'status') { W.inRoom = true; return setStatus(msg); }
     if (msg.type === 'toast') return toast(msg.text);
@@ -555,7 +560,8 @@
       fill = null;
       hideBanner();
       if (msg.hash && !sameVideo(msg.hash, location.hash)) return;
-      // stremiowt-rs: `film`, because this was kept for whatever was opened next, also when it came without a film open.
+      // stremiowt-rs: only for the film that is open. This was kept for whatever was opened next, also when none was.
+      if (!inPlayer()) return;
       const go = { type: 'sync', force: true, exact: !!msg.exact, time: msg.time, paused: !!msg.paused, receivedAt: msg.receivedAt, film: videoKey(location.hash) };
       if (loading || !isReady(device())) { pending = go; return; }
       applyState(go);

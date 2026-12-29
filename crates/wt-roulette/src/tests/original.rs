@@ -363,6 +363,20 @@ fn list_file() {
     });
 }
 
+/// Somebody copied the original's folder with hard links.
+#[test]
+fn a_file_with_a_second_name_stays_as_it_is() {
+    let dir = tempfile::tempdir().unwrap();
+    let [theirs, ours] = ["theirs.json", "roulette-list.json"].map(|name| dir.path().join(name));
+    std::fs::write(&theirs, "[]").unwrap();
+    std::fs::hard_link(&theirs, &ours).unwrap();
+    for text in ["[1]", "[2]"] {
+        files::save(&ours, json::parse(text).unwrap());
+        assert_eq!(std::fs::read_to_string(&ours).unwrap(), text);
+        assert_eq!(std::fs::read_to_string(&theirs).unwrap(), "[]");
+    }
+}
+
 /// The order of `genres.json` is that in which the answers came, so it is not compared.
 #[tokio::test(start_paused = true)]
 async fn genres_file() {
