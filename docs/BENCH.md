@@ -18,13 +18,15 @@ programs with each other, one of ours with an original, and what the first saves
 
 Real sessions (`wt-session`) and a real relay (`wt-relay`) talk over real sockets on this computer. Between each guest
 and the relay there is a small proxy that takes 40 ms each way and counts what passes. Stremio is the model of its page
-from `wt-interop`. Nothing leaves the computer.
+from `wt-interop`, which goes on by itself as the real one does. Nothing leaves the computer.
 
 For protocol 3.6 the proxy takes our `X-WT-Fast` header out of every request. Then both ends see an original program in
 the other, as in a room with one ([FAST.md](FAST.md)).
 
-Time is made up: two hours pass in seconds, and 40 ms are 40 ms however slow or busy the computer is. So the counts and
-the times should be the same in CI and on a laptop, and a limit can be close to the number.
+Time is made up, dates included: two hours pass in seconds, and 40 ms are 40 ms however slow or busy the computer is. So
+a limit can be close to the number. Two runs side by side on a busy laptop gave the same times, bursts and requests
+everywhere, and the same bytes for 3.6. The bytes of the fast protocol differ by 0.6 % when everyone joins and by less than
+0.05 % in the rest: messages that arrive at the same instant are not always compressed in the same order.
 
 ## The numbers
 
@@ -33,13 +35,26 @@ the times should be the same in CI and on a laptop, and a limit can be close to 
 | Bytes | What the guests sent and received, all of them together, HTTP headers included. |
 | Bursts | How often something was sent or arrived. Bytes at the same instant count once. Every burst wakes up the program and the network. |
 | Requests | How many times a guest connected to the relay. A stream is one. |
-| Reaction | From someone's action until everyone sees it: the mean. |
+| Reaction | From someone's action until everyone sees it: the mean. When a video stops it counts twice: until the others wait, and until everyone goes on. |
 | Apart | How far the guests' players were from the host's, looked at once per second: the mean. |
 
 The host's own session is on the same computer as the relay, so its traffic does not count.
 
+**Apart says little about a protocol.** The page corrects nobody who is less than 1 s away when the film starts or goes
+on, and nobody who is less than 2.5 s away later. So whoever starts 0.9 s away stays there, and whoever starts 1.1 s away
+ends up in place. That is why it is 710 ms in one case and 120 ms in the next, and why 3.6 has its 880 ms in the room of
+20. Staying closer is [issue 10](https://github.com/jaimeferj/stremiowt-rs/issues/10).
+
 "A film of two hours" adds up the situations in a room of 4, each as many times as it happens in an evening (`times` in
 `situations.rs`), and divides by the 3 guests. How often each one happens is a guess.
+
+What it said on 29 December 2026, for each guest in a room of 4 during a film of two hours:
+
+| | 3.6 | Fast |
+|---|---:|---:|
+| Bytes | 1 016 347 | 80 131 |
+| Bursts | 3 204 | 2 562 |
+| Requests | 1 610 | 9 |
 
 ## The limits
 
