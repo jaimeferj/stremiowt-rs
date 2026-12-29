@@ -13,7 +13,8 @@ use crate::text::js;
 
 const LOAD_QUIET_MS: i64 = 1500;
 const SEEK_EPS_FORCED: f64 = 1000.0;
-const SEEK_EPS_SYNC: f64 = 2500.0;
+/// How far from the host a page stays without being moved.
+pub const SEEK_EPS_SYNC: f64 = 2500.0;
 const SEEK_EPS_EXACT: f64 = 300.0;
 const REOPEN_GUARD_MS: i64 = 10_000;
 const BUFFER_REPORT_MS: i64 = 800;
@@ -312,6 +313,13 @@ impl Script {
     /// The video can be paused and moved, and the script shares it.
     pub fn is_playing_something(&self) -> bool {
         self.in_player() && self.device.length > 0.0 && !self.loading
+    }
+
+    /// Nobody waits for anybody: what a room does by itself while films load is over.
+    pub fn waits_for_nobody(&self) -> bool {
+        let waits = self.waiting || self.waited_for;
+        let loads = self.loading || self.buf_reported || self.fill.is_some();
+        !waits && !loads
     }
 
     pub fn paused(&self) -> bool {
