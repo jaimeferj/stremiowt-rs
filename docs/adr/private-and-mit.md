@@ -1,6 +1,6 @@
 # The repository is private, the code is MIT, and GPL code stays apart
 
-- **Status:** accepted
+- **Status:** replaced by [The repository is public, the code is MIT, and GPL code stays apart](public-repository.md)
 - **Date:** 2026-12-28
 - **Decided by:** agent
 - **Built:** yes

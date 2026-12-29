@@ -22,7 +22,8 @@ None at the moment.
 | --- | --- | --- |
 | [A new program in Rust, in its own repository, that uses the Stremio app and not Chromium](rust-version.md) | user and agent | yes, on Linux: the program itself, tried with the real Stremio app in a sandbox, not yet with a film and friends |
 | [First the original's protocol, then the Stremio app, then everything new](order-of-work.md) | user and agent | partly: the first stage passes its comparison with the original; of the second, the link to Stremio and the program are there on Linux, and nobody has watched a film with friends in it yet |
-| [The repository is private, the code is MIT, and GPL code stays apart](private-and-mit.md) | agent | yes |
+| [The repository is public, the code is MIT, and GPL code stays apart](public-repository.md) | user and agent | yes |
+| [GitHub builds the programs to download, when a version gets its tag](downloads-from-github.md) | user and agent | partly: no calls in the one for Windows, their program does not exist there yet |
 | [Speed and memory are measured first, and improved against numbers](performance.md) | user and agent | partly: the measuring and the limit for the size; some targets have no final number yet |
 | [The released program is optimized as a whole, and an error in one connection does not end the room](optimized-as-a-whole.md) | agent | yes |
 
@@ -49,7 +50,7 @@ None at the moment.
 | --- | --- | --- |
 | [No window: a panel inside Stremio, a tray icon and commands](no-window.md) | agent | yes, on Linux |
 | [It installs and runs next to the original StremioWT](next-to-the-original.md) | user and agent | partly: on Linux, both can be installed and removed next to each other, and have a room each at the same time, tried in a sandbox; not on Windows |
-| [On Linux, the program is one file that installs and removes itself, and films and settings stay unless everything has to go](uninstall-keeps-films-and-settings.md) | user and agent | yes, on Linux; there is no file to download yet, it is built from the source |
+| [On Linux, the program is one file that installs and removes itself, and films and settings stay unless everything has to go](uninstall-keeps-films-and-settings.md) | user and agent | yes, on Linux |
 | [Our script gets into Stremio's own page through one added script tag](script-in-stremio-page.md) | agent | yes, on Linux |
 | [Our program opens a Stremio of its own, next to any other](own-stremio-next-to-others.md) | agent | yes, on Linux, and tried with the real Stremio app in a sandbox |
 | [One copy of the program runs, in the foreground, and the panel, the tray and the commands all go through it](one-copy-in-the-foreground.md) | agent | yes, on Linux; tried with the real Stremio app in a sandbox, without the Internet |
@@ -99,6 +100,7 @@ No longer true. Kept to know why things changed.
 | Decision | Replaced by |
 | --- | --- |
 | [On Linux, the program is one file that installs and removes itself](install-from-one-file.md) | [On Linux, the program is one file that installs and removes itself, and films and settings stay unless everything has to go](uninstall-keeps-films-and-settings.md) |
+| [The repository is private, the code is MIT, and GPL code stays apart](private-and-mit.md) | [The repository is public, the code is MIT, and GPL code stays apart](public-repository.md) |
 | [Voice and camera run in a browser page, directly between people, or through the host's computer](voice-and-camera.md) | [Voice and camera run in our own program, without a browser](voice-without-a-browser.md) |
 
 ## Adding or changing a decision

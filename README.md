@@ -58,36 +58,36 @@ recorded in the real app, with a command of its own: see [the decision](docs/adr
 
 ## Install
 
-You need Linux, the [Stremio app from Flathub](https://flathub.org/apps/com.stremio.Stremio) and [Rust](https://rustup.rs). It goes
-into your home, without `sudo`, and can be there together with the original StremioWT: here is
-[how to try both at once](docs/SIDE-BY-SIDE.md#to-try-it-yourself).
+**[Download it](https://github.com/jaimeferj/stremiowt-rs/releases)** for Linux or Windows. Unpack everything and follow the `README.txt` inside.
+It can be there together with the original StremioWT: here is [how to try both at once](docs/SIDE-BY-SIDE.md#to-try-it-yourself).
+
+- **On Linux** you need the [Stremio app from Flathub](https://flathub.org/apps/com.stremio.Stremio), and Ubuntu 22.04 or a system as new. In a terminal
+  in the unpacked folder, `./stremiowt-rs install` puts it into your home, without `sudo`. It is then in the menu of your desktop as "Watch Together
+  (stremiowt-rs)". If it is not there, or the command is not found, log out and in again: some systems only look into `~/.local/bin` if it was there at
+  login.
+- **On Windows** you need [Stremio 5](https://www.stremio.com/downloads). Open `stremiowt-rs.exe`; Windows warns you, because nobody has signed it.
+  `.\stremiowt-rs.exe install`, in a terminal, puts it in the Start menu. On a real Windows only installing and removing it were tried, the rest under Wine.
+  There are no calls on Windows yet, nor in a room that was opened there.
+- **To talk to each other** there is a second program, `stremiowt-rs-call`. It is in the Linux download; keep the two next to each other. Everybody
+  who wants to talk needs it, and so does whoever opens the room. Without it everything else works.
+- **A newer version:** the same steps with the new download.
+- **To remove it:** `stremiowt-rs uninstall`, or Windows' list of installed apps. It shows what goes and asks. Your settings stay, and so does the folder
+  where our Stremio kept films to play them, which can be 2 GB. On Linux, `--everything` removes those too.
+
+### From the source
+
+On Linux, with [Rust](https://rustup.rs). The program for calls needs `sudo apt install pkg-config libasound2-dev` on Ubuntu; other systems are in
+[docs/CALLS.md](docs/CALLS.md#building-it). Without its line everything but calls works.
 
 ```
 git clone https://github.com/jaimeferj/stremiowt-rs
 cd stremiowt-rs
+cargo build --release --manifest-path crates/wt-call/Cargo.toml --target-dir target
 cargo run --release -p wt-app -- install
 ```
 
-It is then in the menu of your desktop as "Watch Together (stremiowt-rs)". If it is not there, or the command is not found, log out and
-in again: some systems only look into `~/.local/bin` if it was there at login.
-
-- **To talk to each other** there is a second program. On Ubuntu, building it needs `sudo apt install pkg-config libasound2-dev`;
-  other systems are in [docs/CALLS.md](docs/CALLS.md#building-it). Everybody who wants to talk needs it, and so does whoever opens the room. Without it
-  everything else works. Build it, and install again:
-
-  ```
-  cargo build --release --manifest-path crates/wt-call/Cargo.toml --target-dir target
-  cargo run --release -p wt-app -- install
-  ```
-
-- **A newer version:** `git pull` in that folder, and the same commands again.
-- **To remove it:** `stremiowt-rs uninstall`. It shows what goes and asks. Your settings stay, and so does the folder where our Stremio kept
-  films to play them, which can be 2 GB. `--everything` removes those too.
-
-**On Windows** there is no file to download yet, and nobody has tried it on a real Windows PC, only under Wine. It needs
-[Stremio 5](https://www.stremio.com/downloads). `windows/cargo.sh build --release -p wt-app` builds `stremiowt-rs.exe` from Linux, with Docker;
-`stremiowt-rs.exe install`, in a terminal, puts it in the Start menu. To remove it, use Windows' list of installed apps.
-There are no calls on Windows yet, nor in a room that was opened there.
+For a newer version, `git pull` in that folder and the last two lines again. `windows/cargo.sh build --release -p wt-app` builds `stremiowt-rs.exe` from
+Linux, with Docker.
 
 ## Use
 

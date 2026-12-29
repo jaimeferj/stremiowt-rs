@@ -28,7 +28,6 @@ The same commands and the same rules as [on Linux](uninstall-keeps-films-and-set
 
 - **SmartScreen warns about programs that nobody has signed**, and ours is not signed. The same goes for some antivirus programs. Neither can be seen under Wine.
 - What happens if somebody replaces one of our folders with a link to another: the tests for it (`links_between_our_folder_and_theirs` and the one before it) wait for a real Windows.
-- There is no file to download yet.
 
 ## See also
 
