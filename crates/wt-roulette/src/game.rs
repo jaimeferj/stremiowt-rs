@@ -235,6 +235,11 @@ impl Game {
         }
         {
             let mut state = self.state();
+            // The film of the turn before opened while this wheel turned, and closed this vote before it began, as in
+            // the original. So this turn ends here.
+            if state.vote_round == round.wrapping_neg() && state.votes.is_empty() {
+                state.stop(round);
+            }
             if round != state.round
                 || state.vote_round == round
                 || state.vote_round == round.wrapping_neg()

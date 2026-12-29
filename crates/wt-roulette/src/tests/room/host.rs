@@ -117,6 +117,13 @@ async fn the_role_stays_until_the_wheel_is_still() {
     ana.click(turn());
     ana.sees("roulette-open", 2).await;
     assert!(!is_still());
+    // The original has no vote then. The turn ends with its wheel.
+    ana.sees("roulette-spin", 4).await;
+    assert!(!is_still());
+    ana.click(done(4));
+    assert!(is_still());
+    sleep(Duration::from_secs(60)).await;
+    assert_eq!(bob.shown("roulette-vote-open").len(), 3);
 }
 
 /// Whoever is lost says nothing, and the role goes home by itself.
