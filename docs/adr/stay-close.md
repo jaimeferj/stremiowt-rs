@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-29
 - **Decided by:** user and agent
-- **Built:** partly: speed and pause tried with simulated players; not yet the common start
+- **Built:** yes, tried with simulated players only; not yet with the real Stremio app
 
 ## What the user asked
 
