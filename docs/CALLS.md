@@ -90,10 +90,19 @@ It is opened through ALSA's `default`, which PipeWire and PulseAudio answer on e
 two seconds unless told otherwise, and the library does not tell them. On a system with PipeWire but without its ALSA part (`pipewire-alsa`, which Arch
 leaves to you), `default` is the bare hardware: install it if the microphone does not open.
 
+### The camera
+
+With more than one camera, it takes the one with the largest picture: many laptops have a second one that only sees infrared, to recognise a face. Only one
+program at a time can use a camera. If another one has it, the panel says so, and the voice goes on.
+
+Everybody sends 640 by 360 with 15 pictures a second, as H.264, which every version of our program can read. More would cost each computer in the call
+more work while it plays the film.
+
 ## Building it
 
 `crates/wt-call` is apart from the other crates, with a lock file of its own: it brings about a thousand packages, and needs a C compiler,
-`pkg-config` and ALSA's headers (`libasound2-dev` on Debian and Ubuntu, `alsa-lib-devel` on Fedora). To run, it needs only what every desktop has.
+`pkg-config` and ALSA's headers (`libasound2-dev` on Debian and Ubuntu, `alsa-lib-devel` on Fedora). Install `nasm` too: without it the build works, but
+the pictures cost much more of the processor. To run, it needs only what every desktop has.
 
 ```sh
 cargo build --release --manifest-path crates/wt-call/Cargo.toml --target-dir target

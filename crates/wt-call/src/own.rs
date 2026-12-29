@@ -1,7 +1,7 @@
 //! What we send: the microphone and the camera. Each is off until the person turns it on, and off means closed: the
 //! system's own sign for it goes out too.
 
-use iroh_live::media::{LocalBroadcast, PublishStatus, SlotState};
+use iroh_live::media::{Error, LocalBroadcast, PublishStatus, SlotState};
 use tokio::sync::watch;
 
 pub trait Own {
@@ -33,12 +33,27 @@ pub async fn failed(broadcast: &LocalBroadcast, slot: fn(&PublishStatus) -> &Slo
     let mut status = broadcast.status();
     loop {
         match slot(&status.borrow_and_update()) {
-            SlotState::Failed(error) => return error.to_string(),
+            SlotState::Failed(error) => return why(error),
             SlotState::Ended => return "it is gone".into(),
             _ => {}
         }
         if status.changed().await.is_err() {
             return "the call is over".into();
         }
+    }
+}
+
+/// Why it does not work: `busy` and `missing`, which the program has words for, or what the system says.
+pub fn why(error: &Error) -> String {
+    // By itself the error only says "device failed". What it comes from is more use, and Linux puts a number there that
+    // is the same in every language.
+    let whole = format!("{error:#}");
+    let is = |number: u8| whole.contains(&format!("(os error {number})"));
+    if is(16) {
+        "busy".into()
+    } else if is(2) || is(19) {
+        "missing".into()
+    } else {
+        whole
     }
 }
