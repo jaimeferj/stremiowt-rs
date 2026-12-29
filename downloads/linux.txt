@@ -10,11 +10,14 @@ To install, open a terminal in this folder:
 It goes into your home, without sudo. Then open "Watch Together (stremiowt-rs)" from the menu of your desktop. If it is
 not there, log out and in again.
 
-- In the panel inside Stremio, open a room and send its invite to your friends, or paste the invite you got.
+- In the panel inside Stremio, open a room and give your friends its short code, or type the code you got.
+  Friends with the original StremioWT need the long code, WT-..., which is in the panel too.
 - To talk, choose "Voice call" in the panel. Your microphone stays off until you turn it on. Use headphones.
   Choosing which microphone to use needs PipeWire, with pipewire-pulse and pipewire-alsa.
 - The camera stays off too until you turn it on. Cameras need a graphics card with H.264 and its video driver: for Intel on
   Ubuntu and Debian that is the package intel-media-va-driver. Without it you can still talk.
+  Each camera has its own small window above the film: drag it to move it, pull a corner to resize it. The crossed-out eye
+  hides your own picture from you, not from the others.
   Cameras are new and not ready: somebody who tried an earlier version did not see their own picture.
 - Keep the two programs next to each other: stremiowt-rs-call is the one for calls.
 - A newer version: do the same with the new download.

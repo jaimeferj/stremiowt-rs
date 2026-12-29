@@ -5,8 +5,8 @@ You need Stremio 5: https://www.stremio.com/downloads
 
 1. Take everything out of the .zip first: right click on it, "Extract All".
 2. Close Stremio first. Open stremiowt-rs.exe. Windows may warn you because the program is unsigned.
-3. Stremio opens with a Watch Together panel. Open a room there and send its invite to your friends, or paste the
-   invite you got.
+3. Stremio opens with a Watch Together panel. Open a room there and give your friends its short code, or type the
+   code you got. Friends with the original StremioWT need the long code, WT-..., which is in the panel too.
 
 To have it in the Start menu, open a terminal in this folder (right click on an empty place, "Open in Terminal"):
 
@@ -15,7 +15,9 @@ To have it in the Start menu, open a terminal in this folder (right click on an 
 A newer version: do the same with the new download. To remove it, use Windows' list of installed apps.
 
 To talk, choose "Voice call" in the panel. Your microphone stays off until you turn it on. Use headphones.
-The camera stays off too until you turn it on. Nobody has tried cameras on a real Windows computer yet. They need a graphics
+The camera stays off too until you turn it on. Each camera has its own small window above the film: drag it to move it,
+pull a corner to resize it. The crossed-out eye hides your own picture from you, not from the others.
+Nobody has tried cameras on a real Windows computer yet. They need a graphics
 card with H.264; without one you can still talk.
 On Windows N, install the Media Feature Pack first: calls may not start without it.
 Keep stremiowt-rs-call.exe next to stremiowt-rs.exe. You do not need to start it yourself.
