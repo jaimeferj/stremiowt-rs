@@ -43,6 +43,10 @@ if [ "${1:-}" = --size ]; then
 fi
 cargo build --quiet --package wt-interop --bin performance
 
+# From here on quick commands wait (`slot.sh --beside`), or they would be in the numbers. Always after the turn for something heavy, never before.
+exec 8> /tmp/stremiowt-rs-beside
+[ -n "${STREMIOWT_BESIDE-}" ] || flock 8
+
 # The Stremio that is not real answers this at once. The real one's time comes on top of the start.
 ours=(--program "$program" --dir "$work")
 if command -v flatpak > /dev/null && flatpak info com.stremio.Stremio > /dev/null 2>&1; then
@@ -58,7 +62,7 @@ else
 fi
 echo
 
-./home-network.sh "$target/debug/performance" "$@" "${ours[@]}" &
+./home-network.sh "$target/debug/performance" "$@" "${ours[@]}" 8>&- &
 network=$!
 wait "$network"
 fits
