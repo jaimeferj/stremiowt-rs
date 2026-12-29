@@ -65,6 +65,8 @@ pub(crate) struct State {
     /// The last `open` of the room, and its last `wait` or `go`, until our page has heard them.
     unheard: Vec<Said>,
     said: i64,
+    /// The last [`PageCall::SayAgain`] in the queue, unless a [`PageCall::Say`] is behind it.
+    turn: Option<i64>,
     syncs_asked: usize,
     /// Someone asked when there were [`SYNCS_ASKED`] already.
     sync_again: bool,
@@ -76,8 +78,8 @@ struct Said {
     number: i64,
     is_open: bool,
     js: String,
-    /// Already in the queue to be said again.
-    again: bool,
+    /// The [`PageCall::SayAgain`] in the queue that says it.
+    again: Option<i64>,
 }
 
 enum PageCall {
@@ -87,7 +89,7 @@ enum PageCall {
         _space: Option<OwnedSemaphorePermit>,
     },
     Say(Said, OwnedSemaphorePermit),
-    /// By the time it is its turn, the page may have heard it, or the room have said something newer.
+    /// By the time it is its turn, the page may have heard them, or the room have said something newer.
     SayAgain(i64),
 }
 
@@ -285,23 +287,43 @@ impl Core {
             Err(e) => return warn!("message for the page: {e}"),
         };
         #[rustfmt::skip]
-        let said = Said { number, is_open, js, again: false };
+        let said = Said { number, is_open, js, again: None };
         st.unheard.retain(|last| last.is_open != is_open);
         st.unheard.push(said.clone());
         // Before anybody else can say something newer, so that the page hears that one last.
-        if let Some(space) = self.space_for(&said.js) {
-            let _ = self.calls.send(PageCall::Say(said, space));
+        match self.space_for(&said.js) {
+            Some(space) => {
+                st.turn = None;
+                let _ = self.calls.send(PageCall::Say(said, space));
+            }
+            None => self.say_again(&mut st, number),
         }
     }
 
-    /// Once in the queue is enough, however often the page comes back before its turn.
-    fn say_again(&self, number: i64) {
-        let mut st = self.state();
-        if let Some(last) = st.unheard.iter_mut().find(|last| last.number == number)
-            && !std::mem::replace(&mut last.again, true)
+    /// Once in the queue is enough, however often the page comes back before its turn. And one turn is enough for all, or
+    /// whoever says a lot to a page that hangs would fill the queue with them.
+    fn say_again(&self, st: &mut State, number: i64) {
+        let mut unheard = st.unheard.iter_mut();
+        if let Some(last) = unheard.find(|last| last.number == number)
+            && last.again.is_none()
         {
-            let _ = self.calls.send(PageCall::SayAgain(number));
+            last.again = Some(*st.turn.get_or_insert_with(|| {
+                let _ = self.calls.send(PageCall::SayAgain(number));
+                number
+            }));
         }
+    }
+
+    fn whose_turn(&self, turn: i64) -> Vec<Said> {
+        let mut st = self.state();
+        st.turn.take_if(|last| *last == turn);
+        let mut theirs = Vec::new();
+        for last in st.unheard.iter_mut() {
+            if last.again.take_if(|its| *its == turn).is_some() {
+                theirs.push(last.clone());
+            }
+        }
+        theirs
     }
 
     async fn call_page(
@@ -317,30 +339,24 @@ impl Core {
             answer
         };
         while let Some(call) = queue.recv().await {
-            let (said, _space) = match call {
+            let (these, _space) = match call {
                 PageCall::Eval { js, reply, _space } => {
                     let _ = reply.send(eval(&js).await);
                     continue;
                 }
-                PageCall::Say(said, space) => (said, Some(space)),
-                PageCall::SayAgain(number) => {
-                    let mut st = self.state();
-                    let mut unheard = st.unheard.iter_mut();
-                    let Some(last) = unheard.find(|last| last.number == number) else {
-                        continue;
-                    };
-                    last.again = false;
-                    (last.clone(), None)
-                }
+                PageCall::Say(said, space) => (vec![said], Some(space)),
+                PageCall::SayAgain(turn) => (self.whose_turn(turn), None),
             };
-            match eval(&said.js).await {
-                // Again once it is attached.
-                Err(PageError::Detached) => {}
-                // It hangs. Whether it goes on and hears this, or never does, only an answer tells.
-                Err(PageError::Timeout) => self.say_again(said.number),
-                Ok(_) | Err(PageError::Script(_)) => {
-                    let unheard = &mut self.state().unheard;
-                    unheard.retain(|last| last.number != said.number);
+            for said in these {
+                match eval(&said.js).await {
+                    // Again once it is attached.
+                    Err(PageError::Detached) => {}
+                    // It hangs. Whether it goes on and hears this, or never does, only an answer tells.
+                    Err(PageError::Timeout) => self.say_again(&mut self.state(), said.number),
+                    Ok(_) | Err(PageError::Script(_)) => {
+                        let unheard = &mut self.state().unheard;
+                        unheard.retain(|last| last.number != said.number);
+                    }
                 }
             }
         }
@@ -425,10 +441,12 @@ impl Core {
                         match go.take() {
                             Some(go) => drop(self.begin(self.clone().join(go))),
                             None => {
-                                let unheard: Vec<_> = self.state().unheard.iter().map(|last| last.number).collect();
+                                let mut st = self.state();
+                                let unheard: Vec<_> = st.unheard.iter().map(|last| last.number).collect();
                                 for number in unheard {
-                                    self.say_again(number);
+                                    self.say_again(&mut st, number);
                                 }
+                                drop(st);
                                 self.remind_page_of_subtitle();
                                 self.stremio_back();
                             }

@@ -307,6 +307,53 @@ async fn a_page_that_does_not_keep_up_misses_messages() {
     assert!((300..400).contains(&long), "{long}");
 }
 
+/// More than may wait for the page, so that not even an `open` has space.
+fn too_much() -> Vec<String> {
+    let long = format!(r#"{{"type":"x","t":"{}","from":"Hote"}}"#, "<".repeat(8000));
+    let short = r#"{"type":"x","from":"Hote"}"#.to_owned();
+    [vec![long; 500], vec![short; 1000]].concat()
+}
+
+/// Everything the page is given but the `x`.
+async fn shown_until(me: &mut Someone, end: &str) -> Vec<String> {
+    let mut all = Vec::new();
+    while all.last().is_none_or(|last| last != end) {
+        let shown = me.shown().await;
+        if !shown.contains(r#""x""#) {
+            all.push(shown);
+        }
+    }
+    all
+}
+
+/// It catches up without ever having been away, so nothing else says again which film it is and that the wait is over.
+#[tokio::test(start_paused = true)]
+async fn a_page_that_catches_up_hears_what_there_was_no_space_for() {
+    let wait = |name| format!(r#"{{"type":"wait","names":["{name}"],"progress":{{}}}}"#);
+    let shown = r#"{"type":"wait","names":["Cleo"],"mine":false,"progress":{}}"#;
+    let open = |n| format!(r##"{{"type":"open","hash":"#/player/s/a/k/{n}","from":"Hote"}}"##);
+    let go = r#"{"type":"go","paused":false,"time":5,"exact":true,"from":"Hote"}"#;
+    let chat = r#"{"type":"chat","text":"ça va ?","from":"Hote"}"#;
+    let mut me = Someone::guest().await;
+    *me.page.trip.lock().unwrap() = secs(1.0);
+    let too_much = too_much();
+    let too_much: Vec<_> = too_much.iter().map(String::as_str).collect();
+    me.server.say(&too_much);
+    me.server.say(&[&open(1), go, &open(2), &wait("Bea"), chat]);
+    me.news().await;
+
+    // One of the long ones is over, and the next `wait` has space. What comes after it has none again, and must stay behind.
+    pass(secs(1.0)).await;
+    me.server.say(&[&wait("Cleo")]);
+    me.server.say(&too_much[500..]);
+    me.server.say(&[go, chat]);
+    me.news().await;
+    *me.page.trip.lock().unwrap() = std::time::Duration::ZERO;
+    pass(secs(1.0)).await;
+    assert_eq!(shown_until(&mut me, go).await, [&open(2), shown, go]);
+    me.nothing_more().await;
+}
+
 /// Stremio hangs, and someone asks a hundred times where the host is.
 #[tokio::test(start_paused = true)]
 async fn a_page_that_does_not_keep_up_is_not_asked_without_end() {
