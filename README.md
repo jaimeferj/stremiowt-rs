@@ -30,6 +30,7 @@ These are all the outside services. Each of them sees your IP address, as any se
 | `v3-cinemeta.strem.io` | when the roulette is used | which genres, years and films it asks for. It is Stremio's catalogue |
 | `*.giphy.com`, `*.tenor.com` | when a GIF is shown in the chat; Stremio's page loads it | which GIF |
 | `www.youtube.com` | when you ask for a trailer; it opens in your browser | which trailer |
+| `web.stremio.com` | when Stremio opens. It is the page Stremio always shows, with or without this program | what it gets from any Stremio |
 | `*.stremio.com` | never by itself: a message names its download page | |
 
 - **Film posters** in the roulette and the room's list are loaded from the address that comes with the film. In a room, that

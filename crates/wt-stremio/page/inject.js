@@ -1,5 +1,5 @@
-// Copyright (c) 2026 ilyasb2, MIT licence (see LICENSE): src/Stremio/inject.js of Stremio Watch Together,
-// https://github.com/ilysay/stremio-watch-together, at c29683a0f59e3093c366e18e7eb4a428c68357a9.
+// Copyright (c) 2026 ilyasb2, MIT licence (see LICENSE): src/Stremio/inject.js of Stremio Watch Together. NOTICE says
+// where that is and from which commit this comes.
 // Changed for the Stremio app from Flathub. Every change has a comment that starts with "stremiowt-rs:".
 //
 // Script injecté dans l'interface de Stremio : Stremio 4 (app.strem.io, Qt) ou Stremio 5 (web.stremio.com, WebView2).
