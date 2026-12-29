@@ -11,8 +11,8 @@ use crate::mocks::Mocks;
 use crate::person::{Person, Place, Side, Tools, Who};
 use crate::raw::RawStream;
 
-/// A .NET program starting while others do the same.
-const PATIENCE: Duration = Duration::from_secs(40);
+/// A .NET program starting while others do the same, and then its way into the room.
+pub const PATIENCE: Duration = Duration::from_secs(40);
 
 pub struct Room {
     pub place: Place,

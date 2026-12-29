@@ -84,6 +84,7 @@ stremiowt-rs quit                      end the program; Stremio stays open
 
 The first one stays in the foreground, and the others talk to it. All of it is also in the panel inside Stremio.
 
+stremiowt-rs logs                      show the paths of this run's log and the previous one
 stremiowt-rs install                   put this program in your home and in the menu, also over an older version
 stremiowt-rs uninstall [--yes] [--everything]
                                        show what would go, ask, and take it away (--yes: without asking;
@@ -95,6 +96,7 @@ stremiowt-rs uninstall [--yes] [--everything]
 #[derive(Clone, Debug, PartialEq)]
 pub enum Typed {
     Command(Command),
+    Logs,
     Install,
     Uninstall {
         /// Without asking.
@@ -132,6 +134,7 @@ impl Command {
         let typed = match words.as_slice() {
             [] => Typed::Command(Command::Open),
             ["help"] => return Ok(Typed::Help),
+            ["logs"] => Typed::Logs,
             ["install"] => Typed::Install,
             ["uninstall"] => Typed::Uninstall {
                 yes: std::mem::take(&mut yes),
@@ -347,6 +350,7 @@ mod tests {
             assert_eq!(parse(line), Ok(Typed::Uninstall { yes, everything }));
         }
         assert_eq!(parse("install"), Ok(Typed::Install));
+        assert_eq!(parse("logs"), Ok(Typed::Logs));
         assert_eq!(parse("host --help"), Ok(Typed::Help));
         assert!(help(true).contains("mic on|off") && !help(false).contains("voice call"));
         assert_eq!(parse("-V"), Ok(Typed::Version));
@@ -356,6 +360,7 @@ mod tests {
     fn refuses_what_it_does_not_know() {
         for line in [
             "party",
+            "logs --json",
             "host now",
             "join",
             "controls",

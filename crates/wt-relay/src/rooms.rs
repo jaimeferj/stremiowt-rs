@@ -221,7 +221,7 @@ impl Rooms {
             fast: None,
             told: None,
         });
-        tracing::info!(room, name, "joined");
+        tracing::info!(people = clients.len(), "joined");
         announce(clients, true, name, now);
         clients.last_mut()
     }
@@ -509,13 +509,13 @@ impl Rooms {
 
     /// Removes whoever has no poll open and has been silent for longer than `gone`.
     pub fn reap(&mut self, gone: Duration, now: Now) {
-        self.rooms.retain(|room, clients| {
+        self.rooms.retain(|_, clients| {
             // Everyone goes first, then each departure is told: two at once are both missing from both lists.
             let left: Vec<Client> = clients
                 .extract_if(.., |c| !c.polling && since(now.wall, c.last_seen) > gone)
                 .collect();
             for client in left {
-                tracing::info!(room, name = client.name, "gone");
+                tracing::info!(people = clients.len(), "gone");
                 if let Some(call) = &client.call {
                     call_is_over(clients, &client.name, call, None, now);
                 }

@@ -73,7 +73,12 @@ impl Core {
                 // The original reads the time only to log it, and does not log ordinary syncs.
                 if kind != "sync" || msg.flag("force") {
                     check_time(&msg)?;
-                    info!("received {kind} from {}", msg.from_name());
+                    if matches!(
+                        kind.as_str(),
+                        "open" | "go" | "sync" | "play" | "pause" | "seek"
+                    ) {
+                        info!("received {kind}");
+                    }
                 }
                 // Only then the page can tell a small gap to the host from the way of the message. We say so, not the sender.
                 let timed = said.known && (kind != "sync" || self.state().clock.host.is_some());
@@ -210,6 +215,7 @@ impl Core {
                 let readable = check_time(&msg);
                 // Before the wait it starts: the original has them race, and guests should open first.
                 if readable.is_ok() {
+                    info!("local open");
                     self.post(&msg);
                 }
                 self.on_open(&self.name, &msg);
@@ -217,6 +223,7 @@ impl Core {
             }
             "play" | "pause" | "seek" => {
                 check_time(&msg)?;
+                info!("local {kind}");
                 if self.state().clock.host.is_none() {
                     msg.remove("rsClock");
                 }
