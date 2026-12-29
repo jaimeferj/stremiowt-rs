@@ -86,8 +86,9 @@ How the app works:
   On Linux the page comes through that local server; here it does not, and the login belongs to `https://web.stremio.com`.
 - One instance for each Windows user. Starting it again only hands over the link and ends, so options and variables given then are ignored:
   Stremio has to be closed first.
-- The window's cross only hides it. It ends from its icon next to the clock, and `lockfile` in its browser's profile is there until then.
-  `DevToolsActivePort` stays behind, with the number of last time.
+- The window's cross only hides it, and then its page ends the app: "Quit on close" in Stremio's settings, which is on unless the person changes
+  it. If it is off, the app ends from its icon next to the clock. Until it has ended, `lockfile` is in its browser's profile. `DevToolsActivePort`
+  stays behind, with the number of last time.
 - mpv draws the film behind a transparent page.
 
 | Route | |

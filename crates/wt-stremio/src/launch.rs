@@ -162,7 +162,7 @@ impl Stremio {
             .spawn()
     }
 
-    /// Returns when Stremio is no more. Closing its window only hides it.
+    /// Returns when Stremio is no more. Closing its window may only hide it: that is a setting of Stremio's.
     async fn ended(&self, app: Option<Child>) {
         if let Some(mut app) = app
             && let Err(e) = app.wait().await

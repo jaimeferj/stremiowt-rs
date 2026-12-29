@@ -35,7 +35,7 @@ It is open until Stremio is closed, also after our program has ended. Whoever fi
 
 ## Not built or not tested
 
-- **On a real Windows PC.** It works [with the real Stremio 5 under Wine](windows-real-stremio.md), and there only as an administrator. For everybody else, which is the usual case, it was only tried with a stand-in for Stremio.
+- **On a real Windows PC.** It works [with the real Stremio 5 under Wine](windows-real-stremio.md), and there only as an administrator: for Wine every program is one. For everybody else, which is the usual case, it was only tried with a stand-in for Stremio. The original does it in the same way.
 - **Two people logged in to the same Windows at once**, both with Stremio open: the second one's streaming server gets another port than the one we ask.
 
 ## See also
