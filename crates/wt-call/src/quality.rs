@@ -57,7 +57,12 @@ pub fn send(settings: Quality, people: usize) -> Vec<Rung> {
     {
         if rung.height == settings.height && settings.bitrate != 0 {
             rung.kbps = u64::from(settings.bitrate.clamp(48, 500)).min(available);
-            rungs.retain(|lower| lower.kbps < rung.kbps);
+            // The smallest one always stays. A program from before this takes a change to pictures that have none in common
+            // with those before for the end of the camera, and stops looking.
+            if rung.height == LADDER[0].height && rung.kbps > LADDER[0].kbps {
+                rungs.push(LADDER[0]);
+            }
+            rungs.retain(|lower| *lower == LADDER[0] || lower.kbps < rung.kbps);
         }
         if (LADDER[0].kbps..=available).contains(&rung.kbps) {
             rungs.push(rung);
@@ -69,7 +74,7 @@ pub fn send(settings: Quality, people: usize) -> Vec<Rung> {
 /// How long all has to go well before we send more.
 const HOLD: Duration = Duration::from_secs(8);
 
-/// Going well for this long after sending more, the connection carries it.
+/// Going well for this long while we send more, the connection carries it.
 const PROVEN: Duration = Duration::from_secs(30);
 
 /// Sends less while the connection to the one other person is full, and slowly more again.
@@ -83,6 +88,8 @@ pub struct Uplink {
     /// What we had to come back from, and how many times in a row. Each time we wait longer before we try it again.
     too_much: u64,
     failures: u32,
+    /// Since when that much is really sent, and not only offered.
+    carried: Option<Instant>,
 }
 
 impl Uplink {
@@ -103,6 +110,7 @@ impl Uplink {
                 top.kbps = limit;
                 let height = top.height;
                 rungs.retain(|rung| rung.height == height || rung.kbps < limit);
+                rungs.dedup();
                 break;
             }
             rungs.pop();
@@ -119,6 +127,9 @@ impl Uplink {
         ceiling: u64,
         active: u64,
     ) {
+        if active < self.too_much {
+            self.carried = None;
+        }
         if active == 0 {
             (self.pressure, self.clear) = (None, None);
             return;
@@ -153,7 +164,7 @@ impl Uplink {
                     (active * 3 / 4).max(48)
                 };
                 self.limit = Some(target);
-                self.pressure = None;
+                (self.pressure, self.carried) = (None, None);
                 let raised = self.raised.take();
                 if raised.is_some_and(|at| now.duration_since(at) < PROVEN) {
                     self.too_much = active;
@@ -162,8 +173,9 @@ impl Uplink {
             }
         } else {
             self.pressure = None;
-            let is_proven = |at| now.duration_since(at) >= PROVEN;
-            if active >= self.too_much && self.raised.is_some_and(is_proven) {
+            if active >= self.too_much
+                && now.duration_since(*self.carried.get_or_insert(now)) >= PROVEN
+            {
                 (self.too_much, self.failures) = (0, 0);
             }
             if link.loss.is_none() && delay.is_none() {
@@ -247,7 +259,9 @@ mod tests {
                 assert_eq!((top.height, top.kbps), (height, u64::from(bitrate)));
                 for people in 1..=7 {
                     let choices = super::send(settings, people);
-                    assert!(choices.windows(2).all(|pair| pair[0].kbps < pair[1].kbps));
+                    assert!(choices.first().is_none_or(|small| *small == LADDER[0]));
+                    let order = |rung: &Rung| (rung.kbps, rung.height);
+                    assert!(choices.is_sorted_by(|a, b| order(a) < order(b)));
                     assert!(
                         choices
                             .iter()
@@ -270,6 +284,21 @@ mod tests {
             )
             .is_empty()
         );
+        // Each one has a name of its own, also when less of the largest is as much as the smallest.
+        let mut choices = super::send(
+            Quality {
+                height: 144,
+                bitrate: 75,
+                ..Quality::default()
+            },
+            1,
+        );
+        let uplink = Uplink {
+            limit: Some(48),
+            ..Uplink::default()
+        };
+        uplink.apply(&mut choices);
+        assert_eq!(choices, [LADDER[0]]);
     }
 
     #[test]
@@ -332,6 +361,29 @@ mod tests {
             top = next;
         }
         assert_eq!(raised, [10, 29, 64, 131, 262, 393, 524, 655, 790]);
+    }
+
+    #[test]
+    fn only_what_is_really_sent_shows_that_it_fits() {
+        let start = Instant::now();
+        let mut uplink = Uplink::default();
+        let mut record = |seconds, loss, active| {
+            let link = NetworkSample {
+                loss: Some(loss),
+                ..NetworkSample::default()
+            };
+            let now = start + Duration::from_secs(seconds);
+            uplink.record(now, link, None, 256, 75, active);
+            uplink.failures
+        };
+        // It fails right after going up, and then the other person stays with the smaller picture for a minute.
+        for (seconds, loss, active) in [(0, 0.1, 75), (1, 0.1, 75), (2, 0.0, 60), (10, 0.0, 60)] {
+            record(seconds, loss, active);
+        }
+        assert_eq!((record(11, 0.1, 75), record(12, 0.1, 75)), (0, 1));
+        assert!((13..80).all(|seconds| record(seconds, 0.0, 60) == 1));
+        assert!((80..110).all(|seconds| record(seconds, 0.0, 75) == 1));
+        assert_eq!(record(110, 0.0, 75), 0);
     }
 
     #[test]

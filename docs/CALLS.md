@@ -146,7 +146,7 @@ Allow 64 per other person for voice and its overhead, plus a quarter extra on to
 | 854 × 480 | 300 | 439 |
 
 These are for 15 frames/s, the default. With 30 frames/s the bitrate stays the same, so each frame gets less of it. A bitrate you choose yourself replaces
-the target of the largest picture only, and never goes over what the upload target leaves. H.265 uses the same targets.
+the target of the largest picture only, and never goes over what the upload target leaves. The smallest one in the table is always on offer too. H.265 uses the same targets.
 
 The sender counts distinct other people admitted to the call, even if they have hidden the pictures. Nobody watching means no frames sent.
 The camera opens once, requesting 360p or, if already selected, 480p. Raising the ceiling while live does not reopen it or add detail the source lacks.
