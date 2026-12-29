@@ -1,0 +1,31 @@
+[Desktop Entry]
+Type=Application
+Name=Watch Together (stremiowt-rs)
+Comment=Watch Stremio together with friends
+Comment[es]=Ver Stremio en compañía
+Comment[fr]=Regarder Stremio à plusieurs
+Exec=stremiowt-rs
+Icon=stremiowt-rs
+Terminal=false
+StartupNotify=false
+Categories=AudioVideo;Video;
+Keywords=stremio;watch;party;
+Actions=host;
+
+[Desktop Action host]
+Name=Host a room
+Name[es]=Crear una sala
+Name[pt]=Criar uma sala
+Name[zh]=创建房间
+Name[hi]=रूम होस्ट करें
+Name[ar]=استضافة غرفة
+Name[bn]=রুম হোস্ট করুন
+Name[fr]=Héberger un salon
+Name[ru]=Создать комнату
+Name[id]=Buat ruangan
+Name[de]=Raum hosten
+Name[it]=Crea una stanza
+Name[tr]=Oda aç
+Name[pl]=Utwórz pokój
+Name[cs]=Vytvořit místnost
+Exec=stremiowt-rs host
