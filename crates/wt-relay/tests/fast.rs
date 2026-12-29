@@ -335,6 +335,7 @@ async fn a_late_poll_does_not_end_a_new_visit() {
             visit,
             turn: 5,
             seen: 9,
+            ..Place::default()
         };
         new.place = late;
         let mut stream = new.stream(&relay).await;
@@ -422,6 +423,8 @@ async fn the_rules_are_the_same_over_a_stream() {
     let mut new = Guest::new("new");
     let mut stream = new.stream(&relay).await;
     new.hear(&mut stream).await;
+    let host = r#"{"type":"host-is","who":"host","you":false,"admin":false}"#;
+    assert_eq!(new.hear(&mut stream).await, host);
     poll(&relay, "host").await;
 
     let pause = r#"{"type":"pause","time":1}"#;
@@ -494,6 +497,8 @@ async fn whoever_knows_an_id_gets_what_a_poll_would_give() {
     relay.set_host_id("host");
     let mut host = Guest::new("host");
     let mut mine = host.stream(&relay).await;
+    // That they are here, and who the host is.
+    host.hear(&mut mine).await;
     host.hear(&mut mine).await;
     poll(&relay, "old").await;
     host.hear(&mut mine).await;
@@ -507,12 +512,14 @@ async fn whoever_knows_an_id_gets_what_a_poll_would_give() {
                 visit,
                 turn: u32::MAX - 1,
                 seen: 50,
+                ..Place::default()
             },
             ..Guest::new("host")
         };
         let mut theirs = thief.stream(&relay).await;
         assert_ne!(thief.place.visit, host.place.visit);
         assert!(mine.is_over().await);
+        assert!(thief.hear(&mut theirs).await.contains("host-is"));
         assert!(
             theirs.is_quiet().await,
             "what the host has heard is not told again"
@@ -522,6 +529,9 @@ async fn whoever_knows_an_id_gets_what_a_poll_would_give() {
         // The host takes its place back with the first thing it does.
         mine = host.stream(&relay).await;
         assert!(theirs.is_over().await);
+        // The thief took it without saying so, and this is another visit.
+        assert!(host.hear(&mut mine).await.contains("host-is"));
+        assert!(host.hear(&mut mine).await.contains("host-is"));
         send(&relay, "old", &chat("still there?")).await;
         assert_eq!(host.hear(&mut mine).await, chat_from("old", "still there?"));
         host.confirm(&mut mine).await;
@@ -577,8 +587,8 @@ async fn versions() {
     assert_eq!(read.answer().await.unwrap(), refused);
     // Someone who knows a higher version of ours gets the number of ours, and both use that one.
     let line = "GET /r/ROOM/poll?id=a&name=a&v=3.6";
-    let (_, body) = ask(&relay, line, "2; turn=1; hat=9", "").await;
-    assert!(body.starts_with("1; visit="), "{body}");
+    let (_, body) = ask(&relay, line, "3; turn=1; hat=9", "").await;
+    assert!(body.starts_with("2; visit="), "{body}");
     old.place.visit = Some(numbered(&body).0.visit);
     old.place.seen = 1;
     let (here, there) = duplex(4096);
@@ -586,14 +596,14 @@ async fn versions() {
     let (mut to, mut from) = (here, Vec::new());
     let visit = old.place.visit.unwrap();
     let hello = format!(
-        r#"{{"fast":2,"v":"3.6","room":"ROOM","id":"a","name":"a","turn":2,"visit":"{visit:x}","seen":1,"hat":9}}"#
+        r#"{{"fast":3,"v":"3.6","room":"ROOM","id":"a","name":"a","turn":2,"visit":"{visit:x}","seen":1,"hat":9}}"#
     );
     to.write_all(&[0, 0, hello.len() as u8]).await.unwrap();
     to.write_all(hello.as_bytes()).await.unwrap();
     while !from.ends_with(b"}") {
         to.read_buf(&mut from).await.unwrap();
     }
-    let welcome = format!(r#"{{"fast":1,"visit":"{visit:x}","got":0,"time":"#);
+    let welcome = format!(r#"{{"fast":2,"visit":"{visit:x}","got":0,"time":"#);
     assert!(from[3..].starts_with(welcome.as_bytes()), "{from:?}");
     // A header that says nothing we know is one that is not there.
     let line = "GET /r/ROOM/poll?id=b&name=b&v=3.6";
@@ -637,7 +647,7 @@ async fn a_websocket_only_for_our_app() {
     assert_eq!(
         head,
         format!(
-            "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {key}\r\nX-WT-Fast: 1\r\n\r\n"
+            "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {key}\r\nX-WT-Fast: 2\r\n\r\n"
         )
     );
     let mut new = Guest::new("new");

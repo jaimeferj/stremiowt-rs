@@ -50,7 +50,7 @@ scenarios! {
         let sam = joined("Sam", &["Rita", "Sam"]);
         if ana.fast {
             let (_, body) = got.split_once("\r\n\r\n").unwrap_or_default();
-            if !body.starts_with("1; visit=") || !body.ends_with(&format!("\n{sam}")) {
+            if !body.starts_with("2; visit=") || !body.ends_with(&format!("\n{sam}")) {
                 return Err(format!("a poll with the header brought {got:?}"));
             }
         } else {
