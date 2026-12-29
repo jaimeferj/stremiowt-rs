@@ -5,6 +5,8 @@
 # The only way out is a file socket that leads to web.stremio.com, for Stremio's own page.
 #   interop/native/run.sh bash /path/to/interop/native/check.sh     proves the isolation: run it first
 #   interop/native/film.sh, interop/native/beside/run.sh            the real crate with the real app
+#   interop/native/proof.sh                                         the whole program, in rooms with others
+# WT_SHARE: a folder that the inside sees too, for several sandboxes that have to reach each other.
 # Screenshots: write the wanted path to $T/shot.req, wait for <path>.done.
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)

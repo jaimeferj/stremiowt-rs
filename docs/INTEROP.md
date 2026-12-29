@@ -13,7 +13,7 @@ cargo test -p wt-privacy --test rooms -- --ignored   # our rooms again, and whom
 ```
 
 `interop/native/run.sh` is something else: it runs the real Stremio app for Linux, sealed off from this computer, to test
-[our link to it](STREMIO.md).
+[our link to it](STREMIO.md). `interop/native/proof.sh` puts both together: see "The whole program".
 
 ## Rules
 
@@ -43,6 +43,28 @@ The Windows program runs in containers instead, under the same rules: see "On Wi
 - Wrong version, full room, flood, oversized body, host-only types from a guest.
 - Host controls, in both directions: with it off, a guest's `open`, `play`, `pause` and `seek` reach the host's page; with it
   on they do not; and again after each switch during one session. Someone who joins while it is on is told.
+
+## The whole program
+
+`interop/native/proof.sh` starts our release program as a person would, with the real Stremio for Linux and a film that plays,
+and puts it in a room with the original, or with another of ours. Before a merge to `main` it has to pass.
+
+```
+interop/native/proof.sh               # all three rooms, about five minutes each
+interop/native/proof.sh host          # ours hosts, the original is the guest
+interop/native/proof.sh guest         # the original hosts, ours is the guest
+interop/native/proof.sh both          # two of ours, each with a real Stremio
+```
+
+- **Everybody has a computer of their own**, without a network: ours in the sandbox of `run.sh`, the original in `bwrap`. File
+  sockets stand in for the tunnel (`proof/net.mjs`), so neither the tunnel nor TLS is shown here.
+- **Our person has a mouse and a keyboard**, and nothing else: "Host a room", the invite typed letter by letter, space, the
+  arrow, a click on the seek bar, `T` and a line of chat, the switch for "Host controls". Only a film that is not the next
+  episode is opened by its address.
+- **The original's person** (`crates/wt-interop/src/bin/original.rs`) is one from "Rooms", with orders from outside.
+- **After each act both players are judged** (`proof/proof.mjs`), over six seconds and with what mpv itself says: exactly the
+  changes that were meant, once; no jump; the same place in the film; and nothing told back to the room by who followed. If a
+  step is wrong, everything that both said since then is printed, and `log.txt` always has all of it.
 
 ## Rooms
 
