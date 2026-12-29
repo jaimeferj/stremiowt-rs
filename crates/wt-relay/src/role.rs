@@ -572,9 +572,14 @@ mod tests {
             room.says("bea", r#"{"type":"host-ask","to":"home"}"#);
             room.says("bea", r#"{"type":"host-ask"}"#);
         }
-        assert!(room.hears("home").len() < 2 * MAX_QUEUE);
+        let mut heard = room.hears("home");
+        assert!(heard.len() < 2 * MAX_QUEUE);
         room.rooms
             .confirm("ROOM", "home", &room.places["home"].0, u32::MAX);
+        // Bea took the last question back. Home knows, if only once there is room again.
+        room.look();
+        heard.extend(room.hears("home"));
+        assert!(!heard.last().unwrap().contains("asks"));
         room.says("bea", r#"{"type":"host-ask","to":"home"}"#);
         assert!(
             room.hears("home")
