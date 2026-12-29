@@ -58,6 +58,9 @@ For example, after changing `wt-session/src/chat.rs`, run `./check edit` for the
 `./check edit what_we_say_reaches_the_room` while working. `./check commit` runs all the session tests, including the ones you did not name.
 `wt-ports` has no unit tests, so an edit there gets a compiler check. `wt-protocol` keeps its tests in `tests/`, so it runs those instead.
 
+Two test targets start examples. `edit` and `commit` build `without-stremio` for `wt-app`'s `program` tests and `fake-cloudflared` for
+`wt-invite`'s library tests. A plain `cargo test --test` or `cargo test --lib` can run an old copy or find none at all.
+
 Both `edit` and `commit` also check four inputs from outside a test's own crate. Changing `docs/adr/` runs
 the index test even alongside code changes. The desktop entry in `wt-app` also runs `wt-install`'s `home` tests, the
 invite stand-in runs `wt-app`'s `app` tests, and `modes-nobody.tsv` runs `wt-bench`'s tests.
