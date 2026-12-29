@@ -6,10 +6,10 @@ mod stand_in;
 use std::time::Duration;
 
 use stand_in::StandIn;
-use tokio::time::timeout;
+use tokio::time::{sleep, timeout};
 use wt_app::Settings;
-use wt_invite::Invite;
 use wt_invite::lookup::{RoomCode, look_up};
+use wt_invite::{Invite, InviteError};
 
 use crate::{Person, Setup, invite_to};
 
@@ -86,12 +86,16 @@ async fn a_short_code_leads_to_the_room_until_it_closes() {
     ana.types("host").await.unwrap();
     let next = ana.short_code().await;
     assert_ne!(next, code);
-    // The lookup takes its time, and nobody waits here until it is done.
+    // The lookup takes longer than leaving does.
     lookup.state().is_silent = true;
     ana.types("leave").await.unwrap();
+    sleep(Duration::from_millis(1500)).await;
     lookup.state().is_silent = false;
     let next = RoomCode::read(&next).unwrap();
-    let is_gone = async { while look_up(&lookup.address, &next).await.is_ok() {} };
+    let is_gone = async {
+        let left = || look_up(&lookup.address, &next);
+        while !matches!(left().await, Err(InviteError::Unknown)) {}
+    };
     timeout(Duration::from_secs(5), is_gone).await.unwrap();
 }
 

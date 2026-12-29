@@ -32,6 +32,7 @@ const TITLE: &str = "Watch Together (stremiowt-rs)";
 const INSTALLED: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall";
 /// What opens `stremiowt-rs://`, for this person only. `stremiowt://` is the original's.
 const LINKS: &str = r"Software\Classes\stremiowt-rs";
+const OPENS: &str = r"shell\open\command";
 
 /// Where our things are.
 #[derive(Clone, Debug)]
@@ -156,6 +157,20 @@ impl Places {
         }
     }
 
+    /// The same for what opens our links: only what starts our program is ours, and what was never finished.
+    fn links_are_ours(&self) -> Result<(), String> {
+        let command = CURRENT_USER.open(format!(r"{}\{OPENS}", self.links));
+        match command.and_then(|command| command.get_string("")) {
+            Ok(other) if !other.starts_with(&format!("\"{}\" ", self.program.display())) => {
+                Err(format!(
+                    r"HKEY_CURRENT_USER\{}: this opens stremiowt-rs:// links with another program, {other}. Remove that key first.",
+                    self.links
+                ))
+            }
+            _ => Ok(()),
+        }
+    }
+
     /// What we have outside the data folder. The menu entry first: if something fails later, no entry leads to nothing.
     pub(crate) fn things(&self) -> Result<Vec<Thing>, String> {
         self.program_folder_is_ours()?;
@@ -172,6 +187,7 @@ impl Places {
     }
 
     fn links(&self) -> Option<Thing> {
+        self.links_are_ours().ok()?;
         let links = self.links.clone();
         CURRENT_USER.open(&links).ok()?;
         Some(Thing {
@@ -234,6 +250,7 @@ pub struct Program {
 /// Also puts a newer version in the place of an older one.
 pub fn install(places: &Places, program: &Program, out: &mut dyn Write) -> Result<(), String> {
     places.program_folder_is_ours()?;
+    places.links_are_ours()?;
     let target = &places.program;
     let update = target.symlink_metadata().is_ok();
     // From the last time. One that still runs stays.
@@ -303,7 +320,7 @@ fn open_links(places: &Places) -> windows_registry::Result<()> {
     links.set_string("URL Protocol", "")?;
     // Any page can write the link, quotes too. So it is first: whatever it adds makes a command that we refuse.
     let open = format!("\"{}\" \"%1\" --no-terminal", places.program.display());
-    (links.create(r"shell\open\command")?).set_string("", open)
+    (links.create(OPENS)?).set_string("", open)
 }
 
 /// Windows writes the file itself.

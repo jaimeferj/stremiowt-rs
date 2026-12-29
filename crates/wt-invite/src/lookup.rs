@@ -166,7 +166,7 @@ impl Record {
                     continue;
                 }
                 Ok(false) => {
-                    tracing::warn!("something else is under our short code");
+                    tracing::warn!("our short code does not lead here");
                     say(false);
                 }
                 Err(e) => {
@@ -190,14 +190,13 @@ impl Record {
         Ok(())
     }
 
-    /// Whether it is found there afterwards. If not, somebody else who has the code wrote something with a later time,
-    /// and the lookup says nothing about that.
+    /// Whether it is found there afterwards. The lookup says nothing when it does not keep it, as when somebody else who
+    /// has the code wrote something with a later time.
     async fn write(&self, text: &str) -> Result<bool, InviteError> {
         let record = self.place.seal(text.as_bytes())?;
         self.may_be_there.store(true, Ordering::Relaxed);
         self.place.put(&record).await?;
-        let found = self.place.get().await?.ok_or_else(unusable)?;
-        Ok(found == record)
+        Ok(self.place.get().await? == Some(record))
     }
 }
 

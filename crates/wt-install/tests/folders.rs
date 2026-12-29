@@ -395,6 +395,22 @@ fn a_link_with_the_name_of_our_lock_stays() {
 
 /// With the kind of link that needs no administrator.
 #[test]
+fn what_opens_our_links_with_another_program_stays() {
+    let home = Home::new();
+    home.install("ours").unwrap();
+    let other = r#""C:\Other\other.exe" "%1""#;
+    let links = CURRENT_USER.create(home.links()).unwrap();
+    let command = links.create(r"shell\open\command").unwrap();
+    command.set_string("", other).unwrap();
+    let refused = home.install("newer").unwrap_err();
+    assert!(refused.contains("other.exe"), "{refused}");
+    assert_eq!(fs::read(home.path(PROGRAM)).unwrap(), b"ours");
+    assert_eq!(home.uninstall(false, Consent::Given).0, Ok(()));
+    assert_eq!(command.get_string("").unwrap(), other);
+    assert_eq!(home.ours(), set(&[]));
+}
+
+#[test]
 #[ignore = "Wine 10 makes no links to folders"]
 fn links_between_our_folder_and_theirs() {
     let junction = |from: &Path, to: &Path| {

@@ -53,6 +53,8 @@ fn is_here(url: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
 
@@ -64,7 +66,8 @@ mod tests {
         let url = format!("http://{}/", relay.local_addr().unwrap());
         // Followed, this would come back here, and nobody would answer.
         let answer = format!("HTTP/1.1 307 X\r\nLocation: {url}\r\nContent-Length: 0\r\n\r\n");
-        let (sent, _stream) = tokio::join!(Http::new().post(&url).send(), async {
+        let sent = Http::new().post(&url).timeout(Duration::from_secs(5));
+        let (sent, _stream) = tokio::join!(sent.send(), async {
             let (mut stream, _) = relay.accept().await.unwrap();
             let _ = stream.read(&mut [0; 1024]).await.unwrap();
             stream.write_all(answer.as_bytes()).await.unwrap();
