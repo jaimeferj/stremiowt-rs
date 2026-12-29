@@ -84,7 +84,8 @@ pub struct Uplink {
     pub limit: Option<u64>,
     pressure: Option<Instant>,
     clear: Option<Instant>,
-    raised: Option<Instant>,
+    /// Since when more is really sent after going up, and what was sent before.
+    raised: Option<(Instant, u64)>,
     /// What we had to come back from, and how many times in a row. Each time we wait longer before we try it again.
     too_much: u64,
     failures: u32,
@@ -130,6 +131,11 @@ impl Uplink {
         if active < self.too_much {
             self.carried = None;
         }
+        if let Some((since, before)) = &mut self.raised
+            && active <= *before
+        {
+            *since = now;
+        }
         if active == 0 {
             (self.pressure, self.clear) = (None, None);
             return;
@@ -166,7 +172,9 @@ impl Uplink {
                 self.limit = Some(target);
                 (self.pressure, self.carried) = (None, None);
                 let raised = self.raised.take();
-                if raised.is_some_and(|at| now.duration_since(at) < PROVEN) {
+                if raised.is_some_and(|(since, before)| {
+                    active > before && now.duration_since(since) < PROVEN
+                }) {
                     self.too_much = active;
                     self.failures += 1;
                 }
@@ -190,7 +198,7 @@ impl Uplink {
                 if now.duration_since(*self.clear.get_or_insert(now)) >= hold {
                     self.limit = (next < ceiling).then_some(next);
                     self.clear = None;
-                    self.raised = Some(now);
+                    self.raised = Some((now, active));
                 }
             }
         }
@@ -382,8 +390,11 @@ mod tests {
         }
         assert_eq!((record(11, 0.1, 75), record(12, 0.1, 75)), (0, 1));
         assert!((13..80).all(|seconds| record(seconds, 0.0, 60) == 1));
-        assert!((80..110).all(|seconds| record(seconds, 0.0, 75) == 1));
-        assert_eq!(record(110, 0.0, 75), 0);
+        // Only now the larger one is taken, and it fails again.
+        assert_eq!((record(80, 0.1, 75), record(81, 0.1, 75)), (1, 2));
+        assert!((82..150).all(|seconds| record(seconds, 0.0, 60) == 2));
+        assert!((150..180).all(|seconds| record(seconds, 0.0, 75) == 2));
+        assert_eq!(record(180, 0.0, 75), 0);
     }
 
     #[test]

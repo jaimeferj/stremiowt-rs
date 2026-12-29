@@ -327,13 +327,14 @@ impl Own for Camera {
         // camera for ever.
         let mut until = Instant::now() + SHOWN_WITHIN;
         loop {
-            let (settings, people) = self.wanted();
-            if quality::send(settings, people.len()).is_empty() {
-                return Some("budget".into());
-            }
             // The sign is there before the camera opens.
             if self.on_page && !self.is_seen(None, until).await {
                 return Some("unseen".into());
+            }
+            // Not before that: until Stremio is back, others can join, and the settings can change.
+            let (settings, people) = self.wanted();
+            if quality::send(settings, people.len()).is_empty() {
+                return Some("budget".into());
             }
             let source = match self.open().await {
                 Ok(opened) => opened,

@@ -162,10 +162,11 @@ These are for 15 frames/s, the default. With 30 frames/s the bitrate stays the s
 the target of the largest picture only, and never goes over what the upload target leaves. The smallest one in the table is always on offer too. H.265 uses the same targets.
 
 The sender counts distinct other people admitted to the call, even if they have hidden the pictures. Nobody watching means no frames sent.
-The camera opens once, requesting 360p or, if already selected, 480p. Raising the ceiling while live does not reopen it or add detail the source lacks.
+The camera opens once, requesting 360p or, if already selected, 480p, and the frame rate selected then. Raising either while live does not reopen it or
+add what the source lacks: that comes the next time you turn the camera on.
 Only requested sizes are encoded and the ceiling applies to what goes out.
 At the defaults, two people can send 240p, three can send 144p (two copies at 124 each), and four or more keep voice only for outgoing media.
-The receiver splits what is left after voice among the other cameras. It starts small without a capacity estimate. A camera with no affordable
+The receiver splits what is left after voice among the cameras you want to see. It starts small without a capacity estimate. A camera with no affordable
 size is skipped. Two seconds with more incoming traffic than the download target, or on a line that could not even carry the smallest picture, stop
 the camera too, until **Show the cameras**.
 
@@ -176,7 +177,7 @@ The targets do not limit retries, bursts, the film, or forwarding other people's
 
 In a call of two, the sender looks at its connection five times a second. It takes the bitrate down when 5% of the packets get lost, when they queue for
 100 ms more than usual, or when it sends more than the upload target or the connection's estimated capacity, for a second (half a second if it is
-much worse). It goes up again by a third after 8 calm seconds. A bitrate that failed within 30 seconds of going up to it is tried again after 16, then
+much worse). It goes up again by a third after 8 calm seconds. A bitrate that failed within 30 seconds of really sending it is tried again after 16, then
 32, and at most 128 calm seconds, until it holds. [Tried](adr/call-quality.md#what-we-measured) between two containers on one computer, not on a real slow connection.
 
 Whether a program can show H.265 is said on a track of its own in the call, `wt-hevc-v1`. Programs that do not say it get H.264.

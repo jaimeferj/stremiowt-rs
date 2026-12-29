@@ -60,6 +60,7 @@ fn adaptation() -> Adaptation {
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Incoming {
     camera: bool,
+    requested: bool,
     paused: bool,
     link: Option<(LinkId, u64)>,
     /// What an old picture takes, in bit/s.
@@ -133,12 +134,15 @@ impl Viewer {
             .unwrap_or_else(PoisonError::into_inner);
         let incoming = downloads.entry(self.id).or_default();
         incoming.camera = camera.is_some();
+        incoming.requested = requested;
         incoming.old = camera.map_or(0, |camera| if camera.is_old { camera.least } else { 0 });
         incoming.link = link.and_then(|link| Some((link.id, link.sample.throughput?)));
-        // An old picture comes on top, so it takes nothing from the others.
+        // An old picture comes on top, so it takes nothing from the others. Nor does one that the person closed.
         let cameras = downloads
-            .values()
-            .filter(|other| other.camera && other.old == 0)
+            .iter()
+            .filter(|(id, other)| {
+                other.camera && other.old == 0 && (other.requested || **id == self.id)
+            })
             .count();
         let old = downloads
             .values()
@@ -271,6 +275,13 @@ fn the_only_picture_of_an_older_program_is_shown_beside_the_others() {
     assert_eq!(old.allowance(single, None, true, 0), 625_000);
     assert_eq!(new.allowance(ladder, None, true, 0), 128_000);
     assert_eq!(old.allowance(single, None, true, 0), 625_000);
+
+    // With two of today's, one that the person closed leaves its share to the other.
+    assert_eq!(old.allowance(ladder, None, true, 0), 64_000);
+    assert_eq!(new.allowance(ladder, None, true, 0), 64_000);
+    assert_eq!(old.allowance(ladder, None, false, 0), 0);
+    assert_eq!(new.allowance(ladder, None, true, 0), 128_000);
+
     orders.send_modify(|current| current.quality.receive = false);
     assert_eq!(old.allowance(single, None, true, 0), 0);
 }
