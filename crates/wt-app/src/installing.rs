@@ -62,7 +62,7 @@ pub async fn uninstall(
     } else if stdin().is_terminal() {
         Consent::Ask(&mut in_the_terminal)
     } else if let (Some(ask), false) = (system::ASK, is_read) {
-        in_a_window = ask;
+        in_a_window = move |text: &str| ask(&format!("{text}\nRemove it?"));
         Consent::Ask(&mut in_a_window)
     } else {
         Consent::NobodyThere
