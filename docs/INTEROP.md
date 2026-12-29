@@ -59,8 +59,8 @@ interop/native/proof.sh both          # two of ours, each with a real Stremio
 interop/native/proof.sh numbers       # what we cost, and how far apart a film is: half an hour
 ```
 
-- **Everybody has a computer of their own**, without a network: ours in the sandbox of `run.sh`, the original in `bwrap`. File
-  sockets stand in for the tunnel (`proof/net.mjs`), so neither the tunnel nor TLS is shown here.
+- **Everybody has a computer of their own**, without a network: ours in the sandbox of `run.sh`, the original in
+  `interop/sandbox.sh`. File sockets stand in for the tunnel (`proof/net.mjs`), so neither the tunnel nor TLS is shown here.
 - **Our person has a mouse and a keyboard**, and nothing else: "Host a room", the invite typed letter by letter, space, the
   arrow, a click on the seek bar, `T` and a line of chat, the switch for "Host controls". Only a film that is not the next
   episode is opened by its address.

@@ -1,7 +1,7 @@
 // The people of proof.mjs and their computers: one with our program and the real Stremio (ours.mjs), one with the original's
 // program and a player that keeps time (original.mjs). Both kinds do the same things and tell the same things.
 import { spawn, spawnSync } from 'node:child_process';
-import { copyFileSync, createWriteStream, existsSync, linkSync, mkdirSync } from 'node:fs';
+import { copyFileSync, createWriteStream, linkSync, mkdirSync } from 'node:fs';
 import readline from 'node:readline';
 import { film, player } from '../clips.mjs';
 
@@ -194,10 +194,7 @@ export class Original extends Person {
   }
   do(what, more) { this.order({ do: what, ...more }); }
   async on_a_computer(kind, room, file) {
-    const data = process.env.XDG_DATA_HOME || process.env.HOME + '/.local/share';
-    this.begin('bwrap', ['--dev-bind', '/', '/', '--unshare-net', '--unshare-pid', '--proc', '/proc', '--die-with-parent',
-      // Whoever has the original installed: not that one's settings.
-      ...(existsSync(data + '/StremioWT') ? ['--tmpfs', data + '/StremioWT'] : []),
+    this.begin(HERE + '/../sandbox.sh', [
       'node', HERE + '/proof/original.mjs', ORIGINAL, file, kind, this.name, room, String(LENGTH), this.dir], { DOTNET_CLI_TELEMETRY_OPTOUT: '1' });
     await until('the original', () => { if (this.code !== undefined) throw new Error(`the original has ended (${this.code}), see ${this.dir}/stderr.txt`); return this.relay; }, 60000);
     this.do('join');
