@@ -200,6 +200,15 @@ fn without_a_decoder_voice_still_works() {
     assert_eq!(sorry["shown"], false, "{sorry}");
     call.bea
         .says(json!({"is": "person", "id": call.ana_is, "camera": false}));
+    // They say no to the download, and ask to see Ana again.
+    call.bea.tell(json!({"do": "codec"}));
+    call.bea
+        .says(json!({"is": "person", "id": call.ana_is, "camera": true}));
+    call.bea.tell(json!({"do": "pictures"}));
+    call.bea
+        .says(json!({"is": "pictures", "error": "no-decoder"}));
+    call.bea
+        .says(json!({"is": "person", "id": call.ana_is, "camera": false}));
     call.ana.tell(json!({"do": "mic", "on": true}));
     call.bea
         .says(json!({"is": "person", "id": call.ana_is, "talks": true}));

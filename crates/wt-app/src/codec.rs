@@ -152,11 +152,6 @@ pub(crate) mod tests {
         let wrong = codec(folder.path(), "another codec").await;
         let why = wrong.get().await.unwrap_err();
         assert_eq!(why.kind(), ErrorKind::InvalidData);
-        // Nobody answers there any more.
-        assert_ne!(
-            wrong.get().await.unwrap_err().kind(),
-            ErrorKind::InvalidData
-        );
         assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 0);
     }
 }

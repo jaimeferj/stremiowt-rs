@@ -481,6 +481,10 @@ impl State {
             return tracing::warn!("Cisco's codec stays: {e}");
         }
         self.codec = view::Codec::Quiet;
+        // The cameras that failed can be asked for again, and then the offer comes back.
+        if let Some(mine) = &self.mine {
+            tell(&mine.program, &Msg::new().with("do", "codec"));
+        }
     }
 
     /// Its download has ended.
@@ -1615,6 +1619,7 @@ mod tests {
         bea.sees(|call| call.codec == view::Codec::Offered).await;
         says(&bea, false);
         bea.sees(|call| call.codec == view::Codec::Quiet).await;
+        call.is_told(r#"{"do":"codec"}"#).await;
 
         let answer = bea.turns(Own::Camera, true);
         call.is_told(r#"{"do":"camera","on":true}"#).await;

@@ -42,7 +42,7 @@ pub enum Do {
     },
     /// Show the other pictures again.
     Pictures,
-    /// There is a codec now. Try again to show whoever could not be shown.
+    /// Whoever could not be shown can be asked for again: there is a codec now, or its offer was turned down.
     Codec,
     /// The same as closing our input.
     Leave,

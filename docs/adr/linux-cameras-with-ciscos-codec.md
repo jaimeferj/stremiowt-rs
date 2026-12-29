@@ -22,6 +22,7 @@ An agent proposed Cisco's file: the panel offers it the first time somebody turn
 - **One version, known by its SHA-256.** A file with any other content is neither kept nor loaded.
 - **It is next to our other data, and being there means it is on.** Removing it means that it is not loaded again: a camera that is on stays on until its person turns it off. Downloading it again brings it back. `uninstall` removes it too. The place where people control it shows the words that Cisco asks for, and its full terms are with the licences in the download.
 - **Without it, the call is what it was: voice.** Nobody contacts Cisco because somebody else turned a camera on. And no camera turns on because a download ended: its person presses the button again.
+- **"No thanks" is not for ever.** Pressing the button for a camera again brings the offer back.
 - **Builds from source do the same.** So there is one call program for Linux, not two, and the one we test is the one we publish.
 - **We keep our own copy of `openh264-sys2` only**, the thin layer under the video library, without its C++. The video library asks it for "the codec from source", and our copy answers with Cisco's file. The video library itself stays as it is.
 
