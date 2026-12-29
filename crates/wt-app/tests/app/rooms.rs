@@ -60,8 +60,9 @@ impl Slowly {
         self.go.notify_one();
     }
 
+    /// Since it was last asked.
     pub fn was_given_up(&self) -> bool {
-        self.given_up.load(Ordering::SeqCst)
+        self.given_up.swap(false, Ordering::SeqCst)
     }
 
     pub async fn all_closed(&self) {
@@ -251,6 +252,15 @@ async fn giving_up_while_a_room_opens() {
     assert!(slowly.was_given_up());
     ana.is_at_the_start().await;
     assert_eq!(ana.stremio.now().reloads, 0, "there was no room yet");
+
+    // With the button of the panel.
+    ana.clicks(r#""action":"host","name":"Ana""#);
+    ana.stremio
+        .panel("busy", |panel| panel.str("mode") == Some("busy"))
+        .await;
+    ana.clicks(r#""action":"leave""#);
+    ana.is_at_the_start().await;
+    assert!(slowly.was_given_up());
 
     // At the very moment when it opens: either way no room is left behind.
     for turns in 0..30 {

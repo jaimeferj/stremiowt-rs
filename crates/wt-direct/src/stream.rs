@@ -75,9 +75,9 @@ impl Drop for DirectStream {
         };
         // Closing the connection throws away what has not arrived yet, such as the relay's reason to refuse someone.
         let last_words = async move {
-            if send.finish().is_ok() {
-                let _ = tokio::time::timeout(LAST_WORDS, send.stopped()).await;
-            }
+            // It fails when it was shut down before, and what was written may still be on its way then too.
+            let _ = send.finish();
+            let _ = tokio::time::timeout(LAST_WORDS, send.stopped()).await;
             connection.close(DONE.into(), b"");
         };
         match tokio::runtime::Handle::try_current() {

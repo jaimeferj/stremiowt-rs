@@ -190,7 +190,8 @@ async fn evening(book: &Arc<Book>, address: &str, program: &str, original_hosts:
         let heard = original.page.heard();
         heard.gets_within(PATIENCE, &inside).await?;
         place.room = invite.room;
-        ours = Person::start(&place, me(), Side::Rs, Some(port.ok_or("no port")?)).await?;
+        let host = (Side::Cs, port.ok_or("no port")?);
+        ours = Person::start(&place, me(), Side::Rs, Some(host)).await?;
         ours.join(&place);
     } else {
         ours = Person::start(&place, me(), Side::Rs, None).await?;

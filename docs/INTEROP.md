@@ -10,6 +10,7 @@ interop/android.sh             # the same invites, read by its Android app's cod
 interop/relay.sh               # both relays side by side, 2 min; --record → crates/wt-relay/tests/golden/
 interop/rooms.sh               # both programs in the same rooms, 3 min for each mix; see "Rooms"
 interop/windows/room.sh        # its real Windows program in a room, under Wine; see "On Windows"
+interop/side-by-side.sh        # its real Linux program and ours installed on one computer, under a minute; see "Next to each other"
 cargo test -p wt-privacy --test rooms -- --ignored   # our rooms again, and whom they try to reach: nobody, 3 min
 ```
 
@@ -53,12 +54,22 @@ window, and checks what every other page and window is told.
 ```
 interop/rooms.sh                      # the original on every side: the reference
 interop/rooms.sh cs,rs rs,cs rs       # host first; the last one stands for everyone after
+interop/rooms.sh rp                   # ours, where no WebSocket gets through
 interop/rooms.sh --list               # the scenarios
 interop/rooms.sh --only host_controls cs,rs
 ```
 
 It ends with a count, and with 1 if something failed. `interop/out/rooms/<mix>/<scenario>/transcript.txt` has every message
 between everyone, with times. `--jobs N` runs N scenarios at once (6); most of the time goes in waiting.
+
+Which way messages go is decided as in real rooms, so the mix says what is tested:
+
+| Mix | |
+|---|---|
+| `cs`, `cs,rs`, `rs,cs` | everything over 3.6 |
+| `rs` | everyone on a stream of the [fast protocol](FAST.md) |
+| `rp` | everyone on its other way: polls with numbers |
+| `rs,rs,cs` | both protocols in one room |
 
 Each person has:
 
@@ -67,7 +78,8 @@ Each person has:
   (`devtools.rs`), ours as a `wt_ports::Page` (`direct.rs`).
 - **A program**: the original's `Session` and `Relay` in `interop/dotnet/session`, which takes orders on stdin and tells on
   stdout what its window would show, or our crates, in the runner itself.
-- **A tap** (`tap.rs`) between them and the relay. It writes down both directions and can break the line.
+- **A tap** (`tap.rs`) between them and the relay. It writes down both directions, over a stream too, and can break the
+  line, make it longer, or break a stream after any number of bytes.
 
 `mocks.rs` plays the film catalogue, the GIF search, short codes and Stremio's streaming server. `scenarios/` is what
 people do; an expectation is JSON text in which `*` is any value and `…` any rest.
@@ -76,6 +88,11 @@ people do; an expectation is JSON text in which `*` is any value and `…` any r
 program replaces the handler inside that with its own, which sends 9333 to its person's page, 11470, the catalogue and
 the author's server to the mocks, and refuses the rest. The page's answer gives the address of its WebSocket, so that
 needs nothing. A refused address fails the scenario.
+
+`scenarios/fast.rs` has what only the fast protocol needs: an original relay answers the same with our header as
+without it, a guest on a stream gets round neither the flood limit nor the host-only types, and nothing is lost, doubled
+or out of order when streams break. The rules themselves are one function for both ways (`flood` and `host_only` in
+`scenarios/relay.rs`). Where a scenario expects something else of two programs of ours (`Person::fast`), it says why.
 
 Things that look like a failure and are not:
 
@@ -87,6 +104,26 @@ Things that look like a failure and are not:
 - On a very busy machine the original's own messages overtake each other, each being a request of its own. If `buffer off`
   arrives before `buffer on`, the host waits for that person for good.
 - The original writes some numbers on screen as the system does, not as its language does. The rooms run in French.
+
+## Next to each other
+
+`interop/side-by-side.sh` installs the original and ours on a made-up computer, in both orders, removes one, and checks that the other did not
+notice: no file of it changed, its room and its service went on, and its links still open it.
+
+```
+interop/side-by-side.sh                 # with a stand-in for our program, which can only be installed and removed
+interop/side-by-side.sh PROGRAM         # with ours
+```
+
+It is `bwrap` again, but with an empty `/home` and `/run` too, so the person's own StremioWT and session are out of reach. `inside.sh` refuses to
+run anywhere else. The original's `install.sh`, its program and Stremio's `server.js` are the real ones. These are stand-ins:
+
+- `systemctl` starts and stops its service, because there is no systemd.
+- `chromium` is the page of the Windows tests, in which nothing plays.
+- `flatpak` says that the Stremio app is there. `sudo` refuses.
+- `lan.py` is the network at home, because the original refuses an invite to `127.0.0.1`.
+
+What everyone said stays in `interop/out/side-by-side/`.
 
 ## On Windows
 

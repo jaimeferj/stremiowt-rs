@@ -118,6 +118,24 @@ async fn an_invite_given_while_waiting_for_it() {
     bea.is_with(2).await;
 }
 
+/// Else a Stremio would open by itself later, for nobody.
+#[tokio::test]
+async fn giving_up_while_waiting_for_it() {
+    let bea = with_the_old_one("Bea", "").await;
+    let nothing = bea.types("leave").await.unwrap_err();
+    assert_eq!(nothing, "No room at the moment.");
+    let (host, ()) = tokio::join!(bea.types("host"), async {
+        assert!(bea.types("host").await.is_err());
+        let given_up = ["Opening the room was cancelled."];
+        assert_eq!(bea.types("leave").await.unwrap(), given_up);
+    });
+    assert_eq!(host.unwrap_err(), "Opening the room was cancelled.");
+    let stremio = bea.stremio.clone();
+    assert_eq!(bea.ends().await, Ok(()));
+    stremio.change(|now| now.old = false);
+    assert_eq!(stremio.now().starts, 0);
+}
+
 #[tokio::test]
 async fn quitting_while_waiting_for_it() {
     let bea = with_the_old_one("Bea", "host").await;

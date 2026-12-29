@@ -2,7 +2,7 @@
 
 use wt_protocol::room;
 
-use crate::room::{FILM, NEXT_FILM, Person, Room};
+use crate::room::{FILM, NEXT_FILM, Person, Protocol, Room};
 
 type Outcome<T = ()> = Result<T, String>;
 
@@ -95,8 +95,44 @@ pub struct Cost {
     pub apart: (f64, f64),
 }
 
-pub async fn measure(situation: Situation, people: usize) -> Outcome<Cost> {
-    let mut room = Room::new().await.map_err(|e| e.to_string())?;
+/// One measurement: what happens, in a room of how many, speaking what.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Case {
+    pub protocol: Protocol,
+    pub situation: Situation,
+    pub people: usize,
+}
+
+impl Case {
+    pub fn all() -> impl Iterator<Item = Self> {
+        Protocol::ALL.into_iter().flat_map(|protocol| {
+            Situation::ALL.into_iter().flat_map(move |situation| {
+                situation.sizes().iter().map(move |people| Self {
+                    protocol,
+                    situation,
+                    people: *people,
+                })
+            })
+        })
+    }
+
+    pub fn id(self) -> String {
+        format!(
+            "{}-{}-{}",
+            self.protocol.id(),
+            self.situation.id(),
+            self.people
+        )
+    }
+}
+
+pub async fn measure(case: Case) -> Outcome<Cost> {
+    let Case {
+        protocol,
+        situation,
+        people,
+    } = case;
+    let mut room = Room::new(protocol).await.map_err(|e| e.to_string())?;
     room.pass(1.0).await;
     room.host().act(|s, now| s.go(now, FILM));
     room.until_all("the host watches", |p| p.watching(FILM))
@@ -178,10 +214,12 @@ async fn act(situation: Situation, room: &Room, reactions: &mut Vec<f64>) -> Out
         }
         Situation::Buffering => {
             last.act(|s, now| s.stall(now, true));
-            room.pass(5.0).await;
+            let waiting = |p: &Person| p.paused() || p.name == last.name;
+            let noticed = room.until_all("the others wait", waiting).await?;
+            room.pass(5.0 - noticed / 1000.0).await;
             last.act(|s, now| s.stall(now, false));
             let on = |p: &Person| p.watching(FILM);
-            reactions.push(room.until_all("everyone goes on", on).await?);
+            reactions.extend([noticed, room.until_all("everyone goes on", on).await?]);
         }
         Situation::Talk => {
             for (index, text) in TALK.iter().enumerate() {

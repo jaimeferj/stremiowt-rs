@@ -1,7 +1,7 @@
 # The link to Stremio for Linux
 
 How stremiowt-rs reaches the page inside the Stremio app from Flathub (`com.stremio.Stremio`, GTK + WebKitGTK), and why this way.
-Checked on 2026-12-28 with version 1.3.1 and the app's source at `1b6d262`.
+The crate is `wt-stremio`. Checked on 2026-12-29 with version 1.3.1 and the app's source at `1b6d262`.
 
 ## How the app works
 
@@ -19,15 +19,17 @@ Checked on 2026-12-28 with version 1.3.1 and the app's source at `1b6d262`.
 
 `stremiowt-rs` starts the stock app with two additions:
 
-- `--url http://127.0.0.1:11470/proxy/d=https%3A%2F%2Fweb.stremio.com/?wt=1`, the usual address with a mark;
-- `NODE_OPTIONS=--import=data:text/javascript,…`, a few lines that run inside the app's server. For the marked address only, they add
-  `<script src="http://127.0.0.1:<our port>/<secret>/page.js">` as the first element of the page's `<head>`. They remove the mark before the
-  server handles the request, so Stremio's site never sees it.
+- `--url http://127.0.0.1:11470/proxy/d=https%3A%2F%2Fweb.stremio.com/?wt=<mark>`, the usual address with a mark, a new random one each time;
+- `NODE_OPTIONS=--import=data:text/javascript,…`, a few lines that run inside the app's server (`page/hook.mjs`). For the marked address
+  only, they add `<script src="http://127.0.0.1:<our port>/<secret>/page.js">` as the first element of the page's `<head>`. They remove the
+  mark before the server handles the request, so Stremio's site never sees it.
 
-The script then talks to stremiowt-rs over a WebSocket on `127.0.0.1`, with the secret in the address and the origin checked.
+The script then talks to stremiowt-rs over a WebSocket on `127.0.0.1`. The secret in the address is another one than the mark, which every
+program can read on the command line.
 
-Seen working in the sealed sandbox (`interop/native/probe.mjs`): the script runs before Stremio's, with `chrome.webview` already there; the
-address, and so the login, is the usual one; it comes back after a reload; a 3 MB answer passes; no other window opens.
+- **Without our program the page is Stremio's own.** The hook first asks our program for the script. No answer within two seconds, no tag.
+- **Our server gives nothing to anybody else.** It wants the secret, this computer's name for itself in `Host`, the page's `Origin`, and a
+  connection of the same user. For anything else it closes the connection without a word.
 
 Why the mark: Stremio Web has a service worker that can answer for the plain address from its cache, without our tag. A query it does not
 know goes to the server. (None was registered in the sandbox, so this case has not been seen for real.)
@@ -35,46 +37,128 @@ know goes to the server. (None was registered in the sandbox, so this case has n
 ## The route next to another Stremio
 
 [The decision](adr/own-stremio-next-to-others.md): ours always opens, whatever has port 11470, and never takes that port. It is the same
-app and the same profile, with three more additions:
+app and the same profile, with four more additions:
 
-- **No session bus**, so it does not hand over to a Stremio that is open. `DBUS_SESSION_BUS_ADDRESS=disabled:` in the sandbox;
-  `flatpak run --no-session-bus` should do the same and has not been run.
+- **No session bus**, so it does not hand over to a Stremio that is open: `flatpak run --no-session-bus`, and
+  `DBUS_SESSION_BUS_ADDRESS=disabled:` in case the app looks for a bus by itself.
 - **A proxy for this app only**: `GIO_USE_PROXY_RESOLVER=libproxy`, `http_proxy=http://127.0.0.1:<port>` and `https_proxy=direct://`.
   WebKit, mpv and the server's ffmpeg use it. The names must be in lower case.
 - **More lines in the server** (`NODE_OPTIONS`). It listens on any free port instead of 11470. The proxy, on 127.0.0.1 inside that same
-  process, answers for `127.0.0.1:11470` by giving the request to the server. What the server itself asks 11470 goes to itself too.
+  process, answers for `127.0.0.1:11470` by giving the request to the server. What the server itself asks 11470 goes to itself too. Its
+  second port, 12470, stays closed: only televisions and phones use it, and they mean the other Stremio.
 - **A folder for that server.** The same lines set `APP_PATH` to `$XDG_DATA_HOME/stremiowt-rs` before the server reads it. That is
   `~/.var/app/com.stremio.Stremio/data/stremiowt-rs` outside Flatpak, and the server puts `server-settings.json` and `stremio-cache` there.
-  The first time, they copy the person's `~/.stremio-server/server-settings.json` without `appPath` and the `cacheRoot…` keys, which say
-  where that server keeps its films.
+  The first time, they copy the person's `~/.stremio-server/server-settings.json` (outside Flatpak
+  `~/.var/app/com.stremio.Stremio/.stremio-server`) without `appPath` and the `cacheRoot…` keys, which say where that server keeps its
+  films. If the folder cannot be made, Stremio starts anyway and shares the other one's, and our log says "no folder for the server of our
+  Stremio".
 
-So the page keeps its address, and with it the login. `interop/native/beside/proxy.mjs` is the version that the tests use.
+So the page keeps its address, and with it the login.
 
-What the proxy has to do:
+What the proxy does:
 
-- Accept whole `http://` and `ws://` addresses, and `CONNECT`. WebKit does not use `CONNECT` for WebSockets; mpv does for `https`.
-- Answer 400 to a path, and to `127.0.0.1:11470` when `Host` says something else. A website can only ask for paths, so it gets nothing.
-  `Origin` passes unchanged, so Stremio's own guard against other sites sees what it always saw.
-- Never throw. It runs in Stremio's server, and an error that nobody catches ends it.
-- Pass other requests on to the proxy the computer already had. Not written yet.
+- It accepts whole `http://` and `ws://` addresses, and `CONNECT`. WebKit does not use `CONNECT` for WebSockets; mpv does for `https`.
+- It closes the connection for a path, and for `127.0.0.1:11470` when `Host` says something else. A website can only ask for paths, so it gets
+  nothing. `Origin` passes unchanged, so Stremio's own guard against other sites sees what it always saw.
+- It never throws. It runs in Stremio's server, and an error that nobody catches ends it.
+- It passes the rest on to the proxy that the person already had in `http_proxy` and the like, if it is an `http://` one, and gives the server
+  and its programs those settings back. **GNOME's own proxy settings are not seen**: without the bus the app cannot read them.
 
-### The tests
+### The streaming server, for the session
 
-With the real app, sealed as always. The folder needs a film, `film.mp4`, of at least 30 seconds (H.264), and `server.js`, the streaming
-server the original installs: `https://dl.strem.io/server/v4.20.12/desktop/server.js`. Neither goes in the repository.
+`wt-session` asks Stremio's streaming server to forget a torrent, and how fast one comes in. With another Stremio open, `127.0.0.1:11470` is
+not ours. `Link::streaming_server()` gives an address on our own small server, with a secret that the page does not know. It passes on
+`GET /{hash}/remove` and `GET /{hash}/{file}/stats.json` through the proxy above, and nothing else. It closes the connection for a request with
+`Origin` or `Sec-Fetch-Site`, which comes from a browser, and at once while our Stremio is not there.
+
+### What the app cannot do without the bus
+
+- **The screen stays on while a film plays**, because our program asks the desktop (`org.freedesktop.ScreenSaver`, which GNOME and KDE have). The
+  page says when a film plays. [One minute after it stops](adr/screen-on-while-a-film-plays.md) our program lets go, and at once when
+  Stremio closes. If our program dies, the desktop forgets the wish by itself.
+- **Links to other sites** open in the person's browser with `xdg-open`: `http` and `https` only.
+- **Missing**: media keys, the tray icon, going on in the background, and `stremio://` links, which open the other Stremio.
+
+### Which Stremio is open
+
+- `Stremio::presence()` looks for a normal Stremio, by its name on the session bus, for the notice about the shared profile.
+- `ours_is_open()` looks for one of ours, also from an earlier run of the program: a process of the same user with our marked address on its
+  command line. Two of ours would share one folder for films, so the program asks this before it starts one.
+
+## The page
+
+`page/inject.js` is the original's script. Each change has a comment that starts with `stremiowt-rs:`, and `page/bridge.js` is what the original
+does through Chromium's debugging port. What had to change:
+
+| | Why |
+|---|---|
+| Stremio 5 is recognised by the proxied address too | the original looks for the host name `stremio.com`, which is `127.0.0.1` here |
+| A film is ready once mpv gives a duration and a position | this app never sends `mpv-event-video-ready`, so a film that played counted as loading and the room waited for it |
+| "Next episode": what the player asked mpv a moment before the old film ended is asked again | Stremio's own fault, with or without us. The app forgets it when a film ends, and the next one showed nothing about every second time: 4 of 9 and 5 of 12 tries, and 0 of 20 with the change |
+| No button for the original's window, no forced "host controls", a line for the program's notices | [the program has no window](APP.md) |
+| The page copies the code and the link by itself | it has the click that WebKit wants. `navigator.clipboard` works in the app, and so does the other way if that is refused |
+| The film the page was loaded with is not told as chosen | Stremio opens it again by itself after `reload`, below |
+| `quiet()` | for when our program is gone, below |
+
+Also good to know:
+
+- The app reports its errors as `mpv-event-ended` with a `reason` and an `error`.
+- `mpv-command` arguments must all be strings, and one message is one JSON text.
+- `eval` waits for a promise and gives what it becomes. The original gets an empty object for one.
+
+**Leaving a room** (`reload`) and **ending the program** (`release`) load the page again, so nothing of the room stays in it. A film that is open is
+stopped first, or Stremio would show the new page without a picture, and then Stremio opens it again by itself. It goes back to the furthest
+point the film had reached, also when somebody in the room had gone back since: that is how Stremio remembers it. Nobody chose that film, so
+the page sends no `open` for it, only `need-sync`: else a room joined a moment later would be taken to the film of the one before.
+
+**If the program dies**, [the film goes on](adr/film-goes-on-if-we-die.md). Within a few seconds the script hides, frees the controls and stops
+acting. The page loads itself again, without us, once no film is open.
+
+## Guests who play, pause and seek
+
+The original's Linux version forces "host controls" on, because the actions of guests "don't apply well here yet". **In the native app they do.**
+Tried with a film playing in mpv and the calls that `wt-session` makes when a guest acts:
+
+- **Play, pause, seek forwards, backwards and while paused, waiting for somebody, starting together, opening another episode**: mpv follows once,
+  without jumping, and the page sends nothing back to the room. Opening an episode makes the page ask where the room is (`need-sync`), as it
+  should.
+- **The person at the player**: opening an episode, space, the arrows, and "next episode" each send exactly one message.
+- **With "host controls" on**, a guest's space only makes the page ask where the room is, and the answer puts the player right.
+
+Nothing had to be repaired for this. Why it goes wrong in the original was not tried, only read. Its Linux version runs Stremio Web in
+Chromium, where the film is a `<video>` of the page. What is applied to it comes back as an event a moment later, and the script tells it from
+the person's own by the time that has passed. In the native app the script tells mpv directly, beside the function it watches the person
+through, so nothing comes back.
+
+## The tests
+
+`cargo test -p wt-stremio` needs `node`, and neither Stremio nor a network: a page over a real WebSocket, a `flatpak` that is a small script, a
+desktop bus made for the test, and the hook in a small server.
+
+With the real app, sealed off from the computer's own Stremio, its profile and its ports, as `check.sh` shows:
 
 ```
-LIMIT=580 WT_NATIVE_DIR=/tmp/x interop/native/run.sh node $PWD/interop/native/beside/ports.mjs
-LIMIT=580 WT_NATIVE_DIR=/tmp/x interop/native/run.sh node $PWD/interop/native/beside/profile.mjs
-LIMIT=580 WT_NATIVE_DIR=/tmp/x interop/native/run.sh node $PWD/interop/native/beside/folder.mjs
+# Nothing of the computer is reachable. First, every time.
+interop/native/run.sh bash $PWD/interop/native/check.sh
+# A film: what both sides do, copying, links, the screen, reloading, closing Stremio, and our program dying.
+LIMIT=580 interop/native/film.sh
+# Next to others: the ports, the proxy, the streaming server.
+LIMIT=580 WT_NATIVE_DIR=/tmp/x interop/native/beside/run.sh ports.mjs
+# Two streaming servers and their folders.
+WT_NATIVE_DIR=/tmp/x interop/native/beside/run.sh folder.mjs
+# Two Stremios and one profile.
+LIMIT=900 WT_NATIVE_DIR=/tmp/x interop/native/beside/run.sh profile.mjs
+# The whole program: a room from the panel, the switch, the invite, leaving, closing Stremio, `quit`. The tunnel is a stand-in.
+interop/native/app.sh
 ```
 
-`WT_NATIVE_DIR=/tmp/x interop/native/app.sh` runs the whole program with the real app: a room from the panel, the switch, the invite,
-leaving, closing Stremio, and `quit`. It needs neither of those two files. The tunnel is a stand-in.
+For the three in `beside` the folder needs a film, `film.mp4`, of at least 30 seconds (H.264), and `server.js`, the streaming server the original
+installs: `https://dl.strem.io/server/v4.20.12/desktop/server.js`. Neither goes in the repository. All of them end with an error if something
+is wrong, except `profile.mjs`, which only shows what is lost.
 
-`ports.mjs` ends with an error if something is wrong. On 2026-12-29 all of it passed: ours alone, with the original's streaming server or
-another Stremio there first, with either of them opened later, with a film from an `https` address, and with bad requests to the proxy.
-Each time ours played, and whoever used 11470 did not lose one answer when ours came and went.
+`ports.mjs` passed on 2026-12-29: ours alone, with the original's streaming server or another Stremio there first, with either of them opened
+later, with a film from an `https` address, and with bad requests to the proxy. Each time ours played, and whoever used 11470 did not lose
+one answer when ours came and went.
 
 `profile.mjs` shows what gets lost when two Stremios are open. Stremio keeps two blocks in memory, `library_recent`/`library` (with how far
 each film got) and `profile` (login, add-ons and settings), and each save writes the whole block from memory. How far a film got is saved
@@ -94,22 +178,20 @@ opens a torrent: beyond the limit it deletes the files read longest ago, whole, 
 | A fork of the app (GPL-3.0) | A second Stremio to install, build with the GNOME SDK and keep up to date. |
 | `--url` with a page of ours on another port | Clean, but another address: a second login and separate settings. |
 
-## What the page script has to know
-
-- `inject.js` recognises Stremio 5 by its host name, which is `127.0.0.1` here. It must also accept the proxied address.
-- The app never sends `mpv-event-video-ready`. The video is ready once mpv gives a duration and a position.
-- The app reports its errors as `mpv-event-ended` with a `reason` and an `error`.
-- `mpv-command` arguments must all be strings, and one message is one JSON text.
-
 ## Rules for the launcher
 
 - Never close a Stremio, never wait for one to close, and never take port 11470. If a Stremio app is open at the start, say once that the
   two share one profile.
-- Without the session bus the app cannot keep the screen on or open links in the browser. The launcher does both, and keeps the screen on
-  only while a film plays.
-- Started from its usual icon, Stremio is untouched: nothing is installed in it or written to its profile.
+- Started from its usual icon, Stremio is untouched. The one thing of ours in its data is the folder for our server, and removing our program
+  removes it.
+- Whatever goes wrong in our lines, Stremio starts and works.
 
 ## Not tested yet
 
-The chat over the video, a film from a real torrent, a room with an original StremioWT client, hardware decoding, other distributions, and a real
-profile with a login. Guests acting on a Linux host have not been tested either: see "host controls" in [PROTOCOL.md](PROTOCOL.md).
+- **Stremio through the real `flatpak run`.** One sandbox does not start inside another, so in the tests a small script stands in for it and
+  starts the real app with the same options and variables. The options were tried with a plain runtime in place of Stremio (Flatpak 1.16.6):
+  the variables arrive, there is no session bus inside, and the secret is on no command line.
+- A real profile with a login, a film from a real torrent, a room with an original StremioWT client, the chat over the video, hardware decoding,
+  and other distributions.
+- The screen lock of a real desktop. GNOME's own service for it runs in the sandbox, and was asked and let go as it should.
+- Accents typed in the chat, the dark theme and the mouse pointer. They may depend on the session bus.

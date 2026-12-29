@@ -9,9 +9,10 @@ mod wire;
 use std::process::ExitCode;
 
 use report::{Numbers, compare};
-use situations::{Situation, measure};
+use room::Protocol;
+use situations::{Case, Situation, measure};
 
-const HELP: &str = "wt-bench run [SITUATION…]                 measure, and print the numbers as JSON
+const HELP: &str = "wt-bench run [PROTOCOL] [SITUATION…]      measure, and print the numbers as JSON
 wt-bench limits NUMBERS                   print limits a little above these numbers
 wt-bench report NUMBERS LIMITS [BEFORE]   print a table; fails when something is over its limit or missing";
 
@@ -54,30 +55,35 @@ fn report(numbers: &str, limits: &str, before: Option<&str>) -> Result<(), Strin
 }
 
 fn run(only: &[&str]) -> Result<Numbers, String> {
+    let protocols = Protocol::ALL.map(Protocol::id);
+    let situations = Situation::ALL.map(Situation::id);
     if let Some(unknown) = only
         .iter()
-        .find(|o| Situation::ALL.iter().all(|s| s.id() != **o))
+        .find(|o| !protocols.contains(o) && !situations.contains(o))
     {
-        return Err(format!("there is no situation called {unknown}"));
+        return Err(format!(
+            "there is no protocol or situation called {unknown}"
+        ));
     }
+    let chosen = |names: &[&str], name: &str| {
+        !names.iter().any(|n| only.contains(n)) || only.contains(&name)
+    };
     let mut costs = Vec::new();
-    for situation in Situation::ALL {
-        if !only.is_empty() && !only.contains(&situation.id()) {
+    for case in Case::all() {
+        if !chosen(&protocols, case.protocol.id()) || !chosen(&situations, case.situation.id()) {
             continue;
         }
-        for people in situation.sizes() {
-            // A new one each time: nothing of the last room is left, and its clock starts again.
-            let runtime = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .start_paused(true)
-                .build()
-                .map_err(|e| e.to_string())?;
-            let cost = runtime
-                .block_on(measure(situation, *people))
-                .map_err(|e| format!("{} with {people}: {e}", situation.id()))?;
-            eprintln!("{} with {people}: {cost:?}", situation.id());
-            costs.push((situation, *people, cost));
-        }
+        // A new one each time: nothing of the last room is left, and its clock starts again.
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .start_paused(true)
+            .build()
+            .map_err(|e| e.to_string())?;
+        let cost = runtime
+            .block_on(measure(case))
+            .map_err(|e| format!("{}: {e}", case.id()))?;
+        eprintln!("{}: {cost:?}", case.id());
+        costs.push((case, cost));
     }
     Ok(Numbers::of(&costs))
 }

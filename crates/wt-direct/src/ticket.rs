@@ -5,6 +5,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use iroh::{EndpointAddr, EndpointId, RelayUrl, TransportAddr};
 use wt_protocol::{Msg, Value};
 
+use crate::endpoint::is_ours;
 use crate::{MeetingServer, Settings, server_url};
 
 /// More than any computer needs. An invite can't make us knock on more doors than this.
@@ -77,7 +78,8 @@ impl Ticket {
 /// Anyone can write an invite. It may send a few packets to someone else's computer, as any link can, but not to the
 /// programs of this one, not to everybody at once, and not where the system's own services listen.
 fn is_allowed(address: &SocketAddr, on_one_machine: bool) -> bool {
-    let is_one_computer = match address.ip().to_canonical() {
+    let ip = address.ip().to_canonical();
+    let is_one_computer = match ip {
         IpAddr::V4(ip) => {
             !ip.is_link_local()
                 && !ip.is_multicast()
@@ -88,7 +90,7 @@ fn is_allowed(address: &SocketAddr, on_one_machine: bool) -> bool {
     };
     is_one_computer
         && address.port() >= 1024
-        && (on_one_machine || !address.ip().to_canonical().is_loopback())
+        && (on_one_machine || !(ip.is_loopback() || is_ours(ip)))
 }
 
 #[cfg(test)]
@@ -96,6 +98,7 @@ mod tests {
     use iroh::SecretKey;
 
     use super::*;
+    use crate::endpoint::addresses;
 
     const SERVER: &str = "https://meet.example.com";
 
@@ -180,7 +183,11 @@ mod tests {
 
     #[test]
     fn leads_to_no_program_of_this_computer_and_not_to_everybody() {
-        for address in [
+        let ours = addresses(&Settings::default());
+        let ours = ours
+            .into_iter()
+            .map(|ip| SocketAddr::new(ip, 50_000).to_string());
+        let others = [
             "127.0.0.1:50000",
             "127.8.8.8:50000",
             "0.0.0.0:50000",
@@ -201,8 +208,11 @@ mod tests {
             "meet.example.com:50000",
             "203.0.113.7",
             "",
-        ] {
-            let ticket = ticket().write().with("a", Value::Arr(vec![address.into()]));
+        ];
+        for address in others.map(str::to_owned).into_iter().chain(ours) {
+            let ticket = ticket()
+                .write()
+                .with("a", Value::Arr(vec![address.as_str().into()]));
             assert!(
                 Ticket::read(&ticket, &Settings::default()).is_none(),
                 "{address}"

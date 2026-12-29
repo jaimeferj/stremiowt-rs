@@ -8,7 +8,7 @@ mod ending;
 
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
-use std::os::unix::fs::symlink;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, ExitStatus, Output, Stdio};
 use std::sync::mpsc::{Receiver, channel};
@@ -22,24 +22,27 @@ const PATIENCE: Duration = Duration::from_secs(20);
 /// Somebody at a computer of their own.
 struct Person {
     dir: tempfile::TempDir,
-    name: &'static str,
     /// The address of their session bus.
     bus: String,
 }
 
 impl Person {
-    fn new(name: &'static str) -> Person {
+    fn new(name: &str) -> Person {
         Person::on_bus(name, "unix:path=/nonexistent")
     }
 
-    fn on_bus(name: &'static str, bus: &str) -> Person {
+    fn on_bus(name: &str, bus: &str) -> Person {
         let dir = tempfile::tempdir().unwrap();
-        for sub in ["home", "run"] {
+        for sub in ["home", "run", "bin"] {
             fs::create_dir(dir.path().join(sub)).unwrap();
         }
+        // The list of accounts, or everybody would have the first name of whoever runs the tests.
+        let getent = dir.path().join("bin/getent");
+        let line = format!("12345:*:1000:1000:{name} Example,,,:/home/12345:/bin/sh");
+        fs::write(&getent, format!("#!/bin/sh\necho '{line}'\n")).unwrap();
+        fs::set_permissions(&getent, fs::Permissions::from_mode(0o700)).unwrap();
         Person {
             dir,
-            name,
             bus: bus.to_owned(),
         }
     }
@@ -57,15 +60,18 @@ impl Person {
     }
 
     fn command(&self, args: &str) -> Command {
+        let mut path = self.dir.path().join("bin").into_os_string();
+        path.push(":");
+        path.push(std::env::var_os("PATH").unwrap());
         let mut command = Command::new(program());
         command
             .args(args.split_whitespace())
             .env_clear()
-            .env("PATH", std::env::var_os("PATH").unwrap())
+            .env("PATH", path)
             .env("HOME", self.home())
             .env("XDG_RUNTIME_DIR", self.dir.path().join("run"))
             .env("DBUS_SESSION_BUS_ADDRESS", &self.bus)
-            .env("USER", self.name)
+            .env("USER", "12345@corp.example")
             .env("LANG", "en_US.UTF-8")
             // Nobody listens there. The address of the tunnel that is not real must not be looked up for real.
             .env("HTTPS_PROXY", "http://127.0.0.1:1")

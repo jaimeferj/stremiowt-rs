@@ -249,6 +249,8 @@ async fn the_last_words_arrive() {
     let mut host = soon("the host sees them", guests.recv()).await.unwrap();
     let refusal = "the room is full ".repeat(5_000);
     say(&mut host, &refusal).await;
+    // As the relay does.
+    host.shutdown().await.unwrap();
     drop(host);
     let mut heard = String::new();
     soon("the end", guest.read_to_string(&mut heard))

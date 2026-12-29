@@ -89,8 +89,15 @@ impl Friends {
 }
 
 impl Hosted {
+    /// The one to give to a friend.
     pub fn code(&self) -> &str {
-        self.short_code.as_deref().unwrap_or(&self.invite)
+        self.short().unwrap_or(&self.invite)
+    }
+
+    /// The short code stands for the address alone, so it is worth nothing once that leads nowhere.
+    fn short(&self) -> Option<&str> {
+        let short = self.short_code.as_deref();
+        short.filter(|_| self.friends != Friends::Lost)
     }
 }
 
@@ -109,13 +116,15 @@ impl Room {
         (self.direct).then(|| texts.f(ADDRESSES, &[&texts.t(ALWAYS_TUNNEL)]))
     }
 
-    /// The one thing about the room that the panel has a place for.
+    /// What the panel says about the room. That friends can get in needs no words there.
     fn notice(&self, texts: &Texts) -> Option<String> {
         let all_is_well = |hosted: &Hosted| hosted.friends == Friends::Welcome && !hosted.lan;
-        match &self.hosted {
+        let friends = match &self.hosted {
             Some(hosted) if !all_is_well(hosted) => self.friends(texts),
-            _ => self.addresses(texts),
-        }
+            _ => None,
+        };
+        let both: Vec<String> = friends.into_iter().chain(self.addresses(texts)).collect();
+        (!both.is_empty()).then(|| both.join(" "))
     }
 
     /// The invite, if it is ours to give, and what is to be known about the room.
@@ -123,7 +132,7 @@ impl Room {
         let mut lines = Vec::new();
         if let Some(hosted) = &self.hosted {
             let name = texts.t("Code d'invitation");
-            if let Some(short) = &hosted.short_code {
+            if let Some(short) = hosted.short() {
                 lines.push(format!("{name}: {short}"));
             }
             lines.push(format!("{name}: {}", hosted.invite));
@@ -146,7 +155,7 @@ pub const LOST_FOR_SOME: &str = "L'accès Internet du salon s'est arrêté : seu
 pub const ONLY_DIRECT: &str = "L'accès Internet du salon n'a pas pu s'ouvrir : cette invitation ne marche que pour tes amis qui ont stremiowt-rs, pas StremioWT. Pour les autres, quitte le salon et ouvres-en un autre.";
 
 /// `{0}` is [`ALWAYS_TUNNEL`].
-pub const ADDRESSES: &str = "Les connexions directes sont activées : celui qui a ouvert le salon et chacun de ses amis peuvent voir l'adresse IP l'un de l'autre. Pour l'éviter, coche « {0} » dans le menu de l'icône avant d'ouvrir ou de rejoindre un salon.";
+pub const ADDRESSES: &str = "Les connexions directes sont activées : celui qui a ouvert le salon et chacun de ses amis peuvent voir l'adresse IP l'un de l'autre. Pour cacher la tienne quand tu ouvres un salon, coche d'abord « {0} » dans le menu de l'icône.";
 pub const ALWAYS_TUNNEL: &str = "Toujours passer par le tunnel";
 
 impl View {
@@ -286,7 +295,7 @@ impl View {
             .with("loading", names(|s| &s.loading))
             .with("notWaited", names(|s| &s.not_waited))
             .with("invite", hosted.map(|h| h.invite.clone()))
-            .with("shortCode", hosted.and_then(|h| h.short_code.clone()))
+            .with("shortCode", hosted.and_then(Hosted::short))
             .with(
                 "friendsCanJoin",
                 hosted.map(|h| h.friends == Friends::Welcome),
@@ -428,6 +437,17 @@ mod tests {
         assert_eq!(told.str("code"), Some("K7MQ2X9F"));
         assert!(told.str("link").unwrap().ends_with("#WT-longlonglong"));
         assert_eq!(told.str("notice"), Some(NOT_YET));
+
+        // The short code is for the tunnel, and only the invite knows the other way.
+        room.direct = true;
+        room.hosted.as_mut().unwrap().friends = Friends::Lost;
+        let view = in_room(room);
+        let told = view.panel(&Texts::new("fr"));
+        assert_eq!(told.str("code"), Some("WT-longlonglong"));
+        assert_eq!(view.status_json().str("shortCode"), None);
+        assert!(!view.status(&Texts::new("fr")).join("").contains("K7MQ"));
+        let notice = told.str("notice").unwrap();
+        assert!(notice.starts_with(LOST_FOR_SOME) && notice.contains("adresse IP"));
     }
 
     /// Issue #7: the role can move to someone else while the relay stays.

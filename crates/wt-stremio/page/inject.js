@@ -1,5 +1,5 @@
-// Copyright (c) 2026 ilyasb2, MIT licence (see LICENSE): src/Stremio/inject.js of Stremio Watch Together. NOTICE says
-// where that is and from which commit this comes.
+// Copyright (c) 2026 ilyasb2, MIT licence (see LICENSE): src/Stremio/inject.js of Stremio Watch Together (its address is in NOTICE), at
+// c29683a0f59e3093c366e18e7eb4a428c68357a9.
 // Changed for the Stremio app from Flathub. Every change has a comment that starts with "stremiowt-rs:".
 //
 // Script injecté dans l'interface de Stremio : Stremio 4 (app.strem.io, Qt) ou Stremio 5 (web.stremio.com, WebView2).
@@ -21,6 +21,7 @@
   let readyAt = 0;
   let pending = null;
   let remoteOpenKey = null;
+  let reopened = null; // stremiowt-rs: the film this page was loaded with, until Stremio has opened it again or the person goes elsewhere
   let lastOpen = { key: null, at: 0 };
   let wasFollowing = false;
   const REOPEN_GUARD_MS = 10000;
@@ -89,6 +90,7 @@
   const sameVideo = (a, b) => videoKey(a) === videoKey(b);
   const device = () => WEB ? html5.device() : V5 ? mpv.device() : (() => { try { return angular.element(document.body).injector().get('player').device || null; } catch (e) { return null; } })();
   const inPlayer = () => location.hash.indexOf('#/player/') === 0;
+  if (inPlayer()) reopened = videoKey(location.hash);
   const isReady = d => !!d && d.length > 0;
   const fmt = ms => { const s = Math.max(0, Math.round(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = s % 60;
     return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); };
@@ -152,7 +154,10 @@
       reportTorrent(args[1]);
       if (V5) mpv.reset();
       if (choosingSource) { choosingSource = false; hideBanner(); }
-      wasFollowing = remoteOpenKey !== null && videoKey(h) === remoteOpenKey;
+      // stremiowt-rs: after a reload Stremio opens the film again by itself. The person chose it before, maybe in the room they have
+      // just left, so it is no « open » for the room of now: that one is asked where it is.
+      wasFollowing = videoKey(h) === reopened || (remoteOpenKey !== null && videoKey(h) === remoteOpenKey);
+      reopened = null;
       debug('chargement de ' + videoKey(h) + (wasFollowing ? ' (lancé par un autre)' : '') + (privateSource ? ' · source privée, lien non partagé' : ''));
       remoteOpenKey = null;
       watchedKey = null;
@@ -589,6 +594,7 @@
     debug('page : ' + (inPlayer() ? videoKey(location.hash) : location.hash.split('/').slice(0, 2).join('/')));
     // Torrent connu dès l'ouverture : l'alerte de téléchargement lent marche même si la vidéo ne démarre jamais.
     if (V5 && inPlayer()) reportTorrent('');
+    if (videoKey(location.hash) !== reopened) reopened = null; // stremiowt-rs
   });
   let playerHooked = false, lastState = null;
   function hookPlayer() {
@@ -1400,7 +1406,7 @@
     const logo = make('div', 'wt-logo'); logo.innerHTML = icon('users', 18);
     const title = make('div', 'wt-title', 'Watch Together');
     title.append(make('span', 'wt-sub', s.mode === 'room' ? T('Participants') + ' · ' + (s.members || []).length : 'stremiowt-rs')); // stremiowt-rs: our name
-    const app = make('button', 'wt-ib'); app.innerHTML = icon('external', 17); app.title = 'stremiowt-rs';
+    const app = make('button', 'wt-ib'); app.innerHTML = icon('external', 17); app.title = 'stremiowt-rs'; // stremiowt-rs: our name
     app.onclick = e => { e.stopPropagation(); send('window'); };
     const close = make('button', 'wt-ib'); close.innerHTML = icon('x', 18);
     close.onclick = e => { e.stopPropagation(); panelOpen = false; renderPanel(); };
@@ -1490,6 +1496,8 @@
         m.append(make('span', null, s.message));
         panelEl.append(m);
       }
+      // stremiowt-rs: opening a room can take minutes, and nothing else in the panel works meanwhile.
+      if (busy) panelEl.append(button('x', T('Annuler'), 'danger', () => send('leave')));
     }
     if (focused) { const f = panelEl.querySelector('[data-key="' + focused + '"]'); if (f) { f.focus(); f.setSelectionRange(f.value.length, f.value.length); } }
   }

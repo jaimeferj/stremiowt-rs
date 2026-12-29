@@ -422,21 +422,14 @@ async fn being_refused_on_a_stream() {
         (Refused::Full, Fatal::RoomFull),
         (Refused::Version("3.7".to_owned()), version),
     ] {
-        let mut me = Someone::with_streams(false).await;
-        me.attach();
-        let mut stream = me.hand_over().await;
-        stream.answer(&Answer::Refused(why.clone())).await;
-        assert_eq!(me.news().await, SessionEvent::Fatal(fatal));
-
-        // With an address, it is a poll that says so.
-        let mut me = Someone::with_streams(true).await;
-        me.attach();
-        let mut stream = me.hand_over().await;
-        me.server.forget_polls().await;
-        stream.answer(&Answer::Refused(why)).await;
-        now(me.server.polls.recv()).await.unwrap();
-        me.server.reply(403, "salon plein");
-        assert_eq!(me.news().await, SessionEvent::Fatal(Fatal::RoomFull));
+        // With an address too: nothing may answer there.
+        for has_address in [false, true] {
+            let mut me = Someone::with_streams(has_address).await;
+            me.attach();
+            let mut stream = me.hand_over().await;
+            stream.answer(&Answer::Refused(why.clone())).await;
+            assert_eq!(me.news().await, SessionEvent::Fatal(fatal.clone()));
+        }
     }
 }
 

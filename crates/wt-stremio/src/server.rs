@@ -141,6 +141,12 @@ impl Expected {
         }
         let _ = stream.set_nodelay(true);
         if is_same(request.path, &self.script_path) {
+            // The hook says it when it asks whether we are here.
+            if let Some(why) = request.only("x-wt-no-folder") {
+                warn!(
+                    "no folder for the server of our Stremio ({why}): it shares films and settings with any other Stremio"
+                );
+            }
             let answer = format!(
                 "HTTP/1.1 200 OK\r\nContent-Type: text/javascript; charset=utf-8\r\nContent-Length: {}\r\n\
                  Access-Control-Allow-Origin: {ORIGIN}\r\nCache-Control: no-store\r\n\

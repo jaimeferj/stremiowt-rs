@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-28
 - **Decided by:** agent
-- **Built:** no: being built on the branch `stremio`
+- **Built:** yes, on Linux
 
 This page is about Linux. It was only proposed until there was [a way to open Stremio next to another one](own-stremio-next-to-others.md): without it, the script does not arrive when something else has Stremio's port.
 
@@ -24,8 +24,10 @@ The user asked for "an easy connection with the Linux app, instead of relying on
 
 ## Not built or not tested
 
-- A film playing, the chat over the video, a profile with a login, a room with an original program, hardware decoding, other Linux distributions.
+- The chat over the video, a profile with a login, a film from a real torrent, a room with an original program, hardware decoding, other Linux distributions.
+- Starting it through the real `flatpak run`: one sandbox does not start inside another, so the tests start the same app with the same options in another way.
 
 ## See also
 
-- [How it works](../STREMIO.md)
+- [How it works, what the script changes and what was tried](../STREMIO.md)
+- [What happens to the film if our program dies](film-goes-on-if-we-die.md)

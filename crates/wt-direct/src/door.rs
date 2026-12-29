@@ -162,26 +162,25 @@ pub(crate) struct Nearest {
 pub(crate) async fn nearest(endpoint: &Endpoint, servers: &[MeetingServer]) -> Option<Nearest> {
     let first = servers.first()?;
     let mut watch = endpoint.home_relay_status();
-    let chosen = async {
-        loop {
-            if let Some(server) = watch.get().first() {
-                return Some(server.url().clone());
-            }
+    let connected = async {
+        while !watch.get().iter().any(|server| server.is_connected()) {
             watch.updated().await.ok()?;
         }
+        Some(())
     };
-    let chosen = timeout(NEAREST, chosen).await.ok().flatten();
-    let answers = servers
-        .iter()
-        .find(|server| Some(&server.url) == chosen.as_ref());
+    let answers = timeout(NEAREST, connected).await.ok().flatten().is_some();
     // If none answers, one of them may still do it later.
-    let nearest = answers.unwrap_or(first);
+    let chosen = watch.get().first().map(|server| server.url().clone());
+    let nearest = servers
+        .iter()
+        .find(|server| Some(&server.url) == chosen.as_ref())
+        .unwrap_or(first);
     for other in servers.iter().filter(|other| other.url != nearest.url) {
         endpoint.remove_relay(&other.url).await;
     }
     Some(Nearest {
         server: nearest.clone(),
-        answers: answers.is_some(),
+        answers,
     })
 }
 

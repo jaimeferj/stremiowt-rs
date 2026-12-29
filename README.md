@@ -39,8 +39,9 @@ These are all the outside services. Each of them sees your IP address, as any se
 - **Film posters** in the roulette and the room's list are loaded from the address that comes with the film. In a room, that
   address can come from someone else in it.
 - **On a local network** there is no tunnel: guests talk to the host directly.
-- **Direct connections** between two of our programs are not in the app yet, so it contacts no iroh server either. With them, what
-  you say does not pass through Cloudflare, but host and guest see each other's IP address: see [docs/DIRECT.md](docs/DIRECT.md).
+- **Direct connections** are made between two of our programs when their networks allow it. What you say then does not pass through
+  Cloudflare, but host and guest see each other's IP address. "Always use the tunnel", in the icon's menu, turns them off and hides the
+  host's address from the guests. Cloudflare still tells the host's computer theirs: see [docs/DIRECT.md](docs/DIRECT.md).
 - **Short codes and GIF search are off.** Both need a server, none is built in, and without one they send nothing. If you set
   one, short codes send it the room's address and code, and GIF search what you type.
 - What Stremio and its add-ons contact is up to them.
@@ -75,6 +76,7 @@ stremiowt-rs join WT-…        join a friend's room
 - Everything is also in the panel inside Stremio, and in the icon near the clock if your desktop shows those.
 - **The first room over the Internet** downloads Cloudflare's `cloudflared` once. The address of a room can take a few minutes to
   work; you are told when friends can get in. `host --lan` opens one for your own network only.
+- **Your name** in the room is your first name, as your computer knows it. Type another one in the panel, or use `--name`; it is kept.
 - **Whoever has the invite can get in.** Give it only to those you want there.
 - **Everybody can pause and skip** until you, as the host, switch on "Host controls": in the panel, near the clock, or with
   `stremiowt-rs controls on`.

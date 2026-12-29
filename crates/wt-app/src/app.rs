@@ -198,6 +198,7 @@ const LEFT: &str = "Tu as quitté le salon.";
 const GAVE_UP: &str = "Ouverture du salon annulée.";
 const REOPEN: &str = "Relancer Stremio";
 const SHARED: &str = "Un autre Stremio est déjà ouvert. Les deux ont la même bibliothèque et les mêmes réglages : ce que tu changes dans l'un (films ajoutés, progression, add-ons, réglages) peut se perdre quand l'autre enregistre. Pour l'éviter, ferme l'un des deux.";
+const ENDED: &str = "stremiowt-rs s'est arrêté.";
 const IS_CLOSED: &str = "Stremio a été fermé. Fin du Watch Together.";
 
 /// How often to look whether the Stremio from last time is closed.
@@ -375,7 +376,7 @@ impl App {
             next.talk.done(Err(self.t(GAVE_UP)));
         }
         if let Some(opener) = self.opener.take().filter(|talk| !talk.is_home()) {
-            opener.done(Err(self.t("stremiowt-rs s'est arrêté.")));
+            opener.done(Err(self.t(ENDED)));
         }
         self.visit += 1;
         match std::mem::replace(&mut self.at, At::Start(Start::default())) {
@@ -684,6 +685,11 @@ impl App {
                         // It was waiting for Stremio.
                         Some(next) => {
                             next.talk.done(Err(self.t(GAVE_UP)));
+                            if self.link == Link::Waiting {
+                                // Else a Stremio nobody wants any more opens by itself later.
+                                self.home.say(self.t(ENDED));
+                                self.ending = Some(Ok(()));
+                            }
                             GAVE_UP
                         }
                         None => return talk.done(Err(self.t(NO_ROOM))),
@@ -912,16 +918,17 @@ impl App {
         let relay = match ours {
             Some((opened, lan)) => {
                 let reachable = &opened.room.reachable;
-                let friends = match (&invite.server, *reachable.borrow()) {
-                    (None, _) => Friends::OnlyDirect,
-                    (_, true) => Friends::Welcome,
-                    (_, false) => Friends::NotYet,
-                };
                 // Without an address nothing changes, and a short code would stand for nothing.
                 if invite.server.is_some() {
                     jobs.push(self.watch_friends(reachable.clone()));
                     jobs.extend(self.register(&invite));
                 }
+                // After the job has begun to watch, which misses no change this way.
+                let friends = match (&invite.server, *reachable.borrow()) {
+                    (None, _) => Friends::OnlyDirect,
+                    (_, true) => Friends::Welcome,
+                    (_, false) => Friends::NotYet,
+                };
                 Some(Ours {
                     hosted: Hosted {
                         invite: code.clone(),
@@ -1088,8 +1095,8 @@ impl App {
                 self.answer(Err(why));
             }
             RoomNews::Found(_, Ok(invite)) => {
-                let direct = self.reach(&invite);
-                self.enter(invite, Relay::There(direct));
+                // A short code only knows the address.
+                self.enter(invite, Relay::There(None));
             }
             RoomNews::Found(code, Err(e)) => {
                 let why = match e {

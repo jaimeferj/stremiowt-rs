@@ -7,6 +7,7 @@ pub mod log;
 pub mod mocks;
 pub mod page;
 pub mod person;
+pub mod raw;
 pub mod room;
 pub mod scenarios;
 pub mod script;

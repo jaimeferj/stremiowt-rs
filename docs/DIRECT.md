@@ -3,8 +3,7 @@
 Issue #6. When host and guest both run stremiowt-rs, the guest reaches the host's relay directly. When that doesn't work, it joins as the original
 does: through the host's Cloudflare tunnel. The connection is made with [iroh](https://github.com/n0-computer/iroh) 1.7.0 (MIT or Apache-2.0).
 
-**Built:** the crate `wt-direct`, which makes the connection, and what a session does without the tunnel's address. **Not built:** the field in the invite, the settings and
-the notices in the app.
+**Built:** all of the design below. **Not tested:** two real home networks, a real Windows computer, and a real router that is asked to open a port.
 
 The first half of this page is what was measured, the second is the design.
 
@@ -15,14 +14,16 @@ Where a result comes from matters more than the number. Three kinds:
 - **code**: the original's own code was run, or iroh's source was read. Says which.
 - **simulated**: `experiments/iroh/routers.sh`, home routers made of network namespaces on one laptop. The routers are Linux's own; real ones
   can behave worse. The delays are made up: 50 ms there and back directly, 130 ms through the meeting server.
+- **real servers**: the program with a stand-in for Stremio, on 2026-12-29, through iroh's own servers and a real tunnel. All of it on one laptop, so
+  it says nothing about getting through two home routers.
 - **two networks**: two real Internet connections. **None yet.**
 
-> **To be repeated.** The simulated runs were made on a busy laptop with the user's own app open. What connected and what didn't is not
-> affected by that; the times may be.
+Every simulated number comes from three runs, on a laptop that was also building programs.
 
 ### Does it connect?
 
-Simulated, with a meeting server on the simulated Internet. Same result with host and guest swapped, except where both rows are given.
+Simulated, with a meeting server on the simulated Internet. Same result in all three runs, and with host and guest swapped, except where both rows are
+given. The times differ by less than 0.15 s from run to run.
 
 | Host's router | Guest's router | Result | In | Direct after |
 |---|---|---|---|---|
@@ -41,17 +42,40 @@ Without any meeting server: direct if the host has a public address or an open p
 
 ### When the direct path is lost
 
-Simulated, two ordinary routers, a message every 100 ms. Every message came back, in order, in every run.
+Simulated, two ordinary routers, a message every 100 ms. Every message came back, in order, in every run. This is the test program, which stays on
+one connection whatever happens.
 
-| What happens | iroh as it comes | giving up a path after 6 s | after 3 s |
-|---|---|---|---|
-| UDP between the two is blocked | 15.4 s of silence, then through the meeting server | 6.4 s | 3.4 s |
-| all the guest's UDP is blocked | 15.4 s, then through the meeting server | | |
-| the guest's public address changes | 15.4 s, then direct again | 6.4 s | 3.4 s |
-| nothing gets through for 5 s | 5.4 s, still direct | | |
-| the meeting server disappears | nothing noticed, still direct | | |
+| What happens | iroh as it comes | giving up a path after 4 s, as we do |
+|---|---|---|
+| UDP between the two is blocked | 15.4 to 15.5 s of silence, then through the meeting server | 4.4 to 4.6 s |
+| all the guest's UDP is blocked | 15.4 to 15.5 s, then through the meeting server | 4.4 to 4.5 s |
+| the guest's public address changes | 15.4 to 15.5 s, then direct again | 4.4 s |
+| nothing at all gets through for 5 s | 5.3 to 5.4 s, still direct | 9.8 to 10.0 s, then through the meeting server |
+| the meeting server disappears | nothing noticed, still direct | the same |
 
-So the silence is the limit we set plus about 0.4 s.
+So the silence is the limit we set plus about 0.4 s, and the shorter limit makes interruptions of 4 to 15 s worse. In the app it matters less: the stream ends
+after 4 s, the session goes on through the tunnel as soon as anything gets through, and 2 s later the guest tries directly again.
+
+### With real servers
+
+- **It connects.** A guest was in the room through the tunnel 0.6 s after the program started, and on a direct connection 0.3 s later. Another with `alwaysTunnel` stayed on the
+  tunnel. The relay saw each of them come in once.
+- **The tunnel was the slow part.** Its address came after 8 s and only worked 59 s later. Direct guests don't wait for that: in another run
+  one was in the room before the address worked.
+- **The room outlives its tunnel.** When the host's `cloudflared` was ended, the direct guest stayed in the room, and the host was told who can still get in.
+- **Opening the door takes 3.3 s**, at the same time as the tunnel. iroh compares the servers for 3 s when one doesn't answer. From this network the European and
+  the Asian server answered over HTTPS in 0.05 s, but not when asked over UDP for our public address, so the door chose the one on the east coast of the United States. We don't know
+  why. It costs little: the room's messages never go through it. We wait up to 6 s for the choice, then go on without a door.
+- **A tunnel tells the host's computer each guest's address.** Cloudflare adds `Cf-Connecting-IP` and `X-Forwarded-For` to every request. Our relay neither reads nor keeps them, but the
+  original's tunnel does the same, and whoever runs the computer could look. So "always use the tunnel" hides the host's address from the guests, not theirs from the host.
+
+To do it again, with a data folder and a runtime folder of its own for each person:
+
+```sh
+REAL_INTERNET=1 XDG_DATA_HOME=… XDG_RUNTIME_DIR=… cargo run -p wt-app --example without-stremio -- host
+```
+
+and the same with `join <invite>`. `grep -i direct` in the log of each says `connected directly` for the guest and `someone came in directly` for the host.
 
 ### The invite
 
@@ -62,23 +86,30 @@ invite. Run it again with `interop/invite.sh` and `interop/android.sh`.
 
 ### What it adds to the program
 
-Measured on this laptop with `experiments/cost`: a relay, a guest's session and the tunnel's code, with and without a door. Without debug
-information, on Linux.
+The whole program at `563c77f`, and the same without `wt-direct`. Without debug information, on Linux.
 
-| | As we build today | Optimised as a whole (`lto = "fat"`, `codegen-units = 1`) | The same, and for size (`opt-level = "s"`) |
+| | `cargo build --release` | Optimised as a whole (`lto = "fat"`, `codegen-units = 1`) | The same, and for size (`opt-level = "s"`) |
 |---|---|---|---|
-| without iroh | 11.1 MB | 9.3 MB | 7.6 MB |
-| with iroh | 24.3 MB | 19.2 MB | 13.9 MB |
-| **iroh adds** | **13.2 MB** | **9.8 MB** | **6.3 MB** |
+| without direct connections | 17.2 MB | 13.4 MB | 10.4 MB |
+| with them | 30.3 MB | 23.3 MB | 16.7 MB |
+| **they add** | **13.1 MB** | **9.9 MB** | **6.3 MB** |
 
-What building for size costs in speed is not measured.
+While nothing happens, measured with `experiments/cost` through iroh's own servers: a quiet room with its relay and the host's session, three rounds of three
+minutes on a laptop that was also building programs. Lowest and highest of the three.
 
-Memory and CPU: **not measured yet**, because the user's own app has been open.
+| | Memory | of it, its own | CPU per minute | Wakes up per second |
+|---|---|---|---|---|
+| host, no direct connections | 8–9 MB | 1 MB | 2 ms | 1 |
+| host, nobody came directly | 24–27 MB | 8–11 MB | 27–50 ms | 4–5 |
+| host, one direct guest | 25–31 MB | 9–15 MB | 77–100 ms | 18–22 |
+| the direct guest, with a quiet room of its own | 25–28 MB | 9–13 MB | 69–96 ms | 16–18 |
+
+100 ms a minute is less than 0.2 % of one core. What is not "its own" is mostly the program itself, as read from disk.
 
 ### Outside servers
 
 Code: iroh 1.7.0's source. `wt-privacy/tests/network.rs` also ran our crate without a network and recorded whom it tried to reach: the meeting
-server it was given and the computer's name server, nobody else. **Not seen yet:** a run with a network, with iroh's real servers.
+server it was given and the computer's name server, nobody else. With real servers, once the door had chosen, the program's only TCP connection to the Internet was to that server.
 
 | Who | When | Sees |
 |---|---|---|
@@ -186,11 +217,16 @@ original can't. The message says so.
 
 | Key | |
 |---|---|
-| `alwaysTunnel` | `true`: `d` is neither sent nor used, and nothing listens |
+| `alwaysTunnel` | `true`: `d` is neither sent nor used, and nothing listens. Also a tick in the tray's menu, while in no room |
 | `meetingServers` | addresses of meeting servers, instead of iroh's free ones. An empty list: none |
 | `openPort` | `true`: ask the home router to open a port |
 
-The app says that a direct connection shows host and guest each other's IP address, next to "always use the tunnel".
+What can't be understood never turns more on than the person wanted: a file that can't be read, or anything but `false` in `alwaysTunnel`, counts as `true`, and a `meetingServers`
+without one good address turns direct connections off.
+
+In a room, the panel and `status` say that host and guest can see each other's IP address, and that "always use the tunnel" hides the host's.
+
+**A door that nobody could find** is not kept: when no meeting server answers, the invite has no `d`.
 
 **Whom the program contacts.** iroh's free servers are in `SERVICES` (`wt-privacy`) and in the README. `wt-privacy/tests/network.rs` checks that by default nobody
 else is contacted, that `meetingServers` replaces them, and that without any there is nobody.

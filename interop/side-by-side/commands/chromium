@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# The browser that the original opens for Stremio's page. The page is a stand-in, where nothing plays.
+echo $$ >/tmp/page.pid
+exec python3 -I /opt/test/page.py >"/opt/said/$(basename "$HOME")-page.log" 2>&1

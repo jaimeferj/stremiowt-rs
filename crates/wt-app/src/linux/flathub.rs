@@ -42,8 +42,8 @@ impl Stremio for Flathub {
     }
 
     async fn ours_is_open(&self) -> io::Result<bool> {
-        // TODO: `wt_stremio::ours_is_open`, which is being added on the branch `stremio`.
-        Ok(false)
+        // It reads what every process was started with.
+        tokio::task::spawn_blocking(wt_stremio::ours_is_open).await?
     }
 
     async fn another_is_open(&self) -> bool {

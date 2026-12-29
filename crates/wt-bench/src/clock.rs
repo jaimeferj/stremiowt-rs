@@ -5,15 +5,22 @@
 
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, Mutex, OnceLock, mpsc};
 use std::time::Duration;
 
 use tokio::time::Instant;
 
 /// How often things happen that no byte on its way announces: timers, video players.
-const TICK: Duration = Duration::from_millis(50);
+pub const TICK: Duration = Duration::from_millis(50);
 /// How often everyone gets a turn without anything moving before time goes on.
 const QUIET_TURNS: u32 = 40;
+
+/// The date, for whoever asks the system for it: the session does, because a real computer may sleep for a while.
+/// It moves with the made-up time.
+pub fn unix_ms() -> i64 {
+    static START: OnceLock<Instant> = OnceLock::new();
+    1_800_000_000_000 + START.get_or_init(Instant::now).elapsed().as_millis() as i64
+}
 
 /// Tokio leaves a paused clock alone while a blocking task runs, so this one runs until it is dropped.
 struct Still(#[allow(dead_code)] mpsc::Sender<()>);
@@ -52,6 +59,7 @@ pub struct World {
 
 impl World {
     pub fn new() -> Self {
+        wt_session::MADE_UP_DATE.get_or_init(|| unix_ms);
         let (alive, gone) = mpsc::channel::<()>();
         tokio::task::spawn_blocking(move || gone.recv());
         Self {

@@ -17,6 +17,9 @@ use tokio::time::{Instant, sleep_until};
 
 use crate::clock::Traffic;
 
+/// The header in which our program says that it knows the fast protocol, as our client writes it.
+const FAST_HEADER: &str = "\r\nx-wt-fast:";
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Flow {
     pub bytes: u64,
@@ -48,6 +51,8 @@ pub struct Meter {
 struct Road {
     relay: u16,
     delay: Duration,
+    /// Whether to take our header out, so that both ends see an original program in the other.
+    old: bool,
     meter: Arc<Mutex<Meter>>,
     traffic: Arc<Traffic>,
 }
@@ -64,6 +69,7 @@ impl Link {
         traffic: Arc<Traffic>,
         relay: u16,
         delay: Duration,
+        old: bool,
     ) -> std::io::Result<Self> {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
         let url = format!("http://{}", listener.local_addr()?);
@@ -72,6 +78,7 @@ impl Link {
         let road = Road {
             relay,
             delay,
+            old,
             meter: meter.clone(),
             traffic,
         };
@@ -133,9 +140,14 @@ async fn pump(mut from: OwnedReadHalf, mut to: OwnedWriteHalf, road: &Road, up: 
     let (send, mut receive) = mpsc::unbounded_channel::<(Instant, Vec<u8>)>();
     let read = async move {
         let mut buffer = vec![0; 65536];
+        let mut first = true;
         loop {
             let count = from.read(&mut buffer).await.unwrap_or(0);
-            let bytes = buffer[..count].to_vec();
+            let mut bytes = buffer[..count].to_vec();
+            // Our client writes the head of a request in one piece, so it is all in the first bytes.
+            if std::mem::take(&mut first) && up && road.old {
+                without_our_header(&mut bytes);
+            }
             if count > 0 {
                 let mut meter = road.meter.lock().unwrap();
                 let flow = if up {
@@ -167,12 +179,29 @@ async fn pump(mut from: OwnedReadHalf, mut to: OwnedWriteHalf, road: &Road, up: 
     tokio::join!(read, write);
 }
 
+fn without_our_header(head: &mut Vec<u8>) {
+    let text = String::from_utf8_lossy(head).to_ascii_lowercase();
+    if let Some(start) = text.find(FAST_HEADER).filter(|_| text.len() == head.len()) {
+        let end = text[start + 2..].find("\r\n");
+        head.drain(start..end.map_or(text.len(), |end| start + 2 + end));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::clock::World;
 
     const DELAY: Duration = Duration::from_millis(40);
+
+    #[test]
+    fn only_our_header_is_taken_out() {
+        let mut head = b"GET / HTTP/1.1\r\nx-wt-fast: 1; turn=1\r\nhost: a\r\n\r\n".to_vec();
+        for _ in 0..2 {
+            without_our_header(&mut head);
+            assert_eq!(head, b"GET / HTTP/1.1\r\nhost: a\r\n\r\n");
+        }
+    }
 
     /// Answers every byte with two.
     async fn doubling() -> u16 {
@@ -191,7 +220,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_question_and_its_answer_take_the_delay_twice_and_are_counted() {
         let world = World::new();
-        let link = Link::start(world.traffic.clone(), doubling().await, DELAY)
+        let link = Link::start(world.traffic.clone(), doubling().await, DELAY, false)
             .await
             .unwrap();
         let address = link.url.strip_prefix("http://").unwrap().to_owned();
@@ -215,7 +244,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_cut_ends_what_is_open_and_refuses_what_is_new_until_it_is_mended() {
         let world = World::new();
-        let link = Link::start(world.traffic.clone(), doubling().await, DELAY)
+        let link = Link::start(world.traffic.clone(), doubling().await, DELAY, false)
             .await
             .unwrap();
         let address = link.url.strip_prefix("http://").unwrap().to_owned();
