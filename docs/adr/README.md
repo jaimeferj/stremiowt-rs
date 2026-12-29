@@ -30,7 +30,7 @@ None at the moment.
 | Decision | Who decided | Built |
 | --- | --- | --- |
 | [It speaks the original's protocol 3.6, odd cases included](same-protocol.md) | user and agent | yes, and compared in whole rooms with the original's code built for Linux |
-| [Everyone in the room can control playback, unless the host keeps it for themselves](guests-control-playback.md) | user and agent | partly: the room does it, also between ours and the original's, with the switch off, on and changed during a session; the switch itself comes with the program, on another branch |
+| [Everyone in the room can control playback, unless the host keeps it for themselves](guests-control-playback.md) | user and agent | partly: the room does it, also between ours and the original's, with the switch off, on and changed during a session; the switch is in the panel, the tray and the commands, on Linux |
 | [The host can pass their role to someone else in the room](pass-the-host.md) | user and agent | no |
 | [Between our own programs, the same messages travel a faster way](fast-protocol.md) | user and agent | partly: it works between our relay and our session; whole rooms, the limits in the automatic checks and a real tunnel are missing |
 
@@ -45,8 +45,8 @@ None at the moment.
 
 | Decision | Who decided | Built |
 | --- | --- | --- |
-| [One copy of the program runs, in the foreground, and the panel, the tray and the commands all go through it](one-copy-in-the-foreground.md) | agent | partly |
-| [No window: a panel inside Stremio, a tray icon and commands](no-window.md) | agent | no: being built on the branch `app` |
+| [One copy of the program runs, in the foreground, and the panel, the tray and the commands all go through it](one-copy-in-the-foreground.md) | agent | yes, on Linux; tried with the real Stremio app in a sandbox, without the Internet |
+| [No window: a panel inside Stremio, a tray icon and commands](no-window.md) | agent | yes, on Linux |
 | [It installs and runs next to the original StremioWT](next-to-the-original.md) | user and agent | no: being worked on in the branch `side-by-side` |
 | [On Linux, the program is one file that installs and removes itself](install-from-one-file.md) | user and agent | no: being built on the branch `side-by-side` |
 | [Our script gets into Stremio's own page through one added script tag](script-in-stremio-page.md) | agent | no: being built on the branch `stremio` |
@@ -58,7 +58,7 @@ None at the moment.
 | Decision | Who decided | Built |
 | --- | --- | --- |
 | [No telemetry, and nothing goes to the original author's servers](no-telemetry.md) | user and agent | yes, for what is on `main` |
-| [Short codes, GIF search and the invite page are off, and no server is built in](short-codes-and-gifs-off.md) | user and agent | partly: off on `main`; the settings come with the program, on another branch |
+| [Short codes, GIF search and the invite page are off, and no server is built in](short-codes-and-gifs-off.md) | user and agent | yes |
 
 ### Windows
 

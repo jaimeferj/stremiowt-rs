@@ -45,7 +45,27 @@ impl Places {
 
 /// For someone who has not chosen a name, as in the original.
 pub fn user_name() -> Option<String> {
-    ["USER", "LOGNAME"]
-        .iter()
-        .find_map(|name| env::var(name).ok().filter(|name| !name.trim().is_empty()))
+    ["USER", "LOGNAME"].iter().find_map(|name| {
+        let login = env::var(name).ok()?;
+        Some(without_domain(&login).to_owned()).filter(|name| !name.is_empty())
+    })
+}
+
+/// On a computer of a company the login can be `ana@corp.example` or `CORP\ana`, and where somebody works is not for the room.
+fn without_domain(login: &str) -> &str {
+    let login = login.rsplit('\\').next().unwrap_or_default();
+    login.split('@').next().unwrap_or_default().trim()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_default_name_does_not_say_where_somebody_works() {
+        for login in ["ana", "ana@corp.example", r"CORP\ana", " ana "] {
+            assert_eq!(without_domain(login), "ana", "{login}");
+        }
+        assert_eq!(without_domain("@corp.example"), "");
+    }
 }

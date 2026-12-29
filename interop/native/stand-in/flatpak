@@ -1,11 +1,16 @@
 #!/bin/bash
 # `flatpak` for a program that is already inside Stremio's Flatpak (see ../run.sh), where the real one is not.
 [ "$HOME" = "$T/home" ] && [ -e /.flatpak-info ] || { echo "refusing: not in the sealed sandbox" >&2; exit 2; }
-case "$1 $2 $3" in
-  "info --show-ref com.stremio.Stremio") echo "app/com.stremio.Stremio/x86_64/stable" ;;
-  "run com.stremio.Stremio "*)
-    shift 2
-    # The sandbox has no network: Stremio's server reaches its own site through a file socket.
-    NODE_OPTIONS="--require=$HERE/web-inside.cjs $NODE_OPTIONS" exec stremio "$@" 2>>"$T/stremio.log" >&2 ;;
-  *) echo "unexpected: $*" >&2; exit 1 ;;
-esac
+[ "$*" = "info --show-ref com.stremio.Stremio" ] && { echo "app/com.stremio.Stremio/x86_64/stable"; exit; }
+[ "$1" = run ] && shift || { echo "unexpected: $*" >&2; exit 1; }
+while [[ $1 == --* ]]; do
+  case "$1" in
+    --no-session-bus) ;;
+    --env=*) export "${1#--env=}" ;;
+    *) echo "unexpected: $1" >&2; exit 1 ;;
+  esac
+  shift
+done
+[ "$1" = com.stremio.Stremio ] && shift || { echo "unexpected: $1" >&2; exit 1; }
+# The sandbox has no network: Stremio's server reaches its own site through a file socket.
+NODE_OPTIONS="--require=$HERE/web-inside.cjs $NODE_OPTIONS" exec stremio "$@" 2>>"$T/stremio.log" >&2
