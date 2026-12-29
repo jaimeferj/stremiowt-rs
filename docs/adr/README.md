@@ -46,8 +46,8 @@ None at the moment.
 | Decision | Who decided | Built |
 | --- | --- | --- |
 | [No window: a panel inside Stremio, a tray icon and commands](no-window.md) | agent | no: being built on the branch `app` |
-| [It installs and runs next to the original StremioWT](next-to-the-original.md) | user and agent | no: being worked on in the branch `side-by-side` |
-| [On Linux, the program is one file that installs and removes itself](install-from-one-file.md) | user and agent | no: being built on the branch `side-by-side` |
+| [It installs and runs next to the original StremioWT](next-to-the-original.md) | user and agent | partly: both can be installed and removed next to each other on Linux; running next to each other comes with the program, on another branch |
+| [On Linux, the program is one file that installs and removes itself](install-from-one-file.md) | user and agent | partly: installing and removing; the two commands come with the program, on another branch |
 | [Our script gets into Stremio's own page through one added script tag](script-in-stremio-page.md) | agent | no: being built on the branch `stremio` |
 | [Our program opens a Stremio of its own, next to any other](own-stremio-next-to-others.md) | agent | no: tried with the real Stremio app in a sandbox, being built on the branch `stremio` |
 | [Voice and camera run in our own program, without a browser](voice-without-a-browser.md) | user and agent | no |

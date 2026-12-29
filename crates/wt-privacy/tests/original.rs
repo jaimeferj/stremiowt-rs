@@ -110,3 +110,35 @@ fn its_windows_program_runs_without_a_network() {
         assert!(line.contains(r#"--network "$net""#), "{line}");
     }
 }
+
+/// Its real Linux program and its installer, next to ours.
+#[test]
+fn its_linux_program_runs_without_a_network() {
+    let outside = read(Path::new("interop/side-by-side.sh")).replace("\\\n", " ");
+    let starts: Vec<_> = outside
+        .lines()
+        .filter(|line| line.contains("/inside.sh") && !line.starts_with('#'))
+        .collect();
+    assert_eq!(starts.len(), 1);
+    for part in [
+        "--unshare-net",
+        "--tmpfs /home",
+        "--tmpfs /run",
+        "--clearenv",
+    ] {
+        assert!(starts[0].contains(part), "side-by-side.sh without {part}");
+    }
+
+    // Started by hand outside, it would install over and remove the program that somebody is using.
+    let inside = read(Path::new("interop/side-by-side/inside.sh"));
+    let (checks, rest) = inside.split_once("\necho \"sealed: ").expect("it checks");
+    for check in ["ip -brief addr", "ls -A /home /run"] {
+        assert!(checks.contains(check), "inside.sh goes on without {check}");
+    }
+    assert!(!checks.contains("$HOME") && !checks.contains("/opt/"));
+    for folder in ["$data", "$data/StremioWT"] {
+        assert!(rest.contains(&format!(
+            r#"echo '{{"telemetry":false}}' >"{folder}/config.json""#
+        )));
+    }
+}

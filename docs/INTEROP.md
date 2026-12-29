@@ -8,6 +8,7 @@ interop/golden.sh              # vectors from its JSON code, on .NET 9 and on .N
 interop/relay.sh               # both relays side by side, 2 min; --record → crates/wt-relay/tests/golden/
 interop/rooms.sh               # both programs in the same rooms, 3 min for each mix; see "Rooms"
 interop/windows/room.sh        # its real Windows program in a room, under Wine; see "On Windows"
+interop/side-by-side.sh        # its real Linux program and ours installed on one computer, under a minute; see "Next to each other"
 cargo test -p wt-privacy --test rooms -- --ignored   # our rooms again, and whom they try to reach: nobody, 3 min
 ```
 
@@ -84,6 +85,26 @@ Things that look like a failure and are not:
 - On a very busy machine the original's own messages overtake each other, each being a request of its own. If `buffer off`
   arrives before `buffer on`, the host waits for that person for good.
 - The original writes some numbers on screen as the system does, not as its language does. The rooms run in French.
+
+## Next to each other
+
+`interop/side-by-side.sh` installs the original and ours on a made-up computer, in both orders, removes one, and checks that the other did not
+notice: no file of it changed, its room and its service went on, and its links still open it.
+
+```
+interop/side-by-side.sh                 # with a stand-in for our program, which can only be installed and removed
+interop/side-by-side.sh PROGRAM         # with ours
+```
+
+It is `bwrap` again, but with an empty `/home` and `/run` too, so the person's own StremioWT and session are out of reach. `inside.sh` refuses to
+run anywhere else. The original's `install.sh`, its program and Stremio's `server.js` are the real ones. These are stand-ins:
+
+- `systemctl` starts and stops its service, because there is no systemd.
+- `chromium` is the page of the Windows tests, in which nothing plays.
+- `flatpak` says that the Stremio app is there. `sudo` refuses.
+- `lan.py` is the network at home, because the original refuses an invite to `127.0.0.1`.
+
+What everyone said stays in `interop/out/side-by-side/`.
 
 ## On Windows
 
