@@ -70,6 +70,7 @@ None at the moment.
 
 | Decision | Who decided | Built |
 | --- | --- | --- |
+| [Windows uses its own H.264 encoder and decoder for calls](windows-calls.md) | user and agent | no |
 | [On Windows it is the same program, with a named pipe, an icon near the clock and no window of its own](windows-program.md) | agent | yes, tried under Wine only |
 | [On Windows too, the program is one file that installs and removes itself](windows-install.md) | agent | yes, tried under Wine only |
 | [It runs on Windows too](windows.md) | user and agent | yes, tried under Wine only |

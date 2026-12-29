@@ -145,9 +145,23 @@ fn they_hear_each_other() {
     call.ends();
 }
 
+/// GitHub's Windows machines have no hardware H.264 encoder.
+#[test]
+#[ignore = "needs a machine without an encoder"]
+fn without_an_encoder_voice_still_works() {
+    let mut call = call();
+    call.ana.tell(json!({"do": "camera", "on": true}));
+    let off = call.ana.says(json!({"is": "camera", "on": false}));
+    assert!(off["error"].is_string(), "{off}");
+    call.ana.tell(json!({"do": "mic", "on": true}));
+    call.bea
+        .says(json!({"is": "person", "id": call.ana_is, "talks": true}));
+    call.ends();
+}
+
 /// Only where a window can open: two of them do, for some seconds.
 #[test]
-#[cfg_attr(not(windows), ignore = "opens two windows")]
+#[ignore = "needs a video encoder and opens two windows"]
 fn they_see_each_other() {
     let mut call = call();
     call.ana.tell(json!({"do": "camera", "on": true}));
