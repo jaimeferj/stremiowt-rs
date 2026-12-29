@@ -4,14 +4,15 @@ Watch Stremio together on Linux, in your normal Stremio app. This is a Rust vers
 [Stremio Watch Together](https://github.com/ilysay/stremio-watch-together) (StremioWT). It speaks the same protocol
 (3.6), so friends on StremioWT 4.2.x for Windows, Mac, Linux or Android can share a room with you.
 
-**Not ready yet.** The program is there and can be [installed](#install), but it has only been tried in tests without the Internet, and
-nobody has watched a film with it.
+**Try it, but keep the original at hand.** The program can be [installed](#install), and hosting and joining work with the real Stremio
+app for Linux in our tests. Nobody has watched a whole film with a friend over the Internet with it yet.
 
 - [docs/PROTOCOL.md](docs/PROTOCOL.md): what goes over the wire
 - [docs/VERTICALS.md](docs/VERTICALS.md): how the code is split
 - [docs/INTEROP.md](docs/INTEROP.md): how it is tested against the original
 - [docs/STREMIO.md](docs/STREMIO.md): how it reaches the Stremio app
 - [docs/APP.md](docs/APP.md): the program itself
+- [docs/SUBTITLES.md](docs/SUBTITLES.md): one person's subtitle for everyone in the room
 - [docs/SIDE-BY-SIDE.md](docs/SIDE-BY-SIDE.md): what it uses on a computer that also has StremioWT
 - [docs/WINDOWS.md](docs/WINDOWS.md): building and testing for Windows, from Linux
 - [docs/adr](docs/adr/README.md): what has been decided, why and by whom
@@ -26,7 +27,7 @@ These are all the outside services. Each of them sees your IP address, as any se
 | Service | When | What it gets |
 |---|---|---|
 | `github.com`, which redirects to `release-assets.githubusercontent.com` | the first time you host a room over the Internet, if `cloudflared` is not in the data folder | a request for Cloudflare's tunnel program |
-| `*.trycloudflare.com` | while you host over the Internet, or are in such a room | everything in the room passes through Cloudflare: names, chat, ratings, what you watch and where you are in it, stream addresses |
+| `*.trycloudflare.com` | while you host over the Internet, or are in such a room | everything in the room passes through Cloudflare: names, chat, ratings, what you watch and where you are in it, stream addresses, and the text of [a subtitle that someone shares](docs/SUBTITLES.md), if others do not have it |
 | `*.argotunnel.com` | while you host over the Internet; `cloudflared` contacts it | the same, from the host's side |
 | `sentry.io` | when `cloudflared` fails; it has no option against it | Cloudflare's own error report about `cloudflared` |
 | `v3-cinemeta.strem.io` | when the roulette is used | which genres, years and films it asks for. It is Stremio's catalogue |

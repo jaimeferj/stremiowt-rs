@@ -56,6 +56,7 @@ interop/rooms.sh                      # the original on every side: the referenc
 interop/rooms.sh cs,rs rs,cs rs       # host first; the last one stands for everyone after
 interop/rooms.sh --list               # the scenarios
 interop/rooms.sh --only host_controls cs,rs
+interop/rooms.sh rs,cs,rs             # an original between two of ours, for what only ours have
 ```
 
 It ends with a count, and with 1 if something failed. `interop/out/rooms/<mix>/<scenario>/transcript.txt` has every message
@@ -142,3 +143,5 @@ What it does not show:
 - **Its window.** These are the original's test modes. The normal window stopped at start, because the container has no fonts; nobody has
   tried again with them.
 - **The tunnel**, a real Stremio, and anything else that Wine cannot show ([WINDOWS.md](WINDOWS.md)).
+
+`interop/windows/stremio.sh` has nothing of the original in it: it runs the real Stremio 5, see [WINDOWS.md](WINDOWS.md#stremio-5-itself).

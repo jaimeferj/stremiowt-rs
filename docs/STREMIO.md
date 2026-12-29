@@ -92,7 +92,7 @@ not ours. `Link::streaming_server()` gives an address on our own small server, w
 ## The page
 
 `page/inject.js` is the original's script. Each change has a comment that starts with `stremiowt-rs:`, and `page/bridge.js` is what the original
-does through Chromium's debugging port. What had to change:
+does through Chromium's debugging port. `page/subtitles.js` is ours, for [a subtitle shared with the room](SUBTITLES.md). What had to change:
 
 | | Why |
 |---|---|
@@ -148,6 +148,8 @@ With the real app, sealed off from the computer's own Stremio, its profile and i
 interop/native/run.sh bash $PWD/interop/native/check.sh
 # A film: what both sides do, copying, links, the screen, reloading, closing Stremio, and our program dying.
 LIMIT=580 interop/native/film.sh
+# Two apps in one room, and a subtitle that goes from one to the other: SUBTITLES.md. With Ana or Bruno, one has the whole program.
+interop/native/subtitles.sh
 # Next to others: the ports, the proxy, the streaming server.
 LIMIT=580 WT_NATIVE_DIR=/tmp/x interop/native/beside/run.sh ports.mjs
 # Two streaming servers and their folders.

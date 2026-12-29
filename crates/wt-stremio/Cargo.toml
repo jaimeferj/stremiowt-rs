@@ -33,4 +33,7 @@ tokio = { workspace = true, features = ["test-util"] }
 tracing-subscriber.workspace = true
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
+wt-relay.workspace = true
+wt-roulette.workspace = true
+wt-session.workspace = true
 zbus = { workspace = true, features = ["service", "p2p"] }
