@@ -100,6 +100,7 @@ does through Chromium's debugging port. `page/subtitles.js` is ours, for [a subt
 | Stremio 5 is recognised by the proxied address too | the original looks for the host name `stremio.com`, which is `127.0.0.1` here |
 | A film is ready once mpv gives a duration and a position | this app never sends `mpv-event-video-ready`, so a film that played counted as loading and the room waited for it |
 | "Next episode": what the player asked mpv a moment before the old film ended is asked again | Stremio's own fault, with or without us. The app forgets it when a film ends, and the next one showed nothing about every second time: 4 of 9 and 5 of 12 tries, and 0 of 20 with the change |
+| Stremio is told when somebody in the room goes back | its own note of where the film is follows the clock only forwards. After a friend's step back, leaving the room or coming back another day took the person to the furthest point again |
 | No button for the original's window, no forced "host controls", a line for the program's notices | [the program has no window](APP.md) |
 | The page copies the code and the link by itself | it has the click that WebKit wants. `navigator.clipboard` works in the app, and so does the other way if that is refused |
 | The film the page was loaded with is not told as chosen | Stremio opens it again by itself after `reload`, below |
@@ -112,11 +113,11 @@ Also good to know:
 - `mpv-command` arguments must all be strings, and one message is one JSON text.
 - `eval` waits for a promise and gives what it becomes. The original gets an empty object for one.
 
-**Leaving a room** (`reload`) and **ending the program** (`release`) load the page again, so nothing of the room stays in it. A page that comes back
-after a lost connection says that it does (`?again`, or `hello again` on Windows), and if it has missed the order it gets it once more. A film that is
-open is stopped first, or Stremio would show the new page without a picture, and then Stremio opens it again by itself. It goes back to the furthest
-point the film had reached, also when somebody in the room had gone back since: that is how Stremio remembers it. Nobody chose that film, so the page
-sends no `open` for it, only `need-sync`: else a room joined a moment later would be taken to the film of the one before.
+**Leaving a room** (`reload`) and **ending the program** (`release`) load the page again, so nothing of the room stays in it. A page that comes
+back after a lost connection says that it does (`?again`, or `hello again` on Windows), and if it has missed the order it gets it once more. A
+film that is open is stopped first, or Stremio would show the new page without a picture, and then Stremio opens it again by itself. Nobody
+chose that film, so the page sends no `open` for it, only `need-sync`: else a room joined a moment later would be taken to the film of the one
+before.
 
 **If the program dies**, [the film goes on](adr/film-goes-on-if-we-die.md). Within a few seconds the script hides, frees the controls and stops
 acting. The page loads itself again, without us, once no film is open.
@@ -187,19 +188,27 @@ LIMIT=580 WT_NATIVE_DIR=/tmp/x interop/native/beside/run.sh ports.mjs
 WT_NATIVE_DIR=/tmp/x interop/native/beside/run.sh folder.mjs
 # Two Stremios and one profile.
 LIMIT=900 WT_NATIVE_DIR=/tmp/x interop/native/beside/run.sh profile.mjs
+# The original and ours, each with a room and people in it, whichever is there first. `interop/side-by-side.sh` builds the original.
+WT_NATIVE_DIR=/tmp/x interop/native/beside/original.sh
 # The whole program: a room from the panel, the switch, the invite, leaving, closing Stremio, `quit`. The tunnel is a stand-in.
 interop/native/app.sh
+# The whole program in rooms with others: see "The whole program" in INTEROP.md.
+interop/native/proof.sh
 ```
 
 On Windows' side, `interop/windows/link.sh` does with the real Stremio 5 what `film.sh` does with this app: [WINDOWS.md](WINDOWS.md#stremio-5-itself).
 
-For the three in `beside` the folder needs a film, `film.mp4`, of at least 30 seconds (H.264), and `server.js`, the streaming server the original
+For the four in `beside` the folder needs a film, `film.mp4`, of at least four minutes (H.264), and `server.js`, the streaming server the original
 installs: `https://dl.strem.io/server/v4.20.12/desktop/server.js`. Neither goes in the repository. All of them end with an error if something
 is wrong, except `profile.mjs`, which only shows what is lost.
 
 `ports.mjs` passed on 2026-12-29: ours alone, with the original's streaming server or another Stremio there first, with either of them opened
 later, with a film from an `https` address, and with bad requests to the proxy. Each time ours played, and whoever used 11470 did not lose
 one answer when ours came and went.
+
+`original.sh` passed on 2026-12-29. The original finds a stand-in for Stremio's page at port 9333, so it opens no Stremio of its own, and its
+service is one more real streaming server. The tunnel and the network at home are stand-ins too: `cloudflared` only says an address, and
+`lan.py` is there because the original refuses an invite to `127.0.0.1`.
 
 `profile.mjs` shows what gets lost when two Stremios are open. Stremio keeps two blocks in memory, `library_recent`/`library` (with how far
 each film got) and `profile` (login, add-ons and settings), and each save writes the whole block from memory. How far a film got is saved

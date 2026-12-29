@@ -145,7 +145,9 @@ async fn download(
     let mut answer = client.get(from).send().await?.error_for_status()?;
     // Only a complete download gets the real name.
     let part = program.with_extension("part");
-    let mut file = File::create(&part)?;
+    // Never into what is there: it can have a second name somewhere else.
+    let _ = fs::remove_file(&part);
+    let mut file = File::create_new(&part)?;
     let size = answer.content_length().filter(|size| *size > 0);
     let (mut got, mut said) = (0, None);
     while let Some(chunk) = answer.chunk().await? {

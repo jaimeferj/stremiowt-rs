@@ -104,7 +104,8 @@ class Whole {
   }
   async host(name) {
     await this.command('host', '--name', name);
-    code = JSON.parse(Buffer.from((await this.status()).invite.slice(3), 'base64url')).r;
+    const invite = await until('the invite', async () => (await this.status()).invite);
+    code = JSON.parse(Buffer.from(invite.slice(3), 'base64url')).r;
     return +readFileSync(T + '/tunnel', 'utf8');
   }
   join(name) { return this.command('join', 'WT-' + Buffer.from(JSON.stringify({ s: 'http://10.0.0.1:8797', r: 'ABC123' })).toString('base64url'), '--name', name); }

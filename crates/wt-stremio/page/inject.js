@@ -198,9 +198,17 @@
     // stremiowt-rs: this app never sends « mpv-event-video-ready », so a film that played counted as loading for ever and the
     // room waited for it. It is ready once mpv knows its length and its position.
     const isLoaded = () => ready || (FLATHUB && props.duration > 0 && typeof props['time-pos'] === 'number');
+    // stremiowt-rs: Stremio's own note of where the film is follows the clock only forwards. After a friend's step back it kept the
+    // furthest point, and the film went on from there once the person left the room or came back to it another day. So Stremio is
+    // told of a step back the way its own player tells it.
+    const noteBack = time => {
+      const args = { time, duration: dev.length, device: 'ShellVideo' };
+      Promise.resolve().then(() => window.core.dispatch({ action: 'Player', args: { action: 'Seek', args } }, 'player', location.hash))
+        .catch(e => debug('Stremio did not note the step back: ' + (e && e.message || e)));
+    };
     const dev = {
       get time() { return (props['time-pos'] || 0) * 1000; },
-      set time(ms) { props['time-pos'] = ms / 1000; send('mpv-set-prop', ['time-pos', ms / 1000]); },
+      set time(ms) { if (ms < dev.time) noteBack(ms); props['time-pos'] = ms / 1000; send('mpv-set-prop', ['time-pos', ms / 1000]); },
       get paused() { return !!props.pause; },
       set paused(v) { props.pause = !!v; send('mpv-set-prop', ['pause', !!v]); },
       get length() { return (props.duration || 0) * 1000; },
@@ -516,7 +524,13 @@
     if (resume) device().paused = false;
   };
 
+  const heard = new Set(); // stremiowt-rs: what must not be missed is said until we answer, so maybe twice
   W.onNode = msg => {
+    // In any other it would be from somebody in the room, who may also send a type that only looks like one of these.
+    if (msg.said && Object.hasOwn(msg, 'type') && ['open', 'wait', 'go'].includes(msg.type)) {
+      if (heard.has(msg.said)) return;
+      heard.add(msg.said);
+    }
     if (/^subtitle/.test(msg.type)) return W.subtitle(msg); // stremiowt-rs: subtitles.js
     if (msg.type === 'status') { W.inRoom = true; return setStatus(msg); }
     if (msg.type === 'toast') return toast(msg.text);
@@ -555,7 +569,8 @@
       fill = null;
       hideBanner();
       if (msg.hash && !sameVideo(msg.hash, location.hash)) return;
-      // stremiowt-rs: `film`, because this was kept for whatever was opened next, also when it came without a film open.
+      // stremiowt-rs: only for the film that is open. This was kept for whatever was opened next, also when none was.
+      if (!inPlayer()) return;
       const go = { type: 'sync', force: true, exact: !!msg.exact, time: msg.time, paused: !!msg.paused, receivedAt: msg.receivedAt, film: videoKey(location.hash) };
       if (loading || !isReady(device())) { pending = go; return; }
       applyState(go);

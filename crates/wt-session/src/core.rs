@@ -67,15 +67,17 @@ pub(crate) struct State {
     pub subtitle: Option<Shared>,
     /// The last `open` of the room, and its last `wait` or `go`, until our page has heard them.
     unheard: Vec<Said>,
-    said: u64,
+    said: i64,
 }
 
 /// What our page must hear, also when it is away.
 #[derive(Clone)]
 struct Said {
-    number: u64,
+    number: i64,
     is_open: bool,
     js: String,
+    /// Already in the queue to be said again.
+    again: bool,
 }
 
 struct Post {
@@ -91,7 +93,7 @@ enum PageCall {
     },
     Say(Said),
     /// By the time it is its turn, the page may have heard it, or the room have said something newer.
-    SayAgain(Said),
+    SayAgain(i64),
 }
 
 enum Polled {
@@ -154,7 +156,11 @@ impl Core {
             http: http.clone(),
             relay: config.relay,
             wait_turn: Default::default(),
-            state: Default::default(),
+            state: Mutex::new(State {
+                // A page can outlive a room, and must not take the next one's for something it has heard.
+                said: rand::random::<u32>().into(),
+                ..Default::default()
+            }),
             events,
             posts,
             long_posts,
@@ -249,20 +255,31 @@ impl Core {
     /// the next `sync`, but nothing says again which film it is, or that the wait for someone is over. So those are said
     /// until they are heard.
     pub fn surely_to_page(&self, msg: &Msg) {
-        let js = match page::deliver(msg) {
-            Ok(js) => js,
-            Err(e) => return warn!("message for the page: {e}"),
-        };
         let is_open = msg.kind() == Some("open");
         let mut st = self.state();
         st.said += 1;
         let number = st.said;
+        // For the page: it may hear this twice, see `call_page`.
+        let js = match page::deliver(&msg.clone().with("said", number)) {
+            Ok(js) => js,
+            Err(e) => return warn!("message for the page: {e}"),
+        };
         #[rustfmt::skip]
-        let said = Said { number, is_open, js };
+        let said = Said { number, is_open, js, again: false };
         st.unheard.retain(|last| last.is_open != is_open);
         st.unheard.push(said.clone());
         // Before anybody else can say something newer, so that the page hears that one last.
         let _ = self.calls.send(PageCall::Say(said));
+    }
+
+    /// Once in the queue is enough, however often the page comes back before its turn.
+    fn say_again(&self, number: i64) {
+        let mut st = self.state();
+        if let Some(last) = st.unheard.iter_mut().find(|last| last.number == number)
+            && !std::mem::replace(&mut last.again, true)
+        {
+            let _ = self.calls.send(PageCall::SayAgain(number));
+        }
     }
 
     async fn call_page(
@@ -284,17 +301,25 @@ impl Core {
                     continue;
                 }
                 PageCall::Say(said) => said,
-                PageCall::SayAgain(said) => {
-                    let unheard = |last: &Said| last.number == said.number;
-                    if !self.state().unheard.iter().any(unheard) {
+                PageCall::SayAgain(number) => {
+                    let mut st = self.state();
+                    let mut unheard = st.unheard.iter_mut();
+                    let Some(last) = unheard.find(|last| last.number == number) else {
                         continue;
-                    }
-                    said
+                    };
+                    last.again = false;
+                    last.clone()
                 }
             };
-            if !matches!(eval(&said.js).await, Err(PageError::Detached)) {
-                let unheard = &mut self.state().unheard;
-                unheard.retain(|last| last.number != said.number);
+            match eval(&said.js).await {
+                // Again once it is attached.
+                Err(PageError::Detached) => {}
+                // It hangs. Whether it goes on and hears this, or never does, only an answer tells.
+                Err(PageError::Timeout) => self.say_again(said.number),
+                Ok(_) | Err(PageError::Script(_)) => {
+                    let unheard = &mut self.state().unheard;
+                    unheard.retain(|last| last.number != said.number);
+                }
             }
         }
     }
@@ -376,9 +401,9 @@ impl Core {
                     }
                     PageEvent::Attached => {
                         self.push_status();
-                        let unheard = self.state().unheard.clone();
-                        for said in unheard {
-                            let _ = self.calls.send(PageCall::SayAgain(said));
+                        let unheard: Vec<_> = self.state().unheard.iter().map(|last| last.number).collect();
+                        for number in unheard {
+                            self.say_again(number);
                         }
                         self.remind_page_of_subtitle();
                         self.stremio_back();

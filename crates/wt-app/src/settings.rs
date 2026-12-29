@@ -109,7 +109,8 @@ impl Settings {
 
 /// Our folder can be a link, to a bigger disk for example, and so can what is in it. But the original StremioWT has files
 /// with the same names, and they are not ours to read or to write: nothing may lead into one of its folders, which are
-/// next to ours or in `usual`.
+/// next to ours or in `usual`. A second name of one of its files cannot be told from a file of ours, but does no harm:
+/// whatever we write is a new file in the place of the old one.
 pub fn not_the_originals(data: &Path, usual: Option<&Path>) -> io::Result<()> {
     let theirs: Vec<PathBuf> = (data.parent().into_iter())
         .chain(usual)

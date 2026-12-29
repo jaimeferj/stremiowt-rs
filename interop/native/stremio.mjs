@@ -4,7 +4,9 @@ import { execFileSync, spawn } from 'node:child_process';
 import { createReadStream, existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import readline from 'node:readline';
-import { deflateSync } from 'node:zlib';
+import { ADDON, CLIPS, EPISODES, SERIES, source } from './clips.mjs';
+
+export { episode, player } from './clips.mjs';
 
 const { T, HERE } = process.env;
 const WINDOWS = existsSync('/opt/webview2'); // the container of ../windows/stremio.sh
@@ -54,6 +56,17 @@ export async function click(x, y) {
   await sleep(200);
   for (const state of ['PRESSED', 'RELEASED']) await shell(`global.wtMouse.notify_button(imports.gi.GLib.get_monotonic_time(), imports.gi.Clutter.BUTTON_PRIMARY, imports.gi.Clutter.ButtonState.${state}); 1`);
 }
+const KEYS = `const keys = global.wtKeys ??= imports.gi.Clutter.get_default_backend().get_default_seat().create_virtual_device(imports.gi.Clutter.InputDeviceType.KEYBOARD_DEVICE);`;
+let awake = false;
+// Real keys, one after the other: names of Clutter's constants without KEY_, or single letters. `held` is down for all of them.
+export async function keys(names, held) {
+  const value = name => name.length === 1 ? name.codePointAt(0) : `imports.gi.Clutter.KEY_${name}`;
+  const key = (name, state) => `keys.notify_keyval(imports.gi.GLib.get_monotonic_time(), ${value(name)}, imports.gi.Clutter.KeyState.${state});`;
+  // The first key of a new keyboard does not arrive.
+  if (!awake) { await shell(`${KEYS} ${key('Shift_L', 'PRESSED')} ${key('Shift_L', 'RELEASED')} 1`); await sleep(500); awake = true; }
+  const all = names.map(name => key(name, 'PRESSED') + key(name, 'RELEASED')).join('');
+  return shell(`${KEYS} ${held ? key(held, 'PRESSED') + all + key(held, 'RELEASED') : all} 1`);
+}
 export async function clipboard() {
   await shell(`const St = imports.gi.St; global.wtText = null; St.Clipboard.get_default().get_text(St.ClipboardType.CLIPBOARD, (c, text) => (global.wtText = text)); 1`);
   await sleep(500);
@@ -97,9 +110,7 @@ export class Program {
   since(at, types) { return this.events.filter(e => e.at >= at && e.msg && (!types || types.includes(e.msg.type))).map(e => e.msg); }
 }
 
-// Films for the player, with ranges as mpv wants them, and a series of two episodes as an addon gives it.
-const CLIPS = 8798, ADDON = `http://127.0.0.1:${CLIPS}/manifest.json`, SERIES = 'tt0000009', EPISODES = { a: SERIES + ':1:1', b: SERIES + ':1:2' };
-const source = name => ({ name, url: `http://127.0.0.1:${CLIPS}/${name}.mp4`, behaviorHints: { bingeGroup: 'clips' } });
+// Films for the player, with ranges as mpv wants them, and the addon of clips.mjs.
 const addon = {
   '/manifest.json': { id: 'clips', version: '1.0.0', name: 'Clips', description: '', types: ['series'], resources: ['meta', 'stream'], catalogs: [] },
   [`/meta/series/${SERIES}.json`]: { meta: { id: SERIES, type: 'series', name: 'Clips', videos: Object.values(EPISODES).map((id, i) => ({ id, title: 'Clip ' + (i + 1), season: 1, episode: i + 1, released: '2020-01-01T00:00:00.000Z' })) } },
@@ -109,17 +120,24 @@ const addon = {
 let question = null, answered = null, lastSeen = 0;
 export const app = {
   spy: `setInterval(() => fetch('http://127.0.0.1:${CLIPS}/ask').then(r => r.text()).then(js => { if (!js) return; let a; try { a = (0, eval)(js); } catch (e) { a = String(e); }
-    fetch('http://127.0.0.1:${CLIPS}/answer?' + encodeURIComponent(JSON.stringify(a ?? null))); }), 100) && 1`,
+    fetch('http://127.0.0.1:${CLIPS}/answer', { method: 'POST', body: JSON.stringify(a ?? null) }); }), 100) && 1`,
+  // What the page tells by itself, with a POST to /tell.
+  told() {},
   async ask(js) { answered = null; question = js; const a = await until('the page answers', () => answered); return JSON.parse(a); },
   // The page was loaded again: nobody asks any more.
   async ends(ms) { lastSeen = Date.now(); return until('the page ends', () => Date.now() - lastSeen > 1500, ms).catch(() => false); },
 };
 http.createServer((req, res) => {
-  if (/^\/(ask|answer)/.test(req.url)) {
+  if (/^\/(ask|answer|tell)$/.test(req.url)) {
     lastSeen = Date.now();
-    if (req.url.startsWith('/answer')) answered = decodeURIComponent(req.url.split('?')[1]);
-    res.writeHead(200, { 'access-control-allow-origin': '*', 'cache-control': 'no-store' }).end(req.url === '/ask' && question || '');
-    if (req.url === '/ask') question = null;
+    const parts = [];
+    req.on('data', part => parts.push(part)).on('end', () => {
+      const body = Buffer.concat(parts).toString();
+      if (req.url === '/answer') answered = body;
+      if (req.url === '/tell') app.told(body);
+      res.writeHead(200, { 'access-control-allow-origin': '*', 'cache-control': 'no-store' }).end(req.url === '/ask' && question || '');
+      if (req.url === '/ask') question = null;
+    });
     return;
   }
   const known = addon[decodeURIComponent(req.url)];
@@ -132,7 +150,3 @@ http.createServer((req, res) => {
     ...(from && { 'content-range': `bytes ${start}-${end}/${size}` }) });
   createReadStream(file, { start, end }).on('error', () => res.destroy()).pipe(res);
 }).listen(CLIPS, '127.0.0.1').unref();
-// Address of an episode in Stremio's player, as Stremio writes it (the source is JSON, compressed), and as the room names it.
-export const player = name => ['#/player', deflateSync(JSON.stringify(source(name))).toString('base64'), ADDON, ADDON, 'series', SERIES, EPISODES[name]]
-  .map((part, i) => i ? encodeURIComponent(part) : part).join('/');
-export const episode = name => `#/player/series/${SERIES}/${EPISODES[name]}`;
