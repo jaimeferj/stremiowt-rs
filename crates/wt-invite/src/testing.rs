@@ -112,13 +112,15 @@ pub const ADDRESS: &str = "https://quiet-fake-name.trycloudflare.com";
 /// A data directory with `examples/fake-cloudflared.rs` in it, which does what this word means there.
 pub fn data_dir(behave: &str) -> TempDir {
     let dir = tempfile::tempdir().unwrap();
-    // `cargo test` builds the examples too, unless told to test only one thing. How far above the tests they are depends
-    // on the version of Cargo.
-    let name = format!("examples/fake-cloudflared{EXE_SUFFIX}");
-    let tests = std::env::current_exe().unwrap();
-    let fake = (tests.ancestors().map(|above| above.join(&name)))
-        .find(|fake| fake.exists())
-        .expect("first: cargo build -p wt-invite --examples");
+    // Cargo puts tests under `deps` or `build`, both next to `examples`.
+    let fake = std::env::current_exe()
+        .unwrap()
+        .ancestors()
+        .find(|dir| dir.ends_with("deps") || dir.ends_with("build"))
+        .expect("test built by Cargo")
+        .with_file_name("examples")
+        .join(format!("fake-cloudflared{EXE_SUFFIX}"));
+    assert!(fake.is_file(), "first: cargo build -p wt-invite --examples");
     // A copy could not always be run on Linux, while a test next to this one starts a process of its own. Windows
     // has no links without special rights, and no such problem.
     #[cfg(not(windows))]

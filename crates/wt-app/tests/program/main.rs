@@ -135,12 +135,19 @@ impl Drop for Running {
 }
 
 fn program() -> PathBuf {
-    let name = format!("examples/without-stremio{}", std::env::consts::EXE_SUFFIX);
-    let tests = std::env::current_exe().unwrap();
-    // How far above the tests the examples are depends on the version of Cargo.
-    (tests.ancestors().map(|above| above.join(&name)))
-        .find(|program| program.exists())
-        .expect("`cargo test --test` does not build the examples: cargo build -p wt-app --examples")
+    // Cargo puts tests under `deps` or `build`, both next to `examples`.
+    let program = std::env::current_exe()
+        .unwrap()
+        .ancestors()
+        .find(|dir| dir.ends_with("deps") || dir.ends_with("build"))
+        .expect("test built by Cargo")
+        .with_file_name("examples")
+        .join(format!("without-stremio{}", std::env::consts::EXE_SUFFIX));
+    assert!(
+        program.is_file(),
+        "`cargo test --test` does not build the examples: cargo build -p wt-app --examples"
+    );
+    program
 }
 
 fn until<T>(what: &str, mut look: impl FnMut() -> Option<T>) -> T {
