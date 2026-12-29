@@ -127,6 +127,41 @@ pub fn record(test: &str, scenario: impl FnOnce()) -> Option<BTreeSet<String>> {
     Some(read_traces(&traces, dir.path()))
 }
 
+/// None of it leaves the computer.
+const ON_WINDOWS: [&str; 5] = [
+    // `netdev` asks the system which address it would send from. It sends nothing there, and nobody has these addresses.
+    "10.254.254.254:1",
+    "fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff:1",
+    // Wine itself: its own server, the screen, and the disks that are plugged in.
+    "socket socket",
+    "socket /tmp/.X11-unix/X7",
+    "socket /run/dbus/system_bus_socket",
+];
+
+/// The same for the Windows build of that test, under Wine: `interop/windows/record.sh`. Wine turns what a Windows program
+/// sends into calls of Linux, so `strace` sees it too.
+pub fn record_windows(test: &str) -> BTreeSet<String> {
+    let traces = tempfile::tempdir().unwrap();
+    let output = Command::new(crate::root().join("interop/windows/record.sh"))
+        .arg(test)
+        .arg(traces.path())
+        .output()
+        .unwrap();
+    let said = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        output.status.success() && said.contains("1 passed"),
+        "{test} did not work under Wine (needs Docker), {}:\n{said}",
+        output.status
+    );
+    let mut seen = read_traces(traces.path(), traces.path());
+    seen.retain(|to| !ON_WINDOWS.contains(&to.as_str()));
+    seen
+}
+
 /// `strace` waits for every process that was started, so one that is left behind would keep it for ever.
 fn limited(program: &str) -> Command {
     let mut command = Command::new("timeout");

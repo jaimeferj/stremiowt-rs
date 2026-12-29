@@ -1,11 +1,10 @@
 //! The program as people have it: installed, started, told what to do from other terminals, and removed again. Recorded
 //! like `network.rs`, which has more of what happens in a room.
-#![cfg(target_os = "linux")]
+#![cfg(any(target_os = "linux", windows))]
 
 use std::collections::BTreeSet;
 use std::fs;
 use std::io::Write;
-use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::thread::sleep;
@@ -16,11 +15,25 @@ use wt_privacy::record;
 
 const TRAILER: &str = "https://www.youtube.com/watch?v=abcdefghijk";
 
+const TEST: &str = "the_program_reaches_only_known_services";
+
 #[test]
+#[cfg_attr(windows, ignore = "the next one runs it, from Linux")]
 fn the_program_reaches_only_known_services() {
-    let Some(reached) = record("the_program_reaches_only_known_services", an_evening) else {
-        return;
-    };
+    if let Some(reached) = record(TEST, an_evening) {
+        only_known(&reached);
+    }
+}
+
+/// The same evening with the program for Windows, under Wine.
+#[test]
+#[cfg(target_os = "linux")]
+#[ignore = "takes a few minutes, and needs Docker"]
+fn the_program_for_windows_reaches_only_known_services() {
+    only_known(&wt_privacy::record_windows(TEST));
+}
+
+fn only_known(reached: &BTreeSet<String>) {
     // The browser gets the trailer's address, so www.youtube.com is not here.
     let expected = [
         // For cloudflared.
@@ -30,34 +43,33 @@ fn the_program_reaches_only_known_services() {
         "quiet-fake-name.trycloudflare.com",
         "v3-cinemeta.strem.io",
     ];
-    assert_eq!(reached, BTreeSet::from(expected.map(str::to_owned)));
+    assert_eq!(*reached, BTreeSet::from(expected.map(str::to_owned)));
 }
 
 fn an_evening() {
-    let home = PathBuf::from(std::env::var("HOME").unwrap());
-    let mut person = Person::new(&home);
+    let mut person = Person::new();
+    let before = person.files();
     // The one that was downloaded installs itself, and from there on it is the installed one.
     assert!(person.gets("install").contains("Installed."));
-    person.program = home.join(".local/bin/stremiowt-rs");
+    person.program = person.home.join(system::INSTALLED);
 
     assert!(person.gets("--help").contains("controls on|off"));
     assert!(person.gets("--version").contains("StremioWT 3.6"));
     person.is_refused("status");
     let mut program = Running {
         child: person.command("").stdin(Stdio::piped()).spawn().unwrap(),
-        log: home.join("data/stremiowt-rs/stremiowt-rs.log"),
+        log: person.data().join("stremiowt-rs.log"),
     };
     until("it runs", || person.types("status").status.success());
 
     // The first room downloads cloudflared, and the next one finds it there.
     person.is_refused("host");
-    let fake = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fake-cloudflared.sh");
-    symlink(fake, home.join("data/stremiowt-rs/cloudflared")).unwrap();
+    system::put_cloudflared(&person.data());
     person.gets("host --name Ana");
     person.sees(&[r#""place":"room""#, r#""host":true"#, r#""controls":false"#]);
     person.gets("controls on");
     person.sees(&[r#""controls":true"#]);
-    let opened = || fs::read_to_string(home.join("opened")).unwrap_or_default();
+    let opened = || fs::read_to_string(person.opened()).unwrap_or_default();
     program.page_says(r#"{"type":"roulette"}"#);
     program.page_says(r#"{"type":"roulette-trailer","yt":"abcdefghijk"}"#);
     until("the trailer", || !opened().is_empty());
@@ -81,43 +93,121 @@ fn an_evening() {
     assert!(program.child.wait().unwrap().success());
     assert_eq!(opened().trim(), TRAILER, "one link, and no other");
 
-    person.gets("uninstall --yes --everything");
-    let mut left = Vec::new();
-    list(&home, &mut left);
-    // What the stand-in for the browser wrote, and the lock, which goes away when the person logs out.
-    let known = [
-        home.join("opened"),
-        person.runtime.join("stremiowt-rs.lock"),
-    ];
-    left.retain(|file| !known.contains(file));
+    person.gets(system::UNINSTALL);
+    let known = system::LEFT.map(|file| person.home.join(file));
+    let mut left = person.files();
+    left.retain(|file| {
+        !before.contains(file)
+            && !known.iter().any(|known| file.starts_with(known))
+            && *file != person.opened()
+    });
     assert!(left.is_empty(), "still there: {left:?}");
+}
+
+#[cfg(target_os = "linux")]
+mod system {
+    use std::os::unix::fs::symlink;
+
+    use super::*;
+
+    pub const HOME: &str = "HOME";
+    /// Where the stand-in for the browser writes.
+    pub const BROWSER: &str = HOME;
+    pub const INSTALLED: &str = ".local/bin/stremiowt-rs";
+    pub const DATA: &str = "data/stremiowt-rs";
+    pub const UNINSTALL: &str = "uninstall --yes --everything";
+    /// The lock goes away when the person logs out.
+    pub const LEFT: [&str; 1] = ["run/stremiowt-rs.lock"];
+
+    pub fn prepare(home: &Path) {
+        fs::create_dir(home.join("run")).unwrap();
+    }
+
+    pub fn put_cloudflared(data: &Path) {
+        let fake = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fake-cloudflared.sh");
+        symlink(fake, data.join("cloudflared")).unwrap();
+    }
+
+    pub fn limit(command: &mut Command, home: &Path) {
+        command
+            .env("XDG_RUNTIME_DIR", home.join("run"))
+            // The person's own screen, with their clipboard.
+            .env_remove("DISPLAY")
+            .env_remove("WAYLAND_DISPLAY");
+    }
+}
+
+/// In the container of `interop/windows/record.sh`, where everything is new and nobody's.
+#[cfg(windows)]
+mod system {
+    use super::*;
+
+    pub const HOME: &str = "LOCALAPPDATA";
+    /// Wine keeps `HOME` to itself.
+    pub const BROWSER: &str = "WT_PRIVACY_BROWSER";
+    pub const INSTALLED: &str = r"Programs\stremiowt-rs\stremiowt-rs.exe";
+    pub const DATA: &str = "stremiowt-rs";
+    pub const UNINSTALL: &str = "uninstall --yes";
+    /// Settings and the log stay there, and it says so. The other one is of the stand-in.
+    pub const LEFT: [&str; 2] = [
+        "stremiowt-rs",
+        r"Programs\Stremio\stremio-shell-ng.exe.WebView2",
+    ];
+
+    /// A Stremio that never shows a page.
+    pub fn prepare(home: &Path) {
+        let stremio = home.join(r"Programs\Stremio");
+        fs::create_dir_all(&stremio).unwrap();
+        let fake = env!("CARGO_BIN_EXE_fake_stremio");
+        fs::copy(fake, stremio.join("stremio-shell-ng.exe")).unwrap();
+    }
+
+    /// The one of `wt-invite`.
+    pub fn put_cloudflared(data: &Path) {
+        let built = Path::new(env!("CARGO_BIN_EXE_program")).parent().unwrap();
+        let fake = built.join("examples/fake-cloudflared.exe");
+        fs::copy(fake, data.join("cloudflared.exe")).unwrap();
+        fs::write(data.join("behave"), "good").unwrap();
+    }
+
+    pub fn limit(_command: &mut Command, _home: &Path) {}
 }
 
 /// Somebody at a terminal, with the program in its place.
 struct Person {
     program: PathBuf,
-    runtime: PathBuf,
+    home: PathBuf,
 }
 
 impl Person {
-    fn new(home: &Path) -> Person {
-        let runtime = home.join("run");
-        fs::create_dir(&runtime).unwrap();
+    fn new() -> Person {
+        let home = PathBuf::from(std::env::var_os(system::HOME).unwrap());
+        system::prepare(&home);
         Person {
             program: env!("CARGO_BIN_EXE_program").into(),
-            runtime,
+            home,
         }
+    }
+
+    fn data(&self) -> PathBuf {
+        self.home.join(system::DATA)
+    }
+
+    /// What the stand-in for the browser writes. It is a program of Linux on both.
+    fn opened(&self) -> PathBuf {
+        Path::new(&std::env::var_os(system::BROWSER).unwrap()).join("opened")
+    }
+
+    fn files(&self) -> Vec<PathBuf> {
+        let mut files = Vec::new();
+        list(&self.home, &mut files);
+        files
     }
 
     fn command(&self, args: &str) -> Command {
         let mut command = Command::new(&self.program);
-        command
-            .args(args.split_whitespace())
-            .env("XDG_RUNTIME_DIR", &self.runtime)
-            // The person's own screen, with their clipboard.
-            .env_remove("DISPLAY")
-            .env_remove("WAYLAND_DISPLAY")
-            .stdin(Stdio::null());
+        command.args(args.split_whitespace()).stdin(Stdio::null());
+        system::limit(&mut command, &self.home);
         command
     }
 

@@ -340,44 +340,52 @@ fn the_page_has_no_other_way_out() {
         r#"window\.open|location\s*=[^=]|location\.(assign|replace)\(|(make|createElement)\(['"](a|iframe|embed|object|video|audio|link|script|form)['"]"#,
     ];
     let ways = Regex::new(&ways.join("|")).unwrap();
+    // Our own drawings contact nobody, however many there are.
+    let drawings = [".innerHTML = icon(", "url(#${p}"];
+    // How often each is there: one more is one that no step knows.
     let known = [
-        "fetch(CINEMETA + path)",
-        "img.src = gif;",
-        "img.src = g.preview;",
-        "= 'url(\"' + posterUrl(",
-        "img.src = posterUrl(w);",
+        (1, "fetch(CINEMETA + path)"),
+        (1, "img.src = gif;"),
+        (1, "img.src = g.preview;"),
+        (5, "= 'url(\"' + posterUrl("),
+        (1, "img.src = posterUrl(w);"),
         // The own list of subtitles, our own program, and Stremio's server asking our program for this script.
-        "await fetch(url, { signal: AbortSignal.timeout(FETCH_MS) })",
-        "new WebSocket(address + (again ? '?again' : ''))",
-        "fetch(SCRIPT, { headers: hello",
-        "<script crossorigin src=\"${SCRIPT}\">",
+        (
+            1,
+            "await fetch(url, { signal: AbortSignal.timeout(FETCH_MS) })",
+        ),
+        (1, "new WebSocket(address + (again ? '?again' : ''))"),
+        (1, "fetch(SCRIPT, { headers: hello"),
+        (1, "<script crossorigin src=\"${SCRIPT}\">"),
         // Other sites, which Stremio opens: ours opens none.
-        "const open = window.open;",
-        "window.open = function (address)",
+        (1, "const open = window.open;"),
+        (1, "window.open = function (address)"),
         // The same page again.
-        "location.replace(location.pathname + location.hash)",
+        (1, "location.replace(location.pathname + location.hash)"),
         // Our own drawings.
-        "url(#${p}",
-        ".innerHTML = icon(",
-        "fab.innerHTML = '<span class=\"wt-fab-ic\">' + icon(",
-        "e.innerHTML = '<svg width=\"' + size + '\" height=\"' + size + '\" viewBox=\"0 0 64 64\">' + ART[name](",
-        "b.innerHTML = old;",
+        (1, "fab.innerHTML = '<span class=\"wt-fab-ic\">' + icon("),
+        (
+            1,
+            "e.innerHTML = '<svg width=\"' + size + '\" height=\"' + size + '\" viewBox=\"0 0 64 64\">' + ART[name](",
+        ),
+        (1, "b.innerHTML = old;"),
         // Not an address.
-        "t.dataset.src = id;",
+        (1, "t.dataset.src = id;"),
     ];
     let mut found = Vec::new();
-    let mut seen = BTreeSet::new();
+    let mut seen = vec![0; known.len()];
     for file in shipped(&files(), "wt-stremio") {
         if !file.starts_with("crates/wt-stremio/page") {
             continue;
         }
         for (i, line) in read(&file).lines().enumerate() {
             let mut rest = line.to_owned();
-            for place in known {
-                if rest.contains(place) {
-                    seen.insert(place);
-                    rest = rest.replace(place, "");
-                }
+            for ((_, place), times) in known.iter().zip(&mut seen) {
+                *times += rest.matches(place).count();
+                rest = rest.replace(place, "");
+            }
+            for drawing in drawings {
+                rest = rest.replace(drawing, "");
             }
             if ways.is_match(&rest) {
                 found.push(format!("{}:{}: {}", file.display(), i + 1, line.trim()));
@@ -385,7 +393,11 @@ fn the_page_has_no_other_way_out() {
         }
     }
     none("ways out of the page that no recording knows", found);
-    assert_eq!(seen.len(), known.len(), "gone from the page: {seen:?}");
+    let changed = (known.iter().zip(seen))
+        .filter(|((times, _), seen)| times != seen)
+        .map(|((times, place), seen)| format!("{place}: {seen} times, not {times}"))
+        .collect();
+    none("known ways out of the page, but not as often", changed);
 }
 
 #[test]

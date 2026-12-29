@@ -2857,11 +2857,13 @@ name = "wt-privacy"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "futures-util",
  "proc-macro2",
  "regex",
  "reqwest",
  "tempfile",
  "tokio",
+ "tokio-tungstenite",
  "wt-app",
  "wt-i18n",
  "wt-interop",

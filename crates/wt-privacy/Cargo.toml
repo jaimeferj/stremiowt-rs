@@ -15,12 +15,14 @@ workspace = true
 proc-macro2.workspace = true
 regex.workspace = true
 tempfile.workspace = true
-# For src/bin/program.rs, which has to be a program for Cargo to build it before its test.
+# For src/bin, which are programs so that Cargo builds them before the test that starts them.
 wt-app.workspace = true
 wt-ports.workspace = true
 wt-protocol.workspace = true
 wt-stremio.workspace = true
 tokio.workspace = true
+futures-util.workspace = true
+tokio-tungstenite.workspace = true
 
 [dev-dependencies]
 wt-i18n.workspace = true

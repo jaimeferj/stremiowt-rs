@@ -46,8 +46,9 @@ These are all the outside services. Each of them sees your IP address, as any se
 - What Stremio and its add-ons contact is up to them.
 
 `crates/wt-privacy` checks this with `cargo test`: it reads the code we ship, and runs a host and a guest without a network
-to see whom they try to reach. That part needs Linux, `bwrap` and `strace`. What our script contacts inside Stremio's page is
-recorded in the real app, with a command of its own: see [the decision](docs/adr/no-telemetry.md).
+to see whom they try to reach. That part needs Linux, `bwrap` and `strace`. Two more recordings
+have commands of their own: our script inside the page of the real Stremio, and the program for Windows, under Wine. See
+[the decision](docs/adr/no-telemetry.md).
 
 ## Install
 
