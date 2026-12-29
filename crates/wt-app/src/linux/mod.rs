@@ -61,17 +61,6 @@ pub fn run(
         .map(|arg| arg.to_string_lossy().into_owned())
         .collect();
     let typed = match Command::parse(&args) {
-        Ok(Typed::Help) => {
-            say(HELP.trim_end());
-            return ExitCode::SUCCESS;
-        }
-        Ok(Typed::Version) => {
-            say(&format!(
-                "stremiowt-rs {} (StremioWT {PROTOCOL_VERSION})",
-                env!("CARGO_PKG_VERSION")
-            ));
-            return ExitCode::SUCCESS;
-        }
         Ok(typed) => typed,
         Err(why) => {
             complain(&format!("{why}\nSee stremiowt-rs --help"));
@@ -103,6 +92,17 @@ pub fn run(
             Typed::Install => installing::install().await,
             Typed::Uninstall { yes, everything } => {
                 installing::uninstall(ours_is_open, yes, everything).await
+            }
+            Typed::Help => {
+                say(HELP.trim_end());
+                Ok(())
+            }
+            Typed::Version => {
+                say(&format!(
+                    "stremiowt-rs {} (StremioWT {PROTOCOL_VERSION})",
+                    env!("CARGO_PKG_VERSION")
+                ));
+                Ok(())
             }
         };
         done.map_err(|why| complain(&why))

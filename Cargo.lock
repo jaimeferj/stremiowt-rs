@@ -2650,6 +2650,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "wt-i18n",
+ "wt-install",
  "wt-invite",
  "wt-ports",
  "wt-protocol",
