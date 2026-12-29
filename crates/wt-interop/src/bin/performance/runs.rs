@@ -29,8 +29,8 @@ struct Args {
     seconds: u64,
     starts: u32,
     pauses: u32,
-    /// How long the real `flatpak info` takes here, in milliseconds. Ours answers at once.
-    flatpak: f64,
+    /// How long the real `flatpak info` takes here, in milliseconds, if there is one. Ours answers at once.
+    flatpak: Option<f64>,
 }
 
 fn args() -> Outcome<Args> {
@@ -41,7 +41,7 @@ fn args() -> Outcome<Args> {
         seconds: 20,
         starts: 20,
         pauses: 10,
-        flatpak: 0.0,
+        flatpak: None,
     };
     let mut given = std::env::args().skip(1);
     while let Some(name) = given.next() {
@@ -59,7 +59,8 @@ fn args() -> Outcome<Args> {
             "--starts" => args.starts = number()?,
             "--pauses" => args.pauses = number()?,
             "--flatpak" => {
-                args.flatpak = value.parse().map_err(|e| format!("{name} {value}: {e}"))?
+                let time = value.parse().map_err(|e| format!("{name} {value}: {e}"))?;
+                args.flatpak = Some(time);
             }
             _ => return Err(format!("what is {name}?")),
         }
@@ -106,13 +107,15 @@ async fn measure() -> Outcome {
     let after = load();
     table.print();
     println!();
-    table.print_aims(&[
+    let mut aims = vec![
         ("host in a room: memory, RSS", 0.0, 40.0),
         ("host during a film: processor", 0.0, 0.1),
-        (PANEL, args.flatpak, 200.0),
         ("pause by the host: until everybody is told", 0.0, 50.0),
         ("pause by a guest: until everybody is told", 0.0, 50.0),
-    ]);
+    ];
+    // Without it the start would look faster than it is.
+    aims.extend(args.flatpak.map(|flatpak| (PANEL, flatpak, 200.0)));
+    table.print_aims(&aims);
     println!("\nLoad of the machine: {before} at the beginning, {after} at the end.");
     if before.max(after) > QUIET {
         println!("**Too much for numbers that mean something: below {QUIET} is quiet.**");

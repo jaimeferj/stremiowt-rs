@@ -96,7 +96,9 @@ impl Person {
 
     /// Tells the running program something, and gives its answer.
     pub async fn tells(&self, args: &str) -> Outcome<String> {
-        let output = self.command(args).output().await;
+        // If the program is gone, `host` would become one that stays.
+        let output = timeout(PATIENCE, self.command(args).output()).await;
+        let output = output.map_err(|_| format!("{} {args}: no answer", self.name))?;
         let output = output.map_err(|e| e.to_string())?;
         if !output.status.success() {
             let why = String::from_utf8_lossy(&output.stderr);
@@ -138,7 +140,8 @@ impl Person {
         let stremio = stremio.parse().map_err(|e| format!("{stremio}: {e}"))?;
         let script = script_address(options).ok_or("no script in NODE_OPTIONS")?;
         let page = FakePage::new(&Arc::new(Book::new()), self.name, Shell::Five);
-        let (front, heard) = NativePage::open(page.clone(), &script).await?;
+        let opened = timeout(PATIENCE, NativePage::open(page.clone(), &script)).await;
+        let (front, heard) = opened.map_err(|_| self.complains("never let the page in"))??;
         Ok(Running {
             name: self.name,
             child,

@@ -22,7 +22,8 @@ things out stay as they were.
 
 **Why not `panic = "abort"`.** It is the usual advice for a small program, and it would save another 1.3 MB. But a panic would then end the whole
 program. Today it ends one task: the relay has one for each connection from the Internet, and so has the link to Stremio, and both are
-written so that the others go on. An error that somebody's strange message can cause would otherwise end the evening for everybody.
+written so that the others go on. An error that somebody's strange message can cause there would otherwise end the evening for everybody.
+This is not so everywhere: after a panic inside our own part of the room (`wt-session`), that part does not work any more.
 
 **The limit for the size stays at 15 MB.** The library for direct connections will go over it: the branch that brings it has to raise the limit
 openly, in a record and with its number.

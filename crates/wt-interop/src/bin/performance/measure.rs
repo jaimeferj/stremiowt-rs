@@ -55,7 +55,7 @@ fn threads(pid: i32) -> Outcome<u64> {
     number_in(Path::new(&status), "Threads:").ok_or(format!("no threads in {status}"))
 }
 
-/// In kB, as the kernel says it.
+/// In the kernel's kB, which are 1024 bytes.
 struct Memory {
     /// Everything it has in memory.
     resident: u64,
@@ -119,7 +119,7 @@ impl Table {
     pub fn add_process(&mut self, name: &str, pid: i32, before: &Used) -> Outcome {
         let (now, memory) = (used(pid)?, memory(pid)?);
         let seconds = (now.at - before.at).as_secs_f64();
-        let mb = |kb: u64| kb as f64 / 1024.0;
+        let mb = |kb: u64| kb as f64 * 1024.0 / 1e6;
         self.add(
             &format!("{name}: memory, PSS"),
             "MB",
@@ -182,7 +182,8 @@ impl Row {
         let mut numbers = self.numbers.clone();
         numbers.sort_by(f64::total_cmp);
         let last = numbers.len() - 1;
-        (numbers[0], numbers[numbers.len() / 2], numbers[last])
+        let median = f64::midpoint(numbers[last / 2], numbers[last.div_ceil(2)]);
+        (numbers[0], median, numbers[last])
     }
 }
 

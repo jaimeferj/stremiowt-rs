@@ -42,7 +42,7 @@ fi
 cargo build --quiet --package wt-interop --bin performance
 
 # The Stremio that is not real answers this at once. The real one's time comes on top of the start.
-info=0
+ours=(--program "$program" --dir "$work")
 if command -v flatpak > /dev/null && flatpak info com.stremio.Stremio > /dev/null 2>&1; then
   info=$(for _ in {1..11}; do
     begin=${EPOCHREALTIME/[.,]/}
@@ -50,6 +50,9 @@ if command -v flatpak > /dev/null && flatpak info com.stremio.Stremio > /dev/nul
     echo $((${EPOCHREALTIME/[.,]/} - begin))
   done | sort -n | awk 'NR == 6 { print $1 / 1000 }')
   echo "flatpak info: $info ms, the median of 11"
+  ours+=(--flatpak "$info")
+else
+  echo "No Stremio from Flathub to ask for: the start is not compared with its aim."
 fi
 echo
 
@@ -59,5 +62,5 @@ unshare --user --map-root-user --net --pid --fork --kill-child --mount-proc bash
   ip address add 192.168.7.2/24 dev home0
   ip link set home0 up
   ip route add default via 192.168.7.1
-  exec "$@"' performance "$target/debug/performance" --program "$program" --dir "$work" --flatpak "$info" "$@"
+  exec "$@"' performance "$target/debug/performance" "$@" "${ours[@]}"
 fits

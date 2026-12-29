@@ -37,13 +37,13 @@ host and from a guest. Before each part everybody is left alone for 5 seconds.
 | Number | Meaning |
 |---|---|
 | Until it asks for Stremio | From starting the program until it runs `flatpak run`. |
-| Until the page has the panel | The same, until the page is told what the panel shows. The page is there at once here; the real one takes its own time. Next to the aim, the time of the real `flatpak info` is added, because the stand-in answers at once. |
+| Until the page has the panel | The same, until the page is told what the panel shows. The page is there at once here; the real one takes its own time. Next to the aim, the time of the real `flatpak info` is added, because the stand-in answers at once; without a Stremio from Flathub the start is not compared. |
 | Until a room has its invite | The same with `host --lan`, until the invite is printed. |
 | Memory, RSS | Everything the program has in memory, its own file included. |
 | Memory, PSS | The same, but what it shares with other programs, such as the C library, is divided among them. |
 | Memory, its own | Only what the program wrote, also when the system has moved it to the disk (swap). The rest it can throw away and read again, so on a busy computer RSS and PSS get smaller by themselves, and this does not. |
 | Processor | Time on a processor, as a part of one core. Counted by the kernel in nanoseconds, threads that ended included. |
-| Wake-ups | How often its threads went to sleep, all of them together, which is how often something had woken them up. |
+| Wake-ups | An estimate: how often its threads went to sleep by themselves (`voluntary_ctxt_switches`), all of them together. A thread that ended in between counts once, and one that also began in between not at all. |
 | Until everybody is told | From the pause in one page until the message is at the pages of all the others: their programs and the relay, without the delay of a network. How long Stremio then takes to pause is not in it. |
 
 Each person's program is a file of its own. The same file five times would be in memory once, and each would seem to need a fifth of it.
