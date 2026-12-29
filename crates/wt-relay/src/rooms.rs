@@ -404,7 +404,8 @@ fn announce(clients: &mut [Client], joined: bool, who: &str, now: Now) {
     broadcast(clients, &Queued { text, said }, None);
 }
 
-/// Whether somebody may say this about the call. Each has one `id` there, and nobody else can use it.
+/// Whether somebody may say this about the call. Each has one `id` there, and nobody else can use it while they are in the
+/// room.
 fn on_call(clients: &mut [Client], id: &str, msg: &Msg, now: Now) -> bool {
     let is_over = match msg.kind() {
         Some(CALL_HERE) => false,

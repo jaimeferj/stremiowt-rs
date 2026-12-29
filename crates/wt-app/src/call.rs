@@ -73,12 +73,14 @@ pub struct Program {
 /// Starts it. [`beside_us`], except in tests.
 pub type CallProgram = Arc<dyn Fn(Part) -> io::Result<Program> + Send + Sync>;
 
-/// The one in our own folder.
-pub fn beside_us() -> CallProgram {
-    Arc::new(|part| {
-        let name = format!("{NAME}{}", std::env::consts::EXE_SUFFIX);
-        let path = std::env::current_exe()?.with_file_name(name);
-        let mut command = tokio::process::Command::new(path);
+/// The one in our own folder, or why there is none.
+pub fn beside_us() -> Result<CallProgram, String> {
+    let name = format!("{NAME}{}", std::env::consts::EXE_SUFFIX);
+    let path = std::env::current_exe().map(|us| us.with_file_name(name));
+    let path = path.and_then(|path| path.metadata().map(|_| path));
+    let path = path.map_err(|e| e.to_string())?;
+    Ok(Arc::new(move |part| {
+        let mut command = tokio::process::Command::new(&path);
         command.arg(match part {
             Part::Call => "call",
             Part::Relay => "relay",
@@ -90,7 +92,11 @@ pub fn beside_us() -> CallProgram {
         #[cfg(windows)]
         command.creation_flags(0x0800_0000);
         run(command)
-    })
+    }))
+}
+
+pub fn missing(texts: &Texts, why: &str) -> String {
+    texts.f(MISSING, &[NAME, why])
 }
 
 fn run(mut command: tokio::process::Command) -> io::Result<Program> {
@@ -338,7 +344,7 @@ impl State {
             Ok(program) => program,
             Err(e) => {
                 tracing::warn!("{NAME}: {e}");
-                return self.say(self.setup.texts.f(MISSING, &[NAME, &e.to_string()]));
+                return self.say(missing(&self.setup.texts, &e.to_string()));
             }
         };
         let direct = self.setup.direct.as_ref();

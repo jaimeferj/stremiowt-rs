@@ -58,8 +58,9 @@ pub struct Options {
     /// Where to find the relay with this address in an invite. Right there, except in tests: they have no local
     /// network.
     pub reach: fn(&str) -> String,
-    /// What carries a call. [`call::beside_us`], except in tests.
-    pub call_program: CallProgram,
+    /// What carries a call, or why it is not there: then nothing shows that there are calls. [`call::beside_us`], except
+    /// in tests.
+    pub call_program: Result<CallProgram, String>,
     /// How long `join` waits for the room before it leaves the terminal.
     pub patience: Duration,
 }
@@ -780,10 +781,16 @@ impl App {
     }
 
     fn call(&self) -> Result<&Call, String> {
-        match &self.at {
-            At::Room(room) => room.call.as_ref().ok_or_else(|| self.t(NO_CALL)),
-            _ => Err(self.t(NO_ROOM)),
-        }
+        let At::Room(room) = &self.at else {
+            return Err(self.t(NO_ROOM));
+        };
+        room.call.as_ref().ok_or_else(|| {
+            let program = self.options.call_program.as_ref();
+            program.map_or_else(
+                |why| call::missing(&self.options.texts, why),
+                |_| self.t(NO_CALL),
+            )
+        })
     }
 
     /// The link if there is one and it is wanted, else the code.
@@ -964,15 +971,16 @@ impl App {
             open_url: options.open_url.clone(),
         });
         // Its relay is behind the room's address, so without one there is no call.
-        let call = config.server.clone().filter(|_| invite.server.is_some());
-        let call = call.map(|server| {
+        let server = config.server.clone().filter(|_| invite.server.is_some());
+        let call = server.zip(options.call_program.as_ref().ok());
+        let call = call.map(|(server, program)| {
             let is_lan = invite
                 .server
                 .as_deref()
                 .is_some_and(|s| s.starts_with("http://"));
             let relay = ours.as_ref().map(|(opened, _)| opened.room.relay.clone());
             self.start_call(call::Setup {
-                program: options.call_program.clone(),
+                program: program.clone(),
                 texts: options.texts.clone(),
                 server,
                 is_lan,

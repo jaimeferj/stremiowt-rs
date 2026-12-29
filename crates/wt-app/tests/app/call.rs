@@ -44,7 +44,7 @@ type Started = mpsc::UnboundedReceiver<Fake>;
 async fn person(name: &str, first: &str) -> (Person, Started) {
     let (start, started) = mpsc::unbounded_channel();
     let person = Person::start_with(name, first, |setup| {
-        setup.options.call_program = Arc::new(move |part| {
+        setup.options.call_program = Ok(Arc::new(move |part| {
             let (tell, told) = mpsc::unbounded_channel();
             let (say, says) = mpsc::unbounded_channel();
             let fake = Fake {
@@ -54,7 +54,7 @@ async fn person(name: &str, first: &str) -> (Person, Started) {
             };
             start.send(fake).unwrap();
             Ok(Program { tell, says })
-        });
+        }));
     });
     (person.await, started)
 }
@@ -219,4 +219,22 @@ async fn no_room_no_call() {
     for line in ["call on", "call off", "mic on"] {
         assert_eq!(ana.types(line).await.unwrap_err(), "No room at the moment.");
     }
+}
+
+#[tokio::test]
+async fn without_the_program_nothing_shows_that_there_are_calls() {
+    let ana = Person::start_with("Ana", "host", |setup| {
+        setup.options.call_program = Err("not there".to_owned());
+    });
+    let ana = ana.await;
+    ana.is_with(1).await;
+    ana.view("a room without calls", |view| {
+        view.room().is_some_and(|room| room.call.is_none())
+    })
+    .await;
+    let why = ana.types("call on").await.unwrap_err();
+    assert!(
+        why.contains("stremiowt-rs-call") && why.contains("not there"),
+        "{why}"
+    );
 }

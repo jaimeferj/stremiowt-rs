@@ -78,7 +78,7 @@ impl Person {
                 // They would ask the free meeting servers.
                 direct: Arc::new(|_| None),
                 reach: |address| address.replace(&ADDRESS.to_string(), "127.0.0.1"),
-                call_program: Arc::new(|_| panic!("nobody calls in this test")),
+                call_program: Ok(Arc::new(|_| panic!("nobody calls in this test"))),
                 // Longer than any test waits.
                 patience: Duration::from_secs(60),
             },
