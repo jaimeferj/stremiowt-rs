@@ -45,11 +45,9 @@ impl Core {
                     info!("received {kind} from {}", msg.from_name());
                 }
                 let msg = page::received_at(msg, unix_ms());
-                if kind == "open" {
-                    self.state().to_open = Some(msg);
-                    self.open_on_page();
-                } else {
-                    self.to_page(&msg);
+                match kind.as_str() {
+                    "open" | "go" => self.surely_to_page(msg),
+                    _ => self.to_page(&msg),
                 }
             }
         }
