@@ -1,6 +1,8 @@
 // A computer of ../proof.sh with our program and the real Stremio, in the sandbox of ../run.sh. Takes orders on stdin and answers on
 // stdout, one JSON object per line. Whatever a person does, it does with a real mouse and real keys.
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { existsSync, readFileSync, readdirSync, readlinkSync, rmSync } from 'node:fs';
+import { basename } from 'node:path';
 import readline from 'node:readline';
 import { FOLDER, attached, command, env, findPage, memory, panel, prepare, press, run, says, status } from '../program.mjs';
 import { app, closeWindow, keys, player, screenshot, sleep, until } from '../stremio.mjs';
@@ -32,8 +34,20 @@ app.told = text => tell({ rows: JSON.parse(text) });
 prepare('#!/bin/sh\necho "$@" >"${0%/*}/tunnel"\necho "|  https://quiet-fake-name.trycloudflare.com  |" >&2\nexec sleep 100000\n', app.spy + ';' + WATCH);
 Object.assign(env, { USER: name, LOGNAME: name });
 
-let ours = null;
-const ticks = pid => readFileSync(`/proc/${pid}/stat`, 'utf8').replace(/.*\) /, '').split(' ').slice(11, 13).reduce((a, b) => a + +b, 0);
+let ours = null, alone = null;
+// The programs of this computer that belong to a film, with the time of a processor they have used, in ms, and their memory, in MB.
+function programs() {
+  const all = {};
+  for (const pid of readdirSync('/proc').filter(name => /^\d+$/.test(name))) try {
+    let name = basename(readlinkSync(`/proc/${pid}/exe`));
+    if (name === 'node') name = /server\.js/.test(readFileSync(`/proc/${pid}/cmdline`, 'utf8')) ? "Stremio's server" : null;
+    if (!name || !/^(stremio|WebKit|gnome-shell)|Stremio/.test(name)) continue;
+    const ticks = readFileSync(`/proc/${pid}/stat`, 'utf8').replace(/.*\) /, '').split(' ').slice(11, 13).reduce((a, b) => a + +b, 0);
+    const it = all[name] ??= { cpu: 0, rss: 0, pss: 0 };
+    it.cpu += ticks * 10; it.rss += memory(pid, 'Rss'); it.pss += memory(pid, 'Pss');
+  } catch {} // it has just ended
+  return all;
+}
 const does = {
   // The network first: only a guest needs the proxy.
   async start({ args = [], address, file }) {
@@ -44,6 +58,13 @@ const does = {
     await attached();
     await findPage();
     if (!await panel()) await press('#wt-fab');
+  },
+  // Stremio as it is without us, to compare with.
+  async alone() {
+    alone = spawn('flatpak', ['run', 'com.stremio.Stremio'], { env: { ...env, WT_ALONE: '1' }, stdio: 'ignore' });
+    alone.gone = new Promise(end => alone.on('exit', end));
+    await until('Stremio has drawn its page', () => app.ask(`document.querySelectorAll('#app a').length > 5`), 60000);
+    if (await app.ask('!!window.__wt')) throw new Error('our script is in this page');
   },
   // Our relay, for the others.
   async serve({ file }) {
@@ -64,7 +85,17 @@ const does = {
   open: ({ film }) => app.ask(`location.hash = ${JSON.stringify(player(film))}`),
   screenshot: ({ as }) => screenshot(as),
   closeWindow,
-  uses: () => ({ at: Date.now(), cpu: ticks(ours.process.pid) * 10, rss: memory(ours.process.pid, 'Rss'), threads: readdirSync(`/proc/${ours.process.pid}/task`).length }),
+  uses: () => ({ at: Date.now(), programs: programs() }),
+  // The app does not pass these counts on, but mpv can write them down itself.
+  async frames() {
+    const file = process.env.T + '/frames', counts = ['estimated-frame-number', 'frame-drop-count', 'decoder-frame-drop-count', 'vo-delayed-frame-count', 'hwdec-current'];
+    rmSync(file, { force: true });
+    const order = ['expand-properties', 'run', '/bin/sh', '-c', 'echo "$1" >"$0.part" && mv "$0.part" "$0"', file, counts.map(name => '${' + name + '}').join(' ')];
+    await app.ask(`window.chrome.webview.postMessage(${JSON.stringify(JSON.stringify({ id: 9000, type: 6, object: 'transport', method: 'onEvent', args: ['mpv-command', order] }))}) ?? 1`);
+    await until('the counts of mpv', () => existsSync(file));
+    const [shown, late, undecoded, delayed, decoder] = readFileSync(file, 'utf8').trim().split(' ');
+    return { shown: +shown, late: +late, undecoded: +undecoded, delayed: +delayed, decoder };
+  },
   log: () => readFileSync(`${FOLDER}/stremiowt-rs.log`, 'utf8'),
 };
 tell({ ready: true });
@@ -73,4 +104,5 @@ for await (const line of readline.createInterface({ input: process.stdin })) {
   try { tell({ id, answer: await does[order](rest) ?? null }); } catch (e) { tell({ id, error: e.message }); }
 }
 if (ours && ours.code === undefined) { await command('quit'); await Promise.race([ours.ended, sleep(10000)]); }
+if (alone) { await closeWindow(); await Promise.race([alone.gone, sleep(10000)]); }
 process.exit(0);
