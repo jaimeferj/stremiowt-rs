@@ -1,5 +1,8 @@
 //! Joining, polling, posting, losing the room and being refused.
 
+use std::env;
+use std::process::Command;
+
 use wt_ports::{Fatal, PageEvent, SessionEvent};
 
 use crate::harness::*;
@@ -262,4 +265,21 @@ async fn a_guest_posts_no_position() {
     *me.page.state.lock().unwrap() = Some(r#"{"paused":false,"time":1}"#.to_owned());
     pass(secs(12.0)).await;
     me.nothing_more().await;
+}
+
+/// Two of the tests again, in a process of its own: the environment is for all of it. Nothing answers at the proxy's address.
+#[test]
+fn a_proxy_is_not_asked_for_this_computer() {
+    let mut again = Command::new(env::current_exe().unwrap());
+    again.args([
+        "--exact",
+        "connection::a_guest_joins_in_the_original_s_order",
+        "torrents::a_new_torrent_makes_stremio_drop_the_old_one",
+    ]);
+    for name in ["http_proxy", "HTTP_PROXY", "all_proxy", "ALL_PROXY"] {
+        again.env(name, "http://127.0.0.1:9");
+    }
+    let run = again.env_remove("no_proxy").env_remove("NO_PROXY").output();
+    let said = String::from_utf8(run.unwrap().stdout).unwrap();
+    assert!(said.contains(" 2 passed; 0 failed"), "{said}");
 }

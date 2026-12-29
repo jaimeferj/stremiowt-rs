@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-29
 - **Decided by:** user and agent
-- **Built:** no: being built on the branch `side-by-side`
+- **Built:** partly: installing and removing; the two commands come with the program, on another branch
 
 ## What the user asked
 
@@ -43,7 +43,9 @@ How to install and remove it is the agents' choice.
 
 ## Not built or not tested
 
-- Nothing yet. It has to be tried with the original really installed, in both orders, in a sandbox.
+- The two commands, and that they refuse while our program or our Stremio is open. The rest is tested in made-up homes, and
+  [next to the original's real installer](../SIDE-BY-SIDE.md#tried) in both orders.
+- A home folder with `%` in its name: some desktops do not start any program from there.
 - There is no file to download yet. One built on a new system does not start on an older one, so where to build it has to be decided first.
 - Windows is decided apart, in [issue 2](https://github.com/jaimeferj/stremiowt-rs/issues/2).
 
