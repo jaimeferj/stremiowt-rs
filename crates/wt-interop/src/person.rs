@@ -141,14 +141,14 @@ enum Hands {
 }
 
 impl Person {
-    /// `host`: whose relay it is, or `None` for the host, who starts it.
+    /// `host`: whose program the relay is, and its port; `None` for the host, who starts it.
     pub async fn start(
         place: &Place,
         who: Who,
         side: Side,
-        host: Option<&Person>,
+        host: Option<(Side, u16)>,
     ) -> Outcome<Arc<Self>> {
-        let relay = host.map(|host| host.relay);
+        let relay = host.map(|(_, port)| port);
         let ours = |side| side != Side::Cs;
         let data = place.dir.join(&who.name);
         fs::create_dir_all(data.join("StremioWT")).map_err(|e| e.to_string())?;
@@ -169,7 +169,7 @@ impl Person {
         Ok(Arc::new(Self {
             name: who.name,
             side,
-            fast: ours(side) && host.is_none_or(|host| ours(host.side)),
+            fast: ours(side) && host.is_none_or(|(program, _)| ours(program)),
             page,
             tap,
             app,
@@ -368,8 +368,10 @@ async fn start_ours(place: &Place, name: &str, relay_at: Option<u16>) -> Outcome
     let (relay, port) = match relay_at {
         Some(port) => (None, port),
         None => {
+            // The original's Windows program only accepts an invite to an address on a local network.
             let config = RelayConfig {
                 port: 0,
+                lan: true,
                 ..RelayConfig::default()
             };
             let relay = Relay::start(config).await.map_err(|e| e.to_string())?;
@@ -451,7 +453,7 @@ async fn start_original(
     data: &Path,
     relay: Option<u16>,
 ) -> Outcome<(Hands, u16)> {
-    let front = DevTools::start(page.clone()).await?;
+    let front = DevTools::start(page.clone(), 0).await?;
     let kind = if relay.is_none() { "host" } else { "guest" };
     let mut child = Command::new(&place.tools.dotnet)
         .arg(&place.tools.program)

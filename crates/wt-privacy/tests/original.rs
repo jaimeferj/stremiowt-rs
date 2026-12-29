@@ -89,16 +89,28 @@ fn programs_refuse_to_run_with_a_network() {
 /// Its real Windows program runs under Wine, in containers of its own.
 #[test]
 fn its_windows_program_runs_without_a_network() {
-    let start = "\nwine \"$here/../out/windows/StremioWT.exe\"";
     let pc = read(Path::new("interop/windows/pc.sh"));
-    let (before, _) = pc.split_once(start).expect("pc.sh starts it");
+    // Whoever starts it, pc.sh or a program that is given the file, has it from here.
+    let (before, _) = pc
+        .split_once("StremioWT.exe")
+        .expect("pc.sh names the program");
     for check in ["/proc/net/route", "https://1.1.1.1", "getent ahosts"] {
-        assert!(before.contains(check), "pc.sh starts it before {check}");
+        assert!(before.contains(check), "pc.sh names it before {check}");
     }
     assert!(before.contains(r#"echo '{"telemetry":false}' >"#));
     // Started by hand outside, it stops before its page takes a port that somebody's room may be using.
     let (first, _) = before.split_once("page.py").expect("pc.sh has a page");
     assert!(first.contains("/proc/net/route"));
+
+    // The program that is given the file brings its own page, on the same port, and starts nothing before it has looked.
+    let ours = read(Path::new("crates/wt-interop/src/bin/windows.rs"));
+    let (_, main) = ours.split_once("async fn main()").expect("it has a main");
+    assert!(
+        main.trim_start_matches(" -> ExitCode {")
+            .trim_start()
+            .starts_with("if let Err(why) = alone()")
+    );
+    assert!(ours.contains("/proc/net/route"));
 
     let room = read(Path::new("interop/windows/room.sh"));
     // "isolated" also leaves this machine out, where somebody's room may be open.

@@ -92,7 +92,7 @@ impl Room {
         let people = self.people();
         let side = self.mix.get(people.len()).or(self.mix.last()).copied();
         self.step(&format!("{} comes", who.name));
-        let host = people.first().map(|host| &**host);
+        let host = people.first().map(|host| (host.side, host.relay));
         let person = Person::start(&self.place, who, side.unwrap_or(Side::Cs), host).await?;
         self.people.lock().unwrap().push(person.clone());
         Ok(person)
