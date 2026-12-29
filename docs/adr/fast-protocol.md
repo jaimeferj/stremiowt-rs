@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-28
 - **Decided by:** user and agent
-- **Built:** partly: it works between our relay and our session; whole rooms, the limits in the automatic checks and a real tunnel are missing
+- **Built:** yes, apart from the limits in the automatic checks; a whole film through a real tunnel is not tested yet
 
 ## What the user asked
 
@@ -35,9 +35,8 @@ Asked whether two of our own programs should stay closer together than the origi
 
 ## Not built or not tested
 
-- An open connection through a real Cloudflare tunnel for a whole film.
-- Whole rooms with a page and a film: all on 3.6, all on the fast way, and mixed. So far each side is tested on its own, and the two together in a sealed test.
-- The hard limits in the automatic checks. The program that measures exists, but has not been run yet.
+- An open connection through a real Cloudflare tunnel for a whole film. It opens and works there.
+- The hard limits in the automatic checks. The numbers and the limits exist ([how to run them](../BENCH.md)), but by hand.
 - Whether the program shows which protocol is in use. The agent would show it only in the details.
 
 ## See also
