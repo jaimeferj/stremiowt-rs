@@ -1,6 +1,7 @@
 //! The window with everybody's picture. It is there while a camera is on and the person wants to see it.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use eframe::egui::{
     self, Align2, Color32, FontId, Pos2, Rect, Vec2, ViewportBuilder, ViewportCommand,
@@ -11,7 +12,7 @@ use moq_ext_egui::VideoView;
 use moq_ext_egui::egui_wgpu::RenderState;
 use n0_future::task::{AbortOnDropHandle, spawn};
 use tokio::runtime::Runtime;
-use tokio::sync::watch;
+use tokio::sync::{Notify, watch};
 
 use crate::pictures::{Pictures, Seen};
 use crate::wire::{Is, say};
@@ -34,13 +35,8 @@ pub fn follow(runtime: &Runtime, pictures: &Pictures) {
             Ok(seen) if !seen.is_over => {}
             _ => return,
         }
-        say(&Is::Pictures {
-            shown: true,
-            error: None,
-        });
-        let error = show(pictures.follow()).err();
-        // The person closed it, or it can't open. Otherwise the last camera is off, and the next one opens it again.
-        if seen.borrow().has_window() {
+        let error = show(pictures.clone()).err();
+        if error.is_some() {
             pictures.want(false);
         }
         say(&Is::Pictures {
@@ -51,8 +47,8 @@ pub fn follow(runtime: &Runtime, pictures: &Pictures) {
 }
 
 /// Until it closes.
-fn show(seen: watch::Receiver<Seen>) -> eframe::Result {
-    let title = seen.borrow().title.clone();
+fn show(pictures: Pictures) -> eframe::Result {
+    let title = pictures.follow().borrow().title.clone();
     let options = NativeOptions {
         renderer: Renderer::Wgpu,
         wgpu_options: moq_ext_egui::egui_wgpu_config(),
@@ -68,7 +64,7 @@ fn show(seen: watch::Receiver<Seen>) -> eframe::Result {
     eframe::run_native(
         NAME,
         options,
-        Box::new(move |cc| Ok(Box::new(Window::new(cc, seen)))),
+        Box::new(move |cc| Ok(Box::new(Window::new(cc, pictures)))),
     )
 }
 
@@ -83,6 +79,11 @@ fn through_x11(builder: &mut eframe::EventLoopBuilder<eframe::UserEvent>) {
 }
 
 struct Window {
+    pictures: Pictures,
+    shown: bool,
+    closing: bool,
+    preview: Option<Arc<Notify>>,
+    painted: Option<Arc<Notify>>,
     seen: watch::Receiver<Seen>,
     views: BTreeMap<EndpointId, VideoView>,
     graphics: Option<RenderState>,
@@ -90,7 +91,8 @@ struct Window {
 }
 
 impl Window {
-    fn new(cc: &CreationContext<'_>, mut seen: watch::Receiver<Seen>) -> Self {
+    fn new(cc: &CreationContext<'_>, pictures: Pictures) -> Self {
+        let mut seen = pictures.follow();
         // So that the window looks at them at once.
         seen.mark_changed();
         let (ctx, mut changes) = (cc.egui_ctx.clone(), seen.clone());
@@ -100,6 +102,11 @@ impl Window {
             }
         });
         Self {
+            pictures,
+            shown: false,
+            closing: false,
+            preview: None,
+            painted: None,
             seen,
             views: BTreeMap::new(),
             graphics: cc.wgpu_render_state.clone(),
@@ -110,12 +117,28 @@ impl Window {
 
 impl eframe::App for Window {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut Frame) {
+        if self.closing {
+            return;
+        }
+        if ctx.input(|i| i.viewport().close_requested()) {
+            self.pictures.want(false);
+            return;
+        }
         if !self.seen.has_changed().unwrap_or(false) {
             return;
         }
         let seen = self.seen.borrow_and_update();
         if !seen.has_window() {
+            self.closing = true;
             ctx.send_viewport_cmd(ViewportCommand::Close);
+            return;
+        }
+        self.preview = seen.previewed.clone();
+        if self.preview.is_some()
+            && let Some(me) = seen.me
+        {
+            // set_frames keeps the previous picture until another arrives.
+            self.views.remove(&me);
         }
         self.views.retain(|id, _| seen.frames.contains_key(id));
         for (id, frames) in &seen.frames {
@@ -131,6 +154,20 @@ impl eframe::App for Window {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut Frame) {
+        if self.closing || ui.input(|i| i.viewport().close_requested()) {
+            return;
+        }
+        if !self.shown {
+            say(&Is::Pictures {
+                shown: true,
+                error: None,
+            });
+            self.shown = true;
+        }
+        // The previous paint has reached the window, not just the graphics queue.
+        if let Some(painted) = self.painted.take() {
+            painted.notify_one();
+        }
         let whole = ui.max_rect();
         ui.painter().rect_filled(whole, 0.0, Color32::BLACK);
         let seen = self.seen.borrow();
@@ -140,7 +177,15 @@ impl eframe::App for Window {
                 // As in a mirror, which is how people know themselves.
                 picture = picture.uv(Rect::from_min_max(Pos2::new(1.0, 0.0), Pos2::new(0.0, 1.0)));
             }
+            // The one-pixel placeholder does not count as a preview, even if a frame arrived.
+            let ready = picture.size().is_some_and(|size| size.x > 1.0);
             ui.put(place, picture);
+            if seen.me == Some(*id) && ready {
+                self.painted = self.preview.take();
+                if self.painted.is_some() {
+                    ui.ctx().request_repaint();
+                }
+            }
             if let Some(name) = seen.names.get(id) {
                 write_on(ui, place, name);
             }
