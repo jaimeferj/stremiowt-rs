@@ -206,7 +206,8 @@ async fn the_question_can_be_taken_back() {
     let mut me = Someone::who_can_pass().await;
     *me.refused.lock().unwrap() = None;
     me.server.say(&[&asked("Invite", true)]);
-    settle().await;
+    // Taken back before we hear the yes, it would be there again until the relay answers.
+    me.nothing_more().await;
     me.session.pass_host(None);
     assert_eq!(me.posted().await, r#"{"type":"host-ask","to":null}"#);
     assert_eq!(me.session.state().role.unwrap().asked, None);
