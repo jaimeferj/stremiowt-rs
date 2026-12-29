@@ -12,9 +12,9 @@ clock, one smoke test runs the whole program, and the real Stremio is only teste
 ```
 
 [GitHub runs `./check pr`](adr/start-the-longest-checks-first.md) on the proposed merge for each pull request and again on `main` after each push,
-each part on a computer of its own. Run `./check edit` locally while you work. You can run the other checks locally too if you want the
-results before you push. If a part fails on GitHub, its step "All that the failed stage said" has the full log. When it was a room, the run also
-keeps what each person in it saw and did, as `failed-rooms-…`.
+each part on a computer of its own. [A draft has no checks](adr/checks-wait-until-ready.md): mark it as ready, or push to one that is, only when
+no other commit is planned. Run `./check edit` locally while you work, and the other checks before you push. If a part fails on GitHub, its step
+"All that the failed stage said" has the full log. When it was a room, the run also keeps what each person in it saw and did, as `failed-rooms-…`.
 
 On your computer it goes from cheap to dear, and what mostly waits runs side by side. It stops after the first failure. What passed is not run again
 for the same commit, so `./check pr` after `./check` only runs what is new. Everything the tests said is in `target/check/`.

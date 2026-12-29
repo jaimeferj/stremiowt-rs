@@ -3,7 +3,9 @@
 name: Check
 
 on:
+  # A draft has no checks: see docs/adr/checks-wait-until-ready.md.
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
 
@@ -20,6 +22,7 @@ jobs:
   # and starting the others later would wait twice for a free computer.
   part:
     name: ${{ matrix.part }}
+    if: ${{ !github.event.pull_request.draft }}
     strategy:
       # Say everything that is wrong at once.
       fail-fast: false

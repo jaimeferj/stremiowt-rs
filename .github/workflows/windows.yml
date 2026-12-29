@@ -2,7 +2,9 @@
 name: Windows calls
 
 on:
+  # A draft has no checks: see docs/adr/checks-wait-until-ready.md.
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths: &paths
       - "crates/wt-call/**"
       - "crates/wt-app/src/call.rs"
@@ -35,6 +37,7 @@ defaults:
 
 jobs:
   call:
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: windows-latest
     env:
       RUSTFLAGS: -C target-feature=+crt-static
@@ -66,6 +69,7 @@ jobs:
   # The same two people on Linux, with Cisco's codec and a virtual display.
   # The Check workflow has clippy for it.
   pictures:
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -114,6 +118,7 @@ jobs:
         run: ../../.github/without-openh264.sh
 
   app:
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: windows-latest
     env:
       RUSTFLAGS: -C target-feature=+crt-static
@@ -133,6 +138,7 @@ jobs:
 
   # The Check workflow has it for the crates that the app is made of.
   clippy:
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: windows-latest
     env:
       RUSTFLAGS: -C target-feature=+crt-static
