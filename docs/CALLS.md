@@ -84,7 +84,7 @@ leaves to you), `default` is the bare hardware: install it if the microphone doe
 headers (`libasound2-dev` on Debian and Ubuntu, `alsa-lib-devel` on Fedora). To run, it needs only what every desktop has.
 
 ```sh
-cd crates/wt-call && cargo build --release
+cargo build --release --manifest-path crates/wt-call/Cargo.toml --target-dir target
 ```
 
-Without `--release` it is too slow for live sound. The result is 52 MB, and each person's takes about 55 MB of memory and 10% of a processor core.
+That puts it next to our other programs, where `stremiowt-rs` looks for it and `install` takes it from. Without `--release` it is too slow for live sound. The result is 52 MB, and each person's takes about 55 MB of memory and 10% of a processor core.

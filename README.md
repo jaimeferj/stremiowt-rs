@@ -68,7 +68,16 @@ cargo run --release -p wt-app -- install
 It is then in the menu of your desktop as "Watch Together (stremiowt-rs)". If it is not there, or the command is not found, log out and
 in again: some systems only look into `~/.local/bin` if it was there at login.
 
-- **A newer version:** `git pull` in that folder, and the last command again.
+- **To talk to each other** there is a second program. On Ubuntu, building it needs `sudo apt install libasound2-dev clang cmake`; other systems
+  are in [docs/CALLS.md](docs/CALLS.md#building-it). Everybody who wants to talk needs it, and so does whoever opens the room. Without it
+  everything else works. Build it, and install again:
+
+  ```
+  cargo build --release --manifest-path crates/wt-call/Cargo.toml --target-dir target
+  cargo run --release -p wt-app -- install
+  ```
+
+- **A newer version:** `git pull` in that folder, and the same commands again.
 - **To remove it:** `stremiowt-rs uninstall`. It shows what goes and asks. Your settings stay, and so does the folder where our Stremio kept
   films to play them, which can be 2 GB. `--everything` removes those too.
 

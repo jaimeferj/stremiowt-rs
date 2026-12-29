@@ -109,7 +109,12 @@ impl Plan {
         }
         // The menu entry first: if something fails later, no entry leads to nothing.
         let mut goes = Vec::new();
-        for file in [&places.menu, &places.icon, &places.program()] {
+        for file in [
+            &places.menu,
+            &places.icon,
+            &places.program(),
+            &places.call(),
+        ] {
             for file in [file.clone(), unfinished(file)] {
                 if is_file(&file)? {
                     goes.push(file);
