@@ -1,6 +1,6 @@
 Watch Stremio together, in your normal Stremio app.
 
-**An early version.** The program was tried with the real Stremio app in tests, but nobody has watched a whole film with a friend over the Internet with it yet.
+**An early version.** It was tried with the real Stremio app in automatic tests. People have only begun to use it.
 
 | Your computer | Download | You also need |
 |---|---|---|

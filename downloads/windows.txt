@@ -13,3 +13,5 @@ To have it in the Start menu, open a terminal in this folder (right click on an 
     .\stremiowt-rs.exe install
 
 A newer version: do the same with the new download. To remove it, use Windows' list of installed apps.
+
+This version has no voice calls on Windows yet.

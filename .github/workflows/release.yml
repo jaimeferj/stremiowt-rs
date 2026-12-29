@@ -37,7 +37,10 @@ jobs:
       - name: Rust, the version of windows/Dockerfile
         run: |
           version=$(sed -n 's/^FROM rust:\([0-9.]*\)-.*/\1/p' windows/Dockerfile)
-          curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain "$version"
+          curl -sSfO https://static.rust-lang.org/rustup/archive/1.29.4/x86_64-unknown-linux-gnu/rustup-init
+          echo "dd881cd289f588cae10e098b675fe77e2dc66cba7246a2ef2381f33a0f363c13  rustup-init" | sha256sum --check
+          chmod +x rustup-init
+          ./rustup-init -y --profile minimal --default-toolchain "$version"
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       - run: cargo build --release --locked --manifest-path ${{ matrix.manifest }} -p ${{ matrix.package }} --target-dir target
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
