@@ -60,11 +60,12 @@ So the page keeps its address, and with it the login.
 
 What the proxy does:
 
-- It closes the connection of another user of the computer: `/proc/net/tcp` says whose it is.
+- It closes the connection of another user of the computer, before it has read anything there: `/proc/net/tcp` says whose it is.
 - It accepts whole `http://` and `ws://` addresses, and `CONNECT`. WebKit does not use `CONNECT` for WebSockets; mpv does for `https`.
 - It closes the connection for a path, and for `127.0.0.1:11470` when `Host` says something else. A website can only ask for paths, so it gets
   nothing. `Origin` passes unchanged, so Stremio's own guard against other sites sees what it always saw.
-- It never throws. It runs in Stremio's server, and an error that nobody catches ends it.
+- It never throws, and once it listens it never waits for a file. It runs in Stremio's server: an error that nobody catches ends it, and a film stands still
+  while it waits.
 - It passes the rest on to the proxy that the person already had in `http_proxy` and the like, if it is an `http://` one, and gives the server
   and its programs those settings back. **GNOME's own proxy settings are not seen**: without the bus the app cannot read them.
 
@@ -111,10 +112,11 @@ Also good to know:
 - `mpv-command` arguments must all be strings, and one message is one JSON text.
 - `eval` waits for a promise and gives what it becomes. The original gets an empty object for one.
 
-**Leaving a room** (`reload`) and **ending the program** (`release`) load the page again, so nothing of the room stays in it. A film that is open is
-stopped first, or Stremio would show the new page without a picture, and then Stremio opens it again by itself. It goes back to the furthest
-point the film had reached, also when somebody in the room had gone back since: that is how Stremio remembers it. Nobody chose that film, so
-the page sends no `open` for it, only `need-sync`: else a room joined a moment later would be taken to the film of the one before.
+**Leaving a room** (`reload`) and **ending the program** (`release`) load the page again, so nothing of the room stays in it. A page that comes back
+after a lost connection says that it does (`?again`, or `hello again` on Windows), and if it has missed the order it gets it once more. A film that is
+open is stopped first, or Stremio would show the new page without a picture, and then Stremio opens it again by itself. It goes back to the furthest
+point the film had reached, also when somebody in the room had gone back since: that is how Stremio remembers it. Nobody chose that film, so the page
+sends no `open` for it, only `need-sync`: else a room joined a moment later would be taken to the film of the one before.
 
 **If the program dies**, [the film goes on](adr/film-goes-on-if-we-die.md). Within a few seconds the script hides, frees the controls and stops
 acting. The page loads itself again, without us, once no film is open.
@@ -141,7 +143,8 @@ debugging port of the browser in the app: [why, and who else can use it](adr/win
 - `Emulation.setDefaultBackgroundColorOverride` keeps the page transparent, at once and every three seconds. The film is behind the page.
 
 `page/windows.js` makes a WebSocket out of that for `page/bridge.js`. A page is not told when a debugger leaves, so the program sends a beat every
-second, and after five without one the page takes the program for gone.
+second, and after five without one the page takes the program for gone. So if the debugger's connection breaks while the program lives, what the
+person does in those seconds is not told to the room.
 
 Not needed here: the proxy, the folder for a second server, keeping the screen on and opening links, because the app does those itself or there is
 only one of it.

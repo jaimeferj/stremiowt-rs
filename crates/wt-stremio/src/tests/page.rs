@@ -241,6 +241,7 @@ async fn the_room_opens_nothing_but_films() {
 
 #[tokio::test]
 async fn what_happens_without_a_connection_is_told_later() {
+    // Not on Windows: there the page finds out only by the silence, and what it says until then is lost.
     let mut room = Room::new().await;
     room.play_film().await;
     for (pause, message) in [("true", "pause 0"), ("false", "play 0")] {
@@ -267,6 +268,20 @@ async fn leaving_a_room_and_leaving_for_good() {
         room.link.release().await;
         assert_eq!(room.event().await, "detached false");
         assert!(room.clean().await.ends_with("/#/\""));
+    }
+}
+
+/// Its page is on its way back when the room is left: it must load again all the same.
+#[tokio::test]
+async fn leaving_while_the_page_is_away() {
+    for mut room in Room::both().await {
+        room.eval("window.ours = 1").await;
+        room.page.run("drop()").await;
+        assert_eq!(room.event().await, "detached false");
+        room.link.reload();
+        assert_eq!(room.event().await, "attached");
+        assert_eq!(room.eval("typeof window.ours").await, "\"undefined\"");
+        assert_eq!(room.page.run("[page.loads, page.clean]").await, "[2,null]");
     }
 }
 

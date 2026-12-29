@@ -366,6 +366,26 @@ async fn everything_else_is_passed_on() {
     assert!(app.node.child.try_wait().unwrap().is_none());
 }
 
+/// Stremio's server lives on when a site answers with what cannot be passed on.
+#[tokio::test]
+async fn an_answer_that_node_does_not_write() {
+    let mut app = App::start("writeHead", NOWHERE).await;
+    for bad in [
+        "HTTP/1.1 200 OK\r\nX-Bad: a\u{1}b\r\nContent-Length: 2\r\n\r\nab",
+        "HTTP/1.1 200 O\u{1}K\r\nContent-Length: 2\r\n\r\nab",
+    ] {
+        let (port, asked) = site(bad).await;
+        let answer = app
+            .get_through_proxy(&format!("http://127.0.0.1:{port}/"))
+            .await;
+        asked.await.unwrap();
+        assert_eq!(answer, (String::new(), "nothing".to_owned()), "{bad:?}");
+        let (_, body) = app.get_through_proxy("http://127.0.0.1:11470/").await;
+        assert_eq!(body, PAGE);
+    }
+    assert!(app.node.child.try_wait().unwrap().is_none());
+}
+
 #[tokio::test]
 async fn our_link_goes_through_it() {
     let (link, mut events) = link_on(no_desktop()).await;

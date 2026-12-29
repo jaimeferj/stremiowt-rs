@@ -82,8 +82,8 @@ impl Link {
     /// Loads Stremio's page again, with our script: for leaving a room. Nothing of the room stays in the page.
     /// `Detached { closed: false }` and `Attached` follow.
     ///
-    /// A page can have lost the connection a moment ago and be on its way back. It is then told as soon as it is here, and
-    /// nothing else is heard of it: `Attached` comes when it has been loaded again.
+    /// A page can lose the connection before it hears this, and be on its way back. It is then told as soon as it is here,
+    /// and nothing else is heard of it: `Attached` comes when it has been loaded again.
     ///
     /// If a film is open, it is stopped first, so `Detached` comes about half a second later. Stremio then opens it again by
     /// itself, about where it was, and the page says so with an `open`.
@@ -151,7 +151,7 @@ struct Current {
     released: bool,
     /// The page of the Stremio that is running has been here.
     is_up: bool,
-    /// `reload` was called when no page was attached.
+    /// `reload` was called, and no page has been loaded since.
     reload_due: bool,
 }
 
@@ -186,11 +186,9 @@ impl Shared {
 
     fn reload(&self) {
         let mut page = self.page();
-        match &page.connection {
-            Some(connection) => {
-                let _ = connection.orders.send("reload".to_owned());
-            }
-            None => page.reload_due = page.is_up,
+        page.reload_due = page.is_up;
+        if let Some(connection) = &page.connection {
+            let _ = connection.orders.send("reload".to_owned());
         }
     }
 
@@ -212,12 +210,14 @@ impl Shared {
     }
 
     /// The number of the page that is there now, and what it is to be told. `None` if there is to be no page any more.
-    pub fn attach(&self) -> Option<(u64, mpsc::UnboundedReceiver<String>)> {
+    /// `again`: the page was connected before.
+    pub fn attach(&self, again: bool) -> Option<(u64, mpsc::UnboundedReceiver<String>)> {
         let mut page = self.page();
         if page.released {
             return None;
         }
-        let leaving = std::mem::take(&mut page.reload_due);
+        page.reload_due &= again;
+        let leaving = page.reload_due;
         // After a reload the new page can be here before the old one's end has been noticed.
         if page.connection.take().is_some_and(|old| !old.leaving) {
             self.emit(PageEvent::Detached { closed: false });

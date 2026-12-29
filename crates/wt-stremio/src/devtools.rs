@@ -344,8 +344,8 @@ impl Session<'_> {
 
     async fn said(&mut self, context: i64, text: &str) -> Result<(), Ended> {
         match text {
-            "hello" => {
-                if let Some((number, orders)) = self.shared.attach() {
+            "hello" | "hello again" => {
+                if let Some((number, orders)) = self.shared.attach(text != "hello") {
                     self.talk = Some(Talk {
                         number,
                         context,
