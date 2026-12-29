@@ -25,6 +25,8 @@ pub enum By {
     Page,
     /// The browser, when the user asks for it.
     Browser,
+    /// The Stremio app, as it does without us.
+    Stremio,
 }
 
 pub struct Service {
@@ -98,6 +100,12 @@ pub const SERVICES: &[Service] = &[
         path: "/downloads",
         by: By::Browser,
         why: "named in the message for people without Stremio",
+    },
+    Service {
+        host: "web.stremio.com",
+        path: "",
+        by: By::Stremio,
+        why: "its own page, which our script has to recognise",
     },
 ];
 

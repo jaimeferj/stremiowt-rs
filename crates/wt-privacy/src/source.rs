@@ -186,6 +186,8 @@ pub fn strangers(text: &str) -> Vec<String> {
         "ai",
     ];
     let text = text.replace(r"\d?", "").replace('\\', "");
+    // An address inside another one: Stremio's page comes through its own server.
+    let text = text.replace("%3A", ":").replace("%2F", "/");
     ADDRESS
         .captures_iter(&text)
         .filter_map(|found| {

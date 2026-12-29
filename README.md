@@ -32,6 +32,7 @@ These are all the outside services. Each of them sees your IP address, as any se
 | `*.giphy.com`, `*.tenor.com` | when a GIF is shown in the chat; Stremio's page loads it | which GIF |
 | `www.youtube.com` | when you ask for a trailer; it opens in your browser | which trailer |
 | `*.stremio.com` | never by itself: a message names its download page | |
+| `web.stremio.com` | when Stremio is open: it is the app's own page, and the app loads it with or without us | nothing from us |
 
 - **Film posters** in the roulette and the room's list are loaded from the address that comes with the film. In a room, that
   address can come from someone else in it.

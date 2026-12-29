@@ -19,6 +19,7 @@ use wt_protocol::{Msg, Value};
 use wt_relay::{Relay, RelayConfig};
 use wt_roulette::{CATALOG, Roulette, RouletteConfig};
 use wt_session::{STREAMING_SERVER, Session, SessionConfig};
+use wt_stremio::Link;
 
 const TUNNEL: &str = "https://quiet-fake-name.trycloudflare.com";
 const ROOM: &str = "A1B2C3";
@@ -162,6 +163,18 @@ async fn an_evening() {
     // Time for the wheel, for the check of a slow torrent (every 5 s), and for anything unexpected.
     sleep(Duration::from_secs(7)).await;
     drop((far, host, guest));
+
+    // The link to Stremio, for somebody who is alone in the room. It starts no Stremio here: that one could be the person's own.
+    let (link, events) = Link::open(&Texts::new("en")).await.unwrap();
+    assert_eq!(link.eval("1").await, Err(PageError::Detached));
+    let asked = reqwest::get(format!(
+        "{}/{}/remove",
+        link.streaming_server(),
+        "a".repeat(40)
+    ));
+    assert!(asked.await.is_err(), "there is no Stremio to ask");
+    link.release().await;
+    drop((link, events));
 
     // Nothing that could tell one install from another is kept.
     let mut kept = Vec::new();

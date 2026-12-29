@@ -29,6 +29,7 @@ const CRATES: &[(&str, Role)] = &[
     ("wt-relay", Recorded),
     ("wt-roulette", Recorded),
     ("wt-session", Recorded),
+    ("wt-stremio", Recorded),
 ];
 
 fn none(what: &str, found: Vec<String>) {
@@ -254,6 +255,7 @@ fn the_search_finds_what_it_should() {
         "https://github.com/ilysay/stremio-watch-together/releases",
         "https://trycloudflare.com.example.com",
         r"https://evil\.example\.com/[a-z]+",
+        "/proxy/d=https%3A%2F%2Fweb.example.com/",
     ] {
         assert_eq!(strangers(text).len(), 1, "{text}");
     }
@@ -262,6 +264,7 @@ fn the_search_finds_what_it_should() {
         "window.__wt.duration()",
         "http://127.0.0.1:11470",
         "http://localhost:{port}",
+        "/proxy/d=https%3A%2F%2Fweb.stremio.com/",
         "https://github.com/cloudflare/cloudflared/releases/latest/x",
         r"https://[a-z0-9-]+\.trycloudflare\.com",
         r"^https://(media\d?\.giphy\.com|c\.tenor\.com)/[^\s]+$",

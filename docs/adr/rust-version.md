@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-28
 - **Decided by:** user and agent
-- **Built:** partly: rooms, invites and the roulette; the link to Stremio and the program are on other branches
+- **Built:** partly: rooms, invites, the roulette and the link to Stremio; the program is on another branch
 
 ## What the user asked
 
