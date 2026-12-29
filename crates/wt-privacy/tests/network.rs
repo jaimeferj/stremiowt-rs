@@ -209,8 +209,9 @@ async fn an_evening() {
 
     // Without a server there are no short codes.
     let invite = Invite {
-        server: TUNNEL.to_owned(),
+        server: Some(TUNNEL.to_owned()),
         room: ROOM.to_owned(),
+        direct: None,
     };
     let none = ShortCodes {
         server: String::new(),
@@ -219,8 +220,8 @@ async fn an_evening() {
     assert!(none.resolve("WT-K7MQ-2X9F").await.is_err());
 
     // Someone with an invite to a room behind the tunnel.
-    let invite = Invite::parse(&invite.code()).unwrap();
-    let far = Person::join("Zoe", &invite.server, None, data.path().join("zoe"));
+    assert_eq!(Invite::parse(&invite.code()), Some(invite));
+    let far = Person::join("Zoe", TUNNEL, None, data.path().join("zoe"));
 
     // And a room where everything works.
     let relay = Relay::start(RelayConfig {
@@ -323,7 +324,7 @@ async fn the_program(data: &Path) {
         catalog: CATALOG.to_owned(),
         open_url: Arc::new(|url| panic!("nobody asked for {url}")),
         open_room: Arc::new(|options, on_step| Box::pin(wt_invite::host_early(options, on_step))),
-        reach: |invite| invite.server.clone(),
+        reach: str::to_owned,
         patience: Duration::from_secs(1),
     };
     let (app, remote) = App::new(
@@ -364,8 +365,9 @@ async fn the_program(data: &Path) {
     types(host(true)).await.unwrap_err();
     types(join("WT-K7MQ-2X9F")).await.unwrap_err();
     let invite = Invite {
-        server: TUNNEL.to_owned(),
+        server: Some(TUNNEL.to_owned()),
         room: ROOM.to_owned(),
+        direct: None,
     };
     types(join(&invite.code())).await.unwrap();
     types(Command::Quit).await.unwrap();

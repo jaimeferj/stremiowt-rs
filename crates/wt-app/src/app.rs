@@ -49,8 +49,9 @@ pub struct Options {
     pub catalog: String,
     pub open_url: Arc<dyn Fn(&str) + Send + Sync>,
     pub open_room: OpenRoom,
-    /// Where to find the relay of an invite. Its own address, except in tests: they have no local network.
-    pub reach: fn(&Invite) -> String,
+    /// Where to find the relay with this address in an invite. Right there, except in tests: they have no local
+    /// network.
+    pub reach: fn(&str) -> String,
     /// How long `join` waits for the room before it leaves the terminal.
     pub patience: Duration,
 }
@@ -834,10 +835,10 @@ impl App {
             }
         }
         let config = SessionConfig {
-            server: Some(match &open {
-                Some((open, _)) => open.local_server.clone(),
-                None => (options.reach)(&invite),
-            }),
+            server: match &open {
+                Some((open, _)) => Some(open.local_server.clone()),
+                None => invite.server.as_deref().map(options.reach),
+            },
             streams: None,
             room: invite.room.clone(),
             name: name(options),

@@ -201,7 +201,7 @@ impl Start {
             open_room: Arc::new(|options, on_step| {
                 Box::pin(wt_invite::host_early(options, on_step))
             }),
-            reach: |invite| invite.server.clone(),
+            reach: str::to_owned,
             patience: Duration::from_secs(20),
         };
         adjust(&mut options);

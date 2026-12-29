@@ -38,7 +38,7 @@ fn main() -> std::process::ExitCode {
         options.port = 0;
         options.catalog = "http://127.0.0.1:1".to_owned();
         options.open_url = Arc::new(|url| panic!("no browser here: {url}"));
-        options.reach = |invite| invite.server.replace(&ADDRESS.to_string(), "127.0.0.1");
+        options.reach = |address| address.replace(&ADDRESS.to_string(), "127.0.0.1");
         options.open_room = Arc::new(|options, on_step| {
             Box::pin(async move {
                 if options.lan {

@@ -38,8 +38,9 @@ fn matches_dotnet() {
         count(kind);
         let got = match kind {
             "make" => Invite {
-                server: input,
+                server: Some(input),
                 room: "A1B2C3".into(),
+                direct: None,
             }
             .code(),
             "parse" | "extra" => {
@@ -52,7 +53,8 @@ fn matches_dotnet() {
                         continue;
                     }
                 }
-                show(found.map(|i| format!("{} {}", i.server, i.room)))
+                // The original has no use for one without a server.
+                show(found.and_then(|i| Some(format!("{} {}", i.server?, i.room))))
             }
             "typed" => show(ShortCodes::find(&input, false)),
             "anywhere" => show(ShortCodes::find(&input, true)),
