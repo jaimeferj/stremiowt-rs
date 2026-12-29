@@ -78,6 +78,8 @@ fn a_second_signal_does_not_wait() {
     let mut program = hosting(&ana);
     let cloudflared = ana.cloudflared();
     program.stremio("stuck");
+    // The signal takes another way, and could be there first.
+    program.says("Stremio is stuck");
     program.signal("-INT");
     until("the room is closed", || {
         fs::read(cloudflared.join("cmdline"))

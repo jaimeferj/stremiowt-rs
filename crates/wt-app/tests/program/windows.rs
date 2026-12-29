@@ -95,6 +95,8 @@ fn it_is_installed_and_removes_itself() {
         .unwrap();
     assert!(ana.is_refused("install").contains("already"));
     drop(other);
+    // Not made by the program, so it would stay.
+    fs::remove_file(&alone).unwrap();
     ana.gets("install");
     assert!(is_listed() && !alone.exists());
 

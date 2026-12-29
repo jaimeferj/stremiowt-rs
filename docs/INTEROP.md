@@ -12,6 +12,8 @@ interop/side-by-side.sh        # its real Linux program and ours installed on on
 cargo test -p wt-privacy --test rooms -- --ignored   # our rooms again, and whom they try to reach: nobody, 3 min
 ```
 
+`interop/performance.sh` compares nothing with the original: it measures [what our program costs the computer](PERFORMANCE.md).
+
 `interop/native/run.sh` is something else: it runs the real Stremio app for Linux, sealed off from this computer, to test
 [our link to it](STREMIO.md). `interop/native/proof.sh` puts both together: see "The whole program".
 

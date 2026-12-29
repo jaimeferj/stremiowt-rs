@@ -1,6 +1,7 @@
 //! One person's Stremio: the [`Script`] on the real clock, with everything it heard and said on record.
 //!
-//! It has two fronts: [`crate::devtools`] for the original and [`crate::direct`] for ours.
+//! It has three fronts: [`crate::devtools`] for the original, [`crate::direct`] for our session and [`crate::native`] for our whole
+//! program.
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};

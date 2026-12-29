@@ -28,7 +28,10 @@ fn main() -> std::process::ExitCode {
         while let Ok(Some(line)) = lines.next_line().await {
             match line.as_str() {
                 "close" => stremio.close(),
-                "stuck" => stremio.change(|now| now.stuck = true),
+                "stuck" => {
+                    stremio.change(|now| now.stuck = true);
+                    println!("Stremio is stuck");
+                }
                 msg => stremio.says(msg),
             }
         }
