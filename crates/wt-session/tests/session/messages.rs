@@ -148,7 +148,13 @@ async fn people_come_and_go() {
         me.shown().await,
         r#"{"type":"toast","text":"Invite est parti"}"#
     );
+
+    // Somebody in the room made this one up.
+    me.server.say(&[
+        r#"{"type":"presence","event":"leave","who":"Hote","members":["Zoé"],"from":"Zoé"}"#,
+    ]);
     me.nothing_more().await;
+    assert_eq!(me.session.state().members, ["Hote"]);
 }
 
 // ---- Which Stremio ----

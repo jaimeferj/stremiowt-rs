@@ -95,6 +95,10 @@ scenarios! {
             original.sees(r#"{"type":"rs-subtitle",…"#).await?;
         }
 
+        // As on a real line, so many pieces take a while.
+        for person in everyone {
+            person.tap.far(20);
+        }
         room.step("the others do not have it");
         for other in others {
             other.page.send(Msg::typed("subtitle-need").with("id", id.as_str()));

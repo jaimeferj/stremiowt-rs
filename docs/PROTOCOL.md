@@ -123,7 +123,9 @@ A sender is not told that a message was dropped. The rules:
 
 What is left gets `from` (the sender's name, replacing any `from` it had) and goes to everyone but the sender.
 
-`presence` is the only message the relay writes: `{type, event: "join"|"leave", who, members: [name…]}`.
+`presence` is the only message the relay writes: `{type, event: "join"|"leave", who, members: [name…]}`. It has no `from`, which tells it apart from
+one that somebody in the room made up. Our relay also writes `rs-call-gone`, for somebody who did not say it themselves, and drops what somebody says about
+another person's place in the call: see [CALLS.md](CALLS.md#who-is-in-it).
 
 ## 4. Host controls
 
@@ -171,6 +173,7 @@ unchanged.
 | `slow` | anyone | `speed, need, peers` | our torrent is too slow, once per video |
 | `rating` | anyone | `imdb, title, rating` | someone rates a film |
 | `roulette-*` | | | section 6 |
+| `rs-call-*` | anyone, `rs-call-relay` only whoever opened the room | | only ours: who is in the call, see [CALLS.md](CALLS.md#who-is-in-it) |
 | `rs-…` | anyone | | not the original's, whose page passes over them: [a shared subtitle](SUBTITLES.md) |
 
 Times are milliseconds. `hash` is Stremio's address (`#/player/…`); `v5` is the same video for the other Stremio.
@@ -181,7 +184,7 @@ Times are milliseconds. `hash` is Stremio's address (`#/player/…`); `v5` is th
   last. A `time` that is not a number loses the message, except on an unforced `sync`. Not the original's: `timed: true` before
   it if it came over a stream of our own relay, which says when it was said ([FAST.md](FAST.md#7-time)).
 - `presence`: the page gets `status`, and a toast unless it is about our own arrival. If someone else joined, `info` is
-  posted. Someone who left is no longer waited for.
+  posted. Someone who left is no longer waited for. Ours ignores one that has a `from`; the original believes it.
 - `need-sync`, host: that person is no longer "opening" (5.4), though a `buffer on` of theirs still counts, and `sync`
   with `force: true` is posted. Nothing is posted while the host's own page has no state to read, as when its player is
   loading; the `go` that follows puts that person in place.
@@ -189,6 +192,7 @@ Times are milliseconds. `hash` is Stremio's address (`#/player/…`); `v5` is th
   dropped. 700 ms between our own messages.
 - `slow`: numbers are kept within 0–1e9, 0–1e9 and 0–10000; one notice per person and minute.
 - `rating`: kept within 0.5–5.
+- `rs-call-*`: ours goes to the program and not to the page. To the original it is an unknown type, which its page ignores.
 
 ### 5.4 Waiting for each other (`Session.Waiting.cs`, host only)
 

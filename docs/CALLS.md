@@ -1,0 +1,97 @@
+# Calls
+
+The people in a room can talk to each other. Why it is made like this is in
+[Voice and camera run in our own program, without a browser](adr/voice-without-a-browser.md).
+
+**Built:** voice, on Linux. **Not yet:** cameras, and Windows. There is no `stremiowt-rs-call` for Windows, so `stremiowt-rs` shows nothing of calls there, and
+in a room that was opened on Windows nobody can talk.
+
+## For the people in the room
+
+- The panel inside Stremio has a part "Voice call", with a button to join and a switch for the microphone. The icon's menu has the same, and so has a
+  terminal: `stremiowt-rs call on|off` and `stremiowt-rs mic on|off`.
+- **The microphone is off** when you join, each time, until you turn it on. Off means closed: your system's own sign for it goes out too.
+- **Only people who can be seen in the room** and who joined the call can hear you.
+- **The people in the call can see each other's IP address**, except with "Always use the tunnel" in the icon's menu. The panel says so before you
+  join. The computer that opened the room sees every address either way: see [direct connections](DIRECT.md#with-real-servers).
+- **Use headphones.** Without them your microphone also hears the film. The echo filter knows the voices, but not the film, which comes from another
+  program: some of it stays audible to the others.
+- Friends with the original StremioWT stay in the room, and notice nothing. A room that one of them opened has no calls, because their computer has no relay
+  for them.
+- If the call fails, the film goes on.
+- `stremiowt-rs-call` has to be in the same folder as `stremiowt-rs` when that starts. Without it the panel, the icon's menu and `--help` say nothing of calls, and the rest works.
+
+## How it works
+
+`stremiowt-rs` starts `stremiowt-rs-call` when its person joins, and ends it when they leave the call or the room. Nothing of it runs while nobody
+calls. On the computer that opened the room a second one runs as soon as anybody is in the call: the relay. It stays there when
+[somebody else becomes the host](FAST.md#8-passing-the-host), and the call goes on.
+
+### Who is in it
+
+The room says who is in the call, with messages that only our own programs know. The original's programs ignore them.
+
+| Type | From | Fields | |
+|---|---|---|---|
+| `rs-call-here` | anyone in the call | `id`, `asks` | when they join, every 20 s, and after somebody new was heard. With `asks`, every 5 s, until they have heard of the relay |
+| `rs-call-gone` | the same | `id` | when they leave |
+| `rs-call-relay` | whoever opened the room | | the relay for calls is there: when it starts, and when somebody new comes or asks |
+
+`id` is a public key in 64 hexadecimal digits, made for that one call. An `id` counts only if whoever sent it is in the room, and nobody else there has it.
+Two people in a room may have the same name, so people in the call are told apart by their `id`. The room's server, which knows who sent what, watches
+over it: each person has one `id`, and as long as it is theirs nobody else can say `rs-call-here` or `rs-call-gone` for it. When they take another
+one or leave the room without a word, the server says `rs-call-gone` for them. It passes on `rs-call-relay` only from whoever opened the room. Somebody who has not said
+`rs-call-here` for 70 s is not in the call any more.
+
+Whoever leaves the room hangs up first, so the call shows it at once. But their program waits only a second for that to get through. If it does not, as
+when a computer is switched off, the others still see them in the call until the server notices that they are gone, after 45 to 75 s. They are not heard
+any more from the start. In the list of people in the room they stay that long either way, as with the original.
+
+Once somebody has left the call or the room, the server forgets their `id`, and anybody in the room may say it as their own. So a person in the room can
+let somebody back in who left, under their own name. That takes both of them, because only the one who left has the key. It helps nobody: a person in
+the room can just as well pass on what they hear.
+
+What is said is encrypted between those keys, so neither the tunnel nor the relay can listen. But the keys come through the room, so **whoever opened the
+room could hand out keys of their own and listen in**. You trust them with that, as with the rest of the room.
+
+### How the sound travels
+
+Everybody sends their voice to everybody else, over [iroh](https://github.com/n0-computer/iroh).
+
+1. **Directly**, if "Always use the tunnel" is off and both networks allow it. For that, a computer needs to know its own public address. It asks one of
+   iroh's free servers, once, before it calls anybody, and then forgets that server. So no call goes through them.
+2. **Through the relay of whoever opened the room** otherwise. That is iroh's own relay, in `stremiowt-rs-call`. It listens only on their computer;
+   the room's server passes on to it whatever comes for `/call/`, so it goes the same way as the room: through the tunnel, or over the local network.
+   It lets in only who knows the room's code and is in the call: `stremiowt-rs` tells it their `id`s, and it cuts off whoever is not there any more.
+   It stops when the call is over, and starts again after 5 s at the earliest.
+
+A direct connection that gives no answer for 1.5 s is given up, and the call goes on through the relay. If the direct one works again, the call
+goes back to it. But the public address is asked for only once: if yours changes during a call, because you go from Wi-Fi to the phone's network,
+the call stays on the relay until you leave it and join again.
+
+In a room with friends only on direct connections, because its tunnel failed, there is no call: there is nothing to fall back to.
+
+### The two programs
+
+They tell each other everything in lines of JSON, on the input and output of `stremiowt-rs-call`. The words are in `crates/wt-call/src/wire.rs`. Closing its
+input ends it. `STREMIOWT_CALL_LOG=debug` makes it write what it does to the terminal of `stremiowt-rs`; that includes people's addresses.
+
+It has to be in the same folder as `stremiowt-rs`.
+
+### The microphone on Linux
+
+It is opened through ALSA's `default`, which PipeWire and PulseAudio answer on every usual desktop. Asked directly, both hand over the sound in blocks of
+two seconds unless told otherwise, and the library does not tell them. On a system with PipeWire but without its ALSA part (`pipewire-alsa`, which Arch
+leaves to you), `default` is the bare hardware: install it if the microphone does not open.
+
+## Building it
+
+`crates/wt-call` is apart from the other crates, with a lock file of its own: it brings about a thousand packages, and needs a C compiler,
+`pkg-config` and ALSA's headers (`libasound2-dev` on Debian and Ubuntu, `alsa-lib-devel` on Fedora). To run, it needs only what every desktop has.
+
+```sh
+cargo build --release --manifest-path crates/wt-call/Cargo.toml --target-dir target
+```
+
+That puts it next to our other programs, where `stremiowt-rs` looks for it and `install` takes it from. Without `--release` it is too slow for live sound. The result is 37 MB, and each
+person's takes about 50 MB of memory and 10% of a processor core.

@@ -18,7 +18,7 @@ windows/cargo.sh build --release                                     .exe files,
 - What cargo downloads stays in the volume `stremiowt-windows-cargo`, what it builds in `target/windows`.
 - The source is read-only in there. When dependencies change, run any cargo command outside first, to update `Cargo.lock`.
 - It uses two processors only while the original `stremiowt` is running, so as not to disturb a film.
-- To remove it all: `docker image rm stremiowt-windows; docker volume rm stremiowt-windows-cargo; rm -r target/windows`.
+- To remove it all: `docker image rm stremiowt-record-windows stremiowt-windows; docker volume rm stremiowt-windows-cargo; rm -r target/windows`.
 
 ## Stremio 5 itself
 
@@ -63,8 +63,12 @@ Pictures of each step are in `interop/out/windows/stremio/app-*.png`. The tunnel
   `TUNNEL_TRANSPORT_PROTOCOL=http2`, because Wine 10 lacks a UDP call it makes (`wsaioctl: winapi error #10045`). Windows has that call.
 - **Shown with the original's `StremioWT.exe`:** it hosts a room and another one joins it. In a room with our session and relay, each as the host
   once, both see the same people, chat, films and jumps. See "On Windows" in [INTEROP.md](INTEROP.md).
-- **Not run there:** the comparison of the relay with the original (`wt-relay/tests/conformance.rs`) and the checks of whom we contact
-  (`wt-privacy`), which are for Linux only. The second read the Windows code too, but nobody has recorded what the program contacts there.
+- **Shown for the program, with a stand-in for Stremio:** it tries to reach the same four hosts as on Linux, and nobody else.
+  `cargo test -p wt-privacy --test program -- --ignored` records it from Linux, with `interop/windows/record.sh`. See
+  [what that does not cover](adr/no-telemetry.md).
+- **Shown with both whole programs on one computer:** each can be installed, opened and removed without changing the other, with a stand-in for
+  Stremio. What they do to each other is in [SIDE-BY-SIDE.md](SIDE-BY-SIDE.md#on-windows).
+- **Not run there:** the comparison of the relay with the original (`wt-relay/tests/conformance.rs`), which is for Linux only.
 - **Cannot be shown:** how the icon near the clock, its notifications and the black window of a program for the terminal look, links between folders,
   the firewall's question, SmartScreen, an antivirus, the installer on a clean PC, smooth playback, sound and camera. Those
   wait for a borrowed Windows PC, before a release.
@@ -79,13 +83,15 @@ Pictures of each step are in `interop/out/windows/stremio/app-*.png`. The tunnel
 | Libraries made with Microsoft's tools | only through a DLL: a window with WebView2 means shipping `WebView2Loader.dll` | can go inside the `.exe` |
 
 Nobody has to install a runtime with either. Our code does not depend on the choice, so a release can still be built with Microsoft's tools, on GitHub's
-machines for instance. The reason to do so would be a library that only comes for them; check that first when voice and camera are added.
+machines for instance. The reason to do so would be a library that only comes for them. The one for calls does not need them: `irl`, the
+ready-made app of `iroh-live`, was built with MinGW and made a call with Linux, under Wine.
 
 ## What is different on Windows
 
 - `cloudflared` ends with us through a job object, not `setpriv` (`wt-invite/src/tunnel/windows.rs`).
 - Programs we start get our open sockets unless told otherwise. Rust says so for listeners, not for the connections they accept: any code that
   accepts connections has to do what `keep_from_programs` does in `wt-relay`. iroh (`wt-direct`) accepts none, and the sockets it opens are already kept.
+- **No calls yet**: there is no `stremiowt-rs-call` for Windows, and without it `stremiowt-rs` offers none. See [CALLS.md](CALLS.md).
 - The workspace forbids `unsafe`, so Windows calls go through crates that wrap them: `win32job`, `netdev`, `socket2`.
 
 ## Reaching Stremio 5's page

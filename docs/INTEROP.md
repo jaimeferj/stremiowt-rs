@@ -8,7 +8,7 @@ interop/golden.sh              # vectors from its JSON code, on .NET 9 and on .N
 interop/invite.sh              # what its PC app makes and reads as an invite → crates/wt-invite/tests/golden/
 interop/android.sh             # the same invites, read by its Android app's code; needs a JDK, downloads Android's classes
 interop/relay.sh               # both relays side by side, 2 min; --record → crates/wt-relay/tests/golden/
-interop/rooms.sh               # both programs in the same rooms, 3 min for each mix; see "Rooms"
+interop/rooms.sh               # both programs in the same rooms, 3 min for each mix, and only ours in seconds; see "Rooms"
 interop/windows/room.sh        # its real Windows program in a room, under Wine; see "On Windows"
 interop/side-by-side.sh        # its real Linux program and ours installed on one computer, under a minute; see "Next to each other"
 cargo test -p wt-privacy --test rooms -- --ignored   # our rooms again, and whom they try to reach: nobody, 3 min
@@ -53,7 +53,8 @@ The Windows program runs in containers instead, under the same rules: see "On Wi
 ## The whole program
 
 `interop/native/proof.sh` starts our release program as a person would, with the real Stremio for Linux and a film that plays,
-and puts it in a room with the original, or with another of ours. Before a merge to `main` it has to pass.
+and puts it in a room with the original, or with another of ours. It has to pass
+[before a release, and not before a merge](adr/real-stremio-only-for-a-release.md).
 
 ```
 interop/native/proof.sh               # all three rooms, about four minutes each
@@ -94,15 +95,22 @@ window, and checks what every other page and window is told.
 
 ```
 interop/rooms.sh                      # the original on every side: the reference
-interop/rooms.sh cs,rs rs,cs rs       # host first; the last one stands for everyone after
-interop/rooms.sh rp                   # ours, where no WebSocket gets through
+interop/rooms.sh cs,rs rs,cs          # host first; the last one stands for everyone after
+interop/rooms.sh rs rp                # only ours, half a minute for both; in rp no WebSocket gets through
 interop/rooms.sh --list               # the scenarios
 interop/rooms.sh --only host_controls cs,rs
 interop/rooms.sh rs,cs,rs             # an original between two of ours, for what only ours have
 ```
 
 It ends with a count, and with 1 if something failed. `interop/out/rooms/<mix>/<scenario>/transcript.txt` has every message
-between everyone, with times. `--jobs N` runs N scenarios at once (6); most of the time goes in waiting.
+between everyone, with times. With an original in the room, most of the time goes in waiting, and `--jobs N` runs N
+scenarios at once (4). More than one such room is refused unless `STREMIOWT_SLOT` is set, because they keep the whole
+computer busy: whoever sets it has seen to it that nothing else heavy runs.
+
+**Where everyone runs ours, the time is made up** (`made_up.rs`): it jumps ahead as soon as nobody has anything left to
+do. Such a mix takes one core and no .NET, and a busy computer changes nothing in it. It cannot show what depends on real
+time: two threads that get in each other's way, work that takes long, a line that loses packets. `--real-time` plays the
+same rooms on real threads.
 
 Which way messages go is decided as in real rooms, so the mix says what is tested:
 
@@ -178,12 +186,18 @@ Docker and the .NET SDK. The first time makes an image of 5.8 GB on top of the o
 ```
 interop/windows/room.sh                    # it hosts and a second one joins; checks that they see and hear each other
 interop/windows/room.sh ours               # it and ours, built for Windows, each as the host once; checks what both see and play
+interop/windows/room.sh beside             # it and our whole program on one computer: installed, opened and removed next to each other
 interop/windows/room.sh guest COMMAND…     # it hosts and COMMAND joins, with the invite in $INVITE
 interop/windows/room.sh host COMMAND…      # COMMAND hosts, says "INVITE WT-…" on a line, and the original joins
 ```
 
 - **`ours`** is `crates/wt-interop/src/bin/windows.rs`: our session and relay, both programs in one container, and a fake page for each. Each
   of the two writes in the chat, opens two films, pauses, jumps and plays; the other has to follow and not send it back. It takes a minute.
+- **`beside`** (`beside.sh`) is a person with both programs, who has the original first, and another who has ours first. It compares every file
+  and registry value of one program before and after the other is installed, has a room and is removed. While the original has a room open,
+  its own files change, so there it looks at its links, its Stremio and who is in the room. Stremio is a stand-in
+  (`crates/wt-interop/src/bin/stremio.rs`) that is open only once, as the real one, and in which nothing plays; the tunnel and the friends'
+  Stremio are stand-ins too. It takes five minutes. What it found is in [SIDE-BY-SIDE.md](SIDE-BY-SIDE.md#on-windows).
 - **COMMAND runs in a container like the original's**, from the root of the repository. For ours on Windows: `windows/cargo.sh build …`, then
   `wine target/windows/x86_64-pc-windows-gnu/debug/….exe`. For ours on Linux, add `--target x86_64-unknown-linux-gnu` and run the file as it
   is; a program built outside may want a newer Linux than the container's. Its result is the script's.
@@ -199,9 +213,9 @@ What it does not show:
 - **Microsoft's .NET.** This is Wine Mono, with a JSON writer of its own. A difference in the JSON may be Wine Mono's: check it against
   `crates/wt-protocol/tests/golden/netfx.tsv` first.
 - **A film.** The pages keep the time and answer as a player does, but nothing plays in them.
-- **Our program.** `ours` is its session and relay, not the whole `.exe`. That is in the rooms of `interop/windows/proof.sh`.
-- **Its window.** These are the original's test modes. The normal window stopped at start, because the container has no fonts; nobody has
-  tried again with them.
+- **Our whole program in one room with `StremioWT.exe`.** `ours` is our session and relay, and in `beside` each has a room of its own. In
+  `interop/windows/proof.sh` our whole program is in a room with the original's session, on Linux.
+- **Its window.** The rooms are the original's test modes. `beside` opens its normal window too, but without a screen: nobody has seen it.
 - **The tunnel**, a real Stremio, and anything else that Wine cannot show ([WINDOWS.md](WINDOWS.md)).
 
 `interop/windows/stremio.sh` has nothing of the original in it: it runs the real Stremio 5, see [WINDOWS.md](WINDOWS.md#stremio-5-itself).

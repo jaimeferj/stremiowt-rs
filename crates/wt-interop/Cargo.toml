@@ -23,7 +23,8 @@ wt-i18n.workspace = true
 async-trait.workspace = true
 base64.workspace = true
 futures-util.workspace = true
-tokio.workspace = true
+# For rooms with made-up time. Build the app with `-p`, or it gets this feature too.
+tokio = { workspace = true, features = ["test-util"] }
 tokio-tungstenite.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]

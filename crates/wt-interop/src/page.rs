@@ -13,7 +13,7 @@ use wt_protocol::{Msg, Value};
 use crate::log::{Book, Log, Outcome};
 use crate::script::{Answer, Script, Shell, message_in};
 
-/// For tests whose time is made up, like the session's.
+/// The date in a room with made-up time, like the session's.
 pub static MADE_UP_DATE: OnceLock<fn() -> i64> = OnceLock::new();
 
 pub fn unix_ms() -> i64 {

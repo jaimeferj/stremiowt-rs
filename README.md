@@ -12,6 +12,7 @@ app for Linux in our tests. Nobody has watched a whole film with a friend over t
 - [docs/INTEROP.md](docs/INTEROP.md): how it is tested against the original
 - [docs/STREMIO.md](docs/STREMIO.md): how it reaches the Stremio app
 - [docs/APP.md](docs/APP.md): the program itself
+- [docs/CALLS.md](docs/CALLS.md): talking to each other while you watch
 - [docs/SUBTITLES.md](docs/SUBTITLES.md): one person's subtitle for everyone in the room
 - [docs/SIDE-BY-SIDE.md](docs/SIDE-BY-SIDE.md): what it uses on a computer that also has StremioWT
 - [docs/WINDOWS.md](docs/WINDOWS.md): building and testing for Windows, from Linux
@@ -31,7 +32,7 @@ These are all the outside services. Each of them sees your IP address, as any se
 | `*.trycloudflare.com` | while you host over the Internet, or are in such a room | everything in the room passes through Cloudflare: names, chat, ratings, what you watch and where you are in it, stream addresses, and the text of [a subtitle that someone shares](docs/SUBTITLES.md), if others do not have it |
 | `*.argotunnel.com` | while you host over the Internet; `cloudflared` contacts it | the same, from the host's side |
 | `sentry.io` | when `cloudflared` fails; it has no option against it | Cloudflare's own error report about `cloudflared` |
-| `*.relay.n0.iroh.link` | while you host over the Internet, or are in the room of someone who uses this program too. "Always use the tunnel" turns it off | that you and the others connect, when, and how much you send until there is a direct way; it cannot read it. They are [iroh](https://www.iroh.computer)'s free servers |
+| `*.relay.n0.iroh.link` | while you host over the Internet, or are in the room of someone who uses this program too, and once when you join a call. "Always use the tunnel" turns it off | that you and the others connect, when, and how much you send until there is a direct way; it cannot read it. They are [iroh](https://www.iroh.computer)'s free servers |
 | `v3-cinemeta.strem.io`, which redirects to `cinemeta-catalogs.strem.io` | when the roulette is used, or a film is looked up for the room's list; Stremio's page asks it too | which genres, years and films, and what you type in that search. It is Stremio's catalogue |
 | `*.metahub.space` | when the roulette or the room's list shows a film's poster; Stremio's page loads it | which film. It is where Stremio's catalogue keeps its posters |
 | `*.giphy.com`, `*.tenor.com` | when a GIF is shown in the chat; Stremio's page loads it | which GIF |
@@ -45,13 +46,16 @@ These are all the outside services. Each of them sees your IP address, as any se
 - **Direct connections** are made between two of our programs when their networks allow it. What you say then does not pass through
   Cloudflare, but host and guest see each other's IP address. "Always use the tunnel", in the icon's menu, turns them off and hides the
   host's address from the guests. Cloudflare still tells the host's computer theirs: see [docs/DIRECT.md](docs/DIRECT.md).
+- **Calls** go directly between the people in them, or through the host's computer and its tunnel, and only those people can hear them. The people in
+  a call see each other's IP address, unless "Always use the tunnel" is on.
 - **Short codes and GIF search are off.** Both need a server, none is built in, and without one they send nothing. If you set
   one, short codes send it the room's address and code, and GIF search what you type.
 - What Stremio and its add-ons contact is up to them.
 
 `crates/wt-privacy` checks this with `cargo test`: it reads the code we ship, and runs a host and a guest without a network
-to see whom they try to reach. That part needs Linux, `bwrap` and `strace`. What our script contacts inside Stremio's page is
-recorded in the real app, with a command of its own: see [the decision](docs/adr/no-telemetry.md).
+to see whom they try to reach. That part needs Linux, `bwrap` and `strace`. Two more recordings
+have commands of their own: our script inside the page of the real Stremio, and the program for Windows, under Wine. See
+[the decision](docs/adr/no-telemetry.md).
 
 ## Install
 
@@ -68,13 +72,23 @@ cargo run --release -p wt-app -- install
 It is then in the menu of your desktop as "Watch Together (stremiowt-rs)". If it is not there, or the command is not found, log out and
 in again: some systems only look into `~/.local/bin` if it was there at login.
 
-- **A newer version:** `git pull` in that folder, and the last command again.
+- **To talk to each other** there is a second program. On Ubuntu, building it needs `sudo apt install pkg-config libasound2-dev`;
+  other systems are in [docs/CALLS.md](docs/CALLS.md#building-it). Everybody who wants to talk needs it, and so does whoever opens the room. Without it
+  everything else works. Build it, and install again:
+
+  ```
+  cargo build --release --manifest-path crates/wt-call/Cargo.toml --target-dir target
+  cargo run --release -p wt-app -- install
+  ```
+
+- **A newer version:** `git pull` in that folder, and the same commands again.
 - **To remove it:** `stremiowt-rs uninstall`. It shows what goes and asks. Your settings stay, and so does the folder where our Stremio kept
   films to play them, which can be 2 GB. `--everything` removes those too.
 
 **On Windows** there is no file to download yet, and nobody has tried it on a real Windows PC, only under Wine. It needs
 [Stremio 5](https://www.stremio.com/downloads). `windows/cargo.sh build --release -p wt-app` builds `stremiowt-rs.exe` from Linux, with Docker;
 `stremiowt-rs.exe install`, in a terminal, puts it in the Start menu. To remove it, use Windows' list of installed apps.
+There are no calls on Windows yet, nor in a room that was opened there.
 
 ## Use
 
@@ -82,6 +96,7 @@ in again: some systems only look into `~/.local/bin` if it was there at login.
 stremiowt-rs                  open Stremio with the Watch Together panel
 stremiowt-rs host             open a room and show its invite
 stremiowt-rs join WT-…        join a friend's room
+stremiowt-rs call on          talk to the others in it
 ```
 
 - Everything is also in the panel inside Stremio, and in the icon near the clock if your desktop shows those.
@@ -91,6 +106,8 @@ stremiowt-rs join WT-…        join a friend's room
 - **Whoever has the invite can get in.** Give it only to those you want there.
 - **Everybody can pause and skip** until you, as the host, switch on "Host controls": in the panel, near the clock, or with
   `stremiowt-rs controls on`.
+- **Talk to each other** with "Voice call" in the panel. Your microphone stays off until you turn it on. Use headphones. It needs the second program,
+  `stremiowt-rs-call`: see [docs/CALLS.md](docs/CALLS.md).
 - **Someone else can be the host**: "Make host" next to their name in the panel. They have to accept, and they need this program, not the
   original. The room stays on your computer and still ends when you leave it.
 - **A Stremio you already have open** stays open, and ours opens next to it. Both have the same library and settings, and what you change

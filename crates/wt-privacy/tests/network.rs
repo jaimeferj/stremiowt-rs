@@ -373,6 +373,7 @@ async fn the_program(data: &Path) {
             })
         }),
         reach: str::to_owned,
+        call_program: Ok(Arc::new(|_| panic!("nobody calls"))),
         patience: Duration::from_secs(1),
     };
     let (app, remote) = App::new(
