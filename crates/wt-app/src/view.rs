@@ -174,7 +174,9 @@ impl Call {
 
     /// For a person at a terminal. Nothing while nobody calls.
     fn status(&self, texts: &Texts) -> Option<String> {
-        let mut people: Vec<&str> = self.people.iter().map(|who| &*who.name).collect();
+        let mut people: Vec<String> = (self.people.iter())
+            .map(|who| one_line(&who.name))
+            .collect();
         let me = match (self.joined, self.mic) {
             (Joined::No, _) if people.is_empty() => return None,
             (Joined::No, _) => texts.t("tu n'y es pas"),
@@ -182,7 +184,7 @@ impl Call {
             (Joined::Yes, true) => texts.t("toi, micro activé"),
             (Joined::Yes, false) => texts.t("toi, micro coupé"),
         };
-        people.push(&me);
+        people.push(me);
         Some(format!("{}: {}", texts.t("Appel vocal"), people.join(", ")))
     }
 }
@@ -656,6 +658,10 @@ mod tests {
         call.people = vec![caller("Bea", Way::None, false)];
         assert!(panel(&call).contains(r#""people":[{"name":"Bea","lost":false,"talks":false}]"#));
         assert!(says(&call, "Voice call: Bea, you are not in it"));
+        let mut other = call.clone();
+        other.people[0].name = "Bea\nYour friends can get in.".into();
+        let line = "Voice call: Bea\u{FFFD}Your friends can get in., you are not in it";
+        assert!(says(&other, line));
 
         call.joined = Joined::Yes;
         call.people.push(caller("Carla", Way::Relay, true));
