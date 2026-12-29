@@ -227,8 +227,8 @@ async fn whoever_is_asked_says_yes_and_goes_on_from_there() {
     me.session.answer_host(true);
     me.server
         .say(&[&host_is("Hote", r#","asks":true,"yes":false"#)]);
-    let question = toast("Hote te propose de devenir l'hôte.");
-    assert_eq!(me.shown().await, question);
+    // The page shows the question until it is answered, from the state.
+    me.nothing_more().await;
     assert!(me.session.state().role.unwrap().asks_me);
     me.session.answer_host(true);
     assert_eq!(me.posted().await, r#"{"type":"host-answer","yes":true}"#);
@@ -272,7 +272,7 @@ async fn whoever_says_no_stays_a_guest() {
     let mut me = Someone::who_can_be_asked().await;
     me.server
         .say(&[&host_is("Hote", r#","asks":true,"yes":false"#)]);
-    me.shown().await;
+    me.nothing_more().await;
     me.session.answer_host(false);
     assert_eq!(me.posted().await, r#"{"type":"host-answer","yes":false}"#);
     assert!(!me.session.state().role.unwrap().asks_me);

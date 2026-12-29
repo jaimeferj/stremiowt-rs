@@ -97,10 +97,6 @@ impl Core {
                 self.texts.f("{0} est l'hôte maintenant.", &[&now.host])
             });
         }
-        if now.asks_me && !before.asks_me {
-            let text = "{0} te propose de devenir l'hôte.";
-            return Some(self.texts.f(text, &[&now.host]));
-        }
         // Taking it back ourselves leaves nobody in `before`, see `pass_host`.
         let asked = before.asked.as_ref().filter(|_| now.asked.is_none())?;
         Some(self.texts.f("{0} ne sera pas l'hôte.", &[asked]))
