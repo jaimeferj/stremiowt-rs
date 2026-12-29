@@ -35,7 +35,7 @@ everywhere, and the same bytes for 3.6. The bytes of the fast protocol differ by
 | Bytes | What the guests sent and received, all of them together, HTTP headers included. |
 | Bursts | How often something was sent or arrived. Bytes at the same instant count once. Every burst wakes up the program and the network. |
 | Requests | How many times a guest connected to the relay. A stream is one. |
-| Reaction | From someone's action until everyone sees it: the mean. When a video stops it counts twice: until the others wait, and until everyone goes on. |
+| Reaction | From someone's action until everyone sees it: the mean. When a video stops it counts twice: until the others wait, and until everyone goes on. What someone missed without a connection counts from the moment they have one again: the time without one is ours, not the protocol's. |
 | Apart | How far the guests' players were from the host's once everyone had reacted, looked at once per second: the mean. While they react, one may still be in another film, and the reaction says how long that lasts. |
 
 The host's own session is on the same computer as the relay, so its traffic does not count.

@@ -18,7 +18,7 @@ use wt_ports::{
     Page, PageError, PageEvent, RelayControl, RoomPort, RoomState, RoulettePort, SessionEvent,
 };
 use wt_protocol::text::sort_names;
-use wt_protocol::{Msg, Value, json, page, room};
+use wt_protocol::{MAX_CLIENTS_PER_ROOM, Msg, Value, json, page, room};
 
 use crate::SessionConfig;
 use crate::health::Torrent;
@@ -32,6 +32,8 @@ const SYNC_EVERY: Duration = Duration::from_secs(5);
 /// Bytes of messages that may wait for the page. Someone in the room may say more than it can take, and the rest of the
 /// evening it would only fall further behind.
 const PAGE_SPACE: usize = 16 * 1024 * 1024;
+/// Answers to `need-sync` that may wait for the page. Everyone hears each of them, so more would tell nobody anything new.
+const SYNCS_ASKED: usize = MAX_CLIENTS_PER_ROOM;
 
 /// Why a message was dropped. The original drops one when reading it throws.
 #[derive(Debug)]
@@ -86,6 +88,7 @@ pub(crate) struct Core {
     long_posts: mpsc::UnboundedSender<Post>,
     calls: mpsc::UnboundedSender<PageCall>,
     page_space: Arc<Semaphore>,
+    syncs_asked: Arc<Semaphore>,
     roulette: OnceLock<Arc<dyn RoulettePort>>,
     pub runtime: Handle,
     /// `None` once the session is over.
@@ -134,6 +137,7 @@ impl Core {
             long_posts,
             calls,
             page_space: Arc::new(Semaphore::new(PAGE_SPACE)),
+            syncs_asked: Arc::new(Semaphore::new(SYNCS_ASKED)),
             roulette: OnceLock::new(),
             runtime: Handle::current(),
             tasks: Mutex::new(Some(JoinSet::new())),
@@ -415,7 +419,19 @@ impl Core {
         }
     }
 
-    pub async fn send_sync(&self, force: bool) {
+    /// Someone asked where we are.
+    pub fn answer_need_sync(self: &Arc<Self>) {
+        let Ok(place) = self.syncs_asked.clone().try_acquire_owned() else {
+            return;
+        };
+        let core = self.clone();
+        self.begin(async move {
+            core.send_sync(true).await;
+            drop(place);
+        });
+    }
+
+    async fn send_sync(&self, force: bool) {
         if let Some(state) = self.page_state().await {
             let _ = self.post(&room::sync(state, force)).await;
         }

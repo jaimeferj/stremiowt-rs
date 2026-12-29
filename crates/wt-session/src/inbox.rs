@@ -27,8 +27,7 @@ impl Core {
                 let from = msg.get("from").ok_or(Unreadable)?;
                 if self.is_host {
                     self.on_ready(from.as_str().unwrap_or("?"));
-                    let core = self.clone();
-                    self.begin(async move { core.send_sync(true).await });
+                    self.answer_need_sync();
                 }
             }
             _ if kind.starts_with("roulette-") => self.roulette().on_room(&kind, msg),
