@@ -21,10 +21,6 @@ const PLAYING_EPS: f64 = 40.0;
 const CLOSE_MS: f64 = 10_000.0;
 const CLOSE_MOST: f64 = 0.05;
 const HEARD_MS: i64 = 1500;
-const DRIFT: f64 = 0.02;
-const SLOW_DRIFT: f64 = 0.003;
-const IN_A_ROW: f64 = 3.0;
-const REGULAR_MS: f64 = 4000.0;
 const REOPEN_GUARD_MS: i64 = 10_000;
 const BUFFER_REPORT_MS: i64 = 800;
 const FILL_MARGINS: [f64; 4] = [3000.0, 8000.0, 15_000.0, 30_000.0];
@@ -228,7 +224,6 @@ pub struct Script {
 struct Host {
     time: f64,
     at: f64,
-    row: f64,
 }
 
 impl Script {
@@ -622,6 +617,7 @@ impl Script {
         }
         self.until = None;
         self.host = None;
+        self.stood = None;
         self.loading = true;
         self.ready_at = 0;
         self.loaded_key = Some(key.clone());
@@ -790,27 +786,14 @@ impl Script {
             return self.own_speed();
         };
         let at = order.received_at;
-        let mut said = Host { time, at, row: 0.0 };
-        let before = self.host.unwrap_or(said);
+        let said = Host { time, at };
+        let before = self.host.replace(said).unwrap_or(said);
         let passed = at - before.at;
         let gained = time - before.time - passed;
-        let is_regular = self.host.is_none() || passed >= REGULAR_MS;
-        if is_regular {
-            if gained.abs() > SLOW_DRIFT * passed {
-                let way = gained.signum();
-                said.row = if way * before.row > 0.0 {
-                    before.row + way
-                } else {
-                    way
-                };
-            }
-            self.host = Some(said);
-        }
-        let row = if is_regular { said.row } else { before.row };
-        if gained.abs() > DRIFT * passed + PLAYING_EPS || row.abs() >= IN_A_ROW {
+        if gained.abs() > CLOSE_MOST * passed + PLAYING_EPS {
             return self.own_speed();
         }
-        self.close(time + self.now as f64 - order.received_at - self.time());
+        self.close(time + self.now as f64 - at - self.time());
     }
 
     fn close(&mut self, gap: f64) {
@@ -822,7 +805,7 @@ impl Script {
             return self.own_speed();
         }
         let faster = (gap / CLOSE_MS).clamp(-CLOSE_MOST, CLOSE_MOST);
-        let faster = (faster * 1000.0).round() / 1000.0;
+        let faster = ((1.0 + faster) * 1000.0).round() / 1000.0 - 1.0;
         self.device.set(self.now, |d| d.faster = faster);
         self.until = Some(self.now as f64 + gap / faster);
     }

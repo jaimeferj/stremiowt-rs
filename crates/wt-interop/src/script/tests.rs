@@ -224,13 +224,13 @@ fn our_own_script_closes_a_small_gap() {
         "nobody knows how old it is"
     );
 
-    // One that plays faster than this one is not followed.
+    // One that plays at another speed than this one is not followed.
     hears(&mut page, 0.0, false, r#""timed":true,"#);
     assert_eq!(advances(&mut page, 5000).round(), 5000.0);
-    hears(&mut page, 500.0, false, r#""timed":true,"#);
+    hears(&mut page, 1250.0, false, r#""timed":true,"#);
     assert_eq!(advances(&mut page, 5000).round(), 5000.0);
     // What anybody else does ends it.
-    hears(&mut page, 500.0, false, r#""timed":true,"#);
+    hears(&mut page, 1250.0, false, r#""timed":true,"#);
     assert_eq!(advances(&mut page, 1000).round(), 1050.0);
     play(&mut page, 450.0, r#""timed":true,"#);
     assert_eq!(advances(&mut page, 5000).round(), 5000.0);
@@ -248,15 +248,27 @@ fn our_own_script_closes_a_small_gap() {
     page.later(3000);
     hears(&mut page, 500.0, false, r#""timed":true,"#);
     assert_eq!(advances(&mut page, 1000).round(), 1050.0);
-    // This host is so little faster that one message does not show it.
+    // One that is only a little faster is, as long as it lasts, and what it says may be a little wrong.
     let mut host = page.script.time();
     page.hears(r#"{"type":"play"}"#);
-    for message in 0..8 {
+    for message in 0..60 {
+        let wrong = if message % 2 == 0 { 29.0 } else { -29.0 };
         let ahead = host - page.script.time();
-        hears(&mut page, ahead, false, r#""timed":true,"#);
-        let advanced = advances(&mut page, 5000).round();
-        assert!(message < 3 || advanced == 5000.0, "{message}: {advanced}");
-        host += 5075.0;
+        assert!(message < 10 || ahead.abs() < 160.0, "{message}: {ahead}");
+        hears(&mut page, ahead + wrong, false, r#""timed":true,"#);
+        advances(&mut page, 5000);
+        host += 5070.0;
+    }
+    // Then nothing more comes from it.
+    advances(&mut page, 5000);
+    assert_eq!(advances(&mut page, 5000).round(), 5000.0);
+
+    // Nor does it matter where the last film was lined up in a pause.
+    for film in [V5, &V5.replace("aaaa", "bbbb")] {
+        page.script.go(page.now, film);
+        page.later(3000);
+        page.hears(r#"{"type":"pause","time":700}"#);
+        assert_eq!(page.script.time(), 700.0);
     }
 }
 
