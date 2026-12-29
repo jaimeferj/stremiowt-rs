@@ -16,6 +16,8 @@ not there, log out and in again.
   Choosing which microphone to use needs PipeWire, with pipewire-pulse and pipewire-alsa.
 - Cameras need a video codec. The panel offers to download it from Cisco (630 KB) the first time you turn yours on or ask to
   see the others', and you can remove it there. Its terms are in LIBRARIES.txt. Without it you can still talk.
+  The pictures are inside Stremio's window, above the film: drag one to move it, pull a corner to resize it. The
+  crossed-out eye hides your own picture from you, not from the others.
   Nobody has tried a real camera with this program yet.
 - Keep the two programs next to each other: stremiowt-rs-call is the one for calls.
 - A newer version: do the same with the new download.
