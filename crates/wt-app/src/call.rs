@@ -26,7 +26,7 @@ use wt_protocol::{Msg, Value, json};
 use wt_relay::Relay;
 
 use crate::command::Talk;
-use crate::view::{Call, Caller, Joined, Way, one_line};
+use crate::view::{Call, Caller, DEFAULT_MIC, Input, Joined, LOST_MIC, Microphones, Way, one_line};
 
 const MISSING: &str = "L'appel ne peut pas démarrer : « {0} » ne se lance pas ({1}).";
 const NO_RELAY: &str = "L'appel ne marche pas dans ce salon : l'ordinateur qui l'a ouvert n'a pas stremiowt-rs, ou pas sa partie pour les appels.";
@@ -159,6 +159,7 @@ pub struct Setup {
     pub direct: Option<wt_direct::Settings>,
     /// What is written on our own picture.
     pub name: String,
+    pub microphone: Option<Input>,
 }
 
 /// What each turns on for themselves.
@@ -173,6 +174,8 @@ pub enum Order {
     Leave,
     /// And who waits to hear whether it worked.
     Turn(Own, bool, Talk),
+    Microphones(Talk),
+    UseMic(Option<String>, Talk),
     /// Show the window with the cameras again.
     Cameras(Talk),
     /// An `rs-call…` message from the room.
@@ -187,6 +190,7 @@ pub enum CallNews {
     /// For the person to read.
     Say(String),
     Now(Call),
+    Keep(Option<Input>),
 }
 
 /// Until the other end of `orders` is gone. Then the programs end too.
@@ -288,6 +292,8 @@ struct Mine {
     /// The people it knows about: their name in the call, and in the room.
     told: Vec<(String, String)>,
     mic: Switch,
+    microphones: Microphones,
+    listed: bool,
     camera: Switch,
     /// Whether its window with the cameras is there.
     has_window: bool,
@@ -345,6 +351,22 @@ impl State {
         match order {
             Order::Join => self.join(),
             Order::Leave => self.leave(),
+            Order::Microphones(talk) => {
+                let Some(mine) = &self.mine else {
+                    return talk.done(Err(self.setup.texts.t(NOT_IN_CALL)));
+                };
+                let mics = &mine.microphones;
+                let texts = &self.setup.texts;
+                for (i, name) in mics.names(texts).iter().enumerate() {
+                    let mark = if mics.selected() == Some(i) { "*" } else { " " };
+                    talk.say(format!("{mark} {name}"));
+                }
+                if let Some(why) = mics.missing(texts) {
+                    talk.say(why);
+                }
+                talk.done(Ok(()));
+            }
+            Order::UseMic(name, talk) => self.choose(name.as_deref(), talk),
             Order::Turn(own, on, talk) => {
                 let Some(mine) = &mut self.mine else {
                     return talk.done(Err(self.setup.texts.t(NOT_IN_CALL)));
@@ -389,6 +411,51 @@ impl State {
         }
     }
 
+    fn choose(&mut self, name: Option<&str>, talk: Talk) {
+        let texts = &self.setup.texts;
+        let Some(mine) = &mut self.mine else {
+            return talk.done(Err(texts.t(NOT_IN_CALL)));
+        };
+        let choice = match name {
+            None => None,
+            Some(name) => {
+                let Some(device) = mine
+                    .microphones
+                    .list
+                    .iter()
+                    .find(|d| d.name.to_lowercase() == name.to_lowercase())
+                else {
+                    let why = texts.f(NO_MICROPHONE, &[&texts.t(NOT_FOUND)]);
+                    if talk.is_nobody() {
+                        self.say(why.clone());
+                    }
+                    return talk.done(Err(why));
+                };
+                Some(device.clone())
+            }
+        };
+        let changed =
+            mine.microphones.chosen.as_ref().map(|d| &d.id) != choice.as_ref().map(|d| &d.id);
+        let label = choice
+            .as_ref()
+            .map_or_else(|| texts.t(DEFAULT_MIC), |d| d.name.clone());
+        mine.microphones.chosen.clone_from(&choice);
+        self.setup.microphone.clone_from(&choice);
+        (self.report)(CallNews::Keep(choice));
+        if !mine.mic.wanted || !changed {
+            return confirm(&talk, label);
+        }
+        // A change has its own answer. Neither the old input nor a late reply from it counts as success.
+        mine.mic.is_on = false;
+        mine.turn(Own::Mic, true);
+        mine.asked.push(Asked {
+            own: Own::Mic,
+            on: true,
+            until: Instant::now() + OPEN_AFTER,
+            talk,
+        });
+    }
+
     fn join(&mut self) {
         if self.mine.is_some() {
             return;
@@ -424,6 +491,11 @@ impl State {
             id: None,
             told: Vec::new(),
             mic: Switch::default(),
+            microphones: Microphones {
+                chosen: self.setup.microphone.clone(),
+                list: Vec::new(),
+            },
+            listed: false,
             camera: Switch::default(),
             has_window: false,
             asked: Vec::new(),
@@ -537,7 +609,23 @@ impl State {
                     };
                 }
             }
-            Some("mic") => self.on_turned(Own::Mic, msg.flag("on"), error),
+            Some("devices") if msg.str("what") == Some("mic") => {
+                let Some(list) = msg.arr("list") else { return };
+                mine.listed = true;
+                mine.microphones.list = list
+                    .iter()
+                    .filter_map(Value::as_obj)
+                    .filter_map(Input::read)
+                    .collect();
+            }
+            Some("mic") => {
+                let on = msg.flag("on");
+                let chosen = mine.microphones.chosen.as_ref().map(|d| d.id.as_str());
+                if (on || error.is_some()) && msg.str("id") != chosen {
+                    return;
+                }
+                self.on_turned(Own::Mic, on, error);
+            }
             Some("camera") => self.on_turned(Own::Camera, msg.flag("on"), error),
             Some("pictures") => {
                 mine.has_window = msg.flag("shown");
@@ -568,7 +656,10 @@ impl State {
                 _ => why,
             };
             match own {
-                Own::Mic => texts.f(NO_MICROPHONE, &[&why]),
+                Own::Mic => match &mine.microphones.chosen {
+                    Some(device) => texts.f(LOST_MIC, &[&device.name]),
+                    None => texts.f(NO_MICROPHONE, &[&why]),
+                },
                 Own::Camera => texts.f(NO_CAMERA, &[&why]),
             }
         });
@@ -735,6 +826,11 @@ impl State {
                 Some(_) => Joined::Joining,
             },
             mic: self.mine.as_ref().is_some_and(|mine| mine.mic.is_on),
+            microphones: self
+                .mine
+                .as_ref()
+                .filter(|mine| mine.listed)
+                .map(|mine| Box::new(mine.microphones.clone())),
             camera: self.mine.as_ref().is_some_and(|mine| mine.camera.is_on),
             has_window: self.mine.as_ref().is_some_and(|mine| mine.has_window),
             shows_address: self.setup.direct.is_some() && !self.setup.is_lan,
@@ -809,6 +905,18 @@ impl Mine {
 
     fn turn(&mut self, own: Own, on: bool) {
         self.switch(own).wanted = on;
+        if on
+            && own == Own::Mic
+            && let Some(device) = &self.microphones.chosen
+        {
+            return tell(
+                &self.program,
+                &Msg::new()
+                    .with("do", "use")
+                    .with("what", "mic")
+                    .with("id", &device.id),
+            );
+        }
         let what = match own {
             Own::Mic => "mic",
             Own::Camera => "camera",
@@ -874,6 +982,7 @@ mod tests {
             relay: None,
             direct: None,
             name: "Bea".to_owned(),
+            microphone: None,
         };
         change(&mut setup);
         let (orders, to_do) = mpsc::unbounded_channel();
@@ -970,7 +1079,7 @@ mod tests {
                         assert!(kind != "rs-call-here" || msg.str("id") == Some(&id('b')));
                         return;
                     }
-                    CallNews::Now(_) => {}
+                    CallNews::Now(_) | CallNews::Keep(_) => {}
                     CallNews::Say(text) => panic!("{text}"),
                 }
             }
@@ -1108,6 +1217,84 @@ mod tests {
         // Ana's program ended without a word, whatever the others do.
         call.is_told(&people(&[])).await;
         assert_eq!(start.elapsed(), FORGOTTEN_AFTER);
+    }
+
+    const INPUTS: &str = r#"{"is":"devices","what":"mic","list":[{"id":"desk","name":"Desk Mic"},{"id":"usb","name":"Headset"}]}"#;
+    const NO_INPUTS: &str = r#"{"is":"devices","what":"mic","list":[]}"#;
+
+    #[tokio::test(start_paused = true)]
+    async fn choosing_is_not_unmuting_and_switching_is_not_leaving() {
+        let mut bea = bea(|_| {});
+        let mut call = bea.joins().await;
+        call.says(INPUTS);
+        bea.sees(|c| c.microphones.is_some()).await;
+        bea.asks(|t| Order::UseMic(Some("desk mic".into()), t))
+            .await
+            .unwrap();
+        assert!(
+            bea.asks(Order::Microphones)
+                .await
+                .unwrap()
+                .contains("* Desk Mic")
+        );
+        assert!(call.told.try_recv().is_err());
+        let on = bea.mic(true);
+        call.is_told(r#"{"do":"use","what":"mic","id":"desk"}"#)
+            .await;
+        call.says(r#"{"is":"mic","on":true,"id":"desk"}"#);
+        assert_eq!(on.await.unwrap(), "Microphone on.");
+
+        let switch = bea.asks(|t| Order::UseMic(Some("Headset".into()), t));
+        call.is_told(r#"{"do":"use","what":"mic","id":"usb"}"#)
+            .await;
+        call.says(r#"{"is":"mic","on":false,"id":"desk","error":"missing"}"#);
+        call.says(r#"{"is":"mic","on":true,"id":"usb"}"#);
+        assert_eq!(switch.await.unwrap(), "Microphone on.");
+        call.says(r#"{"is":"mic","on":false,"id":"usb","error":"missing"}"#);
+        bea.reads("Headset").await;
+        call.is_told(r#"{"do":"mic","on":false}"#).await;
+        call.says(NO_INPUTS);
+        bea.sees(|c| c.microphones.as_ref().is_some_and(|m| m.list.is_empty()))
+            .await;
+        call.says(INPUTS);
+        let now = bea
+            .sees(|c| {
+                c.microphones
+                    .as_ref()
+                    .is_some_and(|m| m.selected() == Some(2))
+            })
+            .await;
+        assert!(!now.mic);
+        assert!(call.told.try_recv().is_err());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_missing_saved_microphone_is_not_the_system_default() {
+        let mut bea = bea(|setup| {
+            setup.microphone = Some(Input {
+                id: "old".into(),
+                name: "Desk Mic".into(),
+            })
+        });
+        let mut call = bea.joins().await;
+        call.says(INPUTS);
+        bea.sees(|c| c.microphones.is_some()).await;
+        let list = bea.asks(Order::Microphones).await.unwrap();
+        assert!(
+            list.contains("Desk Mic") && list.contains("unavailable") && !list.contains('*'),
+            "{list}"
+        );
+        let on = bea.mic(true);
+        call.is_told(r#"{"do":"use","what":"mic","id":"old"}"#)
+            .await;
+        call.says(r#"{"is":"mic","on":false,"id":"old","error":"missing"}"#);
+        assert!(on.await.unwrap_err().contains("microphone is off"));
+        call.is_told(r#"{"do":"mic","on":false}"#).await;
+        bea.asks(|t| Order::UseMic(None, t)).await.unwrap();
+        let on = bea.mic(true);
+        call.is_told(r#"{"do":"mic","on":true}"#).await;
+        call.says(r#"{"is":"mic","on":true}"#);
+        on.await.unwrap();
     }
 
     #[tokio::test(start_paused = true)]
