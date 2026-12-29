@@ -230,17 +230,21 @@ impl Core {
     }
 
     pub fn to_page(&self, msg: &Msg) {
-        let js = match page::deliver(msg) {
-            Ok(js) => js,
-            Err(e) => return warn!("message for the page: {e}"),
-        };
-        match self
-            .page_space
-            .clone()
-            .try_acquire_many_owned(js.len() as u32)
-        {
-            Ok(space) => drop(self.call(js, Some(space))),
-            Err(_) => warn!("message for the page dropped: too many wait"),
+        match page::deliver(msg) {
+            Ok(js) => drop(self.tell_page(js)),
+            Err(e) => warn!("message for the page: {e}"),
+        }
+    }
+
+    /// `None` when too much waits for the page already.
+    fn tell_page(&self, js: String) -> Option<oneshot::Receiver<Result<Value, PageError>>> {
+        let space = self.page_space.clone();
+        match space.try_acquire_many_owned(js.len() as u32) {
+            Ok(space) => Some(self.call(js, Some(space))),
+            Err(_) => {
+                warn!("message for the page dropped: too many wait");
+                None
+            }
         }
     }
 
@@ -251,7 +255,9 @@ impl Core {
             return;
         };
         let Ok(js) = page::deliver(&msg) else { return };
-        let answer = self.eval(js);
+        let Some(answer) = self.tell_page(js) else {
+            return;
+        };
         let core = self.clone();
         self.begin(async move {
             if matches!(answer.await, Ok(Err(PageError::Detached))) {
