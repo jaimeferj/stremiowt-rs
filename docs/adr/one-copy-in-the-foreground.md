@@ -29,8 +29,7 @@ How it is used is in [APP.md](../APP.md).
 ## Not built or not tested
 
 - Nobody has watched a film with it yet, and the program has not opened a real tunnel: its tests use a stand-in for `cloudflared`.
-- Windows has none of this yet: socket, tray and notifications are in `crates/wt-app/src/linux`, and the rest builds without them.
 
 ## See also
 
-- [APP.md](../APP.md), [STREMIO.md](../STREMIO.md), and issues #3 and #7.
+- [The same on Windows](windows-program.md), [APP.md](../APP.md), [STREMIO.md](../STREMIO.md), and issues #3 and #7.

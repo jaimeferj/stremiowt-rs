@@ -2,13 +2,6 @@
 
 use std::process::ExitCode;
 
-#[cfg(target_os = "linux")]
 fn main() -> ExitCode {
-    wt_app::linux::run(wt_app::linux::connect, |_| {})
-}
-
-#[cfg(not(target_os = "linux"))]
-fn main() -> ExitCode {
-    eprintln!("stremiowt-rs only runs on Linux for now.");
-    ExitCode::FAILURE
+    wt_app::run(wt_app::connect, wt_app::ours_is_open, |_| {})
 }

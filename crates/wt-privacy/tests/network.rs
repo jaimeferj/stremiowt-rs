@@ -205,7 +205,7 @@ async fn an_evening() {
 /// notifications are missing, which stay on this computer.
 async fn the_program(data: &Path) {
     let texts = Texts::new("en");
-    let connected = wt_app::linux::connect(texts.clone()).await.unwrap();
+    let connected = wt_app::connect(texts.clone()).await.unwrap();
     let options = Options {
         settings: Settings::load(&data.join("settings.json")),
         texts,

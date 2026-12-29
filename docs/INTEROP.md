@@ -122,8 +122,8 @@ Things that look like a failure and are not:
 notice: no file of it changed, its room and its service went on, and its links still open it.
 
 ```
-interop/side-by-side.sh                 # with a stand-in for our program, which can only be installed and removed
-interop/side-by-side.sh PROGRAM         # with ours
+interop/side-by-side.sh                 # builds both
+interop/side-by-side.sh PROGRAM         # with ours already built
 ```
 
 It is `bwrap` again, but with an empty `/home` and `/run` too, so the person's own StremioWT and session are out of reach. `inside.sh` refuses to

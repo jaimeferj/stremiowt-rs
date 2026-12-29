@@ -52,15 +52,21 @@ You need Linux, the [Stremio app from Flathub](https://flathub.org/apps/com.stre
 into your home, without `sudo`, and can be there together with the original StremioWT.
 
 ```
-cargo build --release -p wt-app
-install -D target/release/stremiowt-rs ~/.local/bin/stremiowt-rs
-install -Dm644 crates/wt-app/linux/stremiowt-rs.svg ~/.local/share/icons/hicolor/scalable/apps/stremiowt-rs.svg
-install -Dm644 crates/wt-app/linux/stremiowt-rs.desktop ~/.local/share/applications/stremiowt-rs.desktop
+git clone https://github.com/jaimeferj/stremiowt-rs
+cd stremiowt-rs
+cargo run --release -p wt-app -- install
 ```
 
 It is then in the menu of your desktop as "Watch Together (stremiowt-rs)". If it is not there, or the command is not found, log out and
-in again: some systems only look into `~/.local/bin` if it was there at login. To remove it, delete those three files, and
-`~/.local/share/stremiowt-rs` for its settings and log.
+in again: some systems only look into `~/.local/bin` if it was there at login.
+
+- **A newer version:** `git pull` in that folder, and the last command again.
+- **To remove it:** `stremiowt-rs uninstall`. It shows what goes and asks. Your settings stay, and so does the folder where our Stremio kept
+  films to play them, which can be 2 GB. `--everything` removes those too.
+
+**On Windows** there is no file to download yet, and nobody has tried it on a real Windows PC, only under Wine. It needs
+[Stremio 5](https://www.stremio.com/downloads). `windows/cargo.sh build --release -p wt-app` builds `stremiowt-rs.exe` from Linux, with Docker;
+`stremiowt-rs.exe install`, in a terminal, puts it in the Start menu. To remove it, use Windows' list of installed apps.
 
 ## Use
 

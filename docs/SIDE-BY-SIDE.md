@@ -2,7 +2,7 @@
 
 What each program uses on the computer, and what happens where both want the same thing. The decisions are in
 [next to the original](adr/next-to-the-original.md), [a Stremio of our own](adr/own-stremio-next-to-others.md) and
-[installing and removing](adr/install-from-one-file.md).
+[installing and removing](adr/uninstall-keeps-films-and-settings.md).
 
 The original's names were read in its source, version 4.2.1 at `c29683a`. The names in these tables are also in
 `crates/wt-privacy/tests/names.rs`, which fails if our code uses one of the original's.
@@ -28,15 +28,15 @@ The original's names were read in its source, version 4.2.1 at `c29683a`. The na
 
 ## Windows
 
-Ours does not exist there yet. These are the names it should have.
-
 | | The original | Ours |
 |---|---|---|
-| Program | `StremioWT.exe`, wherever the person keeps it; `.new` and `.old` next to it while it updates | `stremiowt-rs.exe` |
+| Program | `StremioWT.exe`, wherever the person keeps it; `.new` and `.old` next to it while it updates | `%LOCALAPPDATA%\Programs\stremiowt-rs\stremiowt-rs.exe`; `.old` next to it if it was running when a newer one was installed |
+| Start menu | none | "Watch Together (stremiowt-rs)" |
+| Windows' list of installed apps | none | `stremiowt-rs`, in `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall` |
 | Data | `%LOCALAPPDATA%\StremioWT\` | `%LOCALAPPDATA%\stremiowt-rs\` |
 | Exports | `StremioWT\` in the documents folder | none |
 | Links | `HKCU\Software\Classes\stremiowt`, written again at each start | none |
-| Only one copy | the mutex `Local\StremioWatchTogether` | one with `stremiowt-rs` in its name |
+| Only one copy | the mutex `Local\StremioWatchTogether` | `stremiowt-rs.lock` and `stremiowt-rs.pipe` in its data folder, and a pipe with `stremiowt-rs-` and a random number in its name |
 | Stremio | the installed Stremio 5 or 4, closed and started again with port 9333 | the installed Stremio 5, with [any free port](adr/windows-debugging-port.md). It is never closed for the person |
 | For the whole computer | as administrator only, and only while Stremio starts: the value `stremio-shell-ng.exe` in `HKLM\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments` | the same value, in the same case only, and never over one that is there |
 
@@ -63,7 +63,7 @@ Ours must never install anything called `stremio` either: the original takes `~/
 ## Tried
 
 [`interop/side-by-side.sh`](INTEROP.md#next-to-each-other) installs both on a made-up computer, in both orders, and removes one of them. The
-original's installer, program, service and room are the real ones; of ours there is only installing and removing so far.
+original's installer, program, service and room are the real ones. Ours is the real program too, but there it is only installed and removed.
 
 - Installing and removing ours changes no file of the original, not even its date. Its links, service and rooms still work.
 - Installing and removing the original changes no file of ours.
@@ -76,4 +76,6 @@ original's installer, program, service and room are the real ones; of ours there
 
 - Both programs running at the same time, each with its room and film. The original's streaming server and our Stremio have been tried
   together.
-- Everything about Windows, and Stremio 4 on Linux.
+- On Windows, the two programs at the same time. Installing and removing ours there leaves the original's folder and links as they were, but
+  the original itself was not running ([how it is tried](WINDOWS.md#the-program)).
+- Stremio 4 on Linux.
