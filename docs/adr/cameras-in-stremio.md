@@ -59,6 +59,18 @@ The user asked for the place. How it is done is the agents' choice.
 - **Give the page the H.264 that came in and let it decode** (`VideoDecoder`). The page would then do a part of the call, and Stremio's engine on Linux may
   not be able to. It has not been tried. If making the JPEGs turns out to be the large part of the cost, this is the next thing to look at.
 
+## What we saw
+
+On 2026-12-29, with the real Stremio in a sandbox (GNOME, 1920x1200) and two people with invented cameras:
+
+- You see yourself when you are alone in the call, and both pictures when a friend is there: about 15 a second each, above the menus and
+  above a film that plays in full screen.
+- They cover neither the seek bar nor the buttons. A click beside a picture stops the film, a click on one does not.
+- With Stremio minimized, the camera was closed after 3.4 seconds. It was back 0.6 seconds after the window returned.
+- After quitting, nothing was left running.
+- **A known limit:** a picture that you moved keeps its place as a part of the window. In a very small one (400x360) it can lie over the player's
+  buttons. You can move it again.
+
 ## What it costs
 
 Measured on 2026-12-29 on one laptop (Galaxy Book6), with the real Stremio 1920x1200 in a sandbox, for only two rounds of six seconds with each film.
