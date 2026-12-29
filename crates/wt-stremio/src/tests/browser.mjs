@@ -7,6 +7,8 @@ export class Browser {
   #context = 0;
   #page = null;
   #socket = null;
+  /** What waits until the program has let go. */
+  #parted = null;
   /** A list here holds up what the browser is told. */
   held = null;
   /** What a page is answered with. Without any, the browser shows a page of its own. */
@@ -19,7 +21,7 @@ export class Browser {
   constructor(run) { this.run = run; this.#forget(); }
 
   /** Whatever a debugger has asked for ends with its connection. The functions it has put into the page stay, and do nothing. */
-  #forget() { Object.assign(this, { attached: false, names: new Set(), scripts: [], hasContexts: false }); }
+  #forget() { Object.assign(this, { attached: false, leaving: false, names: new Set(), scripts: [], hasContexts: false }); }
 
   /** A new document. True if a script came into it. */
   load(page) {
@@ -75,8 +77,11 @@ export class Browser {
     });
     socket.on('error', () => {});
     socket.on('end', () => socket.destroy());
-    socket.on('close', () => { if (socket === this.#socket) { this.#socket = null; this.#forget(); } });
+    socket.on('close', () => { if (socket === this.#socket) { this.#socket = null; this.#forget(); this.#parted?.(); this.#parted = null; } });
   }
+
+  /** The page that leaves gives the program half a second to let go. Here it takes as long as it takes: the computer may be busy. */
+  whenFree(then) { if (this.leaving) this.#parted = then; else then(); }
 
   drop() { this.#socket.destroy(); }
   come() { this.#page.location.reload(); }
@@ -110,6 +115,7 @@ export class Browser {
       case 'Page.addScriptToEvaluateOnNewDocument': this.scripts.push(params.source); return answer({ identifier: '1' });
       case 'Runtime.evaluate': {
         if (params.contextId && params.contextId !== this.#context) return refuse('Cannot find context with specified id');
+        this.leaving ||= params.expression.endsWith('("leave")');
         try { return answer({ result: params.returnByValue ? { value: this.run(params.expression) } : (this.run(params.expression), {}) }); }
         catch (e) { return answer({ result: {}, exceptionDetails: { text: String(e) } }); }
       }

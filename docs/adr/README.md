@@ -94,7 +94,7 @@ None at the moment.
 | [Most tests are small, whole rooms run on a made-up clock, and the real Stremio is tested only for a release](real-stremio-only-for-a-release.md) | user and agent | partly: everything but the small films of the Windows scripts |
 | [While you work, only what you changed is compiled and tested, and everything runs once it is ready](quick-checks-while-you-work.md) | user and agent | no |
 | [Every change is measured on the network, and one that costs more than its limit does not pass](network-limits.md) | user and agent | yes, and it has run on GitHub |
-| [GitHub runs the checks for each pull request and each push to main](check-on-github.md) | agent | yes, in the Check workflow |
+| [The checks for a pull request run side by side on several of GitHub's computers, and end in about four minutes](checks-side-by-side.md) | user and agent | yes, in `check` and the Check and Windows calls workflows |
 
 ## Proposed
 
@@ -112,6 +112,7 @@ No longer true. Kept to know why things changed.
 | [Short codes, GIF search and the invite page are off, and no server is built in](short-codes-and-gifs-off.md) | [A room has a short code and a link, and iroh's public lookup keeps what they lead to](short-codes-in-irohs-lookup.md) |
 | [The repository is private, the code is MIT, and GPL code stays apart](private-and-mit.md) | [The repository is public, the code is MIT, and GPL code stays apart](public-repository.md) |
 | [Voice and camera run in a browser page, directly between people, or through the host's computer](voice-and-camera.md) | [Voice and camera run in our own program, without a browser](voice-without-a-browser.md) |
+| [GitHub runs the checks for each pull request and each push to main](check-on-github.md) | [The checks for a pull request run side by side on several of GitHub's computers, and end in about four minutes](checks-side-by-side.md) |
 | [Speed and memory are measured first, and improved against numbers](performance.md) | [Measure typical messages in seconds instead of timing a whole film](message-costs.md) |
 
 ## Adding or changing a decision
