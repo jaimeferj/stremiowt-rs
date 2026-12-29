@@ -237,8 +237,12 @@ async fn a_page_that_did_not_come_is_asked_for_again() {
     log.wait_for("Stremio's page did not come (500, asked for again in 1 s)")
         .await;
 
-    // It has an end. The page without the mark, which our program leaves behind, is no different.
+    // Only the page.
     let app = App::start("away", &script_address(&link)).await;
+    let (head, _) = app.get_through_proxy("http://127.0.0.1:11470/").await;
+    assert!(head.starts_with("http/1.1 500"), "{head}");
+    assert_eq!(refresh(&head), None, "{head}");
+    // It has an end. The page without the mark, which our program leaves behind, is no different.
     let plain = format!("http://127.0.0.1:11470{PATH}");
     let mut pauses = Vec::new();
     for n in 0..14 {
@@ -253,9 +257,6 @@ async fn a_page_that_did_not_come_is_asked_for_again() {
     assert_eq!(pauses[12..], [None, None]);
     log.wait_for("Stremio's page did not come (500, not asked for again)")
         .await;
-    // Only the page.
-    let (head, _) = app.get_through_proxy("http://127.0.0.1:11470/").await;
-    assert_eq!(refresh(&head), None, "{head}");
 }
 
 #[tokio::test]

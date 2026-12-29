@@ -102,7 +102,7 @@ await attached();
 if (!(await panel())) await press('#wt-fab');
 await says('Host a room');
 check(true, 'the page was loaded again, though the network was away at first, and the panel is back at the start');
-check(await app.ask('history.length') === before, 'and "back" leads where it did', [before, await app.ask('history.length')]);
+check(await app.ask('history.length') === before, 'and the history of the page is as long as before', [before, await app.ask('history.length')]);
 
 console.log('\n--- Stremio is closed in a room, and opened again');
 console.log('      host: ' + hidden(await command('host', '--name', 'Ana')).replace(/\n+/g, ' | '));
