@@ -34,6 +34,7 @@ stremiowt-rs camera preview on|off    whether you see your own picture
 stremiowt-rs status [--json]          room, people, invite, controls, call, whether friends can get in yet
 stremiowt-rs leave                    leave the room, or give up opening it
 stremiowt-rs quit
+stremiowt-rs logs                     print the paths of the current and previous logs
 stremiowt-rs install                  put itself in the person's home and menu, also over an older version
 stremiowt-rs uninstall [--yes] [--everything]   show what goes, ask, and take it away; not while the program or its Stremio is open
 ```
@@ -44,11 +45,30 @@ can make a link, so nothing else may follow it, and nobody is contacted before t
 
 The last two are decided in [one file that installs and removes itself](adr/uninstall-keeps-films-and-settings.md). They run where they are typed.
 
-One copy runs at a time and stays in the foreground. Any later command is handed to it over a Unix socket in `$XDG_RUNTIME_DIR` (only
+One copy runs at a time and stays in the foreground. Later room commands are handed to it over a Unix socket in `$XDG_RUNTIME_DIR` (only
 the user can open it), prints the answer and ends, with a non-zero code when it failed. `host` and `join` start the program if none is running.
 
 On Windows a named pipe does what the socket does, `uninstall` has no `--everything`, and the entry in the Start menu adds `--no-terminal`: it lets go of
 the black window, and says in a small window what it would print. More in [the program on Windows](adr/windows-program.md).
+
+## Local logs
+
+`logs` only prints paths, even when the program is stopped. On startup the copy that runs the app moves its last nonempty
+`stremiowt-rs.log` to `stremiowt-rs.previous.log` before opening a fresh one. Commands handed to it do not rotate the logs.
+Each log stops at 5 MiB. The app can run without a log. Normal uninstall removes both.
+
+Start with the version, protocol, OS and architecture on the first line. Follow the timestamps in UTC:
+
+- `stremio=Open` means the page attached. `connected=true` means the relay answered. Neither proves a film is playing.
+- `host` is the current role, `local_relay` says whose computer runs the room. `friends=NotYet` means the tunnel is not
+  ready. `Welcome` means the address works, `Lost` means the tunnel went away and `OnlyDirect` means there is no tunnel.
+- `people` counts room members. `loading` counts people opening or buffering as seen here. `skipped` counts people
+  the host chose not to wait for. `local pause` is a request from this page, `received pause` one from the room.
+- `call_available` says whether the room has a call option here. Call entries track joining, microphone and camera
+  switches and how many others are in the call, not who spoke or whether anyone heard sound.
+
+Chat still has local notices, for example when a connection is lost. No diagnostics go to the room.
+See [how to find and share an excerpt](../README.md#if-something-goes-wrong) and [the decision](adr/local-room-logs.md).
 
 ## Tray menu
 
@@ -104,7 +124,7 @@ Participants (untick someone to stop waiting for them) / Join or leave the call 
 | `asks` | at the start: whether `invite` came from a link, so that the panel asks before it joins |
 | `shortCodes`, `gifs` | only sent, as `true`, when they are there: short codes unless the settings turn them off, GIFs when the settings name a server. Without them the page has no GIF button and does not speak of short codes |
 | `notice` | in a room, lines under its status: "friends cannot get in yet, the address is still being set up", who can see whose IP address, and so on |
-| `call` | in a room that can have one: `joined` (`no`, `joining`, `yes`), `mic`, `camera`, `preview` (show my own picture), `hiddenCameras` (somebody else has a camera on that we are not showing), `people` (`name`, `lost`, `talks`, `camera`), `codec` (`offered`, `loading` or `here`: Cisco's video codec, on Linux, when there is something to say of it) and `hint`, what to know before joining. See [CALLS.md](CALLS.md) |
+| `call` | in a room that can have one: `joined` (`no`, `joining`, `yes`), `mic`, `camera`, `preview` (show my own picture), `hiddenCameras` (somebody else has a camera on that we are not showing, and it can be shown or tried again), `people` (`name`, `lost`, `talks`, `camera`), `codec` (`offered`, `loading` or `here`: Cisco's video codec, on Linux, when there is something to say of it) and `hint`, what to know before joining. A compatible helper adds `quality` for the local `camera-quality` action (`key`, `value`). See [CALLS.md](CALLS.md) |
 | `adminLocked`, `adminHint` | never sent |
 
 `copy-link` and `copy-code`: the page copies by itself, because it has the click that browsers ask for, and says `"done": true`. The program only

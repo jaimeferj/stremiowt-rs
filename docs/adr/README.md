@@ -25,6 +25,7 @@ None at the moment.
 | [Measure typical messages in seconds instead of timing a whole film](message-costs.md) | user and agent | yes: the size has a limit, and one quick command shows what each message costs |
 | [The repository is public, the code is MIT, and GPL code stays apart](public-repository.md) | user and agent | yes |
 | [GitHub builds the programs to download, when a version gets its tag](downloads-from-github.md) | user and agent | yes, voice on both systems, and cameras on Windows that nobody has tried on a real computer |
+| [On Linux, cameras use the graphics card's own codec first, and Cisco's only without it](linux-cameras-in-the-graphics-card.md) | user and agent | yes, tried with a made-up picture on one Intel card, not with a real camera |
 | [On Linux, cameras use Cisco's ready-made codec, which each person downloads by pressing a button](linux-cameras-with-ciscos-codec.md) | user and agent | yes |
 | [The released program is optimized as a whole, and an error in one connection does not end the room](optimized-as-a-whole.md) | agent | yes |
 
@@ -58,6 +59,7 @@ None at the moment.
 | [Our script gets into Stremio's own page through one added script tag](script-in-stremio-page.md) | agent | yes, on Linux |
 | [Our program opens a Stremio of its own, next to any other](own-stremio-next-to-others.md) | agent | yes, on Linux, and tried with the real Stremio app in a sandbox |
 | [One copy of the program runs, in the foreground, and the panel, the tray and the commands all go through it](one-copy-in-the-foreground.md) | agent | yes, on Linux; tried with the real Stremio app in a sandbox, without the Internet |
+| [The current and previous runs have local logs, not messages in the room](local-room-logs.md) | user and agent | yes, tested on Linux with a stand-in for Stremio |
 | [Without a name of your own, the room sees your first name](default-name.md) | agent | yes, on Linux |
 | [If our program dies, the film goes on without us](film-goes-on-if-we-die.md) | agent | yes, on Linux |
 | [The screen stays on while a film plays, and for one minute after it stops](screen-on-while-a-film-plays.md) | agent | yes, on Linux; tried in a sandbox with GNOME's own service, not on a real desktop |
@@ -66,6 +68,8 @@ None at the moment.
 | [Closing your own picture stops the camera, hiding it does not](hide-or-stop.md) | agent | yes, on Linux; tried with made-up cameras and screens, not on a real desktop |
 | [You can choose the microphone for the call](choose-the-microphone.md) | user and agent | yes, on PipeWire and Windows; tried with made-up microphones on Linux |
 | [Voice and camera run in our own program, without a browser](voice-without-a-browser.md) | user and agent | partly: voice and cameras on Linux and Windows; on Windows only voice and a missing video encoder tested |
+| [On a slow connection, give speech priority over the camera](call-quality.md) | user and agent | yes, tried in containers on one computer, not on a real slow connection or next to a film or a torrent |
+| [Camera tuning is local to each Linux or Windows computer](camera-tuning.md) | user and agent | yes, tried with made-up pictures on Linux and one Intel card, not with a real camera, nor pictures on a real Windows computer |
 
 ### Privacy
 

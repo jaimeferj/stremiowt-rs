@@ -265,6 +265,8 @@ struct Shown {
 struct Server {
     shown: watch::Sender<Vec<Shown>>,
     last: u32,
+    /// While this is false, what is shown can be seen already, but whoever sent it does not know its number yet.
+    answers: watch::Receiver<bool>,
 }
 
 #[interface(name = "org.freedesktop.Notifications")]
@@ -276,7 +278,7 @@ impl Server {
     }
 
     #[expect(clippy::too_many_arguments, reason = "the interface is like that")]
-    fn notify(
+    async fn notify(
         &mut self,
         _app: String,
         _replaces: u32,
@@ -296,6 +298,7 @@ impl Server {
             urgency: u8::try_from(&hints["urgency"]).unwrap(),
         };
         self.shown.send_modify(|all| all.push(shown));
+        let _ = self.answers.wait_for(|answers| *answers).await;
         self.last
     }
 
@@ -313,14 +316,17 @@ impl Server {
 struct Notifications {
     bus: Connection,
     shown: watch::Receiver<Vec<Shown>>,
+    answers: watch::Sender<bool>,
 }
 
 impl Notifications {
     async fn start(bus: &Bus) -> Notifications {
         let (sender, shown) = watch::channel(Vec::new());
+        let (answers, answers_now) = watch::channel(true);
         let server = Server {
             shown: sender,
             last: 0,
+            answers: answers_now,
         };
         let bus = bus
             .connect()
@@ -329,7 +335,11 @@ impl Notifications {
             .build()
             .await
             .unwrap();
-        Notifications { bus, shown }
+        Notifications {
+            bus,
+            shown,
+            answers,
+        }
     }
 
     async fn one(&mut self, text: &str) -> Shown {
@@ -378,6 +388,25 @@ async fn stremio_is_closed_in_a_room() {
         .one("Stremio closed. The room stays open")
         .await;
     ana.gets("quit");
+    assert_eq!(program.ends().code(), Some(0));
+    assert_eq!(*notifications.shown.borrow(), []);
+}
+
+/// The offer must not stay behind if the program quits before the desktop has said which number it has.
+#[tokio::test(flavor = "multi_thread")]
+async fn quits_while_the_offer_is_being_shown() {
+    let bus = Bus::start();
+    let mut notifications = Notifications::start(&bus).await;
+    let ana = bus.person();
+    let (mut program, _) = ana.hosts();
+    ana.status_when("Stremio", |status| status.str("stremio") == Some("open"));
+    notifications.answers.send_replace(false);
+    program.stremio("close");
+    notifications
+        .one("Stremio closed. The room stays open")
+        .await;
+    ana.gets("quit");
+    notifications.answers.send_replace(true);
     assert_eq!(program.ends().code(), Some(0));
     assert_eq!(*notifications.shown.borrow(), []);
 }

@@ -30,6 +30,101 @@ fn nobody_there() {
 }
 
 #[test]
+fn logs_survive_one_restart_and_asking_never_replaces_them() {
+    let ana = Person::new("Ana");
+    let current = ana.data().join("stremiowt-rs.log");
+    let previous = ana.data().join("stremiowt-rs.previous.log");
+    let paths = ana.gets("logs");
+    assert!(paths.contains(&current.display().to_string()));
+    assert!(paths.contains(&previous.display().to_string()));
+    assert!(!current.exists() && !previous.exists());
+
+    let (program, _) = ana.hosts();
+    assert!(!ana.gets("logs").contains("INFO"));
+    assert!(!previous.exists());
+    ana.gets("quit");
+    assert!(program.ends().success());
+    let first = fs::read_to_string(&current).unwrap();
+    assert!(first.contains("connected=true"), "{first}");
+    assert!(!ana.gets("logs").contains("INFO"));
+    assert!(!previous.exists());
+
+    let mut last = first;
+    for _ in 0..2 {
+        let next = ana.starts("");
+        ana.status_when("Stremio", |status| status.str("stremio") == Some("open"));
+        assert_eq!(fs::read_to_string(&previous).unwrap(), last);
+        ana.gets("quit");
+        assert!(next.ends().success());
+        last = fs::read_to_string(&current).unwrap();
+        assert!(!last.contains("connected=true"));
+    }
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            fs::metadata(previous).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+    }
+}
+
+#[test]
+fn a_room_can_open_without_a_log() {
+    let ana = Person::new("Ana");
+    fs::create_dir_all(ana.data().join("stremiowt-rs.log")).unwrap();
+    let (program, _) = ana.hosts();
+    ana.gets("quit");
+    assert!(program.ends().success());
+}
+
+#[test]
+fn the_log_shows_changes_not_every_update_or_what_people_say() {
+    let ana = Person::new("PrivateName");
+    let (mut program, invite) = ana.hosts();
+    program.stremio(r#"{"type":"chat","text":"PrivateChat"}"#);
+    program.stremio(r#"{"type":"panel","action":"PrivateAction"}"#);
+    program.stremio(r#"{"type":"pause","time":123.456,"title":"PrivateFilm"}"#);
+    program.stremio(r#"{"type":"buffer","on":true}"#);
+    ana.status_when("loading", |status| {
+        !status.arr("loading").unwrap().is_empty()
+    });
+    program.stremio(r#"{"type":"buffer","on":true,"progress":50}"#);
+    program.stremio(r#"{"type":"buffer","on":false}"#);
+    ana.status_when("ready", |status| status.arr("loading").unwrap().is_empty());
+    ana.gets("leave");
+    ana.is_refused("join PrivateInvite");
+    ana.gets("quit");
+    assert!(program.ends().success());
+
+    let log = fs::read_to_string(ana.data().join("stremiowt-rs.log")).unwrap();
+    for event in [
+        "protocol=3.6",
+        "stremio=Open",
+        "host=true",
+        "friends=Welcome",
+        "local pause",
+        "left the room",
+        "invalid or disabled invite",
+    ] {
+        assert!(log.contains(event), "missing {event}: {log}");
+    }
+    assert_eq!(log.matches("loading=1").count(), 1, "{log}");
+    assert!(log.split_once("loading=1").unwrap().1.contains("loading=0"));
+    for secret in [
+        "PrivateName",
+        "PrivateChat",
+        "PrivateAction",
+        "PrivateFilm",
+        "PrivateInvite",
+        &invite[3..],
+        "10.77.0.1",
+    ] {
+        assert!(!log.contains(secret), "{secret} in {log}");
+    }
+}
+
+#[test]
 fn a_second_copy_talks_to_the_first() {
     let ana = Person::new("Ana");
     let mut program = ana.starts("");

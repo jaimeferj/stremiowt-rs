@@ -185,8 +185,10 @@ async fn two_people_call() {
         .await
         .unwrap()
         .unwrap();
-    bea.call("Bea is in", |call| call.str("joined") == Some("yes"))
+    let old = bea
+        .call("Bea is in", |call| call.str("joined") == Some("yes"))
         .await;
+    assert!(!old.contains("quality"));
 
     // Ana sees that and joins from the panel.
     let call = ana.call("Bea calls", |call| names(call) == ["Bea"]).await;
@@ -194,13 +196,37 @@ async fn two_people_call() {
     assert_eq!(call.str("joined"), Some("no"));
     ana.clicks(r#""action":"call","on":true"#);
     let mut a = next(&mut anas, Part::Call).await;
-    a.is_told("join").await;
+    let join = a.is_told("join").await;
+    let defaults = join.obj("quality").unwrap();
+    assert_eq!(defaults.get("upload"), Some(&Value::Int(256)));
+    assert_eq!(defaults.get("download"), Some(&Value::Int(256)));
+    assert_eq!(defaults.get("height"), Some(&Value::Int(240)));
+    assert_eq!(defaults.get("fps"), Some(&Value::Int(15)));
+    assert_eq!(defaults.get("bitrate"), Some(&Value::Int(0)));
+    assert!(!defaults.flag("hevc") && defaults.flag("adaptive"));
+    assert!(defaults.flag("receive"));
     a.is_told("relay").await;
-    a.says(&format!(r#"{{"is":"ready","id":"{id_a}"}}"#));
+    a.says(&format!(r#"{{"is":"ready","id":"{id_a}","quality":true}}"#));
     assert!(people(&a.is_told("people").await).contains(&id_b));
     assert!(people(&b.is_told("people").await).contains(&id_a));
     let now = people(&relay.is_told("people").await);
     assert!(now.contains(&id_a) && now.contains(&id_b), "{now}");
+
+    ana.call("settings offered", |call| call.contains("quality"))
+        .await;
+    ana.clicks(r#""action":"camera-quality","key":"upload","value":-1"#);
+    ana.clicks(r#""action":"camera-quality","key":"download","value":128"#);
+    let changed = a.is_told("quality").await;
+    assert_eq!(changed.get("download"), Some(&Value::Int(128)));
+    assert_eq!(changed.get("upload"), Some(&Value::Int(256)));
+    let off = ana
+        .call("settings applied", |call| {
+            call.obj("quality")
+                .and_then(|quality| quality.get("download"))
+                == Some(&Value::Int(128))
+        })
+        .await;
+    assert!(!off.flag("mic") && !off.flag("camera"));
 
     a.says(r#"{"is":"devices","what":"mic","list":[{"id":"private-1","name":"Desk Mic"}]}"#);
     let choices = ana
@@ -233,6 +259,42 @@ async fn two_people_call() {
     assert!(a.is_told("camera").await.flag("on"));
     a.says(r#"{"is":"camera","on":true,"error":null}"#);
     ana.call("the camera", |call| call.flag("camera")).await;
+    ana.clicks(r#""action":"camera-quality","key":"height","value":144"#);
+    let live = a.is_told("quality").await;
+    assert_eq!(live.get("height"), Some(&Value::Int(144)));
+    assert_eq!(live.get("download"), Some(&Value::Int(128)));
+    for (key, value) in [
+        ("fps", "10"),
+        ("bitrate", "75"),
+        ("hevc", "true"),
+        ("adaptive", "false"),
+    ] {
+        ana.clicks(&format!(
+            r#""action":"camera-quality","key":"{key}","value":{value}"#
+        ));
+        let changed = a.is_told("quality").await;
+        assert_eq!(changed.get("fps"), Some(&Value::Int(10)));
+        if key == "adaptive" {
+            assert!(changed.flag("hevc") && !changed.flag("adaptive"));
+            assert_eq!(changed.get("bitrate"), Some(&Value::Int(75)));
+        }
+    }
+    a.says(r#"{"is":"sending","profile":"H.264 · 144p · 10 fps · 75 kbit/s"}"#);
+    ana.call("only the active profile", |call| {
+        call.obj("quality")
+            .and_then(|quality| quality.str("sending"))
+            == Some("H.264 · 144p · 10 fps · 75 kbit/s")
+    })
+    .await;
+    ana.call("quality while live", |call| {
+        call.flag("camera")
+            && call.flag("mic")
+            && call
+                .obj("quality")
+                .and_then(|quality| quality.get("height"))
+                == Some(&Value::Int(144))
+    })
+    .await;
     b.says(&format!(
         r#"{{"is":"person","id":"{id_a}","way":"relay","talks":true,"camera":true}}"#
     ));

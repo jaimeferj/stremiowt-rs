@@ -86,17 +86,22 @@ async fn a_short_code_leads_to_the_room_until_it_closes() {
     ana.types("host").await.unwrap();
     let next = ana.short_code().await;
     assert_ne!(next, code);
+    let records = lookup.state().records.clone();
     // The lookup takes longer than leaving does.
     lookup.state().is_silent = true;
     ana.types("leave").await.unwrap();
     sleep(Duration::from_millis(1500)).await;
     lookup.state().is_silent = false;
-    let next = RoomCode::read(&next).unwrap();
-    let is_gone = async {
-        let left = || look_up(&lookup.address, &next);
-        while !matches!(left().await, Err(InviteError::Unknown)) {}
+    let is_written = async {
+        while lookup.state().records == records {
+            sleep(Duration::from_millis(10)).await;
+        }
     };
-    timeout(Duration::from_secs(5), is_gone).await.unwrap();
+    timeout(Duration::from_secs(5), is_written).await.unwrap();
+    // Outside the time limit: on a busy computer the keys of a code take seconds.
+    let next = RoomCode::read(&next).unwrap();
+    let found = look_up(&lookup.address, &next).await;
+    assert!(matches!(found, Err(InviteError::Unknown)), "{found:?}");
 }
 
 #[tokio::test]

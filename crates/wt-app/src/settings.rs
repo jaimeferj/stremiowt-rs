@@ -1,4 +1,4 @@
-//! The settings file. The program itself writes the name, `microphone`, `preview` and `alwaysTunnel`.
+//! The settings file. The program itself writes the name, `microphone`, `preview`, `alwaysTunnel` and `callQuality`.
 
 use std::fs::{self, File};
 use std::io::{self, Write};
@@ -8,8 +8,90 @@ use crate::view::Input;
 use wt_direct::MeetingServer;
 use wt_protocol::{MAX_NAME, Msg, Value, json, text};
 
+const BUDGETS: [u32; 10] = [64, 128, 192, 256, 384, 512, 768, 1024, 1536, 2048];
+const HEIGHTS: [u32; 6] = [0, 144, 180, 240, 360, 480];
+const FPS: [u32; 3] = [10, 15, 30];
+const VIDEO_RATES: [u32; 15] = [
+    0, 48, 60, 75, 100, 125, 150, 175, 200, 225, 250, 275, 300, 400, 500,
+];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct CallLimits {
+    upload: u32,
+    download: u32,
+    height: u32,
+    fps: u32,
+    bitrate: u32,
+    hevc: bool,
+    adaptive: bool,
+    receive: bool,
+}
+
+impl Default for CallLimits {
+    fn default() -> Self {
+        Self {
+            upload: 256,
+            download: 256,
+            height: 240,
+            fps: 15,
+            bitrate: 0,
+            hevc: false,
+            adaptive: true,
+            receive: true,
+        }
+    }
+}
+
+impl CallLimits {
+    fn change(&mut self, key: &str, value: &Value) -> Option<()> {
+        let choice = |allowed: &[u32]| {
+            let Value::Int(number) = value else {
+                return None;
+            };
+            u32::try_from(*number)
+                .ok()
+                .filter(|number| allowed.contains(number))
+        };
+        match (key, value) {
+            ("upload", _) => self.upload = choice(&BUDGETS)?,
+            ("download", _) => self.download = choice(&BUDGETS)?,
+            ("height", _) => self.height = choice(&HEIGHTS)?,
+            ("fps", _) => self.fps = choice(&FPS)?,
+            ("bitrate", _) => self.bitrate = choice(&VIDEO_RATES)?,
+            ("hevc", Value::Bool(hevc)) => self.hevc = *hevc,
+            ("adaptive", Value::Bool(adaptive)) => self.adaptive = *adaptive,
+            ("receive", Value::Bool(receive)) => self.receive = *receive,
+            _ => return None,
+        }
+        Some(())
+    }
+
+    pub fn message(self) -> Msg {
+        Msg::new()
+            .with("upload", self.upload)
+            .with("download", self.download)
+            .with("height", self.height)
+            .with("fps", self.fps)
+            .with("bitrate", self.bitrate)
+            .with("hevc", self.hevc)
+            .with("adaptive", self.adaptive)
+            .with("receive", self.receive)
+    }
+
+    pub fn panel(self, people: usize, paused: bool) -> Msg {
+        let voice = people.saturating_mul(64);
+        self.message()
+            .with("budgets", BUDGETS.to_vec())
+            .with("heights", HEIGHTS.to_vec())
+            .with("frameRates", FPS.to_vec())
+            .with("videoRates", VIDEO_RATES.to_vec())
+            .with("voiceOver", voice > self.upload.min(self.download) as usize)
+            .with("paused", paused)
+    }
+}
+
 /// A JSON object: `name`, `microphone`, `preview`, `cameraWindows`, `language`, `shortCodeServer`, `gifServer`, `invitePage`,
-/// `alwaysTunnel`, `meetingServers`, `openPort`, `shortCodes`. Keys we do not know are kept.
+/// `alwaysTunnel`, `meetingServers`, `openPort`, `shortCodes`, `callQuality`. Keys we do not know are kept.
 ///
 /// The three addresses are for somebody who runs a server of their own. They are only there if the person wrote them,
 /// and what depends on a missing one is off and not offered. The next three are about direct connections, which are on
@@ -21,6 +103,34 @@ pub struct Settings {
 }
 
 impl Settings {
+    pub(crate) fn camera_limits(&self) -> CallLimits {
+        let mut limits = CallLimits::default();
+        if let Some(saved) = self.all.obj("callQuality") {
+            for (key, value) in saved.iter() {
+                let _ = limits.change(key, value);
+            }
+        }
+        limits
+    }
+
+    pub(crate) fn set_camera_limits(&mut self, msg: &Msg) -> Option<CallLimits> {
+        let key = msg.str("key")?;
+        let value = msg.get("value")?;
+        let mut limits = self.camera_limits();
+        let mut saved = self.all.obj("callQuality").cloned().unwrap_or_default();
+        if key == "reset" && value == &Value::Bool(true) {
+            limits = CallLimits::default();
+            for (name, default) in limits.message().iter() {
+                saved.set(name, default.clone());
+            }
+        } else {
+            limits.change(key, value)?;
+            saved.set(key, value.clone());
+        }
+        self.keep("callQuality", saved.into());
+        Some(limits)
+    }
+
     /// A file that cannot be read counts as empty, and is then left as it is. It may have said that friends must not
     /// see the person's IP address, or that no server may hear of the room: no direct connections, no short codes.
     pub fn load(file: &Path) -> Settings {
@@ -288,6 +398,88 @@ mod tests {
         }
         let written = fs::read_to_string(&file).unwrap();
         assert_eq!(written, "{\n  \"name\":\"Ana\"\n}\n");
+    }
+
+    #[test]
+    fn call_limits_survive_restart_and_ignore_bad_fields_independently() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("settings.json");
+        assert_eq!(Settings::load(&file).camera_limits(), CallLimits::default());
+        fs::write(&file, r#"{"name":"Ana","callQuality":{"height":720,"upload":128,"receive":"yes","future":1}}"#).unwrap();
+        let mut saved = Settings::load(&file);
+        assert_eq!(
+            saved.camera_limits(),
+            CallLimits {
+                upload: 128,
+                ..CallLimits::default()
+            }
+        );
+        let update = |key: &str, value: Value| Msg::new().with("key", key).with("value", value);
+        for bad in [
+            Value::Int(-1),
+            Value::Int(257),
+            Value::Int(i64::MAX),
+            Value::Double(128.0),
+            Value::Bool(true),
+            Value::from("128"),
+        ] {
+            assert!(saved.set_camera_limits(&update("download", bad)).is_none());
+        }
+        for (key, value) in [
+            ("height", 144.into()),
+            ("download", 64.into()),
+            ("receive", false.into()),
+            ("bitrate", 150.into()),
+            ("fps", 10.into()),
+            ("hevc", true.into()),
+            ("adaptive", false.into()),
+        ] {
+            saved.set_camera_limits(&update(key, value)).unwrap();
+        }
+        let mut saved = Settings::load(&file);
+        assert_eq!(
+            saved.camera_limits(),
+            CallLimits {
+                upload: 128,
+                download: 64,
+                height: 144,
+                receive: false,
+                bitrate: 150,
+                fps: 10,
+                hevc: true,
+                adaptive: false,
+            }
+        );
+        assert_eq!(saved.name(), Some("Ana"));
+        assert!(
+            saved
+                .all
+                .obj("callQuality")
+                .unwrap()
+                .get("future")
+                .is_some()
+        );
+        assert!(saved.camera_limits().panel(2, false).flag("voiceOver"));
+        for (key, value) in [
+            ("fps", 0),
+            ("fps", 60),
+            ("bitrate", 1),
+            ("hevc", 1),
+            ("reset", 1),
+        ] {
+            assert!(
+                saved
+                    .set_camera_limits(&update(key, value.into()))
+                    .is_none()
+            );
+        }
+        assert_eq!(saved.camera_limits().fps, 10);
+        saved
+            .set_camera_limits(&update("reset", true.into()))
+            .unwrap();
+        let saved = Settings::load(&file);
+        assert_eq!(saved.camera_limits(), CallLimits::default());
+        assert!(saved.all.obj("callQuality").unwrap().contains("future"));
     }
 
     #[test]

@@ -8,12 +8,12 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use futures_util::StreamExt;
-use tokio::runtime::Handle;
-use tokio::sync::OnceCell;
+use tokio::sync::{OnceCell, oneshot};
 use tokio::task::JoinSet;
 use tokio::time::timeout;
 use wt_i18n::Texts;
 use zbus::Variant;
+use zbus::proxy::SignalStream;
 
 use super::tray;
 use crate::app::Remote;
@@ -54,10 +54,11 @@ trait Notifications {
 pub struct SystemDesktop {
     notifications: OnceCell<Option<Notifications>>,
     clipboard: Clipboard,
-    /// Notifications that are being taken away.
-    leaving: Mutex<JoinSet<()>>,
+    /// Each stays until its notification is gone, also when nobody waits for the answer any more.
+    questions: Mutex<JoinSet<()>>,
 }
 
+#[derive(Clone)]
 struct Notifications {
     server: NotificationsProxy<'static>,
     has_buttons: bool,
@@ -140,51 +141,11 @@ impl SystemDesktop {
         self.notifications.get_or_init(connect).await.as_ref()
     }
 
-    async fn ask_with(
-        &self,
-        notifications: &Notifications,
-        text: &str,
-        buttons: &[&str],
-    ) -> zbus::Result<Answer> {
-        // One stream for both signals, because pressing a button sends first the one and then the other.
-        let mut signals = notifications.server.inner().receive_all_signals().await?;
-        let id = notifications.show(text, buttons).await?;
-        let mut shown = Shown {
-            server: Some(notifications.server.clone()),
-            id,
-            desktop: self,
-        };
-        while let Some(signal) = signals.next().await {
-            let (header, body) = (signal.header(), signal.body());
-            let answer = match header.member().map(|name| name.as_str()) {
-                Some("ActionInvoked") => match body.deserialize::<(u32, &str)>()? {
-                    (about, key) if about == id => match key.parse() {
-                        Ok(button) => Answer::Button(button),
-                        Err(_) => continue,
-                    },
-                    _ => continue,
-                },
-                Some("NotificationClosed") => match body.deserialize::<(u32, u32)>()? {
-                    (about, _) if about == id => {
-                        shown.server = None;
-                        Answer::Dismissed
-                    }
-                    _ => continue,
-                },
-                _ => continue,
-            };
-            return Ok(answer);
-        }
-        Ok(Answer::Nobody)
-    }
-
     /// Waits for what is still on its way out.
     pub async fn finish(&self) {
-        let mut leaving = std::mem::take(&mut *self.leaving.lock().unwrap());
-        let rest = async {
-            while leaving.join_next().await.is_some() {}
-            self.clipboard.finish().await;
-        };
+        let mut questions = std::mem::take(&mut *self.questions.lock().unwrap());
+        let all_gone = async { while questions.join_next().await.is_some() {} };
+        let rest = async { tokio::join!(all_gone, self.clipboard.finish()) };
         let _ = timeout(LAST_PATIENCE, rest).await;
     }
 }
@@ -207,10 +168,19 @@ impl Desktop for SystemDesktop {
             self.notify(text).await;
             return Answer::Nobody;
         }
-        (self.ask_with(notifications, text, buttons).await).unwrap_or_else(|e| {
-            tracing::warn!("a question was not shown: {e}");
-            Answer::Nobody
-        })
+        let (answer, answered) = oneshot::channel();
+        let question = question(
+            notifications.clone(),
+            text.to_owned(),
+            buttons.iter().map(|&button| button.to_owned()).collect(),
+            answer,
+        );
+        self.questions.lock().unwrap().spawn(async {
+            if let Err(e) = question.await {
+                tracing::warn!("a question was not shown: {e}");
+            }
+        });
+        answered.await.unwrap_or(Answer::Nobody)
     }
 
     async fn copy(&self, text: &str) -> bool {
@@ -218,27 +188,59 @@ impl Desktop for SystemDesktop {
     }
 }
 
-/// A question that can be seen. Taken away when nobody waits for its answer any more.
-struct Shown<'a> {
-    /// `None` once it is gone.
-    server: Option<NotificationsProxy<'static>>,
-    id: u32,
-    desktop: &'a SystemDesktop,
+/// Shows a question until it is answered or nobody waits for its answer any more, and takes it away. A task of its own,
+/// because until the desktop has said which number the notification has, it can be seen but not taken away.
+async fn question(
+    notifications: Notifications,
+    text: String,
+    buttons: Vec<String>,
+    mut to: oneshot::Sender<Answer>,
+) -> zbus::Result<()> {
+    let server = &notifications.server;
+    // One stream for both signals, because pressing a button sends first the one and then the other.
+    let mut signals = server.inner().receive_all_signals().await?;
+    if to.is_closed() {
+        return Ok(());
+    }
+    let buttons: Vec<&str> = buttons.iter().map(String::as_str).collect();
+    let id = notifications.show(&text, &buttons).await?;
+    let answer = tokio::select! {
+        answer = answer_to(id, &mut signals) => answer,
+        () = to.closed() => Ok(Answer::Nobody),
+    };
+    let is_gone = matches!(answer, Ok(Answer::Dismissed));
+    let shown = answer.map(|answer| {
+        let _ = to.send(answer);
+    });
+    if !is_gone {
+        // It says no if the person was faster.
+        let _ = server.close_notification(id).await;
+    }
+    shown
 }
 
-impl Drop for Shown<'_> {
-    fn drop(&mut self) {
-        let (Some(server), Ok(runtime)) = (self.server.take(), Handle::try_current()) else {
-            return;
-        };
-        let id = self.id;
-        let close = async move {
-            // It says no if the person was faster.
-            let _ = server.close_notification(id).await;
-        };
-        let mut leaving = self.desktop.leaving.lock().unwrap();
-        leaving.spawn_on(close, &runtime);
+async fn answer_to(id: u32, signals: &mut SignalStream<'_>) -> zbus::Result<Answer> {
+    while let Some(signal) = signals.next().await {
+        let (header, body) = (signal.header(), signal.body());
+        match header.member().map(|name| name.as_str()) {
+            Some("ActionInvoked") => {
+                let (about, key) = body.deserialize::<(u32, &str)>()?;
+                if about == id
+                    && let Ok(button) = key.parse()
+                {
+                    return Ok(Answer::Button(button));
+                }
+            }
+            Some("NotificationClosed") => {
+                let (about, _) = body.deserialize::<(u32, u32)>()?;
+                if about == id {
+                    return Ok(Answer::Dismissed);
+                }
+            }
+            _ => {}
+        }
     }
+    Ok(Answer::Nobody)
 }
 
 /// In the person's browser. For the pages the roulette links to.
@@ -258,5 +260,114 @@ pub fn open_url(url: &str) {
         // The runtime takes care of its end.
         Ok(child) => drop(child),
         Err(e) => tracing::warn!("xdg-open: {e}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::net::UnixStream;
+
+    use tokio::sync::watch;
+    use zbus::{Connection, connection, interface};
+
+    use super::*;
+
+    /// Shows notifications to nobody.
+    struct Server {
+        shown: watch::Sender<Vec<u32>>,
+        answers: bool,
+    }
+
+    #[interface(name = "org.freedesktop.Notifications")]
+    impl Server {
+        fn get_capabilities(&self) -> Vec<String> {
+            vec!["actions".to_owned()]
+        }
+
+        #[expect(clippy::too_many_arguments, reason = "the interface is like that")]
+        async fn notify(
+            &self,
+            _app: String,
+            _replaces: u32,
+            _icon: String,
+            _title: String,
+            _text: String,
+            _buttons: Vec<String>,
+            _hints: HashMap<String, zbus::OwnedVariant>,
+            _expires: i32,
+        ) -> u32 {
+            self.shown.send_modify(|all| all.push(1));
+            if !self.answers {
+                std::future::pending::<()>().await;
+            }
+            1
+        }
+
+        fn close_notification(&self, id: u32) {
+            self.shown.send_modify(|all| all.retain(|one| *one != id));
+        }
+    }
+
+    /// With a question that can be seen. The connection is the server's.
+    async fn asking(
+        answers: bool,
+    ) -> (
+        Arc<SystemDesktop>,
+        tokio::task::JoinHandle<Answer>,
+        watch::Receiver<Vec<u32>>,
+        Connection,
+    ) {
+        let (sender, mut shown) = watch::channel(Vec::new());
+        let server = Server {
+            shown: sender,
+            answers,
+        };
+        let (ours, theirs) = UnixStream::pair().unwrap();
+        let theirs = connection::Builder::unix_stream(theirs)
+            .server(zbus::Guid::generate())
+            .p2p()
+            .serve_at("/org/freedesktop/Notifications", server)
+            .build();
+        let ours = connection::Builder::unix_stream(ours).p2p().build();
+        let (ours, theirs) = tokio::try_join!(ours, theirs).unwrap();
+        let server = NotificationsProxy::new(&ours).await.unwrap();
+        let notifications = Notifications {
+            server: server.clone(),
+            has_buttons: true,
+            has_markup: false,
+        };
+        let desktop = Arc::new(SystemDesktop {
+            notifications: OnceCell::new_with(Some(Some(notifications))),
+            ..SystemDesktop::default()
+        });
+        let question = tokio::spawn({
+            let desktop = desktop.clone();
+            async move { desktop.ask("Again?", &["Yes"]).await }
+        });
+        shown.wait_for(|all| !all.is_empty()).await.unwrap();
+        if answers {
+            // Comes after the number of the question, so that one is known by then.
+            server.get_capabilities().await.unwrap();
+            tokio::task::yield_now().await;
+        }
+        (desktop, question, shown, theirs)
+    }
+
+    /// `abort` does not wait, so the task still has the question when `finish` starts. There is only one thread here:
+    /// it cannot be faster by chance.
+    #[tokio::test]
+    async fn waits_for_a_question_whose_task_is_still_ending() {
+        let (desktop, question, shown, _server) = asking(true).await;
+        question.abort();
+        desktop.finish().await;
+        assert!(shown.borrow().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_desktop_that_does_not_answer_does_not_keep_us() {
+        let (desktop, question, _shown, _server) = asking(false).await;
+        question.abort();
+        let soon = LAST_PATIENCE + Duration::from_secs(1);
+        assert!(timeout(soon, desktop.finish()).await.is_ok());
     }
 }

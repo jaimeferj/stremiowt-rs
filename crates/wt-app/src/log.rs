@@ -1,13 +1,13 @@
-//! The log: one file in the data folder, new at every start.
+//! The log of this run and the one before it, in the data folder.
 //!
 //! People send logs to each other, so nothing that lets somebody into a room or into Stremio's server may be in it. The
 //! code of this program does not write such things on purpose, but the relay names its rooms, and `cloudflared` names its
 //! address when it has a problem. So every line is cleaned on its way into the file.
 
 use std::borrow::Cow;
-use std::fs::File;
+use std::fs::{self, File};
 use std::io::{self, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 
 use regex::{Captures, Regex};
@@ -15,14 +15,30 @@ use tracing_subscriber::EnvFilter;
 
 use crate::settings::new_file;
 use crate::system::only_for_the_user;
+use crate::view::{Room, View};
 
 /// An evening gives some kilobytes. Something that goes wrong in a loop must not fill the disk.
 const FULL: usize = 5 << 20;
 
-/// Everything `tracing` hears goes there from now on, and so do panics.
-pub fn start(file: &Path) -> io::Result<()> {
-    let file = new_file(file)?;
+pub fn paths(data: &Path) -> [PathBuf; 2] {
+    ["stremiowt-rs.log", "stremiowt-rs.previous.log"].map(|name| data.join(name))
+}
+
+fn open(data: &Path) -> io::Result<File> {
+    let [current, previous] = paths(data);
+    match current.symlink_metadata() {
+        Ok(meta) if meta.is_file() && meta.len() > 0 => fs::rename(&current, previous)?,
+        Err(why) if why.kind() != io::ErrorKind::NotFound => return Err(why),
+        _ => {}
+    }
+    let file = new_file(&current)?;
     only_for_the_user(&file)?;
+    Ok(file)
+}
+
+/// Everything `tracing` hears goes there from now on, and so do panics.
+pub fn start(data: &Path) -> io::Result<()> {
+    let file = open(data)?;
     let filter =
         EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("warn,wt_=info"));
     tracing_subscriber::fmt()
@@ -39,6 +55,59 @@ pub fn start(file: &Path) -> io::Result<()> {
     Ok(())
 }
 
+pub fn changes(before: &View, now: &View) {
+    if now.stremio != before.stremio {
+        tracing::info!(stremio = ?now.stremio, "page");
+    }
+    let was = before.room();
+    let Some(room) = now.room() else {
+        if was.is_some() {
+            tracing::info!("left the room");
+        }
+        return;
+    };
+
+    let state = |room: &Room| {
+        let state = &room.state;
+        (
+            state.connected,
+            state.is_host,
+            state.admin,
+            state.members.len(),
+            state.loading.len(),
+            state.not_waited.len(),
+        )
+    };
+    let current = state(room);
+    if was.map(state) != Some(current) {
+        let (connected, host, controls, people, loading, skipped) = current;
+        tracing::info!(connected, host, controls, people, loading, skipped, "room");
+    }
+
+    let access = |room: &Room| {
+        room.hosted
+            .as_ref()
+            .map(|ours| (ours.friends, ours.short().is_some()))
+    };
+    if let Some((friends, short_code)) = access(room)
+        && was.and_then(access) != Some((friends, short_code))
+    {
+        tracing::info!(?friends, short_code, "invite");
+    }
+
+    let call = |room: &Room| {
+        room.call
+            .as_ref()
+            .map(|call| (call.joined, call.mic, call.camera, call.people.len()))
+    };
+    let current = call(room);
+    if current != was.and_then(call)
+        && let Some((joined, mic, camera, others)) = current
+    {
+        tracing::info!(?joined, mic, camera, others, "call");
+    }
+}
+
 struct Log {
     file: File,
     written: usize,
@@ -50,10 +119,13 @@ impl Write for Log {
         if self.written < FULL {
             let text = String::from_utf8_lossy(event);
             let text = without_ways_in(&text);
-            self.file.write_all(text.as_bytes())?;
-            self.written += text.len();
-            if self.written >= FULL {
-                self.file.write_all(b"The log is full.\n")?;
+            let end = b"The log is full.\n";
+            if text.len() + end.len() > FULL - self.written {
+                self.file.write_all(end)?;
+                self.written = FULL;
+            } else {
+                self.file.write_all(text.as_bytes())?;
+                self.written += text.len();
             }
         }
         Ok(event.len())
@@ -142,7 +214,77 @@ mod tests {
         for _ in 0..200 {
             assert_eq!(log.write(&event).unwrap(), event.len());
         }
-        let size = path.metadata().unwrap().len() as usize;
-        assert!((FULL..FULL + 2 * event.len()).contains(&size), "{size}");
+        let contents = fs::read_to_string(path).unwrap();
+        assert!((FULL - event.len()..=FULL).contains(&contents.len()));
+        assert!(contents.ends_with("The log is full.\n"));
+    }
+
+    #[test]
+    fn call_changes_do_not_include_names_or_repeat_for_every_speaker() {
+        use crate::view::{Call, Caller, Joined, Place, StremioIs, Way};
+
+        let dir = tempfile::tempdir().unwrap();
+        let file = open(dir.path()).unwrap();
+        let subscriber = tracing_subscriber::fmt()
+            .with_ansi(false)
+            .with_writer(Mutex::new(file))
+            .finish();
+        let view = |mic, talks| View {
+            name: "PrivateName".into(),
+            always_tunnel: false,
+            stremio: StremioIs::Open,
+            place: Place::Room(Box::new(Room {
+                state: Default::default(),
+                hosted: None,
+                direct: false,
+                call: Some(Call {
+                    joined: Joined::Yes,
+                    mic,
+                    people: vec![Caller {
+                        name: "PrivateCaller".into(),
+                        way: Way::Relay,
+                        talks,
+                        camera: false,
+                    }],
+                    ..Call::default()
+                }),
+            })),
+        };
+        tracing::subscriber::with_default(subscriber, || {
+            changes(&view(false, false), &view(true, false));
+            changes(&view(true, false), &view(true, true));
+        });
+        let text = fs::read_to_string(&paths(dir.path())[0]).unwrap();
+        assert_eq!(text.lines().count(), 1, "{text}");
+        assert!(text.contains("mic=true") && text.contains("others=1"));
+        assert!(!text.contains("Private"));
+    }
+
+    #[test]
+    fn a_failed_rotation_does_not_erase_the_evidence() {
+        let dir = tempfile::tempdir().unwrap();
+        let [current, previous] = paths(dir.path());
+        fs::write(&current, "last run").unwrap();
+        fs::create_dir(previous).unwrap();
+        assert!(open(dir.path()).is_err());
+        assert_eq!(fs::read_to_string(current).unwrap(), "last run");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn links_are_neither_followed_nor_kept_as_the_previous_log() {
+        use std::os::unix::fs::symlink;
+
+        let dir = tempfile::tempdir().unwrap();
+        let [current, previous] = paths(dir.path());
+        let other = dir.path().join("other");
+        fs::write(&other, "not ours").unwrap();
+        symlink(&other, &current).unwrap();
+        open(dir.path()).unwrap().write_all(b"ours").unwrap();
+        assert!(!previous.exists());
+        symlink(&other, &previous).unwrap();
+        open(dir.path()).unwrap();
+        assert_eq!(fs::read_to_string(previous).unwrap(), "ours");
+        assert_eq!(fs::read_to_string(other).unwrap(), "not ours");
     }
 }
