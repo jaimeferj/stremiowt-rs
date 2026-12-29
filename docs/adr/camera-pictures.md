@@ -1,0 +1,22 @@
+# Move and resize each picture and hide your own without turning the camera off
+
+- **Status:** accepted
+- **Date:** 2026-12-29
+- **Decided by:** user and agent
+- **Built:** no
+
+## What the user asked
+
+> Btw, for the camera i wanna be able to see myself and the other in the room, choose to not see my camera on top of the things we are watching, only see theirs. Also wanna be able to resize and move the cameras. For all that, i dont think we need a e2e check with the actual stream playing, just fake cameras for example and ui checks
+
+## What the agent chose
+
+This replaces the [single window and what closing it does](voice-without-a-browser.md#what-the-agent-chose), not when the camera starts.
+
+- Drag a picture to move it and a corner to resize it. Keep the shape of the picture. Start near the bottom right, with your own smaller.
+- Remember the places and sizes and whether to show your own picture, not names or who was there. A screen can be gone next time: then start in the default corner again.
+- Closing your picture hides it **only for you**. To stop sending, turn off Camera. There is a separate switch to see yourself again.
+- Always leave a sign when the camera is on, even if the panel and menu are closed. Put it on the other pictures, or on its own if none are left. Closing that last sign turns the camera off. **Never** remember that the camera was on.
+- Closing somebody else's picture stops receiving it. Show the cameras brings it back. Nothing opens on its own just because somebody joins a call with a camera.
+
+See [Calls](../CALLS.md).
