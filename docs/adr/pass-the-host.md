@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-28
 - **Decided by:** user and agent
-- **Built:** partly: the role can be passed, tried with two real Stremio apps in a sandbox on Linux; the room cannot move
+- **Built:** partly: the role can be passed, tried with two real Stremio apps in a sandbox on Linux and with the Windows program in Wine; the room cannot move
 
 The original cannot do this: whoever opens the room is the host until it ends.
 
@@ -44,12 +44,14 @@ Agent, 2026-12-29. The messages are in [section 8 of FAST.md](../FAST.md#8-passi
 - **Whoever opened the room cannot take the role back by force.** They get it when the host gives it back, leaves or is lost.
 - **A wheel that still turns when the role moves is called off.** Only the old host knows its films. The role is not passed while it turns, so this is for a host who vanished.
 - **The server always answers when the host passes the role**, also when it stays. The host's program stops nothing before it hears that.
+- **An original relay gets a 2 where it got a 1**, in the one header that asks who answers, until its first answer. That header has always said the highest version we know, and the original does not read it. Everything else it gets stays the same byte for byte. Asking as version 1 first and changing in the middle of a visit would be one more way for two of our programs to disagree, for nothing anyone would notice.
 - **The host who leaves gives the role back first**, and waits at most a second for that to be sent. Otherwise the room would have no host for 45 seconds.
 
 ## Not built or not tested
 
 - Step 2, moving the room.
-- With the real Stremio on Windows, alone or together with Linux.
+- On a real Windows computer. In Wine, the program with the real Stremio 5 gives the role away and gets it back, without a film.
+- In the middle of a film between Windows and Linux. It ran once in Wine on an overloaded laptop: the role went both ways, but films fell behind and five checks failed. That looks like the load, but it is not proved, so it does not count.
 - Through a real Cloudflare tunnel, and by two people with a film.
 - After a tie in a vote, the button that opens the film anyway does not move with the role: the old host's does nothing then, and the new host has none.
 

@@ -412,6 +412,60 @@ async fn what_they_had_when_it_does_not_load() {
 }
 
 #[tokio::test]
+async fn what_they_choose_while_it_loads() {
+    let msg = shared("7", VTT).await;
+    let (seven, eight, nine) = (listed("7", VTT), listed("8", SRT), listed("9", SRT));
+    let choose = "() => stremio.pick(stremio.lists[0])";
+    for (lists, chosen, file) in [
+        // It is in their list, and takes long.
+        (
+            [eight.clone(), nine.clone(), seven].join(","),
+            format!("stremio.hangs = true; setTimeout({choose}, 1000)"),
+            false,
+        ),
+        // It came as a file and just appeared.
+        (
+            [eight, nine].join(","),
+            format!("stremio.then = {choose}"),
+            true,
+        ),
+    ] {
+        let mut room = Room::watching("", &lists).await;
+        room.run("stremio.pick(stremio.lists[1]); 0").await;
+        room.page.until("stremio.inUse.endsWith('_9')").await;
+        sleep(Duration::from_millis(100)).await;
+        room.run(&format!("{chosen}; 0")).await;
+        room.gets(&msg).await;
+        if file {
+            room.says("subtitle-need").await;
+            room.gets_text(VTT).await;
+        }
+        // Longer than we wait for one to load.
+        sleep(Duration::from_secs(7)).await;
+        assert_eq!(room.run("stremio.inUse.slice(-2)").await, "\"_8\"");
+        room.says("subtitle-back").await;
+        room.silence().await;
+        // The one of the room is still there for them.
+        room.run("stremio.hangs = false").await;
+        room.click("Use the one from Ana").await;
+        let how = if file { "file" } else { "list" };
+        assert_eq!(room.done().await, how);
+    }
+}
+
+#[tokio::test]
+async fn gone_for_a_moment_when_the_time_is_up() {
+    let mut room = Room::watching("", &listed("7", VTT)).await;
+    // Stremio changes in steps: for a moment none is chosen, just when we give up. Nobody chose that.
+    room.run("stremio.hangs = true; { const pick = stremio.pick; stremio.pick = track => { stremio.pick = pick; stremio.pick(track); setTimeout(() => stremio.pick(null), 4900); setTimeout(() => stremio.pick(track), 5150); }; } 0")
+        .await;
+    room.gets(&shared("7", VTT).await).await;
+    room.says("subtitle-need").await;
+    room.gets_text(VTT).await;
+    assert_eq!(room.done().await, "file");
+}
+
+#[tokio::test]
 async fn whoever_shares_hears_how_it_went() {
     let mut room = Room::watching("", &listed("7", VTT)).await;
     room.run("stremio.pick(stremio.lists[0])").await;

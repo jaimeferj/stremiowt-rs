@@ -1,0 +1,29 @@
+[package]
+name = "wt-direct"
+description = "Direct connections to the computer that runs the relay"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+wt-ports.workspace = true
+wt-protocol.workspace = true
+base64.workspace = true
+iroh.workspace = true
+iroh-relay.workspace = true
+n0-error.workspace = true
+rustls-pki-types.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+iroh-relay = { workspace = true, features = ["server"] }
+rcgen.workspace = true
+rustls.workspace = true

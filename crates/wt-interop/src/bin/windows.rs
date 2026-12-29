@@ -145,8 +145,9 @@ fn invite_in(line: &str) -> Outcome<Invite> {
     let msg = json::parse_msg(&json).ok().flatten().unwrap_or_default();
     let field = |name| msg.str(name).unwrap_or_default().to_owned();
     let invite = Invite {
-        server: field("s"),
+        server: Some(field("s")),
         room: field("r"),
+        direct: None,
     };
     if invite.code() != code {
         return Err(format!(
@@ -178,10 +179,8 @@ async fn evening(book: &Arc<Book>, address: &str, program: &str, original_hosts:
         original = Original::start(book, program, &["--test-host", "--lan"]).await?;
         original.said.gets_within(PATIENCE, "INVITE …").await?;
         let invite = invite_in(&original.said.ever("INVITE …")[0])?;
-        let port = invite
-            .server
-            .rsplit(':')
-            .next()
+        let port = (invite.server.as_deref())
+            .and_then(|server| server.rsplit(':').next())
             .and_then(|p| p.parse().ok());
         // It shows the invite before it is in the room itself.
         let inside = format!(
@@ -198,8 +197,9 @@ async fn evening(book: &Arc<Book>, address: &str, program: &str, original_hosts:
         ours = Person::start(&place, me(), Side::Rs, None).await?;
         ours.join(&place);
         let invite = Invite {
-            server: format!("http://{address}:{}", ours.relay),
+            server: Some(format!("http://{address}:{}", ours.relay)),
             room: place.room.clone(),
+            direct: None,
         };
         original = Original::start(book, program, &["--test-join", &invite.code()]).await?;
     }

@@ -3,6 +3,7 @@
 
 use std::collections::BTreeSet;
 use std::future::Future;
+use std::net::Ipv4Addr;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -14,6 +15,7 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use tokio::time::{sleep, timeout};
 use wt_app::{Answer, App, Command, Desktop, Line, Options, Settings, Talk};
+use wt_direct::{DirectError, Door, MeetingServer};
 use wt_fast::websocket;
 use wt_i18n::Texts;
 use wt_invite::{HostOptions, Invite, InviteError, ShortCodes};
@@ -38,9 +40,10 @@ fn run(scenario: impl Future<Output = ()>) {
 #[test]
 fn a_host_and_a_guest_reach_only_known_services() {
     let test = "a_host_and_a_guest_reach_only_known_services";
-    let Some(reached) = record(test, || run(an_evening())) else {
+    let Some(mut reached) = record(test, || run(an_evening())) else {
         return;
     };
+    reached.retain(|name| !NOT_SENT.contains(&name.as_str()));
     let expected = || SERVICES.iter().filter(|service| service.by == By::App);
     let strangers: Vec<_> = reached
         .iter()
@@ -94,9 +97,93 @@ async fn leaks() {
     let _ = reqwest::get("http://localhost:1/").await;
 }
 
-/// As the app would set them up, GIF search and short codes included: off.
+/// Nothing is sent to these. Connecting a UDP socket only makes the system say which of its own addresses it would send
+/// from. The first two are ours and reserved for examples; the others are private ones that iroh's `netdev` uses.
+const NOT_SENT: [&str; 4] = [
+    "192.0.2.1:9",
+    "2001:db8::1:9",
+    "10.254.254.254:1",
+    "fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff:1",
+];
+
+#[test]
+fn direct_connections_ask_nobody() {
+    let test = "direct_connections_ask_nobody";
+    let Some(reached) = record(test, || run(directly(None))) else {
+        return;
+    };
+    assert_eq!(reached, BTreeSet::from(NOT_SENT.map(str::to_owned)));
+}
+
+/// Not iroh's free servers, which are only there until someone sets others.
+#[test]
+fn direct_connections_ask_only_the_meeting_server_that_was_set() {
+    let test = "direct_connections_ask_only_the_meeting_server_that_was_set";
+    let meeting = "https://192.0.2.7";
+    let Some(mut reached) = record(test, || run(directly(Some(meeting)))) else {
+        return;
+    };
+    reached.retain(|name| !NOT_SENT.contains(&name.as_str()));
+    // With a network it would also be asked for our public address, on UDP port 7842.
+    assert_eq!(reached, BTreeSet::from(["192.0.2.7:443".to_owned()]));
+}
+
+/// iroh would read the list of name servers itself, and ask public ones when none answers, which is the case here.
+#[test]
+fn direct_connections_ask_no_other_name_servers() {
+    let test = "direct_connections_ask_no_other_name_servers";
+    let name = "meeting.example.com";
+    let meeting = "https://meeting.example.com";
+    let Some(mut reached) = record(test, || run(directly(Some(meeting)))) else {
+        return;
+    };
+    reached.retain(|to| !NOT_SENT.contains(&to.as_str()));
+    assert_eq!(reached, BTreeSet::from([name.to_owned()]));
+}
+
+async fn directly(meeting: Option<&str>) {
+    let settings = wt_direct::Settings {
+        meeting_servers: meeting
+            .map(|url| MeetingServer::new(url).unwrap())
+            .into_iter()
+            .collect(),
+        ..Default::default()
+    };
+    // There is no address to listen on.
+    let door = Door::open(&settings, |_| ()).await;
+    assert!(matches!(door, Err(DirectError::NoNetwork)));
+
+    let here = wt_direct::Settings {
+        listen_on: Some(Ipv4Addr::LOCALHOST.into()),
+        ..settings
+    };
+    let (came, mut guests) = unbounded_channel();
+    let door = Door::open(&here, move |stream| came.send(stream).unwrap());
+    let door = door.await.unwrap();
+    let mut streams = wt_direct::reach(&door.ticket(), &here, false).unwrap();
+    if here.meeting_servers.is_empty() {
+        let mut guest = streams.recv().await.unwrap();
+        guest.write_all(b"hello").await.unwrap();
+        let mut said = [0; 5];
+        let mut host = guests.recv().await.unwrap();
+        host.read_exact(&mut said).await.unwrap();
+        assert_eq!(&said, b"hello");
+    }
+    // Time for a second try, and for anything unexpected.
+    sleep(Duration::from_secs(15)).await;
+}
+
+/// As the app would set them up: direct connections on, GIF search and short codes off.
 async fn an_evening() {
     let data = tempfile::tempdir().unwrap();
+    // It looks for a meeting server the whole evening. Without a network there is no other address to listen on.
+    let direct = wt_direct::Settings {
+        listen_on: Some(Ipv4Addr::LOCALHOST.into()),
+        ..Default::default()
+    };
+    let direct_door = Door::open(&direct, |_| ()).await.unwrap();
+    let _direct = wt_direct::reach(&direct_door.ticket(), &direct, false).unwrap();
+
     let options = |dir: &str, lan| HostOptions {
         lan,
         port: 0,
@@ -123,8 +210,9 @@ async fn an_evening() {
 
     // Without a server there are no short codes.
     let invite = Invite {
-        server: TUNNEL.to_owned(),
+        server: Some(TUNNEL.to_owned()),
         room: ROOM.to_owned(),
+        direct: None,
     };
     let none = ShortCodes {
         server: String::new(),
@@ -133,8 +221,8 @@ async fn an_evening() {
     assert!(none.resolve("WT-K7MQ-2X9F").await.is_err());
 
     // Someone with an invite to a room behind the tunnel.
-    let invite = Invite::parse(&invite.code()).unwrap();
-    let far = Person::join("Zoe", &invite.server, None, data.path().join("zoe"));
+    assert_eq!(Invite::parse(&invite.code()), Some(invite));
+    let far = Person::join("Zoe", TUNNEL, None, data.path().join("zoe"));
 
     // And a room where everything works.
     let relay = Relay::start(RelayConfig {
@@ -277,7 +365,14 @@ async fn the_program(data: &Path) {
         catalog: CATALOG.to_owned(),
         open_url: Arc::new(|url| panic!("nobody asked for {url}")),
         open_room: Arc::new(|options, on_step| Box::pin(wt_invite::host_early(options, on_step))),
-        reach: |invite| invite.server.clone(),
+        // What is asked by default, but without a network there is no other address to listen on.
+        direct: Arc::new(|settings| {
+            settings.direct().map(|direct| wt_direct::Settings {
+                listen_on: Some(Ipv4Addr::LOCALHOST.into()),
+                ..direct
+            })
+        }),
+        reach: str::to_owned,
         patience: Duration::from_secs(1),
     };
     let (app, remote) = App::new(
@@ -318,8 +413,9 @@ async fn the_program(data: &Path) {
     types(host(true)).await.unwrap_err();
     types(join("WT-K7MQ-2X9F")).await.unwrap_err();
     let invite = Invite {
-        server: TUNNEL.to_owned(),
+        server: Some(TUNNEL.to_owned()),
         room: ROOM.to_owned(),
+        direct: None,
     };
     types(join(&invite.code())).await.unwrap();
     types(Command::Quit).await.unwrap();

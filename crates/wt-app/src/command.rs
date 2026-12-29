@@ -26,8 +26,10 @@ pub enum Command {
     },
     Leave,
     Quit,
-    /// Only in the tray's menu, like the next one.
+    /// Only in the tray's menu, like the next two.
     CopyInvite,
+    /// No direct connections, from the next room on.
+    AlwaysTunnel(bool),
     /// Whether the room waits for someone who is loading.
     WaitFor {
         who: String,

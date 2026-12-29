@@ -14,8 +14,9 @@ interop/performance.sh --size               # only the size, also on a busy comp
 It needs `unshare`, `ip`, `strip` and `dbus-daemon`. **The computer should have nothing else to do.** The script prints the load at
 the beginning and at the end, and says so when it was too much. A second table puts the numbers next to the aims.
 
-**The size has a limit: 15 MB**, 15,000,000 bytes without the names of functions. Above it the script fails, also with `--size`. The
-other numbers have no limit, because they depend on what else the computer does.
+**The size has a limit: 25 MB**, 25,000,000 bytes without the names of functions. Above it the script fails, also with `--size`. It was 15 MB
+until direct connections came in; [the decision](adr/performance.md) says why. The other numbers have no limit, because they depend on what else
+the computer does.
 
 ## How it measures
 
@@ -64,8 +65,8 @@ longer, and not more.
 Two more were tried on an older version, c91700e, where "now" was 13.0 MB: with `panic = "abort"` it was 11.6 MB, and with only the
 libraries at `opt-level = "s"` 11.5 MB.
 
-The library for direct connections (`iroh`, on its own branch) adds 13.1 MB with Cargo's settings, 9.9 MB optimized as a whole, and 6.3 MB
-for size.
+All of that is without direct connections. Their library, `iroh`, came in later the same day. **The program has 23.7 MB with it** and 13.6 MB
+without; [what each part of it takes](DIRECT.md#what-it-adds-to-the-program) has a table of its own.
 
 ### To build faster while you try things
 
