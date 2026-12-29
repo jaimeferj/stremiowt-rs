@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # One PC of room.sh, inside its container: the original's Windows program, with a stand-in for Stremio's page.
-#   pc.sh ARGUMENTS…    the program's own: --test-host --lan, --test-join CODE
+#   pc.sh ARGUMENTS…       the program's own: --test-host --lan, --test-join CODE
+#   pc.sh ours COMMAND…    COMMAND starts the program and brings the page; it is told this PC's address and the program's file
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 
@@ -9,6 +10,7 @@ refuse() { echo "refusing: $1. Use interop/windows/room.sh." >&2; exit 3; }
 if awk 'NR > 1 && ($2 == "00000000" || $3 != "00000000")' /proc/net/route | grep -q .; then refuse "there is a router"; fi
 
 python3 -I "$here/page.py" &
+page=$!
 until curl --silent --output /dev/null http://127.0.0.1:9333/json; do sleep 0.2; done
 
 # It reports to its author's servers, so they and the Internet have to be out of reach. The names are only looked up:
@@ -30,7 +32,15 @@ echo '{"telemetry":false}' > "$user/StremioWT/config.json"
 # It wants to find Stremio, but starts it only when no page answers.
 : > "$user/Programs/Stremio/stremio-shell-ng.exe"
 
+original=$here/../out/windows/StremioWT.exe
 result=0
-wine "$here/../out/windows/StremioWT.exe" "$@" 2>&1 | stdbuf -oL tr -d '\r' || result=$?
+if [ "$1" = ours ]; then
+  shift
+  kill "$page"
+  wait "$page" || true
+  "$@" "$(hostname -i)" "$original" || result=$?
+else
+  wine "$original" "$@" 2>&1 | stdbuf -oL tr -d '\r' || result=$?
+fi
 sed 's/^/log: /' "$user/StremioWT/log.txt" | tr -d '\r'
 exit $result

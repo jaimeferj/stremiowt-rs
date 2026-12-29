@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The original's real Windows program, StremioWT.exe, in a room under Wine. See "On Windows" in docs/INTEROP.md.
 #   interop/windows/room.sh                  it hosts and a second one joins; checks that they see and hear each other
+#   interop/windows/room.sh ours             it and ours, built for Windows, each as the host once; checks what both see and play
 #   interop/windows/room.sh guest COMMAND…   it hosts and COMMAND joins, with the invite in $INVITE
 #   interop/windows/room.sh host COMMAND…    COMMAND hosts, says "INVITE WT-…" on a line, and the original joins
 # COMMAND runs from the root of the repository, in a container like the original's: `wine x.exe`, or a Linux program built in there.
@@ -10,9 +11,9 @@ cd "$(dirname "$0")/.."
 root=$(cd .. && pwd)
 mode=${1:-both}
 case $mode in
-  both) ;;
+  both | ours) ;;
   guest | host) shift; [ $# -gt 0 ] || { echo "$mode: which command?" >&2; exit 2; } ;;
-  *) sed -n '2,7s/^# \?//p' windows/room.sh >&2; exit 2 ;;
+  *) sed -n '2,8s/^# \?//p' windows/room.sh >&2; exit 2 ;;
 esac
 
 [ -e upstream/.git ] || ./fetch-upstream.sh
@@ -21,7 +22,10 @@ export DOTNET_CLI_TELEMETRY_OPTOUT=1
 out=$PWD/out/windows
 "$dotnet" build upstream/src/StremioWT.csproj -c Release --nologo -v q -o "$out" "-p:BaseIntermediateOutputPath=$out/obj/"
 
-../windows/cargo.sh --version >/dev/null # makes the image that this one starts from
+# Also makes the image that this one starts from.
+build=(--version)
+if [ "$mode" = ours ]; then build=(build --quiet --package wt-interop --bin windows); fi
+../windows/cargo.sh "${build[@]}" >/dev/null
 image=stremiowt-interop-windows
 docker image inspect "$image" >/dev/null 2>&1 || echo "First time: making the image takes a few minutes." >&2
 if ! log=$(docker build --tag "$image" windows 2>&1); then
@@ -35,7 +39,7 @@ if pgrep -x stremiowt >/dev/null; then light=(--cpus 2); fi
 # A network without a way out: not to the Internet, and not to this machine, where somebody's room may be open.
 net=stremiowt-interop-$$
 docker network create --internal --opt com.docker.network.bridge.gateway_mode_ipv4=isolated "$net" >/dev/null
-trap 'docker rm --force "$net-host" "$net-guest" >/dev/null 2>&1; docker network rm "$net" >/dev/null' EXIT
+trap 'docker rm --force "$net-host" "$net-guest" "$net-ours" >/dev/null 2>&1; docker network rm "$net" >/dev/null' EXIT
 
 # pc NAME [docker options] -- COMMAND…
 pc() {
@@ -63,7 +67,14 @@ wait_for() {
 }
 
 original=interop/windows/pc.sh
-rm -f "$out"/{host,guest}.log
+rm -f "$out"/{host,guest,ours}.log
+if [ "$mode" = ours ]; then
+  pc ours -- $original ours wine target/windows/x86_64-pc-windows-gnu/debug/windows.exe
+  result=$(docker wait "$net-ours")
+  sed -n '/^\(ok  \|FAIL\) /,/^log: /{/^log: /!p}' "$out/ours.log" | tr -d '\r'
+  [ "$result" = 0 ] || echo "What everyone saw is in interop/out/windows/ours.log" >&2
+  exit "$result"
+fi
 if [ "$mode" = host ]; then pc host -- "$@"; else pc host -- $original --test-host --lan; fi
 wait_for 120 host "INVITE WT-"
 
