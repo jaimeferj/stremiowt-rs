@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-28
 - **Decided by:** user and agent
-- **Built:** partly: `wt-direct` makes the connection, but no room uses it yet
+- **Built:** yes
 
 ## What the user asked
 
@@ -26,7 +26,7 @@ Asked which meeting server to use: iroh's free ones (its makers say they are for
 - **Only really direct connections.** iroh can also pass the room's messages through its meeting server. We don't use that: without a direct path they go through the tunnel.
 - **The host's server stays the centre of the room**, with the same rules. Only the way to reach it changes.
 - **The long invite carries what is needed**, in a field that the original ignores. Short codes have no room for it. The key in it is new for every room, so nobody can follow a person from one room to another.
-- **The program says that a direct connection shows host and guest each other's IP address**, and offers "always use the tunnel". The settings can also name other meeting servers instead of iroh's.
+- **The program says that a direct connection shows host and guest each other's IP address**, and offers "always use the tunnel", which hides the host's from the guests. It can't hide a guest's: Cloudflare tells it to the host's computer, also with the original. The settings can also name other meeting servers instead of iroh's.
 - **An invite without the tunnel's address only exists when the tunnel failed.** Friends with the original can't use it, and the program says so next to it. A guest who has one and never gets in for a minute gets a clear message, not an endless wait. Someone who was in the room and lost it is told too, but the program goes on trying: a computer that sleeps for two minutes should not end everyone's film.
 - **It needs [the fast protocol](fast-protocol.md).** 3.6 stays on the tunnel.
 - **iroh's free servers are where two computers find each other.** Behind home routers they need a server that both can reach. It learns both IP addresses and when they connect, but not what is said. The nearest of the four is used. If those servers are down, the room still works through the tunnel.
@@ -40,8 +40,8 @@ Asked which meeting server to use: iroh's free ones (its makers say they are for
 
 ## Not built or not tested
 
-- What uses the connection: the field in the invite, the change between tunnel and direct, the settings and the notice.
-- Two real home networks. So far only simulated routers on one computer, and real ones can be worse; the real test needs the user.
+- Two real home networks. So far simulated routers on one computer, and iroh's real servers with everybody on one network. Real routers can be worse; the real test needs the user.
+- A real Windows computer, and a real router that is asked to open a port.
 - Where a router uses a new port for every destination, as some companies and mobile networks do, there was no direct connection. Those guests use the tunnel.
 
 ## See also

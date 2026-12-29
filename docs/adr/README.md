@@ -39,7 +39,7 @@ None at the moment.
 | Decision | Who decided | Built |
 | --- | --- | --- |
 | [Every host opens their own Cloudflare tunnel](tunnel-per-host.md) | user and agent | yes |
-| [Between our own programs, a direct connection when it is possible and the tunnel when it is not](direct-connections.md) | user and agent | partly: `wt-direct` makes the connection, but no room uses it yet |
+| [Between our own programs, a direct connection when it is possible and the tunnel when it is not](direct-connections.md) | user and agent | yes |
 
 ### The program
 
