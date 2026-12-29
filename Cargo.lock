@@ -5160,7 +5160,10 @@ name = "wt-bench"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "nix",
+ "rand 0.9.5",
  "tokio",
+ "wt-fast",
  "wt-i18n",
  "wt-interop",
  "wt-ports",

@@ -1,6 +1,6 @@
 [package]
 name = "wt-bench"
-description = "What a room costs on the network, and how fast it reacts"
+description = "Network traffic, reaction times and the cost of each message"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -21,3 +21,8 @@ wt-session.workspace = true
 async-trait.workspace = true
 # The bench runs on a made-up clock. Build the app with `-p`, or it gets this feature too.
 tokio = { workspace = true, features = ["test-util"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+wt-fast.workspace = true
+nix = { workspace = true, features = ["time"] }
+rand.workspace = true
