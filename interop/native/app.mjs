@@ -8,8 +8,9 @@ const OURS = `${T}/stremiowt-rs`, DATA = `${T}/app-data`, FOLDER = `${DATA}/stre
 rmSync(DATA, { recursive: true, force: true });
 mkdirSync(FOLDER, { recursive: true });
 writeFileSync(`${T}/spy.js`, app.spy);
-// The tunnel: says an address, like the real one, that leads nowhere.
-writeFileSync(`${FOLDER}/cloudflared`, '#!/bin/sh\necho "|  https://quiet-fake-name.trycloudflare.com  |" >&2\nexec sleep 1000\n');
+// The tunnel: says an address, like the real one, that leads nowhere. With this file next to it, it never gets that far.
+const SLOW = `${FOLDER}/slow`;
+writeFileSync(`${FOLDER}/cloudflared`, '#!/bin/sh\n[ -e "${0%/*}/slow" ] && exec sleep 1000\necho "|  https://quiet-fake-name.trycloudflare.com  |" >&2\nexec sleep 1000\n');
 chmodSync(`${FOLDER}/cloudflared`, 0o700);
 
 const env = { ...process.env, LANG: 'en_US.UTF-8', LC_ALL: '', LANGUAGE: 'en', XDG_DATA_HOME: DATA, PATH: `${HERE}/stand-in:${process.env.PATH}`,
@@ -56,6 +57,20 @@ await says('Host a room');
 check(await app.ask(`[...document.querySelectorAll('#wt-panel input')].at(-1).placeholder`) === 'Paste or type the code you received (WT-…)', 'the field for the invite speaks of WT-… alone');
 console.log(`      ${await command('status')}`.replace(/\n/g, '\n      '));
 await screenshot('app-start');
+
+console.log('\n--- giving up while a room opens');
+writeFileSync(SLOW, '');
+await press('#wt-panel button', 'Host a room');
+await until('the tunnel', () => processes('sleep\x001000').length);
+await says('Cancel');
+check((await status()).place === 'opening', 'the room is still opening, and the panel has a button to give up');
+await screenshot('app-opening');
+await press('#wt-panel button', 'Cancel');
+await until('the start', async () => (await status()).place === 'start');
+await until('no tunnel', () => !processes('sleep\x001000').length);
+await until('no button to give up', async () => !(await panel()).includes('Cancel'));
+check(!(await app.ask(`[...document.querySelectorAll('#wt-panel button')].find(b => b.innerText.includes('Host a room')).disabled`)), 'nothing is left of it, and another room can be opened');
+rmSync(SLOW);
 
 console.log('\n--- a room from the panel');
 await press('#wt-panel button', 'Host a room');
@@ -132,11 +147,23 @@ const log = readFileSync(`${FOLDER}/stremiowt-rs.log`, 'utf8');
 check(log.includes('panel: host') && !log.includes('WT-') && !log.includes(now.invite.slice(3)), 'no invite in the log');
 console.log('\n--- what the program said in its terminal\n' + hidden(ours.text) + '\n--- its log\n' + log);
 
-console.log('\n--- Stremio is closed without a room');
-await close(); await sleep(4000);
-ours = run();
-await until('the program answers', async () => (await status()).running);
+console.log('\n--- started again, with the Stremio from last time still open');
+const windows = async () => +(await shell(`global.get_window_actors().map(a => a.meta_window).filter(w => /stremio/i.test(w.get_wm_class() + w.get_title())).length`)).trim();
+ours = run('host', '--name', 'Bea');
+await until('it says so', () => ours.text.includes('from last time'));
+await sleep(6000);
+now = await status();
+check(now.stremio === 'waiting' && now.place === 'start' && await windows() === 1, 'it waits, and opens no second one', now);
+console.log('      ' + ours.text.trim().replace(/\n+/g, ' | '));
+await close();
+await until('the room', async () => (await status()).place === 'room', 60000);
 await attached();
+check((await status()).people.includes('Bea') && await windows() === 1, 'once that is closed, ours opens by itself, with the room that was asked for');
+await command('leave');
+await until('no room', async () => (await status()).place === 'start');
+await attached();
+
+console.log('\n--- Stremio is closed without a room');
 await close();
 await ours.ended;
 check(ours.code === 0, 'the program ends with it', ours.code);

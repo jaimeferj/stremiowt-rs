@@ -247,12 +247,16 @@ async fn a_host_posts_its_position_every_five_seconds() {
         assert!((4.8..5.3).contains(&after.as_secs_f64()), "{after:?}");
     }
     // Not while the room is lost.
-    me.server.hang_up();
-    pass(secs(1.0)).await;
-    while me.log.try_recv().is_ok() {}
-    for _ in 0..8 {
+    for _ in 0..9 {
         me.server.hang_up();
     }
+    now(async {
+        while me.session.state().connected {
+            settle().await;
+        }
+    })
+    .await;
+    while me.log.try_recv().is_ok() {}
     pass(secs(8.0)).await;
     while let Ok(msg) = me.log.try_recv() {
         assert_ne!(msg, "?state");

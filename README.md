@@ -72,6 +72,7 @@ stremiowt-rs join WT-…        join a friend's room
 - Everything is also in the panel inside Stremio, and in the icon near the clock if your desktop shows those.
 - **The first room over the Internet** downloads Cloudflare's `cloudflared` once. The address of a room can take a few minutes to
   work; you are told when friends can get in. `host --lan` opens one for your own network only.
+- **Your name** in the room is your first name, as your computer knows it. Type another one in the panel, or use `--name`; it is kept.
 - **Whoever has the invite can get in.** Give it only to those you want there.
 - **Everybody can pause and skip** until you, as the host, switch on "Host controls": in the panel, near the clock, or with
   `stremiowt-rs controls on`.

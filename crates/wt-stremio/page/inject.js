@@ -1496,6 +1496,8 @@
         m.append(make('span', null, s.message));
         panelEl.append(m);
       }
+      // stremiowt-rs: opening a room can take minutes, and nothing else in the panel works meanwhile.
+      if (busy) panelEl.append(button('x', T('Annuler'), 'danger', () => send('leave')));
     }
     if (focused) { const f = panelEl.querySelector('[data-key="' + focused + '"]'); if (f) { f.focus(); f.setSelectionRange(f.value.length, f.value.length); } }
   }

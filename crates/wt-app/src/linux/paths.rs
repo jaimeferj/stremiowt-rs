@@ -1,10 +1,15 @@
 //! Where things are on Linux.
 
 use std::env;
-use std::fs::DirBuilder;
+use std::fs::{self, DirBuilder};
 use std::io;
-use std::os::unix::fs::DirBuilderExt;
+use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use std::path::PathBuf;
+use std::process::Stdio;
+use std::time::Duration;
+
+use tokio::process::Command;
+use tokio::time::timeout;
 
 pub struct Places {
     /// Settings, log, `cloudflared` and the roulette's files.
@@ -43,12 +48,39 @@ impl Places {
     }
 }
 
-/// For someone who has not chosen a name, as in the original.
-pub fn user_name() -> Option<String> {
-    ["USER", "LOGNAME"].iter().find_map(|name| {
-        let login = env::var(name).ok()?;
-        Some(without_domain(&login).to_owned()).filter(|name| !name.is_empty())
-    })
+/// For someone who has not chosen a name. Without one the program takes a word from the texts.
+pub async fn user_name() -> Option<String> {
+    let login = ["USER", "LOGNAME"]
+        .iter()
+        .find_map(|name| env::var(name).ok().filter(|login| !login.is_empty()));
+    short_name(account().await.as_deref(), login.as_deref())
+}
+
+/// Our line of the list of accounts. The system is asked, because `/etc/passwd` does not have those of a company.
+async fn account() -> Option<String> {
+    let us = fs::metadata("/proc/self").ok()?.uid();
+    let getent = Command::new("getent")
+        .args(["passwd", &us.to_string()])
+        .stdin(Stdio::null())
+        .kill_on_drop(true)
+        .output();
+    // A company's server may have to be asked, and may not be there. The evening does not wait for that.
+    let output = timeout(Duration::from_secs(2), getent).await.ok()?.ok()?;
+    Some(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+/// The first name in the account, else the login. In a company the login can be a number, which tells friends nothing.
+fn short_name(account: Option<&str>, login: Option<&str>) -> Option<String> {
+    // After the full name there can be a room and telephones: `Ana Example,12,555-0100`.
+    let first = account
+        .and_then(|line| line.split(':').nth(4)?.split(',').next())
+        .and_then(|full| full.split_whitespace().next());
+    [first, login]
+        .into_iter()
+        .flatten()
+        .map(without_domain)
+        .find(|name| name.chars().any(char::is_alphabetic))
+        .map(str::to_owned)
 }
 
 /// On a computer of a company the login can be `ana@corp.example` or `CORP\ana`, and where somebody works is not for the room.
@@ -67,5 +99,28 @@ mod tests {
             assert_eq!(without_domain(login), "ana", "{login}");
         }
         assert_eq!(without_domain("@corp.example"), "");
+    }
+
+    #[test]
+    fn the_default_name_is_one_that_friends_know() {
+        let with = |full: &str, login| {
+            short_name(
+                Some(&format!("12345:*:1000:1000:{full}:/home/12345:/bin/sh\n")),
+                Some(login),
+            )
+        };
+        for full in ["Zoé Example Example", "Zoé", " Zoé  Example ", "Zoé,12,,"] {
+            assert_eq!(with(full, "12345@corp.example").unwrap(), "Zoé", "{full}");
+        }
+        // Without a full name, or with one that is only the login once more.
+        for full in ["", ",,,", "12345", "12345@corp.example"] {
+            assert_eq!(with(full, "ana@corp.example").unwrap(), "ana", "{full}");
+            assert_eq!(with(full, "12345@corp.example"), None, "{full}");
+        }
+        assert_eq!(with("zoé@corp.example", "12345").unwrap(), "zoé");
+        for nothing in [None, Some(""), Some("not a line of it\n")] {
+            assert_eq!(short_name(nothing, Some("ana")).unwrap(), "ana");
+            assert_eq!(short_name(nothing, None), None);
+        }
     }
 }
