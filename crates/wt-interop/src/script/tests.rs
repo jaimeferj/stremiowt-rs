@@ -197,11 +197,51 @@ fn our_own_script_closes_a_small_gap() {
     assert_eq!(advances(&mut page, 15_000).round(), 15_200.0);
     // The host is behind, and pauses.
     hears(&mut page, -900.0, false, r#""timed":true,"#);
+    assert_eq!(advances(&mut page, 1000).round(), 1000.0, "it jumped");
+    hears(&mut page, -900.0, false, r#""timed":true,"#);
     assert_eq!(advances(&mut page, 1000).round(), 950.0);
     let at = page.script.time();
     hears(&mut page, -850.0, true, "");
     assert_eq!(page.script.time(), at - 850.0);
     assert_eq!(advances(&mut page, 1000), 0.0);
+
+    // It plays again, and this film stands until then.
+    let play = |page: &mut Page, ahead: f64, more: &str| {
+        let time = page.script.time() + ahead;
+        page.hears(&format!(
+            r#"{{"type":"play","time":{time},{more}"receivedAt":{}}}"#,
+            page.now
+        ));
+        (page.script.time() + ahead - time).round()
+    };
+    assert_eq!(play(&mut page, 400.0, r#""timed":true,"#), 400.0);
+    page.hears(r#"{"type":"pause"}"#);
+    assert_eq!(play(&mut page, 250.0, r#""timed":true,"#), 0.0);
+    page.hears(r#"{"type":"pause"}"#);
+    assert_eq!(
+        play(&mut page, 400.0, ""),
+        0.0,
+        "nobody knows how old it is"
+    );
+
+    // One that plays faster than this one is not followed.
+    hears(&mut page, 0.0, false, r#""timed":true,"#);
+    assert_eq!(advances(&mut page, 5000).round(), 5000.0);
+    hears(&mut page, 500.0, false, r#""timed":true,"#);
+    assert_eq!(advances(&mut page, 5000).round(), 5000.0);
+    // What anybody else does ends it.
+    hears(&mut page, 500.0, false, r#""timed":true,"#);
+    assert_eq!(advances(&mut page, 1000).round(), 1050.0);
+    play(&mut page, 450.0, r#""timed":true,"#);
+    assert_eq!(advances(&mut page, 5000).round(), 5000.0);
+    // What the host says in answer to somebody else may be from before our own jump.
+    let to = page.script.time();
+    page.script.seek(page.now, to);
+    page.later(0);
+    hears(&mut page, 500.0, false, r#""timed":true,"force":true,"#);
+    assert_eq!(advances(&mut page, 1600).round(), 1600.0);
+    hears(&mut page, 500.0, false, r#""timed":true,"force":true,"#);
+    assert_eq!(advances(&mut page, 1000).round(), 1050.0);
 }
 
 #[test]

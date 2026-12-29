@@ -17,10 +17,11 @@ const SEEK_EPS_SYNC: f64 = 2500.0;
 const SEEK_EPS_EXACT: f64 = 300.0;
 // Ours, see [`Script::stays_close`].
 const STANDING_EPS: f64 = 50.0;
-const PLAYING_EPS: f64 = 80.0;
+const PLAYING_EPS: f64 = 40.0;
 const CLOSE_MS: f64 = 10_000.0;
 const CLOSE_MOST: f64 = 0.05;
 const HEARD_MS: i64 = 1500;
+const DRIFT: f64 = 0.02;
 const REOPEN_GUARD_MS: i64 = 10_000;
 const BUFFER_REPORT_MS: i64 = 800;
 const FILL_MARGINS: [f64; 4] = [3000.0, 8000.0, 15_000.0, 30_000.0];
@@ -723,11 +724,12 @@ impl Script {
             0.0
         };
         let target = order.time.map(|t| t + late);
-        let early = easy && order.received_at < (self.acted + HEARD_MS) as f64;
+        let early = order.kind == "sync" && order.received_at < (self.acted + HEARD_MS) as f64;
         let near = self.stays_close && self.shell == Shell::Five && !early;
         let eps = match order {
             _ if near && paused && target != self.stood => STANDING_EPS,
             o if o.exact => SEEK_EPS_EXACT,
+            o if near && o.timed && self.device.paused && !paused => SEEK_EPS_EXACT,
             _ if easy => SEEK_EPS_SYNC,
             _ => SEEK_EPS_FORCED,
         };
@@ -773,13 +775,13 @@ impl Script {
         let time = order.time.filter(|_| order.timed && !paused);
         let Some(time) = time.filter(|_| order.kind == "sync") else {
             self.host = None;
-            return;
+            return self.own_speed();
         };
         let (before, at) = (self.host)
             .replace((time, order.received_at))
             .unwrap_or((time, order.received_at));
         let passed = order.received_at - at;
-        if (time - before - passed).abs() > 0.1 * passed + PLAYING_EPS {
+        if (time - before - passed).abs() > DRIFT * passed + PLAYING_EPS {
             return self.own_speed();
         }
         self.close(time + self.now as f64 - order.received_at - self.time());

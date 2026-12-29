@@ -37,6 +37,7 @@ everywhere, and the same bytes for 3.6. The bytes of the fast protocol differ by
 | Requests | How many times a guest connected to the relay. A stream is one. |
 | Reaction | From someone's action until everyone sees it: the mean. When a video stops it counts twice: until the others wait, and until everyone goes on. What someone missed without a connection counts from the moment they have one again: the time without one is ours, not the protocol's. |
 | Apart | How far the guests' players were from the host's once everyone had reacted, looked at once per second: the mean. While they react, one may still be in another film, and the reaction says how long that lasts. |
+| Widest | The same between the two in the room who are the furthest from each other, the host included: two guests may be on both sides of the host. |
 
 The host's own session is on the same computer as the relay, so its traffic does not count.
 
@@ -46,14 +47,14 @@ up in place: chance, and not the protocol, made it 40 ms in one situation and 88
 small gap is [closed with the speed](adr/stay-close.md). In the tables, with 3.6 the guest does not know when a message was
 said, so only a film that stands is lined up:
 
-| Situation, 29 December 2026 | People | Before, ms | Ours, ms | With 3.6, ms |
-|---|---:|---:|---:|---:|
-| Everyone joins while the host watches | 4 | 710 | 123 | 120 |
-| 10 minutes in which nobody does anything | 4 | 710 | 0 | 120 |
-| 10 minutes in which nobody does anything | 20 | 784 | 2 | 880 |
-| One guest's video stops for 5 s, the others wait | 4 | 570 | 79 | 93 |
-| One guest loses the connection for 10 s and misses a pause | 4 | 500 | 27 | 53 |
-| One guest's player falls 1.5 s behind | 4 | 737 | 153 | 620 |
+| Situation, 29 December 2026 | People | Apart, before | Apart, ours | Widest, before | Widest, ours | Apart, with 3.6 |
+|---|---:|---:|---:|---:|---:|---:|
+| Everyone joins while the host watches | 4 | 710 | 82 | 710 | 123 | 120 |
+| 10 minutes in which nobody does anything | 4 | 710 | 0 | 710 | 0 | 120 |
+| 10 minutes in which nobody does anything | 20 | 784 | 2 | 1030 | 40 | 880 |
+| One guest's video stops for 5 s, the others wait | 4 | 570 | 79 | 1000 | 238 | 93 |
+| One guest loses the connection for 10 s and misses a pause | 4 | 500 | 17 | 790 | 52 | 53 |
+| One guest's player falls 1.5 s behind | 4 | 737 | 153 | 1500 | 460 | 620 |
 
 These are means over a minute, or ten, in which the gap is still being closed. The player of the model does at once what it is
 told; how close real ones get is measured by `interop/native/proof.sh apart` ([INTEROP.md](INTEROP.md#the-whole-program)).
