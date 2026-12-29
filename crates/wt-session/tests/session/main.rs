@@ -8,5 +8,6 @@ mod host_controls;
 mod messages;
 mod ports;
 mod stremio;
+mod subtitles;
 mod torrents;
 mod waiting;

@@ -110,8 +110,12 @@ impl Person {
             .unwrap()
     }
 
+    /// Also for a program that was only just started, and that nobody finds yet.
     fn status_when(&self, what: &str, is_so: impl Fn(&Msg) -> bool) -> Msg {
-        until(what, || Some(self.status()).filter(|status| is_so(status)))
+        until(what, || {
+            let answer = text(&self.types("status --json").stdout);
+            json::parse_msg(&answer).ok().flatten().filter(&is_so)
+        })
     }
 
     /// Hosts in the local network, and gives the program and the invite.

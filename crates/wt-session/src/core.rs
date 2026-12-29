@@ -24,6 +24,7 @@ use crate::SessionConfig;
 use crate::health::Torrent;
 use crate::http::Http;
 use crate::line::{Line, News, Post, Way};
+use crate::subtitles::Shared;
 use crate::waiting::{WaitTurn, Waiting};
 
 const NEED_SYNC_AFTER: Duration = Duration::from_millis(300);
@@ -55,6 +56,9 @@ pub(crate) struct State {
     pub slow_shown: HashMap<String, Instant>,
     pub torrent: Torrent,
     pub waiting: Waiting,
+    pub subtitle: Option<Shared>,
+    /// What the room opened last, until our page has heard it.
+    pub to_open: Option<Msg>,
 }
 
 struct PageCall {
@@ -75,6 +79,7 @@ pub(crate) struct Core {
     state: Mutex<State>,
     events: mpsc::UnboundedSender<SessionEvent>,
     posts: mpsc::UnboundedSender<Post>,
+    long_posts: mpsc::UnboundedSender<Post>,
     calls: mpsc::UnboundedSender<PageCall>,
     roulette: OnceLock<Arc<dyn RoulettePort>>,
     pub runtime: Handle,
@@ -96,6 +101,7 @@ impl Core {
         let http = Http::new();
         let (events, session_events) = mpsc::unbounded_channel();
         let (posts, post_queue) = mpsc::unbounded_channel();
+        let (long_posts, long_queue) = mpsc::unbounded_channel();
         let (calls, call_queue) = mpsc::unbounded_channel();
         let (news_queue, news) = mpsc::unbounded_channel();
         let (go, joining) = oneshot::channel();
@@ -120,6 +126,7 @@ impl Core {
             state: Default::default(),
             events,
             posts,
+            long_posts,
             calls,
             roulette: OnceLock::new(),
             runtime: Handle::current(),
@@ -130,7 +137,7 @@ impl Core {
             name: core.name.clone(),
         };
         let _ = core.roulette.set(roulette(Arc::new(port)));
-        core.begin(Line::new(way, joining, post_queue, news_queue).run());
+        core.begin(Line::new(way, joining, post_queue, long_queue, news_queue).run());
         core.begin(call_page(stremio, call_queue));
         core.begin(core.clone().run(page_events, news, go));
         (core, session_events)
@@ -170,12 +177,21 @@ impl Core {
 
     /// Queues a message for the room. The receiver ends when it was sent, refused or given up.
     pub fn post(&self, msg: &Msg) -> oneshot::Receiver<()> {
+        self.queue(&self.posts, msg)
+    }
+
+    /// The same beside the others, which do not wait for it: for what is long and in no hurry.
+    pub fn post_long(&self, msg: &Msg) -> oneshot::Receiver<()> {
+        self.queue(&self.long_posts, msg)
+    }
+
+    fn queue(&self, posts: &mpsc::UnboundedSender<Post>, msg: &Msg) -> oneshot::Receiver<()> {
         let (_done, sent) = oneshot::channel();
         let said = Instant::now();
         let kind = msg.kind().unwrap_or("?").to_owned();
         match json::write_msg(msg) {
             Ok(body) => {
-                let _ = self.posts.send(Post {
+                let _ = posts.send(Post {
                     kind,
                     body,
                     said,
@@ -200,6 +216,24 @@ impl Core {
             Ok(js) => drop(self.eval(js)),
             Err(e) => warn!("message for the page: {e}"),
         }
+    }
+
+    /// The page can be away for a moment, or Stremio be closed. What the room says meanwhile about the film is made good by
+    /// the next `sync`, but nothing says again which one it is. So this is said until it is heard.
+    pub fn open_on_page(self: &Arc<Self>) {
+        let Some(msg) = self.state().to_open.clone() else {
+            return;
+        };
+        let Ok(js) = page::deliver(&msg) else { return };
+        let answer = self.eval(js);
+        let core = self.clone();
+        self.begin(async move {
+            if matches!(answer.await, Ok(Err(PageError::Detached))) {
+                return;
+            }
+            // Unless the room has opened something else by now.
+            core.state().to_open.take_if(|last| *last == msg);
+        });
     }
 
     pub async fn page_state(&self) -> Option<Msg> {
@@ -280,7 +314,11 @@ impl Core {
                         self.push_status();
                         match go.take() {
                             Some(go) => drop(self.begin(self.clone().join(go))),
-                            None => self.stremio_back(),
+                            None => {
+                                self.open_on_page();
+                                self.remind_page_of_subtitle();
+                                self.stremio_back();
+                            }
                         }
                     }
                     PageEvent::Detached { closed } => {

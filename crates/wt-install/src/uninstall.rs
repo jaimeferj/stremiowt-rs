@@ -93,16 +93,21 @@ impl Plan {
         for file in [&places.menu, &places.icon, &places.program()] {
             goes.extend([file.clone(), unfinished(file)]);
         }
-        goes.push(places.server.clone());
+        goes.retain(|path| is_file(path));
+        let mut folders = vec![places.server.clone()];
         let mut stays = Vec::new();
         if everything {
-            goes.push(places.data.clone());
+            folders.push(places.data.clone());
+        } else if places.data.is_symlink() {
+            // What it leads to may be somebody else's.
+            stays.push(places.data.clone());
         } else {
             match fs::read_dir(&places.data) {
                 Ok(files) => {
                     for file in files {
                         let file = file.map_err(at(&places.data))?;
-                        if MADE_AGAIN.iter().any(|name| file.file_name() == *name) {
+                        let is_known = MADE_AGAIN.iter().any(|name| file.file_name() == *name);
+                        if is_known && is_file(&file.path()) {
                             goes.push(file.path());
                         } else {
                             stays.push(file.path());
@@ -114,9 +119,15 @@ impl Plan {
             }
             stays.sort();
         }
-        goes.retain(|path| path.symlink_metadata().is_ok());
+        folders.retain(|path| path.symlink_metadata().is_ok());
+        goes.extend(folders);
         Ok(Plan { goes, stays })
     }
+}
+
+/// We only put files at these places: a folder there is somebody else's.
+fn is_file(path: &Path) -> bool {
+    path.symlink_metadata().is_ok_and(|about| !about.is_dir())
 }
 
 /// A link goes, and what it leads to stays.

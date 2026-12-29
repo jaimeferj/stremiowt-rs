@@ -15,7 +15,7 @@ use tokio::time::sleep;
 use wt_i18n::Texts;
 use wt_invite::{HostOptions, HostedRoom, Invite, InviteError, ShortCodes, Step};
 use wt_ports::{Fatal, PageEvent, RelayControl, SessionEvent};
-use wt_protocol::{DEFAULT_NAME, Msg, PROTOCOL_VERSION, page};
+use wt_protocol::{DEFAULT_NAME, MAX_NAME, Msg, PROTOCOL_VERSION, page, text};
 use wt_roulette::{Roulette, RouletteConfig};
 use wt_session::{Session, SessionConfig};
 
@@ -1136,7 +1136,7 @@ impl App {
             Some(SessionEvent::State) => return self.on_room_state(),
             Some(SessionEvent::Fatal(Fatal::Version { host })) => self.options.texts.f(
                 "L'hôte utilise la version {0} de StremioWT, et ce programme parle la version {1}. Il faut la même des deux côtés.",
-                &[&host, PROTOCOL_VERSION],
+                &[&view::one_line(&host), PROTOCOL_VERSION],
             ),
             Some(SessionEvent::Fatal(Fatal::RoomFull)) => {
                 self.t("Ce salon est plein (20 personnes maximum).")
@@ -1189,7 +1189,8 @@ impl Room {
 fn name(options: &Options) -> String {
     let chosen = options.settings.name().or(options.user_name.as_deref());
     match chosen {
-        Some(name) => name.to_owned(),
+        // As the relay does it, which then knows us by the same name: one from the file can have any length.
+        Some(name) => text::cut_utf16(name, MAX_NAME).trim_end().to_owned(),
         None => options.texts.t(DEFAULT_NAME),
     }
 }

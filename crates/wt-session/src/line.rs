@@ -95,6 +95,8 @@ pub(crate) struct Line {
     go: oneshot::Receiver<()>,
     joining: bool,
     posts: mpsc::UnboundedReceiver<Post>,
+    /// What is long and can be asked for again. Without numbers it travels beside the others, which do not wait for it.
+    long: mpsc::UnboundedReceiver<Post>,
     news: mpsc::UnboundedSender<News>,
     speaks: Speaks,
     place: Place,
@@ -158,6 +160,7 @@ impl Line {
         way: Way,
         go: oneshot::Receiver<()>,
         posts: mpsc::UnboundedReceiver<Post>,
+        long: mpsc::UnboundedReceiver<Post>,
         news: mpsc::UnboundedSender<News>,
     ) -> Self {
         Self {
@@ -165,6 +168,7 @@ impl Line {
             go,
             joining: false,
             posts,
+            long,
             news,
             speaks: Speaks::Unknown,
             place: Place::default(),
@@ -234,6 +238,8 @@ impl Line {
     /// Until there is a stream to change to.
     async fn over_http(&mut self) -> BoxStream {
         let (mut polling, mut posting, mut opening) = (None, None, None);
+        // Lost when a stream takes over: whoever needs it asks again.
+        let mut beside: Option<Work<()>> = None;
         let (mut poll_after, mut post_after) = (Duration::ZERO, Duration::ZERO);
         let mut numbered = false;
         let stream = loop {
@@ -245,7 +251,10 @@ impl Line {
                 if numbered {
                     self.drop_too_long();
                 }
-                posting = self.send(post_after);
+                posting = self
+                    .outbox
+                    .front()
+                    .and_then(|post| self.send(post, post_after));
             }
             if self.speaks == Speaks::Fast && opening.is_none() {
                 opening = self.open();
@@ -253,6 +262,13 @@ impl Line {
             tokio::select! {
                 _ = &mut self.go, if !self.joining => self.joining = true,
                 Some(post) = self.posts.recv() => self.outbox.push_back(post),
+                Some(post) = self.long.recv(), if beside.is_none() => match self.speaks {
+                    Speaks::Fast => self.outbox.push_back(post),
+                    _ => beside = self.send(&post, Duration::ZERO).map(|sending| -> Work<()> {
+                        Box::pin(async move { drop((sending.await, post)) })
+                    }),
+                },
+                () = finish(&mut beside) => {}
                 sent = finish(&mut posting) => {
                     post_after = self.sent(sent);
                 }
@@ -339,9 +355,9 @@ impl Line {
         })
     }
 
-    /// The next message, if there is one and somewhere to send it.
-    fn send(&self, after: Duration) -> Option<Work<Sent>> {
-        let (post, server) = (self.outbox.front()?, self.way.server.as_ref()?);
+    /// None when there is nowhere to send it.
+    fn send(&self, post: &Post, after: Duration) -> Option<Work<Sent>> {
+        let server = self.way.server.as_ref()?;
         let url = format!(
             "{server}/r/{}/send?id={}",
             self.way.room, self.way.client_id
@@ -459,6 +475,10 @@ impl Line {
                     Err(e) => break e,
                 },
                 Some(post) = self.posts.recv() => {
+                    self.outbox.push_back(post);
+                    continue;
+                }
+                Some(post) = self.long.recv() => {
                     self.outbox.push_back(post);
                     continue;
                 }
