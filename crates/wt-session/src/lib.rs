@@ -7,6 +7,7 @@
 mod chat;
 mod core;
 mod health;
+mod http;
 mod inbox;
 mod ratings;
 mod shells;
