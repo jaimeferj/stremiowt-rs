@@ -30,6 +30,7 @@ How to install and remove it is the agents' choice.
 - **What goes:** the three files, the log, the downloaded `cloudflared`, the list of genres, and the folder of [our Stremio's server](own-stremio-next-to-others.md). That folder holds films, up to about 2 GB unless the person changed the limit in Stremio.
 - **What stays, because the person made it:** the settings, how often the roulette was right, and its list of films. `--everything` removes these too. So does anything in our folder that we don't know.
 - **Not while it is in use.** It refuses while our program is running, and while our Stremio is still open, which can be long after our program ended. If it cannot find out, it refuses too. Our program cannot start while it is being removed.
+- **It keeps to what it showed.** If those files change while the question waits, it removes nothing. Nor does it without `--everything` when the settings are inside the folder that goes, which an unusual `XDG_DATA_HOME` can cause.
 - **It deletes by full name, never by pattern**, and nothing above our own two folders. Shared folders such as `~/.local/bin` stay, even when they are empty.
 - An empty file for [the one copy](one-copy-in-the-foreground.md) stays in `$XDG_RUNTIME_DIR`. The system empties that folder at logout.
 - Nothing of the original or of Stremio is touched, and the person's own Stremio keeps its films, login and settings.

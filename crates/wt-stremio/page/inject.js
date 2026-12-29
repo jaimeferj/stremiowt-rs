@@ -106,7 +106,10 @@
   // Sous Stremio 5, le lien complet (avec la source) voyage à part : seul un autre Stremio 5 sait l'ouvrir.
   const ids = () => V5 && !privateSource && inPlayer() ? { hash: sharedHash(), v5: noQuery(location.hash) } : { hash: sharedHash() };
   const hasSource = h => !!((h || '').split('/')[5]);
-  const sourceFor = msg => V5 ? (msg.v5 || null) : (hasSource(msg.hash) ? msg.hash : null);
+  // stremiowt-rs: only the player's address, and only with the episode that it came with. Else anybody in the room could open any page
+  // of Stremio here, such as the one that installs an addon.
+  const isSource = msg => typeof msg.v5 === 'string' && msg.v5.startsWith('#/player/') && videoKey(msg.v5) === msg.hash;
+  const sourceFor = msg => V5 ? (isSource(msg) ? msg.v5 : null) : (hasSource(msg.hash) ? msg.hash : null);
   let choosingSource = false;
   function showChooseSource(who) {
     choosingSource = true;

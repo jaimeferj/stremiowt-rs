@@ -10,7 +10,7 @@ use wt_ports::{Page, PageError};
 
 use super::bus::Desktop;
 use super::*;
-use crate::start::{System, is_ours};
+use crate::start::{System, is_one_ours, is_ours};
 use crate::{Presence, Stremio, StremioError, ours_is_open};
 
 /// Files in the folder say what state it is in.
@@ -137,10 +137,23 @@ async fn is_one_of_ours_open() {
         process.wait().await.unwrap();
         assert!(!is_ours(&place, us).unwrap(), "it has ended");
     }
+}
+
+#[test]
+fn a_process_that_cannot_be_read() {
+    let us = std::os::unix::fs::MetadataExt::uid(&fs::metadata("/proc/self").unwrap());
+    let processes = tempfile::tempdir().unwrap();
+    for strange in ["1", "3"] {
+        fs::create_dir_all(processes.path().join(strange).join("cmdline")).unwrap();
+    }
     // Whoever asks before they delete its films must not take this for a no.
-    let strange = tempfile::tempdir().unwrap();
-    fs::create_dir(strange.path().join("cmdline")).unwrap();
-    assert!(is_ours(strange.path(), us).is_err());
+    assert!(is_one_ours(processes.path(), us).is_err());
+
+    fs::create_dir(processes.path().join("2")).unwrap();
+    let line =
+        "stremio\0--url\0http://127.0.0.1:11470/proxy/d=https%3A%2F%2Fweb.stremio.com/?wt=0\0";
+    fs::write(processes.path().join("2/cmdline"), line).unwrap();
+    assert!(is_one_ours(processes.path(), us).unwrap());
 }
 
 #[tokio::test]

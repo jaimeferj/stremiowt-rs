@@ -105,14 +105,23 @@ impl StremioError {
 /// `start` it also says yes for the one of this program.
 pub fn ours_is_open() -> io::Result<bool> {
     let us = fs::metadata("/proc/self")?.uid();
-    for file in fs::read_dir("/proc")? {
+    is_one_ours(Path::new("/proc"), us)
+}
+
+pub(crate) fn is_one_ours(processes: &Path, user: u32) -> io::Result<bool> {
+    // One that cannot be read does not hide ours, which may come later.
+    let mut answer = Ok(false);
+    for file in fs::read_dir(processes)? {
         let file = file?;
-        let is_process = file.file_name().as_encoded_bytes()[0].is_ascii_digit();
-        if is_process && is_ours(&file.path(), us)? {
-            return Ok(true);
+        if file.file_name().as_encoded_bytes()[0].is_ascii_digit() {
+            match is_ours(&file.path(), user) {
+                Ok(true) => return Ok(true),
+                Ok(false) => {}
+                error => answer = error,
+            }
         }
     }
-    Ok(false)
+    answer
 }
 
 /// By the address of the page, with our mark: that is on its command line, and nobody else has it.

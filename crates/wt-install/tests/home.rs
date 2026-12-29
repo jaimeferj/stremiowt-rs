@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::Cursor;
+use std::io::{BufReader, Cursor};
 use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 
@@ -345,6 +345,81 @@ fn a_link_goes_and_what_it_leads_to_stays() {
         home.files(),
         sorted(["big disk/films/a", "big disk/data/settings.json"])
     );
+}
+
+#[test]
+fn a_link_to_the_data_of_the_original_is_not_followed() {
+    let home = Home::with_the_original();
+    let before = home.not_ours();
+    home.install("the program").unwrap();
+    symlink(home.path(".local/share/StremioWT"), home.path(DATA)).unwrap();
+    let (result, said) = home.uninstall(false, Consent::Given);
+    assert_eq!(result, Ok(()), "{said}");
+    assert_eq!(home.not_ours(), before);
+    assert!(home.has(DATA) && !home.has(OURS[0]));
+}
+
+#[test]
+fn a_folder_with_the_name_of_our_file_stays() {
+    let home = Home::new();
+    let theirs = OURS.map(|file| format!("{file}/precious"));
+    let theirs = [theirs.as_slice(), &[format!("{DATA}/cloudflared/precious")]].concat();
+    for file in &theirs {
+        home.write(file, "mine");
+    }
+    for everything in [false, true] {
+        let left = if everything { &theirs[..3] } else { &theirs };
+        home.uninstall(everything, Consent::Given).0.unwrap();
+        assert_eq!(home.files(), sorted(left.iter().map(String::as_str)));
+    }
+}
+
+#[test]
+fn settings_next_to_the_films_stay() {
+    let home = Home::new();
+    // The same folder by another name, as with `XDG_DATA_HOME` in the Stremio app's data.
+    fs::create_dir_all(home.path(".local")).unwrap();
+    fs::create_dir_all(home.path(SERVER)).unwrap();
+    symlink(
+        home.path(SERVER).parent().unwrap(),
+        home.path(".local/share"),
+    )
+    .unwrap();
+    home.install("the program").unwrap();
+    home.use_it();
+    let before = home.files();
+    let why = home.uninstall(false, Consent::Given).0.unwrap_err();
+    assert!(why.contains("--everything"), "{why}");
+    assert_eq!(home.files(), before);
+    home.uninstall(true, Consent::Given).0.unwrap();
+    assert!(!home.has(SERVER) && !home.has(OURS[0]));
+}
+
+/// Somebody who does something else before they answer yes.
+struct Meanwhile<F>(F);
+
+impl<F: FnMut()> std::io::Read for Meanwhile<F> {
+    fn read(&mut self, answer: &mut [u8]) -> std::io::Result<usize> {
+        (self.0)();
+        answer[..4].copy_from_slice(b"yes\n");
+        Ok(4)
+    }
+}
+
+#[test]
+fn what_changes_while_it_asks_stays() {
+    let home = Home::with_the_original();
+    let before = home.not_ours();
+    home.install("the program").unwrap();
+    home.use_it();
+    let mut answer = BufReader::new(Meanwhile(|| {
+        fs::rename(home.path(DATA), home.path("moved")).unwrap();
+        symlink(home.path(".local/share/StremioWT"), home.path(DATA)).unwrap();
+    }));
+    let (result, _) = home.uninstall(false, Consent::Ask(&mut answer));
+    assert!(result.unwrap_err().contains("changed meanwhile"));
+    assert_eq!(home.not_ours(), before);
+    assert!(home.has(OURS[0]));
 }
 
 #[test]
