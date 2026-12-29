@@ -51,10 +51,11 @@ export const unsqueeze = () => {
 };
 const MESSAGE = 1, TIME = 4;
 // Our relay answers our program with a line about the messages, and then one line for each.
-const plain = answer => /^\d+;/.test(answer) ? `[${answer.split('\n').slice(1).join()}]` : answer;
+const numbered = answer => /^\d+;/.test(answer), plain = answer => numbered(answer) ? `[${answer.split('\n').slice(1).join()}]` : answer;
 // A guest's side for our program, which only accepts an invite to a tunnel or to an address on a local network: a proxy that knows
-// one such address. `heard` gets what the person posts and what the relay tells them, as text: `->` and `<-` in requests, `=>` and
-// `<=` over a stream, and `==` when a stream opens or does not. `streams`: whether a WebSocket gets through.
+// one such address. `heard` gets what the person posts and what the relay tells them, as text: `->` and `<-` in requests, `+>` and
+// `<+` in those with numbers, `=>` and `<=` over a stream, and `==` when a stream opens or does not. `streams`: whether a WebSocket gets
+// through.
 export const proxy = (host, file, streams, heard) => new Promise(ready => {
   const server = http.createServer((req, res) => {
     const { host: name, pathname, search } = new URL(req.url, 'http://none');
@@ -62,11 +63,14 @@ export const proxy = (host, file, streams, heard) => new Promise(ready => {
     const parts = [];
     req.on('data', part => parts.push(part)).on('end', () => {
       const body = Buffer.concat(parts);
-      if (req.method === 'POST') heard('->', body.toString());
+      if (req.method === 'POST') heard(/&fast=\d+;.*\bnumber=/.test(search) ? '+>' : '->', body.toString());
       const relay = http.request({ socketPath: file, method: req.method, path: pathname + search, headers: req.headers }, answer => {
         res.writeHead(answer.statusCode, answer.headers);
         const told = [];
-        answer.on('data', part => told.push(part)).on('end', () => told.length && heard('<-', plain(Buffer.concat(told).toString()))).pipe(res);
+        answer.on('data', part => told.push(part)).on('end', () => {
+          const text = Buffer.concat(told).toString();
+          if (text) heard(numbered(text) ? '<+' : '<-', plain(text));
+        }).pipe(res);
       });
       relay.on('error', () => res.destroy());
       // The relay has to see that someone gave up on a poll.

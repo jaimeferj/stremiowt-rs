@@ -62,8 +62,8 @@ interop/native/proof.sh numbers       # what we cost, and how far apart a film i
 
 - **Everybody has a computer of their own**, without a network: ours in the sandbox of `run.sh`, the original in
   `interop/sandbox.sh`. File sockets stand in for the tunnel (`proof/net.mjs`), so neither the tunnel nor TLS is shown here.
-- **The way they talk is judged too**: two of ours over one stream of the [fast protocol](FAST.md) all the time, or in its requests
-  where no stream gets through; and in the room of an original, our guest does not try a stream.
+- **The way they talk is judged too**: two of ours over one stream of the [fast protocol](FAST.md) all the time, or in its
+  numbered requests where no stream gets through; and in the room of an original, our guest tries no stream and numbers nothing.
 - **Our person has a mouse and a keyboard**, and nothing else: "Host a room", the invite typed letter by letter, space, the
   arrow, a click on the seek bar, `T` and a line of chat, the switch for "Host controls". Only a film that is not the next
   episode is opened by its address.

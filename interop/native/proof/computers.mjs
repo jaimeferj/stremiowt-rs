@@ -21,7 +21,7 @@ process.on('uncaughtException', e => { console.log('WRONG ' + e.stack); stopAll(
 
 class Person {
   events = []; // { at, what: 'film' | 'clip' | 'pause' | 'time', value }, and `jump` where the time is not what it should be
-  posted = []; heard = []; // { at, msg, stream }: to the relay and from it, as far as we can see that, and if it went over a stream
+  posted = []; heard = []; // { at, msg, how }: to the relay and from it, as far as we can see that, and which way it went
   streams = []; // when one opened, or did not
   log = [];
   faults = [];
@@ -52,7 +52,8 @@ class Person {
     if (way === '==') return this.streams.push(text);
     let msgs = [];
     try { msgs = [JSON.parse(text)].flat(); } catch {}
-    (way[1] === '>' ? this.posted : this.heard).push(...msgs.map(msg => ({ at, msg, stream: way.includes('=') })));
+    const how = way.includes('=') ? 'one stream' : way.includes('+') ? 'numbered requests' : 'plain requests';
+    (way[1] === '>' ? this.posted : this.heard).push(...msgs.map(msg => ({ at, msg, how })));
   }
   // What the player does, noted when it changes.
   event(at, what, value) {

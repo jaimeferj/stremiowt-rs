@@ -4,7 +4,7 @@
 #   host    ours hosts, and the guest has the original's program (its session in C#, with a player that keeps time)
 #   guest   the original hosts, and the guest has ours
 #   both    two of ours, each with a real Stremio of its own
-#   requests  the same two where no WebSocket gets through, so that they talk in requests
+#   requests  the same two where no WebSocket gets through, so that they talk in numbered requests
 # Or, by itself, `numbers`: a film from its start to its end, with and without us (proof/numbers.mjs). About half an hour, and only on
 # a computer that does nothing else.
 # Everybody has a computer of their own, without a network: ours in the sandbox of run.sh, the original in ../sandbox.sh. Between them
