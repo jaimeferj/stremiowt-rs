@@ -5124,7 +5124,7 @@ dependencies = [
 
 [[package]]
 name = "wt-app"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "arboard",
  "async-trait",
@@ -5157,7 +5157,7 @@ dependencies = [
 
 [[package]]
 name = "wt-bench"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "nix",
@@ -5174,7 +5174,7 @@ dependencies = [
 
 [[package]]
 name = "wt-direct"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64 0.22.1",
  "iroh",
@@ -5192,7 +5192,7 @@ dependencies = [
 
 [[package]]
 name = "wt-fast"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "futures-util",
  "miniz_oxide",
@@ -5204,11 +5204,11 @@ dependencies = [
 
 [[package]]
 name = "wt-i18n"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "wt-install"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "nix",
  "self-replace",
@@ -5219,7 +5219,7 @@ dependencies = [
 
 [[package]]
 name = "wt-interop"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -5239,7 +5239,7 @@ dependencies = [
 
 [[package]]
 name = "wt-invite"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64 0.22.1",
  "netdev",
@@ -5259,7 +5259,7 @@ dependencies = [
 
 [[package]]
 name = "wt-ports"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "thiserror 2.0.27",
@@ -5269,7 +5269,7 @@ dependencies = [
 
 [[package]]
 name = "wt-privacy"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "futures-util",
@@ -5295,14 +5295,14 @@ dependencies = [
 
 [[package]]
 name = "wt-protocol"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "icu_collator",
 ]
 
 [[package]]
 name = "wt-relay"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rand 0.9.5",
  "socket2",
@@ -5315,7 +5315,7 @@ dependencies = [
 
 [[package]]
 name = "wt-roulette"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -5335,7 +5335,7 @@ dependencies = [
 
 [[package]]
 name = "wt-session"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -5354,7 +5354,7 @@ dependencies = [
 
 [[package]]
 name = "wt-stremio"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "futures-util",
