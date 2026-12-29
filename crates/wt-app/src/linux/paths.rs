@@ -52,6 +52,11 @@ impl Places {
             .recursive(true)
             .mode(0o700)
             .create(&self.data)?;
+        self.is_ours()
+    }
+
+    /// Before anything in the folder is read or written.
+    pub fn is_ours(&self) -> io::Result<()> {
         // Theirs can also be in the usual place, whatever `XDG_DATA_HOME` says to us.
         let usual = env::var_os("HOME").map(|home| Path::new(&home).join(".local/share"));
         not_the_originals(&self.data, usual.as_deref())

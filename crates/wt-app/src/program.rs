@@ -237,8 +237,11 @@ impl Start {
     }
 }
 
+/// For a command that is not the program itself: that one says what is wrong with the folder.
 fn texts(places: &Places) -> Texts {
-    Texts::for_user(Settings::load(&places.data.join("settings.json")).language())
+    let settings =
+        (places.is_ours().ok()).map(|()| Settings::load(&places.data.join("settings.json")));
+    Texts::for_user(settings.as_ref().and_then(Settings::language))
 }
 
 /// Ctrl+C, the end of the session, and a terminal that is closed end the program in order. A second one does not wait

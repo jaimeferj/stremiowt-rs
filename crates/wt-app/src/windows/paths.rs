@@ -45,6 +45,11 @@ impl Places {
     /// What is in the person's own part of Windows can only be opened by them and by administrators.
     pub fn make_data_dir(&self) -> io::Result<()> {
         fs::create_dir_all(&self.data)?;
+        self.is_ours()
+    }
+
+    /// Before anything in the folder is read or written.
+    pub fn is_ours(&self) -> io::Result<()> {
         not_the_originals(&self.data, None)
     }
 }

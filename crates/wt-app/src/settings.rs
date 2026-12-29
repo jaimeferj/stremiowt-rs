@@ -107,19 +107,24 @@ impl Settings {
     }
 }
 
-/// Our folder can be a link, to a bigger disk for example, but not to a folder of the original StremioWT, which has files
-/// with the same names. The settings can be a link too, and not to theirs either. Theirs are looked for next to ours and in
-/// `usual`.
+/// Our folder can be a link, to a bigger disk for example, and so can what is in it. But the original StremioWT has files
+/// with the same names, and they are not ours to read or to write: nothing may lead into one of its folders, which are
+/// next to ours or in `usual`.
 pub fn not_the_originals(data: &Path, usual: Option<&Path>) -> io::Result<()> {
+    let inside = fs::read_dir(data).into_iter().flatten().flatten();
+    let ours: Vec<PathBuf> = [data.to_owned()]
+        .into_iter()
+        .chain(inside.map(|entry| entry.path()))
+        .collect();
     for dir in data.parent().into_iter().chain(usual) {
         for theirs in ["StremioWT", "stremiowt"].map(|name| dir.join(name)) {
             // Not everybody has the original.
             let Ok(real) = theirs.canonicalize() else {
                 continue;
             };
-            for ours in [data, &data.join("settings.json")] {
-                if ours.canonicalize().is_ok_and(|p| p.starts_with(&real)) {
-                    let [ours, theirs] = [ours, &theirs].map(Path::display);
+            for ours in &ours {
+                if leads_to(ours).is_some_and(|p| p.starts_with(&real)) {
+                    let [ours, theirs] = [ours, &theirs].map(|p| p.display());
                     let why = format!("{ours} leads into {theirs}");
                     return Err(io::Error::other(why));
                 }
@@ -127,6 +132,14 @@ pub fn not_the_originals(data: &Path, usual: Option<&Path>) -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+/// Writing to a link makes the file it names, so that counts before there is one.
+fn leads_to(path: &Path) -> Option<PathBuf> {
+    path.canonicalize().ok().or_else(|| {
+        let named = path.parent()?.join(fs::read_link(path).ok()?);
+        named.parent()?.canonicalize().ok()
+    })
 }
 
 /// In the place of whatever is there. If that is a link, the file it leads to stays as it is.
@@ -226,11 +239,14 @@ mod tests {
             fs::write(at(dir).join("settings.json"), "{}").unwrap();
         }
         let is_fine = || not_the_originals(&data, Some(&at("home"))).is_ok();
-        let settings = data.join("settings.json");
-        for dir in [disk, beside, usual] {
-            symlink(at(dir).join("settings.json"), &settings).unwrap();
-            assert_eq!(is_fine(), dir == disk, "the settings in {dir}");
-            fs::remove_file(&settings).unwrap();
+        // The second name is of a file that is not there yet.
+        for name in ["settings.json", "roulette.json"] {
+            for dir in [disk, beside, usual] {
+                let link = data.join(name);
+                symlink(at(dir).join(name), &link).unwrap();
+                assert_eq!(is_fine(), dir == disk, "{name} in {dir}");
+                fs::remove_file(&link).unwrap();
+            }
         }
         assert!(is_fine());
         fs::remove_dir(&data).unwrap();
