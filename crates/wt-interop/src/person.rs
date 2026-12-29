@@ -23,6 +23,7 @@ use crate::devtools::DevTools;
 use crate::direct::DirectPage;
 use crate::log::{Book, Log, Outcome};
 use crate::page::FakePage;
+use crate::room::PATIENCE;
 use crate::script::Shell;
 use crate::tap::Tap;
 use crate::text::js;
@@ -550,29 +551,47 @@ async fn start_original(
     });
     let mut stderr = BufReader::new(child.stderr.take().ok_or("no stderr")?).lines();
     let (book, who) = (place.book.clone(), name.to_owned());
-    tokio::spawn(async move {
+    let complained = tokio::spawn(async move {
+        let mut all = Vec::new();
         while let Ok(Some(line)) = stderr.next_line().await {
             book.write(&format!("{who} stderr: {line}"));
+            all.push(line);
         }
+        all
     });
     let mut stdout = BufReader::new(child.stdout.take().ok_or("no stdout")?).lines();
     let log = app.clone();
-    tokio::spawn(async move {
+    let told = tokio::spawn(async move {
         while let Ok(Some(line)) = stdout.next_line().await {
             log.add(&line);
         }
     });
-    let port = match relay {
-        Some(port) => port,
-        None => {
-            let patience = Duration::from_secs(30);
-            let said = app
-                .gets_within(patience, r#"{"ev":"relay","port":*}"#)
-                .await?;
-            match said.get("port") {
-                Some(Value::Int(port)) => *port as u16,
-                _ => return Err("the relay has no port".to_owned()),
+    // On a busy computer the start takes seconds, which are not the scenario's.
+    let up = async {
+        let port = match relay {
+            Some(port) => port,
+            None => {
+                let said = app
+                    .gets_within(PATIENCE, r#"{"ev":"relay","port":*}"#)
+                    .await?;
+                match said.get("port") {
+                    Some(Value::Int(port)) => *port as u16,
+                    _ => return Err("the relay has no port".to_owned()),
+                }
             }
+        };
+        app.gets_within(PATIENCE, r#"{"ev":"ready"}"#).await?;
+        Ok(port)
+    };
+    let port = tokio::select! {
+        port = up => port?,
+        end = child.wait() => {
+            let end = end.map_or_else(|e| e.to_string(), |status| status.to_string());
+            let _ = told.await;
+            let mut said = app.ever("…");
+            said.extend(complained.await.unwrap_or_default());
+            let said = said.join("\n      ");
+            return Err(format!("{name}'s program ended before it was ready, {end}:\n      {said}"));
         }
     };
     let hands = Hands::Cs {

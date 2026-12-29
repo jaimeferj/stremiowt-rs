@@ -300,6 +300,7 @@ fn what_the_person_made_stays_unless_they_say_so() {
     let theirs = ["settings.json", "roulette.json", "something else"];
     let ours = [
         "stremiowt-rs.log",
+        "stremiowt-rs.previous.log",
         "cloudflared.exe",
         "cloudflared.part",
         "genres.json",

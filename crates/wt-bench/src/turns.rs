@@ -18,7 +18,7 @@ use tokio::time::{Instant, advance};
 use wt_fast::websocket::WebSocket;
 use wt_interop::script::video_key;
 use wt_ports::{Page, PageError, PageEvent, RelayControl, RoomPort};
-use wt_protocol::{Msg, Value};
+use wt_protocol::{Msg, Value, json};
 use wt_relay::{Relay, RelayConfig, Timings};
 use wt_session::Session;
 
@@ -91,6 +91,20 @@ impl AsyncWrite for Counted {
 /// Answers at once: what Stremio itself needs is not ours to measure.
 struct QuickPage {
     born: Instant,
+    says: mpsc::UnboundedSender<PageEvent>,
+}
+
+impl QuickPage {
+    /// Its film stands where the room starts, with enough loaded.
+    fn line_up(&self, js: &str) {
+        let msg = js.split_once("onNode(").and_then(|(_, msg)| {
+            let msg = json::parse_msg(msg.strip_suffix(')')?);
+            msg.ok().flatten()
+        });
+        let Some(mut msg) = msg else { return };
+        msg.set("what", "ready");
+        let _ = self.says.send(PageEvent::Message(msg));
+    }
 }
 
 pub fn with_source(msg: Msg, source: &str) -> Msg {
@@ -113,7 +127,12 @@ impl Page for QuickPage {
         Ok(match js {
             "window.__wt && window.__wt.state()" => playing_for(self.born.elapsed()).into(),
             "window.__wt ? String(window.__wt.shell) : null" => "5".into(),
-            _ => Value::Null,
+            _ => {
+                if js.contains(r#""what":"prepare""#) {
+                    self.line_up(js);
+                }
+                Value::Null
+            }
         })
     }
 }
@@ -241,7 +260,8 @@ impl Room {
                 let stream = WebSocket::client(Counted { pipe, bytes }).await;
                 let control = (index == 0).then(|| relay.clone() as Arc<dyn RelayControl>);
                 let born = Instant::now();
-                let page = Arc::new(QuickPage { born });
+                let says = page.clone();
+                let page = Arc::new(QuickPage { born, says });
                 sit_down(index, Way::Stream(Box::new(stream)), control, page, events)
             });
             room.people.push(Person {

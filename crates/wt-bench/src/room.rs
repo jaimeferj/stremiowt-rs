@@ -216,6 +216,8 @@ impl Person {
 pub struct Room {
     pub world: World,
     pub people: Vec<Person>,
+    /// How far the two who were the furthest from each other were, each time someone looked.
+    pub widest: Mutex<Vec<f64>>,
     relay: Arc<Relay>,
     protocol: Protocol,
 }
@@ -233,6 +235,7 @@ impl Room {
         let mut room = Self {
             world,
             people: Vec::new(),
+            widest: Mutex::default(),
             relay,
             protocol,
         };
@@ -303,6 +306,7 @@ impl Room {
             person.link.reset();
             person.distances.lock().unwrap().clear();
         }
+        self.widest.lock().unwrap().clear();
     }
 
     /// Notes how far apart everyone is.
@@ -311,5 +315,10 @@ impl Room {
         for guest in self.guests() {
             guest.distances.lock().unwrap().push(guest.time() - host);
         }
+        let times = self.people.iter().map(Person::time);
+        let (first, last) = times.fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), t| {
+            (a.min(t), b.max(t))
+        });
+        self.widest.lock().unwrap().push(last - first);
     }
 }

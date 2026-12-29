@@ -46,6 +46,11 @@ impl Msg {
         self.0.iter().find(|(k, _)| k == key).map(|(_, v)| v)
     }
 
+    /// Drop an extension without changing the order of the original fields.
+    pub fn remove(&mut self, key: &str) {
+        self.0.retain(|(k, _)| k != key);
+    }
+
     pub fn contains(&self, key: &str) -> bool {
         self.get(key).is_some()
     }

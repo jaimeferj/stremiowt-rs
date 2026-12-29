@@ -95,6 +95,8 @@ pub struct Cost {
     /// How far the guests' players were from the host's once everyone had reacted, in ms: the mean and the worst.
     /// Before that, one may still be in another film or at another minute, and `reaction` counts that time.
     pub apart: (f64, f64),
+    /// The same between the two of the room who are the furthest from each other, whoever they are.
+    pub widest: (f64, f64),
 }
 
 /// One measurement: what happens, in a room of how many, speaking what.
@@ -181,6 +183,7 @@ fn cost(room: &Room, reactions: &[f64]) -> Cost {
     }
     cost.reaction = (!reactions.is_empty()).then(|| mean_and_worst(reactions));
     cost.apart = mean_and_worst(&apart);
+    cost.widest = mean_and_worst(&room.widest.lock().unwrap());
     cost
 }
 

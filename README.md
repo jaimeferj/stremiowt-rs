@@ -74,9 +74,11 @@ You can keep the original StremioWT installed. On Linux, here is [how to try bot
   `.\stremiowt-rs.exe install`, in a terminal, puts it in the Start menu.
 - **To talk to each other** choose **Voice call** in the panel. Both downloads include `stremiowt-rs-call`; keep it next to the main program. Everybody
   who wants to talk needs it, and so does whoever opens the room. Without it everything else works.
-- **To see each other** on Linux, the panel offers [a video codec from Cisco](docs/adr/linux-cameras-with-ciscos-codec.md) the first time you want a camera.
-  Nobody has tried a real camera with the downloaded Linux program yet.
-  The Windows download has cameras. They need hardware support for H.264, and nobody has tested the pictures there yet.
+- **To see each other**, the program uses [the video codec of your graphics card](docs/adr/linux-cameras-in-the-graphics-card.md). On Linux that needs the
+  card's video driver, for Intel on Ubuntu and Debian the package `intel-media-va-driver`. Without it, the panel offers
+  [a codec from Cisco](docs/adr/linux-cameras-with-ciscos-codec.md) the first time you want a camera. On Windows a camera needs a graphics card with H.264.
+  The pictures are inside Stremio's window; if they don't show up there, [they can have windows of their own](docs/CALLS.md#in-windows-of-their-own).
+  Cameras are new: nobody has tried a real one with the downloaded Linux program, or seen a picture on a real Windows computer yet.
 - **A newer version:** the same steps with the new download.
 - **To remove it:** `~/.local/bin/stremiowt-rs uninstall`, or Windows' list of installed apps. It shows what goes and asks. Your settings stay, and so does the folder
   where our Stremio kept films to play them, which can be 2 GB. On Linux, `--everything` removes those too.
@@ -132,6 +134,20 @@ stremiowt-rs call on           talk to the others in it
   in one can get lost when the other saves, so it is better to close one.
 - Leave with `stremiowt-rs leave`, and end the program with Ctrl+C or `stremiowt-rs quit`. The room ends with it. Stremio stays open;
   close it before you start again.
+
+## If something goes wrong
+
+Note the time, what you tried and whether you opened the room or joined it. Run `stremiowt-rs logs` (on Windows,
+`.\stremiowt-rs.exe logs` in the unpacked folder). It prints the two paths without starting Stremio. You can also look in:
+
+- Linux: `~/.local/share/stremiowt-rs/`, or `$XDG_DATA_HOME/stremiowt-rs/` if set.
+- Windows: `%LOCALAPPDATA%\stremiowt-rs\`.
+
+Use `stremiowt-rs.log` for the latest run. If you restarted once, use `stremiowt-rs.previous.log` **before starting again**.
+Look for the lines around the problem. The times are in UTC. [How to read the log](docs/APP.md#local-logs).
+
+The app does not upload the logs or put them in chat. If you report a bug, share only the relevant lines after checking
+for names, addresses, invites, file paths and anything else private. Do not post the whole file or the output of `status`.
 
 ## Build
 

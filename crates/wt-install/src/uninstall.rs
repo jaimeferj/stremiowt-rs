@@ -7,8 +7,9 @@ use crate::files::{about, at, failed, is_file, is_nothing, remove, say, size, wa
 use crate::system::{self, Places, Which};
 
 /// In our data folder, what the program makes or downloads again by itself. The person made the rest, or we don't know it.
-const MADE_AGAIN: [&str; 6] = [
+const MADE_AGAIN: [&str; 7] = [
     "stremiowt-rs.log",
+    "stremiowt-rs.previous.log",
     system::CLOUDFLARED,
     "cloudflared.part",
     "genres.json",

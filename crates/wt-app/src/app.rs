@@ -530,7 +530,10 @@ impl App {
         };
         self.view.send_if_modified(|shown| {
             let changed = *shown != view;
-            *shown = view;
+            if changed {
+                crate::log::changes(shown, &view);
+                *shown = view;
+            }
             changed
         });
     }
@@ -605,6 +608,7 @@ impl App {
                 self.pass_on(PageEvent::Attached);
             }
             PageEvent::Detached { closed } => {
+                tracing::info!(closed, "Stremio page detached");
                 self.page_ready = false;
                 self.torrent = None;
                 self.pass_on(PageEvent::Detached { closed });
@@ -662,7 +666,6 @@ impl App {
     async fn on_panel(&mut self, msg: &Msg) {
         let text = |key: &str| msg.str(key).unwrap_or("").trim().to_owned();
         let action = text("action");
-        tracing::info!("panel: {action}");
         let command = match action.as_str() {
             "ready" => return self.draw_panel_again(),
             // A second click while the first is being dealt with.
@@ -684,6 +687,17 @@ impl App {
                 _ => return,
             },
             "camera" => Command::Camera(msg.flag("on")),
+            "camera-quality" => {
+                if let Ok(call) = self.call()
+                    && call.now.quality.is_some()
+                {
+                    let orders = call.orders.clone();
+                    if let Some(limits) = self.options.settings.set_camera_limits(msg) {
+                        let _ = orders.send(Order::Quality(limits));
+                    }
+                }
+                return;
+            }
             "cameras" => Command::Cameras,
             "close-camera" => {
                 if let (Some(&Value::Int(n)), Ok(call)) = (msg.get("n"), self.call()) {
@@ -709,6 +723,7 @@ impl App {
             "copy-long" => return self.copy_invite(Give::LongCode, false),
             _ => return,
         };
+        tracing::info!("panel: {action}");
         let talk = Talk::nobody();
         self.on_request(Request { command, talk }).await;
         // It may have moved its own switch and be wrong about it.
@@ -961,6 +976,7 @@ impl App {
     }
 
     fn host(&mut self, name: Option<String>, lan: bool, talk: Talk) {
+        tracing::info!(lan, "opening a room");
         self.take_name(name);
         self.waiting = Some(talk);
         self.visit += 1;
@@ -1028,6 +1044,7 @@ impl App {
     }
 
     fn join(&mut self, text: &str, name: Option<String>, talk: Talk) {
+        tracing::info!("joining a room");
         let settings = &self.options.settings;
         let text = lookup::code_in_link(text).unwrap_or(text);
         let theirs = || ShortCodes::find(text, false).or_else(|| ShortCodes::find(text, true));
@@ -1054,6 +1071,10 @@ impl App {
             });
         } else {
             let is_short = RoomCode::read(text).is_some() || theirs().is_some();
+            tracing::warn!(
+                short_codes = settings.short_codes(),
+                "invalid or disabled invite"
+            );
             let why = self.t(match (settings.short_codes(), is_short) {
                 (true, _) => {
                     "Ce code n'est pas valide : un code court a 10 caractères, et un code long commence par WT-."
@@ -1095,6 +1116,7 @@ impl App {
         if invite.server.is_some() || direct.is_some() {
             return Ok(Relay::There(direct));
         }
+        tracing::warn!("direct-only room but no direct connection available");
         Err(match self.options.settings.always_tunnel() {
             true => self.options.texts.f(
                 "Cette invitation ne marche que par une connexion directe, et « {0} » est coché. Décoche-le dans le menu de l'icône, ou demande à ton ami d'ouvrir un autre salon.",
@@ -1175,6 +1197,12 @@ impl App {
         // Its relay is behind the room's address, so without one there is no call.
         let server = config.server.clone().filter(|_| invite.server.is_some());
         let call = server.zip(options.call_program.as_ref().ok());
+        tracing::info!(
+            local_relay = ours.is_some(),
+            direct_available = direct,
+            call_available = call.is_some(),
+            "entering the room"
+        );
         let call = call.map(|(server, program)| {
             let is_lan = invite
                 .server
@@ -1194,6 +1222,7 @@ impl App {
                 room: invite.room.clone(),
                 relay,
                 direct: (options.direct)(&options.settings),
+                limits: options.settings.camera_limits(),
                 name: name(options),
                 microphone: options.settings.microphone(),
                 preview: options.settings.preview(),
@@ -1401,6 +1430,7 @@ impl App {
             }
             News::Silent => {
                 if self.link == Link::Started {
+                    tracing::warn!("still waiting for Stremio's page");
                     let text = self.t("Stremio ne répond pas.");
                     self.tell(&text);
                     self.show(text);
@@ -1436,14 +1466,17 @@ impl App {
                     Ok((Ok(way), invite)) => return self.enter(invite, way, Some(code)),
                     Ok((Err(why), _)) => why,
                     Err(e) => match e {
-                    InviteError::Unknown => self.options.texts.f(
-                        "Aucun salon ne correspond au code {0}. Vérifie-le, ou demande le lien d'invitation.",
-                        &[&code],
-                    ),
-                    e => {
-                        tracing::warn!("short code: {e}");
-                        self.t("Impossible de vérifier ce code pour le moment. Demande à ton ami le code long, qui commence par WT-.")
-                    }
+                        InviteError::Unknown => {
+                            tracing::warn!("short code not found");
+                            self.options.texts.f(
+                                "Aucun salon ne correspond au code {0}. Vérifie-le, ou demande le lien d'invitation.",
+                                &[&code],
+                            )
+                        }
+                        e => {
+                            tracing::warn!("short code: {e}");
+                            self.t("Impossible de vérifier ce code pour le moment. Demande à ton ami le code long, qui commence par WT-.")
+                        }
                     },
                 };
                 self.at = At::Start(Start {
@@ -1496,6 +1529,10 @@ impl App {
             RoomNews::Late => {
                 let At::Room(room) = &self.at else { return };
                 if self.waiting.is_some() {
+                    tracing::warn!(
+                        page_ready = self.page_ready,
+                        "still waiting to enter the room"
+                    );
                     self.tell(&match &room.relay {
                         // It is Stremio that is not there.
                         Some(_) => view::room_line(&room.view(), &self.options.texts),
@@ -1562,16 +1599,23 @@ impl App {
                 }
                 return;
             }
-            Some(SessionEvent::Fatal(Fatal::Version { host })) => self.options.texts.f(
-                "L'hôte utilise la version {0} de StremioWT, et ce programme parle la version {1}. Il faut la même des deux côtés.",
-                &[&view::one_line(&host), PROTOCOL_VERSION],
-            ),
+            Some(SessionEvent::Fatal(Fatal::Version { host })) => {
+                tracing::warn!("room ended: incompatible protocol");
+                self.options.texts.f(
+                    "L'hôte utilise la version {0} de StremioWT, et ce programme parle la version {1}. Il faut la même des deux côtés.",
+                    &[&view::one_line(&host), PROTOCOL_VERSION],
+                )
+            }
             Some(SessionEvent::Fatal(Fatal::RoomFull)) => {
+                tracing::warn!("room ended: full");
                 self.t("Ce salon est plein (20 personnes maximum).")
             }
-            Some(SessionEvent::Fatal(Fatal::Unreachable)) => self.t(
-                "Impossible de joindre le salon. Demande une nouvelle invitation à ton ami, puis réessaie.",
-            ),
+            Some(SessionEvent::Fatal(Fatal::Unreachable)) => {
+                tracing::warn!("room ended: unreachable");
+                self.t(
+                    "Impossible de joindre le salon. Demande une nouvelle invitation à ton ami, puis réessaie.",
+                )
+            }
             // The panel shows the chat by itself, and there is no window for ratings.
             Some(_) => return,
             None => {

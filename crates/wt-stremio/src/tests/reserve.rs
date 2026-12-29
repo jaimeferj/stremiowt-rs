@@ -1,6 +1,6 @@
 //! The real page script on a made-up clock with a player at each end. No film or network.
 
-use wt_protocol::{Msg, json};
+use wt_protocol::{Msg, Value, json};
 
 use super::Node;
 
@@ -96,4 +96,26 @@ async fn a_jump_does_not_count_what_was_loaded_at_the_old_place() {
     // Another jump during the reserve outlasts the old place's 20 s limit. Enough arrives at 29000.
     let again = run(r#"{"jump":true,"fresh":true,"again":true}"#).await;
     assert_eq!(numbers(&again, "sent"), [29250.0]);
+}
+
+#[tokio::test]
+async fn three_pages_start_on_one_tick_and_a_late_page_does_not_wait_again() {
+    let normal = run(r#"{"delay":[0,40,120],"lead":250}"#).await;
+    assert_eq!(numbers(&normal, "starts"), [251., 251., 251.]);
+    assert!(numbers(&normal, "reserves").iter().all(|n| *n >= 3000.));
+    assert_eq!(normal.arr("ready").unwrap().len(), 3);
+    // The lead time, the longest round trip and the gap one second later, for the log.
+    let started = normal.arr("started").unwrap();
+    assert_eq!(started.len(), 3);
+    for one in started {
+        let Value::Arr(one) = one else { panic!() };
+        let one: Vec<_> = one.iter().map(|n| n.to_f64().unwrap()).collect();
+        assert_eq!(one, [250., 80., 0.]);
+    }
+    let again = run(r#"{"delay":[0,40,120],"lead":250,"again":2}"#).await;
+    assert_eq!(numbers(&again, "starts"), [251., 251., 251.]);
+    assert_eq!(again.arr("ready").unwrap().len(), 3);
+    let late = run(r#"{"delay":[0,40,640],"lead":250}"#).await;
+    assert_eq!(numbers(&late, "starts"), [251., 251., 641.]);
+    assert!((340.0..380.0).contains(&late.get("apart").unwrap().to_f64().unwrap()));
 }

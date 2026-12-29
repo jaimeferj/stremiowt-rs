@@ -16,11 +16,12 @@ use n0_watcher::Watchable;
 use tokio::sync::watch;
 
 use crate::camera::Camera;
+use crate::codec::{self, Codecs};
 use crate::person::{self, CALL};
 use crate::pictures::Pictures;
 use crate::sound::{self, Microphone};
 use crate::way::Way;
-use crate::wire::{self, Do, Is, Join, Relay, say};
+use crate::wire::{self, Do, Is, Join, Quality, Relay, say};
 use crate::{microphones, own, show};
 
 /// How long saying goodbye may take.
@@ -28,10 +29,11 @@ const GOODBYE: Duration = Duration::from_secs(1);
 
 /// The latest of everything we were told.
 #[derive(Clone, Default)]
-struct Wanted {
+pub(crate) struct Wanted {
     /// Counted: the same one again means that it is there now, and iroh should look at once.
     relay: Option<(u64, Relay)>,
-    people: BTreeSet<EndpointId>,
+    pub people: BTreeSet<EndpointId>,
+    pub quality: Quality,
     /// Counted too: after an error, being told again means trying again.
     mic: Option<own::Request>,
 }
@@ -58,8 +60,12 @@ pub async fn run(pictures: Pictures) -> Result<(), Box<dyn Error + Send + Sync>>
         let shown = tokio::spawn(show::follow(pictures.clone()));
         AbortOnDropHandle::new(shown)
     });
-    say(&Is::Ready { id: me.to_string() });
+    say(&Is::Ready {
+        id: me.to_string(),
+        quality: true,
+    });
     let wanted = Wanted {
+        quality: join.quality,
         relay: join.relay.clone().map(|relay| (0, relay)),
         ..Wanted::default()
     };
@@ -98,6 +104,12 @@ pub async fn run(pictures: Pictures) -> Result<(), Box<dyn Error + Send + Sync>>
             Some(Do::Pictures) => pictures.want(true),
             Some(Do::Close { of }) => pictures.close(of),
             Some(Do::Drawn { id, width }) => pictures.answer(id, width),
+            Some(Do::Quality(quality)) => {
+                if quality.height == 0 {
+                    pictures.camera.send_replace(None);
+                }
+                orders.send_modify(|wanted| wanted.quality = quality);
+            }
             Some(Do::Codec) => pictures.codec.send_replace(()),
             Some(Do::People { list, names }) => {
                 let mut people = BTreeSet::new();
@@ -140,11 +152,21 @@ async fn follow(
         NodeConfig::default().with_policy(policy),
     );
     let router = node.mount(Router::builder(way.endpoint.clone())).spawn();
-    let (_publication, ours) = node.publish_with(
+    let (_publication, (ours, writer)) = node.publish_with(
         layout.path(node.id(), CALL)?,
         Audience::Peers(known.clone()),
-        |producer| LocalBroadcast::try_from(producer.clone()),
+        |producer| {
+            let broadcast = LocalBroadcast::try_from(producer.clone())?;
+            let writer = broadcast.value_track(codec::TRACK).ok();
+            Ok::<_, iroh_live::media::Error>((broadcast, writer))
+        },
     )?;
+    let codecs = Codecs::default();
+    let _offers = writer.map(|writer| {
+        AbortOnDropHandle::new(tokio::spawn(
+            codecs.clone().announce(writer, wanted.clone()),
+        ))
+    });
     let (speaker, heard_on) = watch::channel(None);
     let _speaker = AbortOnDropHandle::new(tokio::spawn(sound::open_speaker(speaker)));
     let (devices, list) = watch::channel(None);
@@ -155,11 +177,19 @@ async fn follow(
     let microphone = Microphone::new(ours.clone(), heard_on.clone(), join.sound.as_deref(), list)?;
     let (mic, mic_wanted) = watch::channel(None);
     let _microphone = AbortOnDropHandle::new(tokio::spawn(own::follow(microphone, mic_wanted)));
-    let camera = Camera::new(node.id(), ours.clone(), pictures.clone(), &join)?;
+    let camera = Camera::new(
+        node.clone(),
+        ours.clone(),
+        pictures.clone(),
+        &join,
+        wanted.clone(),
+        codecs.follow(),
+    )?;
     let cam_wanted = pictures.camera.subscribe();
     let _camera = AbortOnDropHandle::new(tokio::spawn(own::follow(camera, cam_wanted)));
     let mut relay = None;
     let mut people = BTreeMap::new();
+    let downloads = person::Downloads::default();
     let mut here = tokio::select! {
         () = way.learn_address() => true,
         () = async { while leaving.changed().await.is_ok() {} } => false,
@@ -183,7 +213,15 @@ async fn follow(
         }
         for id in now.people {
             people.entry(id).or_insert_with(|| {
-                let task = person::hear(node.clone(), id, heard_on.clone(), pictures.clone());
+                let task = person::hear(
+                    node.clone(),
+                    id,
+                    heard_on.clone(),
+                    pictures.clone(),
+                    wanted.clone(),
+                    downloads.clone(),
+                    codecs.clone(),
+                );
                 AbortOnDropHandle::new(tokio::spawn(task))
             });
         }

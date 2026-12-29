@@ -5,13 +5,16 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+use tokio::time::sleep;
 use wt_protocol::text::sort_names;
 use wt_protocol::{Msg, Value, page, room};
 
 use crate::core::{Core, Unreadable, unix_ms};
+use crate::meeting::LineUp;
 
 #[derive(Default)]
 pub(crate) struct Waiting {
+    pub line_up: Option<LineUp>,
     pub buffering: BTreeSet<String>,
     /// Who has not loaded the video someone else just opened. Without this the opener would start alone.
     opening: BTreeSet<String>,
@@ -25,21 +28,31 @@ pub(crate) struct Waiting {
     /// [`WaitTurn`] is free again.
     pub turns: u64,
     /// Our player was paused already when that began. Only known where the host is, and at home.
-    paused_before: bool,
+    pub paused_before: bool,
     /// An [`Core::update_wait`] has not begun yet, because another is at work.
     due: bool,
     /// Where the last person waited for ended up, paused on what they loaded: everyone starts again from there.
-    resume_at: Option<f64>,
+    pub resume_at: Option<f64>,
 }
 
 impl Waiting {
     fn is_loading(&self, who: &str) -> bool {
-        self.buffering.contains(who) || self.opening.contains(who)
+        self.buffering.contains(who)
+            || self.opening.contains(who)
+            || self
+                .line_up
+                .as_ref()
+                .is_some_and(|l| l.pending.contains(who))
     }
 
     /// Those the host does not wait for included, as in the original's window.
     pub fn loading(&self) -> Vec<String> {
-        self.buffering.union(&self.opening).cloned().collect()
+        let mut names = self.buffering.clone();
+        names.extend(self.opening.iter().cloned());
+        if let Some(line) = &self.line_up {
+            names.extend(line.pending.iter().cloned());
+        }
+        names.into_iter().collect()
     }
 
     /// Someone is waited for, or was until just now.
@@ -60,6 +73,7 @@ impl Waiting {
 
     /// The host said `go`. If the role comes to us now, there is nobody to wait for.
     fn over(&mut self) {
+        self.line_up = None;
         self.now = false;
         self.resume_at = None;
         self.opening.clear();
@@ -132,6 +146,11 @@ impl Core {
             } else {
                 let waited = w.buffering.remove(who) && w.now && !w.not_waited.contains(who);
                 w.opening.remove(who);
+                if msg.is_none()
+                    && let Some(line) = &mut w.line_up
+                {
+                    line.pending.remove(who);
+                }
                 w.progress.remove(who);
                 if let Some(v) = msg.and_then(|m| m.get("time")) {
                     let time = v.to_f64()?;
@@ -159,6 +178,11 @@ impl Core {
             if st.waiting.opened_key.as_ref() == Some(&key) {
                 st.waiting.opening.remove(who);
             } else {
+                st.waiting.line_up = None;
+                if st.is_host {
+                    st.clock.call_off();
+                }
+                st.waiting.resume_at = None;
                 st.waiting.opening = st.members.iter().filter(|m| *m != who).cloned().collect();
                 st.waiting.opened_key = Some(key);
             }
@@ -215,39 +239,86 @@ impl Core {
                 st.waiting.paused_before = paused;
                 st.waiting.now = true;
                 st.waiting.resume_at = None;
+                st.clock.call_off();
             }
+            let (together, is_new) = {
+                let st = self.state();
+                let line = st.waiting.line_up.as_ref();
+                (st.clock.host.is_some(), line.is_some_and(LineUp::is_new))
+            };
             let shown = (names, progress);
-            if turn.shown.as_ref() != Some(&shown) {
+            if !is_new && turn.shown.as_ref() != Some(&shown) {
                 self.state().waiting.turns += 1;
                 let (names, progress) = &shown;
                 let of_all: Msg = progress
                     .iter()
                     .map(|(n, p)| (n.clone(), Value::from(*p)))
                     .collect();
-                let _ = self.post(&room::wait(names, of_all)).await;
-                if !self.is_host() {
-                    return;
+                let sent = self.post(&room::wait(names, of_all));
+                // With a clock nobody waits for the answer: `go` comes after it anyway.
+                if !together {
+                    let _ = sent.await;
+                    if !self.is_host() {
+                        return;
+                    }
                 }
                 self.show_wait(names, progress);
                 turn.shown = Some(shown);
             }
         } else if waiting {
-            let (from, paused_before) = {
-                let mut st = self.state();
-                st.waiting.now = false;
-                st.waiting.turns += 1;
-                (st.waiting.resume_at.take(), st.waiting.paused_before)
-            };
             let state = self.page_state().await;
-            if !self.is_host() {
-                return;
+            let (go, timed) = {
+                let mut st = self.state();
+                if !st.is_host || !st.waiting.waited_for().0.is_empty() {
+                    return;
+                }
+                let mut go = room::go(
+                    st.waiting.paused_before,
+                    state.as_ref(),
+                    st.waiting.resume_at,
+                );
+                let time = go.get("time").and_then(|v| v.to_f64().ok());
+                let line = st.waiting.line_up.take();
+                let timed = line.is_some();
+                if let Some(line) = line {
+                    // They stand there, also if our own page has left meanwhile.
+                    go.set("time", line.time);
+                    go.set("hash", line.hash);
+                    go.set("exact", true);
+                } else if st.clock.host.is_some()
+                    && !st.waiting.paused_before
+                    && let Some(time) = time
+                    // Without our page nobody knows which film the time is of.
+                    && let Some(hash) = go.get("hash").filter(|h| !h.is_null()).cloned()
+                {
+                    let waited_for = |n: &&String| !st.waiting.not_waited.contains(*n);
+                    let pending = st.members.iter().filter(waited_for).cloned().collect();
+                    let line = LineUp::new(time, hash, pending);
+                    let request = line.request();
+                    st.waiting.line_up = Some(line);
+                    drop(st);
+                    self.post(&request);
+                    self.to_page(&request);
+                    self.answer_for_page();
+                    self.changed();
+                    let core = self.clone();
+                    self.begin(async move {
+                        sleep(LineUp::NEW).await;
+                        core.look_who_loads();
+                    });
+                    return;
+                }
+                st.waiting.turns += 1;
+                st.waiting.over();
+                (go, timed)
+            };
+            if !timed || !self.announce(go.clone()) {
+                let _ = self.post(&go).await;
+                if !self.is_host() {
+                    return;
+                }
+                self.surely_to_page(&page::received_at(go, unix_ms()));
             }
-            let go = room::go(paused_before, state.as_ref(), from);
-            let _ = self.post(&go).await;
-            if !self.is_host() {
-                return;
-            }
-            self.surely_to_page(&page::received_at(go, unix_ms()));
             turn.shown = None;
         }
     }
@@ -298,6 +369,7 @@ impl Core {
         let mut st = self.state();
         if !st.is_host {
             st.waiting.over();
+            st.clock.prepared = None;
         }
     }
 

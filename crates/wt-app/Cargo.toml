@@ -56,4 +56,4 @@ winresource.workspace = true
 tempfile.workspace = true
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
-zbus = { workspace = true, features = ["service"] }
+zbus = { workspace = true, features = ["p2p", "service"] }
