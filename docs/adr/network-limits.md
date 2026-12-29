@@ -36,4 +36,5 @@ It runs on every push to `main` that touches the code, and on pull requests. The
 ## See also
 
 - [How it measures, and what each number means](../BENCH.md)
+- [The other tests run on GitHub too](check-on-github.md)
 - [Issue 4](https://github.com/jaimeferj/stremiowt-rs/issues/4)

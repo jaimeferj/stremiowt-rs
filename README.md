@@ -130,6 +130,7 @@ stremiowt-rs call on          talk to the others in it
 ```
 cargo test --workspace
 windows/cargo.sh            the same for Windows, in a container
+./check                     what else we run before a change goes in: docs/TESTS.md
 ```
 
 ## Licence
