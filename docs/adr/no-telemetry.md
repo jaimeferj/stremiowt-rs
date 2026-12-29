@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-28
 - **Decided by:** user and agent
-- **Built:** yes, on Linux; the page's script and Windows are not recorded
+- **Built:** yes, on Linux; Windows is not recorded
 
 ## What the user asked
 
@@ -26,6 +26,14 @@ And later, about the error reports of `cloudflared`:
   through it, `systemd-resolved` looked up names outside from a sandbox without a network, on two of our computers.
 - **Every room we compare with the original is recorded too**, with our program only. It takes three minutes, so it has its
   own command: `cargo test -p wt-privacy --test rooms -- --ignored`.
+- **Film posters only come from `*.metahub.space`**, where Stremio's catalogue keeps them. The original loads whatever
+  `https` address comes with a film, and in a room a film can come from somebody else: they could have everybody's Stremio
+  ask a server of theirs, which then sees each IP address. A film with another poster shows its name only. GIFs in the chat
+  had such a rule already. To undo it: `posterUrl` in `inject.js`.
+- **Our script is recorded in the real Stremio**, in the sandbox of `interop/native`. The person's own proxy is a stand-in that
+  writes down every address the page asks for and lets none through. Each part of the script that shows a picture or asks for
+  something has a step with the exact hosts it may contact. It needs the app from Flathub, so it has its own command too:
+  `cargo test -p wt-privacy --test page -- --ignored`.
 
 ## What it does not cover
 
@@ -37,7 +45,10 @@ And later, about the error reports of `cloudflared`:
 
 - The program is recorded without a session bus and without Stremio's window. Its tray icon, its notifications and the clipboard
   talk to the desktop of this computer.
-- What our script contacts while it runs in Stremio's page is not recorded yet.
+- The recording of the page has no film that plays and no subtitle of an add-on. Our script gets a subtitle only from the address
+  that Stremio's own list has for it.
+- Nothing answers in the recordings, so they do not see where an answer sends us next. `cinemeta-catalogs.strem.io` was missing
+  from the list because of that, until we asked the real catalogue. GitHub's download is the other one we know of.
 - The checks run on Linux only. They read the code for Windows too, but nothing records what the program contacts there.
 - The tests use a stand-in for `cloudflared`. What the real one contacts was read in its source, not recorded.
 
