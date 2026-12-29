@@ -198,9 +198,17 @@
     // stremiowt-rs: this app never sends « mpv-event-video-ready », so a film that played counted as loading for ever and the
     // room waited for it. It is ready once mpv knows its length and its position.
     const isLoaded = () => ready || (FLATHUB && props.duration > 0 && typeof props['time-pos'] === 'number');
+    // stremiowt-rs: Stremio's own note of where the film is follows the clock only forwards. After a friend's step back it kept the
+    // furthest point, and the film went on from there once the person left the room or came back to it another day. So Stremio is
+    // told of a step back the way its own player tells it.
+    const noteBack = time => {
+      const args = { time, duration: dev.length, device: 'ShellVideo' };
+      Promise.resolve().then(() => window.core.dispatch({ action: 'Player', args: { action: 'Seek', args } }, 'player', location.hash))
+        .catch(e => debug('Stremio did not note the step back: ' + (e && e.message || e)));
+    };
     const dev = {
       get time() { return (props['time-pos'] || 0) * 1000; },
-      set time(ms) { props['time-pos'] = ms / 1000; send('mpv-set-prop', ['time-pos', ms / 1000]); },
+      set time(ms) { if (ms < dev.time) noteBack(ms); props['time-pos'] = ms / 1000; send('mpv-set-prop', ['time-pos', ms / 1000]); },
       get paused() { return !!props.pause; },
       set paused(v) { props.pause = !!v; send('mpv-set-prop', ['pause', !!v]); },
       get length() { return (props.duration || 0) * 1000; },
