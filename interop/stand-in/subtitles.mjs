@@ -13,13 +13,15 @@ const long = vtt(Array.from({ length: 60000 }, (_, i) => (Math.imul(i + 1, 26544
 const COMMON = { id: 'common', lang: 'spa', vtt: vtt('Hola') };
 const LISTS = new Map([[ana, [COMMON, { id: 'long', lang: 'eng', vtt: long }]], [bea, [{ id: 'own', lang: 'fre', vtt: vtt('Salut') }, COMMON]]]);
 const ask = (who, js) => who.do('ask', { js });
+// An error in the page comes back as its text.
+const is = async (who, js) => await ask(who, js) === true;
 const pick = (who, id) => ask(who, `stremio.pick(stremio.lists.find(s => s.addonSubtitleId === '${id}')), 0`);
-const uses = (who, id) => ask(who, `(stremio.inUse ?? '').endsWith('_${id}')`);
+const uses = (who, id) => is(who, `(stremio.inUse ?? '').endsWith('_${id}')`);
 // Bea is the guest, so everything that is said in the room goes to Bea or comes from Bea.
 const said = (type, since = 0) => [...bea.posted, ...bea.heard].filter(m => m.at >= since && m.msg.type === type).length;
 
 async function shares(who, other, what, arrives) {
-  const heard = `${other.name}: same subtitle as you`, hears = () => ask(who, `document.body.innerText.includes('${heard}')`);
+  const heard = `${other.name}: same subtitle as you`, hears = () => is(who, `document.body.innerText.includes('${heard}')`);
   await until('what it said last time is gone', async () => !await hears());
   const since = Date.now();
   await who.do('open_panel');
@@ -48,9 +50,9 @@ await bea.do('press', { selector: '#wt-subtitle button', text: 'Back to mine' })
 check(await until('their own', async () => await uses(bea, 'own') && !await ask(bea, `!!document.querySelector('#wt-subtitle')`)).catch(() => false), 'a click on the notice gives the guest their own again');
 
 await pick(ana, 'long');
-await shares(ana, bea, 'one that is not in the list of the guest arrives as a file', () => ask(bea, `stremio.local[0]?.[1] === ${JSON.stringify(long)} && stremio.inUse === 'LOCAL_0'`));
+await shares(ana, bea, 'one that is not in the list of the guest arrives as a file', () => is(bea, `stremio.local[0]?.[1] === ${JSON.stringify(long)} && stremio.inUse === 'LOCAL_0'`));
 await pick(bea, 'own');
-await shares(bea, ana, "and one of the guest's reaches the host", () => ask(ana, `stremio.local[0]?.[1] === ${JSON.stringify(vtt('Salut'))} && stremio.inUse === 'LOCAL_0'`));
+await shares(bea, ana, "and one of the guest's reaches the host", () => is(ana, `stremio.local[0]?.[1] === ${JSON.stringify(vtt('Salut'))} && stremio.inUse === 'LOCAL_0'`));
 const all = JSON.stringify([...bea.posted, ...bea.heard]);
 check(said('rs-subtitle') > 2 && !/subs\.example|key-of/.test(all), 'nothing that was said has the address of a subtitle, which may hold a key');
 await goHome('log', 's', people);
