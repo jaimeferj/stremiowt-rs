@@ -49,7 +49,7 @@ const BLOCKED: &str = "accès bloqué dans les paramètres de confidentialité d
 /// Our camera is only on while Stremio shows its picture.
 const UNSEEN: &str = "Ta caméra est coupée. Son image s'affiche dans Stremio : ouvre d'abord sa fenêtre, puis active la caméra.";
 const PAUSED: &str = "Caméra en pause : Stremio n'affiche pas ton image. Elle revient toute seule si Stremio l'affiche de nouveau d'ici une minute.";
-const FULL: &str = "Ta caméra est coupée : ta connexion est trop chargée, même pour la plus petite image. Tu peux toujours parler. Réactive la caméra quand la connexion sera plus libre.";
+const FULL: &str = "Caméra en pause : ta connexion est trop chargée, même pour la plus petite image. Elle revient toute seule quand la connexion est plus libre. Tu peux toujours parler.";
 const NO_ENCODER: &str = "pas d'encodeur H.264 disponible, tu peux toujours parler";
 const NO_DECODER: &str = "Les caméras des autres ne peuvent pas s'afficher ici : pas de décodeur H.264 disponible. Tu peux toujours parler.";
 const NEEDS_CODEC: &str = "Les caméras ont besoin d'un codec vidéo : tu peux le télécharger dans le panneau, sous « Appel vocal ». Tu peux toujours parler.";
@@ -889,17 +889,18 @@ impl State {
                 self.on_turned(Own::Mic, on, error);
             }
             Some("camera") => {
-                let on = msg.flag("on");
-                // While Stremio does not show our picture, nothing is sent either.
-                if !on || msg.flag("paused") {
+                let (on, paused) = (msg.flag("on"), msg.flag("paused"));
+                if !on || paused {
                     mine.sending = None;
                 }
                 mine.camera_hint = match error.as_deref() {
-                    _ if msg.flag("paused") => Some(PAUSED),
+                    Some("full") if paused => Some(FULL),
+                    _ if paused => Some(PAUSED),
                     Some("unseen") => Some(UNSEEN),
                     _ => None,
                 };
-                self.on_turned(Own::Camera, on, error);
+                // A pause can come many times. The panel shows it as long as it lasts, and that is enough.
+                self.on_turned(Own::Camera, on, error.filter(|_| !paused));
             }
             Some("sending") => {
                 mine.sending = msg
@@ -954,7 +955,6 @@ impl State {
             }
             let why = match why.as_str() {
                 "unseen" => return texts.t(UNSEEN),
-                "full" => return texts.t(FULL),
                 "busy" => texts.t(BUSY),
                 "missing" => texts.t(NOT_FOUND),
                 "blocked" => texts.t(BLOCKED),
@@ -1950,20 +1950,15 @@ mod tests {
         call.says(r#"{"is":"camera","on":true,"error":null}"#);
         bea.sees(|call| call.camera).await;
         assert_eq!(answer.await.unwrap(), "Camera on.");
-        // It goes off by itself: the connection is too full for any picture, or the limits are set too low for one.
-        for (why, text) in [
-            ("full", "your connection is too busy"),
-            ("budget", "upload target too low"),
-        ] {
-            call.says(&format!(r#"{{"is":"camera","on":false,"error":"{why}"}}"#));
-            bea.reads(text).await;
-            call.is_told(r#"{"do":"camera","on":false}"#).await;
-            let answer = bea.turns(Own::Camera, true);
-            call.is_told(r#"{"do":"camera","on":true}"#).await;
-            call.says(r#"{"is":"camera","on":true,"error":null}"#);
-            bea.sees(|call| call.camera).await;
-            assert_eq!(answer.await.unwrap(), "Camera on.");
-        }
+        // It goes off by itself when the limits are set too low for any picture.
+        call.says(r#"{"is":"camera","on":false,"error":"budget"}"#);
+        bea.reads("upload target too low").await;
+        call.is_told(r#"{"do":"camera","on":false}"#).await;
+        let answer = bea.turns(Own::Camera, true);
+        call.is_told(r#"{"do":"camera","on":true}"#).await;
+        call.says(r#"{"is":"camera","on":true,"error":null}"#);
+        bea.sees(|call| call.camera).await;
+        assert_eq!(answer.await.unwrap(), "Camera on.");
         let answer = bea.asks(|talk| Order::Preview(false, talk));
         call.is_told(r#"{"do":"preview","shown":false}"#).await;
         call.says(r#"{"is":"preview","shown":false}"#);
@@ -1996,6 +1991,11 @@ mod tests {
         call.says(r#"{"is":"camera","on":true,"error":null}"#);
         assert!(bea.sees(|call| call.camera).await.camera_hint.is_none());
         assert_eq!(answer.await.unwrap(), "Camera on.");
+        // It waits for the connection, and comes back by itself.
+        call.says(r#"{"is":"camera","on":true,"paused":true,"error":"full"}"#);
+        assert!(bea.sees(|call| call.camera_hint == Some(FULL)).await.camera);
+        call.says(r#"{"is":"camera","on":true,"error":null}"#);
+        assert!(bea.sees(|call| call.camera_hint.is_none()).await.camera);
         // It waits for Stremio, and it can be turned off meanwhile.
         call.says(r#"{"is":"camera","on":true,"paused":true,"error":null}"#);
         assert!(

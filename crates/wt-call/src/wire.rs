@@ -176,7 +176,8 @@ pub enum Is {
     },
     Camera {
         on: bool,
-        /// Closed because Stremio does not show our picture, and open again when it does.
+        /// Closed because Stremio does not show our picture, and open again when it does. With the error `full` it is
+        /// still open, and waits until the connection is free enough to send it.
         #[serde(skip_serializing_if = "std::ops::Not::not")]
         paused: bool,
         error: Option<String>,
