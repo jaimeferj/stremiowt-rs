@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-30
 - **Decided by:** user and agent
-- **Built:** partly: `./check release`, the workflow Integration, and the first tests with [a stand-in for Stremio](stand-in-for-stremio.md)
+- **Built:** yes: `./check release`, the workflow Integration, and the tests with [a stand-in for Stremio](stand-in-for-stremio.md)
 
 ## What the user asked
 
@@ -57,7 +57,7 @@ And right after:
 ## Not built or not tested
 
 - The whole of `./check release` has not run yet: nobody is making a release. Its test (`interop/test-release.sh`) has a stand-in for every command.
-- The made-up slow connection is being built for [issue 87](https://github.com/jaimeferj/stremiowt-rs/issues/87).
+- Nothing is left to build. The slow connection is made up in the voice program's own tests, which run always: [the camera waits for the connection](camera-waits-for-the-connection.md).
 - What still needs a person, or no command has: [issue 39](https://github.com/jaimeferj/stremiowt-rs/issues/39).
 
 ## See also

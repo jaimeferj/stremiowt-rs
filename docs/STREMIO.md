@@ -196,8 +196,8 @@ through, so nothing comes back.
 desktop bus made for the test, and the hook in a small server.
 
 With a stand-in for the app, whose page is in Chromium without a window: `interop/stand-in.sh`. It has the cameras of a call, the volume of each person,
-a page that is loaded again in the middle of a room, and a subtitle that goes from one person to the other, all in about a minute
-and a half. [The decision](adr/stand-in-for-stremio.md) says what it can't tell. It takes the Chrome or Chromium that is installed, but not a snap, or the one that `WT_BROWSER` names.
+a page that is loaded again in the middle of a room, a subtitle that goes from one person to the other, and the chat, the role of the host
+and leaving, all in less than two minutes. [The decision](adr/stand-in-for-stremio.md) says what it can't tell. It takes the Chrome or Chromium that is installed, but not a snap, or the one that `WT_BROWSER` names.
 
 With the real app, sealed off from the computer's own Stremio, its profile and its ports, as `check.sh` shows. `./check release 'real-linux-*'` runs
 them all, except `profile.mjs` and what has the original:

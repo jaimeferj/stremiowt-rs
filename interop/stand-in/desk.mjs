@@ -46,11 +46,11 @@ export async function drag([x, y], [toX, toY]) {
   for (const part of [.3, .7, 1]) await pull(x + (toX - x) * part, y + (toY - y) * part);
   await release(toX, toY);
 }
-const NAMES = { space: 'Space', Right: 'ArrowRight', Return: 'Enter' }; // as the scripts in ../native/ call them
+const NAMES = { space: ' ', Right: 'ArrowRight', Return: 'Enter' }; // as the scripts in ../native/ call them
 export async function keys(names) {
   for (let name of names) {
     name = NAMES[name] ?? name;
-    const key = { key: name, code: name.length === 1 ? 'Key' + name.toUpperCase() : name, ...(name.length === 1 && { text: name }) };
+    const key = { key: name, code: name === ' ' ? 'Space' : name.length === 1 ? 'Key' + name.toUpperCase() : name, ...(name.length === 1 && { text: name }) };
     await call('Input.dispatchKeyEvent', { type: 'keyDown', ...key });
     await call('Input.dispatchKeyEvent', { type: 'keyUp', ...key, text: undefined });
   }
