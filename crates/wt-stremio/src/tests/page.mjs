@@ -23,16 +23,18 @@ class Element extends Target {
   remove() { if (this.parent) this.parent.children = this.parent.children.filter(c => c !== this); }
   contains(item) { return item === this || this.children.some(c => c.contains(item)); }
   find(id) { return this.id === id ? this : this.children.map(c => c.find(id)).find(Boolean); }
-  // As much of CSS as the script asks for: one class, or one `data-key`.
+  get isConnected() { return page.context.document.body.contains(this); }
+  // As much of CSS as the script asks for: classes, all of them on it, or one `data-key`.
   querySelectorAll(what) {
-    const [, name, key] = /^\.([\w-]+)$|^\[data-key="(.*)"\]$/.exec(what);
-    const is = e => name ? e.classList.has(name) : e.dataset.key === key;
+    const [, names, key] = /^((?:\.[\w-]+)+)$|^\[data-key="(.*)"\]$/.exec(what);
+    const is = e => names ? names.slice(1).split('.').every(name => e.classList.contains(name)) : e.dataset.key === key;
     return this.children.flatMap(c => [...(is(c) ? [c] : []), ...c.querySelectorAll(what)]);
   }
   querySelector(what) { return this.querySelectorAll(what)[0] ?? null; }
   get classList() {
     const names = new Set((this.className ?? '').split(' ')), keep = () => (this.className = [...names].join(' '));
-    return { has: name => names.has(name), toggle: (name, on) => { on ? names.add(name) : names.delete(name); keep(); } };
+    const toggle = (name, on) => { on ? names.add(name) : names.delete(name); keep(); };
+    return { contains: name => names.has(name), add: name => toggle(name, true), remove: name => toggle(name, false), toggle };
   }
   focus() { page.context.document.activeElement = this; }
   get childElementCount() { return this.children.length; }

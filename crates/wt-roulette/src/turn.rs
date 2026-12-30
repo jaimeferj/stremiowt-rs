@@ -92,41 +92,58 @@ struct Choice {
     people: Vec<(String, Profile)>,
     top: Vec<String>,
     films: Vec<Film>,
+    /// Which of them are series. Only the list has any.
+    series: HashSet<String>,
 }
 
 impl Game {
-    /// Does nothing while the wheel is already turning.
-    pub async fn turn(self: Arc<Self>, options: Options) {
-        let Ok(mut chance) = self.chance.try_lock() else {
+    /// Does nothing while the wheel is already turning. `guest`: who asked us for it. They do not end what goes on; we may.
+    /// The turn is theirs when this returns, so that the first one who asks gets it.
+    pub fn turn(self: &Arc<Self>, options: Options, guest: Option<String>) {
+        let Ok(mut chance) = self.chance.clone().try_lock_owned() else {
             return;
         };
-        let round = self.state().next_round();
-        if let Err(e) = self.draw(round, options, &mut **chance).await {
-            tracing::warn!("roulette: {e}");
-            // Someone who is no longer the host cannot say so to the others, and need not.
-            self.room.post(room::roulette_error());
-            self.state().stop(round);
-            self.room.to_page(room::roulette_error());
+        if guest.is_some() && self.state().is_busy() {
+            return;
         }
+        let round = self.state().next_round();
+        let game = self.clone();
+        tokio::spawn(async move {
+            if let Err(e) = game.draw(round, options, guest, &mut **chance).await {
+                tracing::warn!("roulette: {e}");
+                // Someone who is no longer the host cannot say so to the others, and need not.
+                game.room.post(room::roulette_error());
+                game.state().stop(round);
+                game.room.to_page(room::roulette_error());
+            }
+        });
     }
 
     async fn draw(
         self: &Arc<Self>,
         round: i32,
         mut options: Options,
+        guest: Option<String>,
         chance: &mut (dyn RngCore + Send),
     ) -> Result<(), Failure> {
         let me = self.room.my_name();
         tracing::info!("roulette: round {round}, {options:?}");
-        self.room.post(room::roulette_ask(round, &me));
-        self.room.to_page(page::roulette_wait(&self.texts.t("toi")));
+        let by = guest.as_deref().unwrap_or(&me);
+        self.room.post(room::roulette_ask(round, by));
+        let toi = self.texts.t("toi");
+        self.room
+            .to_page(page::roulette_wait(guest.as_deref().unwrap_or(&toi)));
 
         let choice = match options.source {
-            Source::List => Choice {
-                people: Vec::new(),
-                top: Vec::new(),
-                films: self.films_of_the_list(chance).await?,
-            },
+            Source::List => {
+                let (films, series) = self.films_of_the_list(chance).await?;
+                Choice {
+                    people: Vec::new(),
+                    top: Vec::new(),
+                    films,
+                    series,
+                }
+            }
             _ => {
                 self.films_for_the_room(round, &me, &mut options, chance)
                     .await?
@@ -185,7 +202,7 @@ impl Game {
         let indexes = |places: &[usize]| places.iter().map(|i| *i as i32).collect::<Vec<i32>>();
         let spin = room::roulette_spin(&Spin {
             round,
-            by: me,
+            by: by.to_owned(),
             mode: options.mode.name().to_owned(),
             battle: options.battle,
             mystery: options.mystery,
@@ -211,10 +228,20 @@ impl Game {
                 .map(|f| spin_item(f))
                 .collect::<Result<_, Failure>>()?,
         });
+        let with_series = items.iter().any(|f| choice.series.contains(&f.id));
+        let spin = if with_series {
+            self.series_on_the_wheel(choice.series.iter().cloned());
+            room::rs_roulette_spin(&spin, |id| choice.series.contains(id))
+        } else {
+            spin
+        };
         // A rating that is not a finite number cannot be sent.
         json::write_msg(&spin)?;
         if !self.room.is_host() {
             return Err("someone else is the host now".into());
+        }
+        if with_series && !self.everyone_can() {
+            return Err("somebody came in whose program knows no series".into());
         }
         let for_us = self.for_our_page(&spin, true);
         self.room.post(spin);
@@ -229,17 +256,23 @@ impl Game {
     }
 
     /// The films the room chose, without tastes and without asking who saw them: they were chosen on purpose. Those
-    /// refused tonight are left out as long as there are others.
+    /// refused tonight are left out as long as there are others. With them, which ones are series.
     async fn films_of_the_list(
         &self,
         chance: &mut (dyn RngCore + Send),
-    ) -> Result<Vec<Film>, Failure> {
+    ) -> Result<(Vec<Film>, HashSet<String>), Failure> {
         let list = if self.room.is_home() {
             self.list.load()
         } else {
             self.list_from_home().await?
         };
-        let all: Vec<Film> = list.into_iter().map(from_list).collect();
+        let series = if self.everyone_can() {
+            self.series()
+        } else {
+            Vec::new()
+        };
+        let which = series.iter().map(|s| s.id.clone()).collect();
+        let all: Vec<Film> = list.into_iter().chain(series).map(from_list).collect();
         let refused = self.state().refused.clone();
         let mut films = draw::shuffle(
             chance,
@@ -251,7 +284,7 @@ impl Game {
         if films.is_empty() {
             return Err("the list is empty".into());
         }
-        Ok(films)
+        Ok((films, which))
     }
 
     /// Films that suit everyone's tastes and that nobody saw. May change the mode.
@@ -327,7 +360,12 @@ impl Game {
                 films.retain(|f| !state.seen_by_room.contains(&f.id));
             }
         }
-        Ok(Choice { people, top, films })
+        Ok(Choice {
+            people,
+            top,
+            films,
+            series: HashSet::new(),
+        })
     }
 
     async fn ranked(

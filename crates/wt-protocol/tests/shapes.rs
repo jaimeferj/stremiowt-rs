@@ -147,6 +147,54 @@ fn roulette() {
     );
 }
 
+/// Ours: `docs/adr/roulette-together.md`.
+#[test]
+fn the_roulette_together() {
+    let film = |id: &str| SpinItem {
+        id: id.into(),
+        ..Default::default()
+    };
+    let spin = room::roulette_spin(&Spin {
+        items: vec![film("tt1"), film("tt2")],
+        ..Default::default()
+    });
+    let mixed = room::rs_roulette_spin(&spin, |id| id == "tt2");
+    let as_the_original = text(&spin)
+        .replacen("roulette-spin", "rs-roulette-spin", 1)
+        .replace(r#""trailer":null}]"#, r#""trailer":null,"series":true}]"#);
+    assert_eq!(text(&mixed), as_the_original);
+    assert_eq!(
+        text(&room::rs_roulette_open("tt2", Some("Les Voisins"))),
+        r#"{"type":"rs-roulette-open","id":"tt2","name":"Les Voisins"}"#
+    );
+
+    let chosen = r#"{"type":"roulette","from":"Ana","mode":"horror","mystery":true,"source":"list","genres":["Drama"]}"#;
+    let chosen = json::parse_msg(chosen).unwrap().unwrap();
+    assert_eq!(
+        text(&room::rs_roulette_start(&chosen)),
+        r#"{"type":"rs-roulette-start","mode":"horror","mystery":true,"source":"list","genres":["Drama"]}"#
+    );
+
+    let series = ListFilm {
+        id: "tt2".into(),
+        by: Some("Ana".into()),
+        ..Default::default()
+    };
+    let written = concat!(
+        r#"[{"id":"tt2","name":null,"year":null,"poster":null,"#,
+        r#""genres":[],"rating":0,"minutes":0,"trailer":null,"by":"Ana"}]"#
+    );
+    let part = room::rs_roulette_list(12, std::slice::from_ref(&series), true);
+    assert_eq!(
+        text(&part),
+        format!(r#"{{"type":"rs-roulette-list","at":12,"series":{written},"more":true}}"#)
+    );
+    assert_eq!(
+        text(&page::rs_roulette(true, true, room::listed(&[series]))),
+        format!(r#"{{"type":"rs-roulette","start":true,"series":true,"items":{written}}}"#)
+    );
+}
+
 #[test]
 fn a_shared_subtitle() {
     let text_hash = "ab".repeat(32);
