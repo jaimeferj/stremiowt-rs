@@ -174,7 +174,7 @@ async fn directly(meeting: Option<&str>) {
         ..Default::default()
     };
     // There is no address to listen on.
-    let door = Door::open(&settings, |_| ()).await;
+    let door = Door::open(&settings, |_| (), |_| ()).await;
     assert!(matches!(door, Err(DirectError::NoNetwork)));
 
     let here = wt_direct::Settings {
@@ -182,9 +182,11 @@ async fn directly(meeting: Option<&str>) {
         ..settings
     };
     let (came, mut guests) = unbounded_channel();
-    let door = Door::open(&here, move |stream| came.send(stream).unwrap());
+    let door = Door::open(&here, move |stream| came.send(stream).unwrap(), |_| ());
     let door = door.await.unwrap();
-    let mut streams = wt_direct::reach(&door.ticket(), &here, false).unwrap();
+    let mut streams = wt_direct::reach(&door.ticket(), &here, false)
+        .unwrap()
+        .streams;
     if here.meeting_servers.is_empty() {
         let mut guest = streams.recv().await.unwrap();
         guest.write_all(b"hello").await.unwrap();
@@ -205,7 +207,7 @@ async fn an_evening() {
         listen_on: Some(Ipv4Addr::LOCALHOST.into()),
         ..Default::default()
     };
-    let direct_door = Door::open(&direct, |_| ()).await.unwrap();
+    let direct_door = Door::open(&direct, |_| (), |_| ()).await.unwrap();
     let _direct = wt_direct::reach(&direct_door.ticket(), &direct, false).unwrap();
 
     let options = |dir: &str, lan| HostOptions {

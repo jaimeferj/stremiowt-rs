@@ -12,15 +12,17 @@ use futures_util::future::BoxFuture;
 use tokio::sync::{mpsc, watch};
 use tokio::task::{JoinHandle, JoinSet};
 use tokio::time::{sleep, timeout};
+use wt_direct::Reached;
 use wt_i18n::Texts;
 use wt_invite::lookup::{self, Record, RoomCode};
 use wt_invite::{HostOptions, HostedRoom, Invite, InviteError, ShortCodes, Step};
-use wt_ports::{BoxStream, Fatal, PageEvent, RelayControl, SessionEvent};
+use wt_ports::{Fatal, PageEvent, RelayControl, SessionEvent};
 use wt_protocol::{DEFAULT_NAME, MAX_NAME, Msg, PROTOCOL_VERSION, Value, page, text};
 use wt_roulette::{Roulette, RouletteConfig};
 use wt_session::{Session, SessionConfig};
 
 use crate::call::{self, CallNews, CallProgram, Order, Own};
+use crate::call_way;
 use crate::codec::Codec;
 use crate::command::{Command, Talk};
 use crate::desktop::{Answer, Desktop};
@@ -176,7 +178,7 @@ enum Relay {
         lan: bool,
     },
     /// At a friend's. These are the direct connections to it, if the invite and our settings allow any.
-    There(Option<mpsc::UnboundedReceiver<BoxStream>>),
+    There(Option<Reached>),
 }
 
 struct Room {
@@ -1167,7 +1169,7 @@ impl App {
     }
 
     /// Direct connections to the relay this invite leads to.
-    fn reach(&self, invite: &Invite) -> Option<mpsc::UnboundedReceiver<BoxStream>> {
+    fn reach(&self, invite: &Invite) -> Option<Reached> {
         let settings = (self.options.direct)(&self.options.settings)?;
         wt_direct::reach(invite.direct.as_ref()?, &settings, invite.server.is_none())
     }
@@ -1184,10 +1186,11 @@ impl App {
                 let _ = to_session.send(PageEvent::Message(torrent));
             }
         }
-        let (ours, streams) = match relay {
+        let (ours, reached) = match relay {
             Relay::Here { opened, lan } => (Some((opened, lan)), None),
-            Relay::There(streams) => (None, streams),
+            Relay::There(reached) => (None, reached),
         };
+        let (streams, beside) = reached.map(|r| (r.streams, r.beside)).unzip();
         let direct = match &ours {
             Some((opened, _)) => opened.door.is_some(),
             None => streams.is_some(),
@@ -1214,9 +1217,23 @@ impl App {
             texts: options.texts.clone(),
             open_url: options.open_url.clone(),
         });
-        // Its relay is behind the room's address, so without one there is no call.
-        let server = config.server.clone().filter(|_| invite.server.is_some());
-        let call = server.zip(options.call_program.as_ref().ok());
+        let mut jobs = Vec::new();
+        let call = options.call_program.as_ref().ok().and_then(|program| {
+            let server = config.server.clone();
+            let Some(beside) = beside else {
+                return Some((server?, program));
+            };
+            match call_way::open(beside, server.clone()) {
+                Ok((address, work)) => {
+                    jobs.push(Job::spawn(work));
+                    Some((address, program))
+                }
+                Err(error) => {
+                    tracing::warn!(%error, "the call cannot use the direct connection");
+                    Some((server?, program))
+                }
+            }
+        });
         tracing::info!(
             local_relay = ours.is_some(),
             direct_available = direct,
@@ -1250,10 +1267,10 @@ impl App {
 
         let code = invite.code();
         let (report, patience) = (self.reporter(), options.patience);
-        let mut jobs = vec![Job::spawn(async move {
+        jobs.push(Job::spawn(async move {
             sleep(patience).await;
             report(RoomNews::Late);
-        })];
+        }));
         let relay = match ours {
             Some((opened, lan)) => {
                 let reachable = &opened.room.reachable;

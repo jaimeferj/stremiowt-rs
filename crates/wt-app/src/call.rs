@@ -181,7 +181,7 @@ pub struct Setup {
     pub codec: Option<Codec>,
     pub program: CallProgram,
     pub texts: Texts,
-    /// Where we reach the room's server.
+    /// Where we reach the room's server, or what leads to it.
     pub server: String,
     /// The room is for a local network only.
     pub is_lan: bool,

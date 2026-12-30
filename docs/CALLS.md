@@ -102,7 +102,8 @@ Everybody sends their voice to everybody else, over [iroh](https://github.com/n0
 1. **Directly**, if "Always use the tunnel" is off and both networks allow it. For that, a computer needs to know its own public address. It asks one of
    iroh's free servers, once, before it calls anybody, and then forgets that server. So no call goes through them.
 2. **Through the relay of whoever opened the room** otherwise. That is iroh's own relay, in `stremiowt-rs-call`. It listens only on their computer;
-   the room's server passes on to it whatever comes for `/call/`, so it goes the same way as the room: through the tunnel, or over the local network.
+   the room's server passes on to it whatever comes for `/call/`, so it goes the same way as the room: over the local network, or over the
+   [direct connection](DIRECT.md) that a guest came by, and through the tunnel if that one doesn't answer.
    It lets in only who knows the room's code and is in the call: `stremiowt-rs` tells it their `id`s, and it cuts off whoever is not there any more.
    It stops when the call is over, and starts again after 5 s at the earliest.
 
@@ -110,7 +111,10 @@ A direct connection that gives no answer for 1.5 s is given up, and the call goe
 goes back to it. But the public address is asked for only once: if yours changes during a call, because you go from Wi-Fi to the phone's network,
 the call stays on the relay until you leave it and join again.
 
-In a room with friends only on direct connections, because its tunnel failed, there is no call: there is nothing to fall back to.
+Everybody in the call needs that relay at first, also those who then talk directly: it is where they find each other. A guest who came by a direct connection
+gives `stremiowt-rs-call` an address on their own computer (`call_way.rs`), and `stremiowt-rs` passes on what comes there: directly, or through the tunnel if the direct
+connection has not answered after 0.5 s. When that way ends, `stremiowt-rs-call` asks at the same address again. So a call also works in a room whose tunnel failed, or whose address does not work yet.
+With an older version on either side, it takes the tunnel.
 
 ### The two programs
 

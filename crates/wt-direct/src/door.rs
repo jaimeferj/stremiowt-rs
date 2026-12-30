@@ -10,7 +10,7 @@ use wt_ports::BoxStream;
 use wt_protocol::Msg;
 
 use crate::endpoint::{addresses, have_moved, open};
-use crate::stream::{DirectStream, becomes_direct, while_direct};
+use crate::stream::{DirectStream, becomes_direct, beside, while_direct};
 use crate::ticket::Ticket;
 use crate::{DirectError, MeetingServer, PATIENCE, Settings};
 
@@ -27,7 +27,14 @@ const ROUTER: Duration = Duration::from_secs(3);
 /// How often we look whether this computer has changed network.
 const LOOK_AGAIN: Duration = Duration::from_secs(5);
 
-type Serve = Arc<dyn Fn(BoxStream) + Send + Sync>;
+type Take = Box<dyn Fn(BoxStream) + Send + Sync>;
+/// Who gets the streams that come in.
+pub(crate) struct Serve {
+    /// The first one of each connection.
+    pub first: Take,
+    pub beside: Take,
+}
+
 /// This computer's addresses as they are now.
 type Look = Box<dyn Fn() -> Vec<IpAddr> + Send + Sync>;
 
@@ -39,19 +46,19 @@ pub struct Door {
 }
 
 impl Door {
-    /// `serve` gets the stream of each one who comes in. Whoever reads it must check who it is: this only says that they came
-    /// directly.
+    /// `serve` gets the stream of each one who comes in, and `beside` those that they open later on the same connection.
+    /// Whoever reads them must check who it is: this only says that they came directly.
     pub async fn open(
         settings: &Settings,
         serve: impl Fn(BoxStream) + Send + Sync + 'static,
+        beside: impl Fn(BoxStream) + Send + Sync + 'static,
     ) -> Result<Door, DirectError> {
         let look = settings.clone();
-        Self::open_where(
-            settings,
-            Box::new(move || addresses(&look)),
-            Arc::new(serve),
-        )
-        .await
+        let serve = Serve {
+            first: Box::new(serve),
+            beside: Box::new(beside),
+        };
+        Self::open_where(settings, Box::new(move || addresses(&look)), serve).await
     }
 
     pub(crate) async fn open_where(
@@ -68,7 +75,7 @@ impl Door {
             meeting: nearest.map(|nearest| nearest.server),
             key,
             look,
-            serve,
+            serve: Arc::new(serve),
         };
         let ticket = Ticket {
             door: endpoint.id(),
@@ -109,7 +116,7 @@ struct Hinge {
     meeting: Option<MeetingServer>,
     key: SecretKey,
     look: Look,
-    serve: Serve,
+    serve: Arc<Serve>,
 }
 
 impl Hinge {
@@ -195,7 +202,7 @@ async fn another_network(look: &Look, old: &[IpAddr]) -> Vec<IpAddr> {
 }
 
 /// Returns when the endpoint is closed.
-async fn let_in(endpoint: &Endpoint, serve: &Serve) {
+async fn let_in(endpoint: &Endpoint, serve: &Arc<Serve>) {
     let places = Arc::new(Semaphore::new(MAX_CONNECTIONS));
     while let Some(incoming) = endpoint.accept().await {
         let Ok(place) = places.clone().try_acquire_owned() else {
@@ -210,8 +217,13 @@ async fn let_in(endpoint: &Endpoint, serve: &Serve) {
             };
             let connection = stream.connection().clone();
             tracing::info!("someone came in directly");
-            serve(Box::new(stream));
-            while_direct(&connection).await;
+            (serve.first)(Box::new(stream));
+            let more = async {
+                while let Ok(streams) = connection.accept_bi().await {
+                    (serve.beside)(beside(streams));
+                }
+            };
+            tokio::join!(while_direct(&connection), more);
             drop(place);
         });
     }

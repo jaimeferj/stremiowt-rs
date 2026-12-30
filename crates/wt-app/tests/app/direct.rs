@@ -16,7 +16,7 @@ use crate::fake::until;
 use crate::host::is_the_host;
 use crate::{ADDRESS, Person, Setup};
 
-fn here() -> wt_direct::Settings {
+pub fn here() -> wt_direct::Settings {
     wt_direct::Settings {
         meeting_servers: Vec::new(),
         listen_on: Some(Ipv4Addr::LOCALHOST.into()),
@@ -25,22 +25,22 @@ fn here() -> wt_direct::Settings {
 }
 
 /// Direct connections, unless the settings of this person say no.
-fn directly(setup: &mut Setup) {
+pub fn directly(setup: &mut Setup) {
     setup.options.direct = Arc::new(|settings| settings.direct().map(|_| here()));
 }
 
 /// Never reaches the address in an invite, as while a tunnel is not there yet.
-fn only_directly(setup: &mut Setup) {
+pub fn only_directly(setup: &mut Setup) {
     directly(setup);
     setup.options.reach = |_| "http://127.0.0.1:1".to_owned();
 }
 
-fn always_by_tunnel(setup: &mut Setup) {
+pub fn always_by_tunnel(setup: &mut Setup) {
     directly(setup);
     setup.options.settings.set_always_tunnel(true);
 }
 
-fn no_tunnel() -> OpenRoom {
+pub fn no_tunnel() -> OpenRoom {
     Arc::new(|_, _| Box::pin(async { Err(InviteError::Tunnel("no way out".to_owned())) }))
 }
 
@@ -50,7 +50,7 @@ impl Person {
         self.stremio.panel(what, is_so).await
     }
 
-    async fn says_to(&self, text: &str, others: &[&Person]) {
+    pub async fn says_to(&self, text: &str, others: &[&Person]) {
         let say = Msg::typed("chat").with("text", text);
         self.stremio
             .says(&wt_protocol::json::write_msg(&say).unwrap());
@@ -198,7 +198,7 @@ async fn neither_a_tunnel_nor_direct_connections() {
 }
 
 /// A room whose relay the test can give connections to as well.
-fn with_relay(relay: Arc<Mutex<Option<Arc<Relay>>>>) -> OpenRoom {
+pub fn with_relay(relay: Arc<Mutex<Option<Arc<Relay>>>>) -> OpenRoom {
     Arc::new(move |_, _| {
         let relay = relay.clone();
         Box::pin(async move {
@@ -220,12 +220,11 @@ async fn a_direct_connection_that_ends_or_never_works() {
     // The test has the door, so that it can close it without closing the room.
     let relay = relay.lock().unwrap().take().unwrap();
     let (came, mut seen) = watch::channel(0);
-    let door = Door::open(&here(), move |stream| {
+    let serve = move |stream| {
         came.send_modify(|n| *n += 1);
         relay.serve(stream);
-    })
-    .await
-    .unwrap();
+    };
+    let door = Door::open(&here(), serve, |_| ()).await.unwrap();
     invite.direct = Some(door.ticket());
     let join = format!("join {}", invite.code());
 
