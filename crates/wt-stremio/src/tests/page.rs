@@ -647,3 +647,18 @@ fn the_script_in_every_language() {
         }
     }
 }
+
+/// For `interop/ui.sh`, which shows them in Stremio's real page.
+#[test]
+#[ignore = "only writes a file, for interop/ui.sh"]
+fn writes_the_scripts() {
+    let texts = Texts::new(&std::env::var("UI_LANG").unwrap());
+    let windows = Script::new(&texts);
+    let scripts = Msg::new()
+        .with("linux", flathub::script(&texts))
+        .with("windows", &windows.text)
+        .with("say", &windows.say)
+        .with("hear", &windows.hear);
+    let scripts = json::write_msg(&scripts).unwrap();
+    std::fs::write(std::env::var("UI_SCRIPTS").unwrap(), scripts).unwrap();
+}

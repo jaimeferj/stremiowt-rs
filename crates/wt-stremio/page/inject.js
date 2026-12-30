@@ -1304,6 +1304,8 @@
 #wt-panel .wt-label > * + *, #wt-panel .wt-member > * + *, #wt-panel .wt-row > * + * { margin-left: 10px; }
 #wt-panel .wt-field > * + * { margin-left: 10px; }
 #wt-panel .wt-head > .wt-ib { margin-left: 4px; }
+/* stremiowt-rs: Stremio's own style breaks any word, and a time next to a long name became "12:0" and "3". */
+#wt-panel .wt-member > small { flex: none; white-space: nowrap; }
 #wt-fab .wt-count > * + * { margin-left: 4px; }
 #wt-panel .wt-foot > svg { margin-right: 8px; }
 #wt-panel .wt-sec > * + * { margin-top: 12px; }

@@ -43,8 +43,8 @@ type Socket = WebSocketStream<TcpStream>;
 /// What Stremio's page gets, and the two names it uses to talk with us. Other scripts in the page cannot guess them.
 pub struct Script {
     pub text: String,
-    say: String,
-    hear: String,
+    pub say: String,
+    pub hear: String,
 }
 
 impl Script {

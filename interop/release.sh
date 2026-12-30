@@ -21,6 +21,8 @@ everything() {
 
   # The whole program with a stand-in for Stremio.
   test_of stand-in 'node strip browser' interop/slot.sh interop/stand-in.sh
+  # Our panel in the page that Stremio has today, without Stremio.
+  test_of ui 'node openssl browser webkit' interop/slot.sh interop/ui.sh --new
 
   # The real Stremio, in a sandbox and never on the desktop of whoever uses this computer.
   test_of real-linux-app "$linux" interop/slot.sh interop/native/app.sh
@@ -65,6 +67,7 @@ has() {
     docker) docker info ;;
     calls-image) missing='no image: see interop/calls/README.md'; docker image inspect "${CALL_IMAGE:-wt-call-checks}" ;;
     browser) missing='no Chromium: see interop/stand-in/browser.sh'; interop/stand-in/browser.sh ;;
+    webkit) missing='no WebKitGTK to look at our panel with: see interop/ui/webkit.sh'; interop/ui/webkit.sh --find ;;
     stremio) [ -d "$HOME/.local/share/flatpak/app/com.stremio.Stremio" ] || [ -d /var/lib/flatpak/app/com.stremio.Stremio ] ;;
     # Whether the sandbox keeps everything in. Asked every time something is to start in it, not once for this commit: it depends on
     # this computer.

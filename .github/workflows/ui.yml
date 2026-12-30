@@ -1,0 +1,53 @@
+# Our panel in Stremio's real page, in Chromium and in WebKitGTK, without Stremio. No pull request waits for it: it runs for a release, by hand,
+# and when our page or the test changes. It takes the page that Stremio has today. See docs/adr/real-page-for-the-look.md.
+name: Look of the panel
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+  # A draft has no checks: see docs/adr/checks-wait-until-ready.md.
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "crates/wt-stremio/page/**"
+      - "interop/ui.sh"
+      - "interop/ui/**"
+      - ".github/workflows/ui.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ui-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ui:
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PART: ui
+      # The same as in check.yml, or the libraries that `main` keeps don't fit.
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+      RUST_TEST_THREADS: 16
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - run: rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          # From the part `evening`, which builds the program too.
+          shared-key: rooms-part
+          save-if: false
+      - run: bash .github/prepare-check.sh
+      - run: ./check ui --new
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        # Also if all is right: somebody may want to look at them.
+        if: ${{ !cancelled() }}
+        with:
+          name: pictures
+          path: target/ui

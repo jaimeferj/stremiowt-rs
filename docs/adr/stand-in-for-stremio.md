@@ -7,6 +7,8 @@
 
 The user wants [integration tests that don't slow down everything else](integration-tests-for-a-release.md#what-the-user-asked). This is how those for Stremio are made.
 
+Whether our panel looks right is tested [in Stremio's own page](real-page-for-the-look.md) instead, because this one hid a slider that had no track there.
+
 ## What the agent chose
 
 - **The whole program runs, and only Stremio is made up**: its app and server, the page and mpv are `interop/stand-in/`. Our program starts it as it starts the
