@@ -73,6 +73,7 @@ None at the moment.
 | [Voice and camera run in our own program, without a browser](voice-without-a-browser.md) | user and agent | partly: voice and cameras on Linux and Windows; on Windows only voice and a missing video encoder tested |
 | [On a slow connection, give speech priority over the camera](call-quality.md) | user and agent | yes, tried in containers on one computer, not on a real slow connection or next to a film or a torrent |
 | [While the connection is full the camera waits, and comes back by itself](camera-waits-for-the-connection.md) | agent | yes, tried on a made-up line and in one call with v0.2.0 in a container, not on a real slow connection |
+| [The camera opens again when its settings ask it for something else](camera-opens-again.md) | agent | yes, tried with made-up pictures, not with a real camera |
 | [Camera tuning is local to each Linux or Windows computer](camera-tuning.md) | user and agent | yes, tried with made-up pictures on Linux and one Intel card, not with a real camera, nor pictures on a real Windows computer |
 
 ### Privacy

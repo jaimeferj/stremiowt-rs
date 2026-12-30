@@ -30,12 +30,13 @@ Everybody who wants to join a call needs that program, and so does whoever opens
   Closing that sign turns your camera off. Nothing is sent until Stremio has drawn your picture or, if you hid it, the sign.
 - **Your camera is shown in Stremio, so Stremio has to be open.** While it cannot show it, for example when you minimize it, your camera is paused and
   the panel says so. It opens again by itself when Stremio is back within a minute, unless you turned it off meanwhile.
-  After that it stays off until you turn it on. The voices go on.
+  After that it stays off until you turn it on. The others' pictures are not received meanwhile. The voices go on.
 - **For a slow connection**, start with the call panel's targets of 256 kbit/s up and 256 kbit/s down, and at most 240p for your camera.
   Lower the upload if your picture interferes with speech. If the film stalls when you watch others, lower the download or untick **Receive cameras**.
   Choose **Off** for the resolution to disable your own camera. The choices are saved on this computer. They never turn on your microphone or camera.
 - **Under "Camera settings" you can tune the rest yourself**: 10, 15 or 30 frames per second, the bitrate of the largest picture you send (or "By resolution"),
   "Prefer H.265 for my camera", and "Reduce video when upload is congested". Everything takes effect during the call, without turning the camera off.
+  For another frame rate or 480p your camera [opens again by itself](adr/camera-opens-again.md). Until then your last picture stays.
   "Active video targets" shows what is being sent while somebody watches. "Restore call defaults" brings everything back.
 - **H.265** gives a better face at the same bitrate, but it needs a graphics card that can encode it, and everybody else in the call must be able to show it.
   If not, your camera sends H.264, and nobody has to do anything. It is off until you turn it on.
@@ -169,8 +170,8 @@ These are for 15 frames/s, the default. With 30 frames/s the bitrate stays the s
 the target of the largest picture only, and never goes over what the upload target leaves. The smallest one in the table is always on offer too. H.265 uses the same targets.
 
 The sender counts distinct other people admitted to the call, even if they have hidden the pictures. Nobody watching means no frames sent.
-The camera opens once, requesting 360p or, if already selected, 480p, and the frame rate selected then. Raising either while live does not reopen it or
-add what the source lacks: that comes the next time you turn the camera on.
+The camera opens with 360p or, if selected, 480p, and with the selected frame rate. If one of these changes, [it opens again](adr/camera-opens-again.md).
+What is larger than the camera's own picture is not offered.
 Only requested sizes are encoded and the ceiling applies to what goes out.
 At the defaults, two people can send 240p, three can send 144p (two copies at 124 each), and four or more keep voice only for outgoing media.
 The receiver splits what is left after voice among the cameras you want to see. It starts small without a capacity estimate. A camera with no affordable
