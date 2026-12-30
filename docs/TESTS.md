@@ -1,7 +1,8 @@
 # How we test
 
 [The decision](adr/real-stremio-only-for-a-release.md) says why. In short: most tests are small, whole rooms run on a made-up
-clock, one smoke test runs the whole program, and the real Stremio is only tested for a release. What runs the original's code
+clock, one smoke test runs the whole program, and the real Stremio is only tested for a release. Integration tests
+[don't hold up a pull request](adr/integration-tests-for-a-release.md), and what runs the original's code
 [runs only when somebody asks](adr/original-only-when-asked.md).
 
 ```
@@ -13,6 +14,7 @@ clock, one smoke test runs the whole program, and the real Stremio is only teste
 ./check pr        GitHub runs the full check when the pull request is ready
 ./check plan      what `./check pr` would add for this change, and why
 ./check part X    one part of `./check pr`, as GitHub runs it; `./check parts` lists those of this change
+./check release   everything for a release, and what became of each: see "For a release"
 ```
 
 [Run `./check commit` before a commit and before review](adr/stand-ins-while-editing.md). One pass covers both if nothing changed.
@@ -78,15 +80,36 @@ Here, "always" means in the full check, not after each edit.
 | 5 | `recorded`: the same rooms on real threads, recorded by `strace`: nobody reaches outside | the app is made of what changed |
 | 6 | `windows`: clippy for Windows, and the tests of the crates that changed, under Wine | any crate, `windows/` or `.cargo/` changed |
 | 7 | `call`: clippy and the tests of the voice program, which is apart from the workspace. It needs [ALSA's headers](CALLS.md#building-it) | `wt-call` or `wt-direct` changed |
-| 8 | `./check windows`: the whole workspace under Wine, and who our program contacts | for a release, or when somebody asks |
-| 9 | Everything with the real Stremio, and [what we cost the computer](PERFORMANCE.md) | for a release, or when somebody asks |
-| 10 | `python3 interop/calls/run.py`: [local two-person calls](../interop/calls/README.md) with synthetic sound and pictures, [timed separately](adr/measure-calls-once.md) | for a release, or when somebody asks |
+| 8 | `./check windows`: the whole workspace under Wine, and who our program contacts | for a release, when somebody asks, or when one of the few files in the workflow [Integration](../.github/workflows/integration.yml) changed |
+| 9 | `python3 interop/calls/run.py`: [local two-person calls](../interop/calls/README.md) with synthetic sound and pictures, [timed separately](adr/measure-calls-once.md) | for a release, or when somebody asks |
+| 10 | Everything with the real Stremio | for a release, or when somebody asks |
 | 11 | `original`: the scenarios with the original's code, and its relay | only when somebody asks |
 | 12 | `beside`: both programs installed on one computer | only when somebody asks |
 
 For 5 to 7, `check` has the exact list of folders. What it does not know, such as `Cargo.lock`, runs 5 and 6. To run one of them
 anyway, name it: `./check recorded`. Changes to `check`, its workflow or its setup script also select the calls.
 Number 7 does not wait for the pull request: `./check` runs it too when its sources change.
+
+[What we cost the computer](PERFORMANCE.md) is measured only when somebody asks.
+
+### For a release
+
+```
+./check release                     # all of it, in order
+./check release list                # only says what there is, what each needs, and what it leaves out
+./check release calls 'real-*'      # only these
+```
+
+It runs numbers 1 to 10, on a computer of ours, whatever changed. It goes on after a failure and ends with a line for each: passed, failed or
+skipped, and why. Only if all passed does it end with 0; with 1 something failed, and with 2 something was skipped. Run it again after you
+installed what was missing: what passed for the same commit doesn't run again. Everything it says is in `target/check-release/`.
+
+It doesn't open Stremio on your desktop. The real one runs in the sandbox of `interop/native/run.sh`, which is checked each time before
+something starts in it, and in a container for Windows. What each script shows is in [STREMIO.md](STREMIO.md), [INTEROP.md](INTEROP.md#the-whole-program) and [WINDOWS.md](WINDOWS.md).
+What is left for a person is in [issue 39](https://github.com/jaimeferj/stremiowt-rs/issues/39).
+
+On GitHub, the tag of a release starts Integration, which has number 8. To start it by hand: `gh workflow run integration.yml --ref BRANCH`. No pull
+request waits for it, so look at it before you merge if it runs in yours.
 
 ### With the original's code
 
@@ -141,7 +164,7 @@ there for a test that fails, so make it long.
 ## Local checks
 
 `./check` [shares the computer between checkouts](adr/two-local-builds.md). Formatting, `plan` and `parts` do not queue.
-Only one check can write each results folder (`target/check/`, `target/check-edit/` or `target/check-commit/`) in a checkout.
+Only one check can write each results folder (`target/check/`, or `target/check-edit/`, `-commit/` and `-release/`) in a checkout.
 A second writer stops before it can erase the first one's logs.
 
 - **Two at a time:** cold edits, ordinary crate tests in `./check commit`, workspace lint and compilation,
@@ -156,7 +179,7 @@ A second writer stops before it can erase the first one's logs.
 - **One quick command alongside heavy work:** a warm `./check edit` uses `interop/slot.sh --beside` for checks that take
   seconds. To exclude even those, a measurement takes `/tmp/stremiowt-rs-beside` after it gets its heavy turn, never before.
 
-For a custom release script, **queue the steps, not the script**. For example:
+`./check release` queues each of its steps, so start it outside the queue. In a script of your own too, **queue the steps, not the script**. For example:
 
 ```sh
 interop/slot.sh --shared cargo build --release --package wt-app
@@ -171,5 +194,5 @@ measurements, including call tests, or if unsure. All three modes run at low pri
 exclusively. A nested command uses its current turn: it cannot turn a shared build into an exclusive measurement. Finish the
 build first. Don't start an older queue helper inside a shared turn: it cannot recognize that turn.
 
-`./check commit` runs `interop/test-slot.sh` when the queue or its test changes. It uses stand-ins in a temporary
-directory, without joining the laptop's queue.
+`./check commit` runs `interop/test-slot.sh` when the queue or its test changes, and `interop/test-release.sh` when `check` or the release does.
+Both use stand-ins in a temporary directory, without joining the laptop's queue.

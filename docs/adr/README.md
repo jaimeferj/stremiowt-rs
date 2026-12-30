@@ -106,6 +106,7 @@ None at the moment.
 | [Every change is measured on the network, and one that costs more than its limit does not pass](network-limits.md) | user and agent | yes, and it has run on GitHub |
 | [Start the longest checks first and share the builds they use](start-the-longest-checks-first.md) | user and agent | yes, 118 seconds for the median full Check with warm caches |
 | [The tests that run the original's code run only when somebody asks](original-only-when-asked.md) | user and agent | yes, in `check` and in the workflow With the original |
+| [Integration tests run for a release, when their own part changes or when somebody asks, and one command runs a release's](integration-tests-for-a-release.md) | user and agent | partly: `./check release` and the workflow Integration. The new tests with a stand-in for Stremio come next |
 | [GitHub's checks wait until a pull request is ready](checks-wait-until-ready.md) | user and agent | yes |
 
 ## Proposed
