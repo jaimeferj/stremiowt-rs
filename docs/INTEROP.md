@@ -57,7 +57,7 @@ The Windows program runs in containers instead, under the same rules: see "On Wi
 
 `interop/native/proof.sh` starts our release program as a person would, with the real Stremio for Linux and a film that plays,
 and puts it in a room with the original, or with another of ours. It has to pass
-[before a release, and not before a merge](adr/real-stremio-only-for-a-release.md).
+[before a release, and not before a merge](adr/real-stremio-only-for-a-release.md). `./check release` runs the rooms with only our program.
 
 ```
 interop/native/proof.sh               # all three rooms, about four minutes each

@@ -12,7 +12,7 @@
 #           (proof/apart.mjs). Six minutes, with the small film
 # Everybody has a computer of their own, without a network: ours in the sandbox of run.sh, the original in ../sandbox.sh. Between them
 # are file sockets in the place of the tunnel, so the tunnel itself is not proven here. Ends with 0 only if everything was as
-# expected. Takes about four minutes for each part. Needs the .NET 9 SDK and, the first time, ffmpeg.
+# expected. Takes about four minutes for each part. Needs ffmpeg the first time and, where somebody has the original, the .NET 9 SDK.
 set -eu
 export HERE=$(cd "$(dirname "$0")" && pwd)
 export BASE=${WT_PROOF_DIR:-/tmp/stremiowt-rs-proof} LENGTH=600000 DIRECTOR=proof.mjs
@@ -40,11 +40,13 @@ clip() {
 clip a testsrc2; clip b smptehdbars
 cd "$HERE/../.."
 nice cargo build -q --release -p wt-app
-if [ "$DIRECTOR" != apart.mjs ]; then # nobody there has the original
-  [ -e interop/upstream/.git ] || interop/fetch-upstream.sh
-  built=$(cd interop && nice "$DOTNET" build dotnet/session -c Release --nologo -v q -o out/session 2>&1) || { echo "$built"; exit 1; }
-  nice cargo build -q -p wt-interop --bin original
-fi
+case " ${*:-host guest both} " in
+  # Only where somebody has the original.
+  *' host '* | *' guest '* | *-host\ * | *-guest\ * | *' original '* | *' numbers '*)
+    [ -e interop/upstream/.git ] || interop/fetch-upstream.sh
+    built=$(cd interop && nice "$DOTNET" build dotnet/session -c Release --nologo -v q -o out/session 2>&1) || { echo "$built"; exit 1; }
+    nice cargo build -q -p wt-interop --bin original ;;
+esac
 target=$(cargo metadata --format-version 1 --no-deps | sed 's/.*"target_directory":"\([^"]*\)".*/\1/')
 export ORIGINAL=$target/debug/original OURS=$target/release/stremiowt-rs
 exec node "$HERE/proof/$DIRECTOR" "$@"

@@ -9,10 +9,11 @@
 #   ./check plan      only says what `./check pr` would add, and why
 #   ./check parts     the parts of `./check pr`: GitHub gives each one a computer of its own
 #   ./check part NAME only that part
+#   ./check release   everything for a release, and what became of each; `./check release list` only says what there is
 # To add something whatever has changed, name it: recorded, windows (then all of it) or call.
 # What runs the original's code runs only if you name it: original (its relay, and the rooms with it) or beside (both installed). With
 # windows, its Windows program too.
-# Full checks reuse results for the same commit. Logs: target/check/, target/check-edit/ and target/check-commit/.
+# Full checks reuse results for the same commit. Logs: target/check/, target/check-edit/, target/check-commit/ and target/check-release/.
 set -euo pipefail
 cd "$(dirname "$0")"
 [ -z "${CARGO_TARGET_DIR-}" ] || { echo "CARGO_TARGET_DIR is set: checkouts that share it get each other's program" >&2; exit 2; }
@@ -20,12 +21,14 @@ cd "$(dirname "$0")"
 mode=all part='' name=''
 if [ "${1-}" = edit ] && [ $# = 2 ] && [[ $2 =~ ^([A-Za-z0-9_:]+|--check)$ ]]; then name=$2; set -- edit; fi
 declare -A why=() reason=()
+asked=()
 for word in "$@"; do
   if [ "$mode" = part ] && [ -z "$part" ]; then part=$word; continue; fi
+  if [ "$mode" = release ]; then asked+=("$word"); continue; fi
   case $word in
-    edit | commit | pr | plan | core | waiting | parts | part) mode=$word ;;
+    edit | commit | pr | plan | core | waiting | parts | part | release) mode=$word ;;
     recorded | original | windows | beside | call) why[$word]="you asked" ;;
-    *) sed -n '2,15s/^# \?//p' check >&2; exit 2 ;;
+    *) sed -n '2,16s/^# \?//p' check >&2; exit 2 ;;
   esac
 done
 # Before it waits for its turn.
@@ -115,6 +118,7 @@ if [[ $mode =~ ^(edit|commit)$ ]]; then
   . interop/edit.sh
   exit
 fi
+if [ "$mode" = release ]; then . interop/release.sh; fi
 
 # Stages that mostly wait go side by side: `aside` starts one, `together` ends with all of them.
 jobs=()
@@ -193,8 +197,8 @@ if [ "$mode" != all ]; then
       # The real Stremio, only for a release.
       interop/native/* | interop/windows/stremio* | interop/windows/app.sh | interop/windows/link.sh | interop/windows/proof.sh) ;;
       interop/side-by-side*) may_matter_to beside ;;
-      # Nothing of the original: the first two are in every `./check`, the next two are for a release, and the last one is for while you work.
-      interop/evening.sh | interop/home-network.sh | interop/performance.sh | interop/calls/* | interop/edit.sh) ;;
+      # Nothing of the original: the first two are in every `./check`, the next ones are for a release, and the last one is for while you work.
+      interop/evening.sh | interop/home-network.sh | interop/performance.sh | interop/calls/* | interop/*release.sh | interop/edit.sh) ;;
       interop/windows/*) need recorded; may_matter_to windows-original windows-beside ;;
       interop/*) need recorded; may_matter_to original ;;
       check | .github/workflows/check.yml | .github/prepare-check.sh) need recorded windows call ;;
@@ -234,7 +238,7 @@ fi
 heavy windows-clippy windows/cargo.sh clippy --workspace --all-targets -- -D warnings
 if [ "${why[windows]-}" = "you asked" ]; then
   heavy windows-tests windows/cargo.sh test --workspace --no-fail-fast
-  heavy windows-recorded cargo test --offline -p wt-privacy --test program -- --ignored
+  heavy windows-recorded cargo test -p wt-privacy --test program -- --ignored
   [ -z "${why[original]-}" ] || heavy windows-original interop/windows/room.sh ours
   [ -z "${why[beside]-}" ] || heavy windows-beside interop/windows/room.sh beside
 elif [ ${#crates[@]} -gt 0 ]; then
