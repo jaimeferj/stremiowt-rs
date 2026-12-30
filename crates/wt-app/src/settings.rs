@@ -90,7 +90,7 @@ impl CallLimits {
     }
 }
 
-/// A JSON object: `name`, `microphone`, `preview`, `cameraWindows`, `language`, `shortCodeServer`, `gifServer`, `invitePage`,
+/// A JSON object: `name`, `microphone`, `preview`, `language`, `shortCodeServer`, `gifServer`, `invitePage`,
 /// `alwaysTunnel`, `meetingServers`, `openPort`, `shortCodes`, `callQuality`. Keys we do not know are kept.
 ///
 /// The three addresses are for somebody who runs a server of their own. They are only there if the person wrote them,
@@ -171,11 +171,6 @@ impl Settings {
 
     pub(crate) fn set_preview(&mut self, on: bool) {
         self.keep("preview", on.into());
-    }
-
-    /// The cameras in windows of their own instead of on Stremio's page: the way back if that does not work for somebody.
-    pub(crate) fn camera_windows(&self) -> bool {
-        self.all.flag("cameraWindows")
     }
 
     pub fn language(&self) -> Option<&str> {

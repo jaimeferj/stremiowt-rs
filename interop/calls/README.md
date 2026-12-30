@@ -50,7 +50,7 @@ runs the call relay. Both must report the requested route, hear speech and exit 
 | `new-v010-direct`, `new-v010-relay` | Voice with v0.1.0; turning on a local preview still allows both to speak. |
 | `new-main-direct`, `new-main-relay` | v0.2.0 sends first. Check movement twice, then all four views. The new sender changes profile without stopping, falls back to H.264, disables reception and restores defaults. |
 | `main-new-direct`, `main-new-relay` | Reverse the two roles. Check both cameras, but do not ask v0.2.0 for a setting it never had. |
-| `new-new-direct`, `new-new-relay` | Same window and manual checks with both ends new. |
+| `new-new-direct`, `new-new-relay` | The same checks with both ends new. |
 | `full-old-190-1`, `full-old-190-2` | Optional, two independent attempts with v0.2.0 receiving. Leave its fixed-rate camera off; only Ana sends video. |
 | `new-new-slow` | Both new cameras stay on at 220 kbit/s. As at 190, require a reduction to 144p or 180p, speech both ways, movement and automatic recovery. |
 | `page-new` | Acknowledge JPEGs at 160, 640 and 1280 pixels without changing what is sent. Check all five received heights, 10 vs 15 fps, two video rates, pause at width zero, change a setting while paused and see it on resume. |
@@ -63,11 +63,12 @@ on a full line instead of stopping. The measurements below are from before that.
 
 ## What has to take real time
 
-- The window tests cover changes to manual settings. A shaped call starts directly in the corresponding
+- The calls with two cameras cover changes to manual settings. A shaped call starts directly in the corresponding
   default state instead of repeating those changes. The speakers alternate every five seconds there, with
   half a second of overlap. Other calls use shorter, two-second turns to exercise both directions sooner.
-- Read the Xvfb framebuffers directly. Each 160 × 90 grayscale sample must have contrast (standard deviation
-  above 5) and change over one second (mean absolute difference above 0.2). Page checks count **different**
+- Only v0.2.0 has windows. Read them from the Xvfb framebuffers directly. Each 160 × 90 grayscale sample must have
+  contrast (standard deviation above 5) and change over one second (mean absolute difference above 0.2). `new` makes
+  JPEGs for Stremio's page: two different ones within a second count as movement. Page checks count **different**
   pictures in the same interval on both ends, three seconds for dimensions, six for each frame rate and
   eight for each traffic comparison.
 - On the new page the sender uses a moving gradient instead of a bouncing square. Give the receiver enough
@@ -89,7 +90,8 @@ on a full line instead of stopping. The measurements below are from before that.
 
 Same laptop, 29 and 30 December 2026. **Seconds summed inside the same 13 scenarios**, not wall time, queue,
 builds, gates or GitHub Actions. The release default changed *after* this comparison. Both complete runs
-below had ten passes, three failures and three skips. Neither is release acceptance.
+below had ten passes, three failures and three skips. Neither is release acceptance. `new` still had
+[windows](../../docs/adr/cameras-only-in-stremio.md) then, except in the two page cases.
 
 | Cases | Original `ae5f074` | Optimized on `fbe9d3e` | Outcome in both |
 | --- | ---: | ---: | --- |

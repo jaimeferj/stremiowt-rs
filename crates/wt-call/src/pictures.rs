@@ -9,9 +9,8 @@ use iroh_live::media::VideoFrames;
 use tokio::sync::{oneshot, watch};
 use tokio::time::{Instant, sleep_until};
 
-use crate::layout::Layout;
 use crate::own::Request;
-use crate::wire::{Is, Join, Windows, say};
+use crate::wire::{Is, Join, say};
 
 /// If our picture is not seen for so long, or the sign that our camera is on, nobody can see that we film. Someone
 /// else's picture is not received either then.
@@ -41,9 +40,6 @@ pub struct Seen {
     away: BTreeSet<EndpointId>,
     /// Goes up each time the person asks to see the others: then what was given up is tried again.
     pub retry: u64,
-    /// The pictures are in windows of our own, not on Stremio's page.
-    pub windows: Option<Windows>,
-    pub is_over: bool,
 }
 
 impl Seen {
@@ -79,10 +75,6 @@ impl Seen {
 
     fn has_something(&self) -> bool {
         self.own().is_some() || self.films.keys().any(|&id| self.shown(id))
-    }
-
-    pub fn has_window(&self) -> bool {
-        self.windows.is_some() && !self.is_over && self.wanted && self.has_something()
     }
 
     pub fn all_shown(&self) -> bool {
@@ -124,11 +116,10 @@ struct Asked {
 #[derive(Clone, Default)]
 pub struct Pictures {
     seen: watch::Sender<Seen>,
-    /// Both the panel and the windows can turn the camera off, including while it is opening.
+    /// It can be turned off while it is still opening.
     pub camera: watch::Sender<Option<Request>>,
     /// Changes with each [`crate::wire::Do::Codec`].
     pub codec: watch::Sender<()>,
-    layout: Arc<Mutex<Layout>>,
     asked: Arc<Mutex<Asked>>,
     /// Which turn of our own camera was seen last, and when.
     drawn: watch::Sender<Option<(u64, Instant)>>,
@@ -143,16 +134,8 @@ impl Pictures {
         self.asked.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    pub fn layout(&self) -> MutexGuard<'_, Layout> {
-        self.layout.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
     pub fn start(&self, join: &Join, me: EndpointId) {
-        if let Some(windows) = &join.windows {
-            *self.layout() = Layout::load(windows.places.clone());
-        }
         self.seen.send_modify(|seen| {
-            seen.windows.clone_from(&join.windows);
             seen.me = Some(me);
             seen.names.insert(me, join.name.clone());
             seen.preview = join.preview;
@@ -176,37 +159,14 @@ impl Pictures {
         say(&Is::NoPicture { of: slot });
     }
 
-    /// The person closed this window. `None` is the one that has only the sign.
-    pub fn close_window(&self, id: Option<EndpointId>) {
-        let Some(id) = id else {
-            return self.want(false);
-        };
-        let seen = self.seen.borrow();
-        if seen.me == Some(id) || seen.own().is_none_or(|own| !self.was_seen(own)) {
-            self.camera.send_replace(None);
-        }
-        drop(seen);
-        self.seen.send_modify(|seen| seen.close(id));
-    }
-
     /// Those that were closed too.
-    pub fn want(&self, wanted: bool) {
-        if !wanted {
-            self.camera.send_replace(None);
-        }
+    pub fn want(&self) {
         self.seen.send_modify(|seen| {
             // With no camera on, the next one must not open by itself. One that waits for room in the connection has no film.
-            seen.wanted = wanted && (seen.wanted || !seen.films.is_empty());
+            seen.wanted |= !seen.films.is_empty();
             seen.closed.clear();
-            if wanted {
-                seen.retry += 1;
-            }
+            seen.retry += 1;
         });
-    }
-
-    /// The call has ended.
-    pub fn end(&self) {
-        self.seen.send_modify(|seen| seen.is_over = true);
     }
 
     pub fn all_shown(&self) -> bool {
@@ -304,10 +264,6 @@ impl Pictures {
         }
     }
 
-    pub fn was_seen(&self, film: &Film) -> bool {
-        (self.drawn.borrow()).is_some_and(|(turn, _)| turn == film.turn)
-    }
-
     /// Waits until the person can see our own.
     pub async fn seen(&self, turn: u64) {
         let mut drawn = self.drawn.subscribe();
@@ -316,11 +272,8 @@ impl Pictures {
         let _ = drawn.wait_for(is_seen).await;
     }
 
-    /// Waits until our picture, which was seen, is not seen any more. A window of our own does not know when it is covered.
+    /// Waits until our picture, which was seen, is not seen any more.
     pub async fn unseen(&self) {
-        if self.seen.borrow().windows.is_some() {
-            return std::future::pending().await;
-        }
         let since = || self.drawn.borrow().map_or_else(Instant::now, |(_, at)| at);
         let mut last = since();
         while last.elapsed() < UNSEEN {
@@ -367,7 +320,7 @@ mod tests {
         pictures.cannot_show(ana);
         pictures.set(ana, Some(frames));
         assert!(!pictures.seen.borrow().shown(ana));
-        pictures.want(true);
+        pictures.want();
         assert!(pictures.seen.borrow().shown(ana));
     }
 
@@ -378,15 +331,15 @@ mod tests {
         let pictures = Pictures::default();
         pictures.seen.send_modify(|seen| seen.me = Some(bea));
         let count = || pictures.seen.borrow().visible().len();
-        pictures.want(true);
+        pictures.want();
         pictures.set(ana, Some(frames.clone()));
         assert_eq!(count(), 0);
-        pictures.want(true);
+        pictures.want();
         assert_eq!(count(), 1);
         pictures.set(ana, None);
         assert_eq!(count(), 0);
         // It may only wait for room in the connection.
-        pictures.want(true);
+        pictures.want();
         pictures.set(ana, Some(frames.clone()));
         assert_eq!(count(), 1);
         // Closing the last one is not wanting to see any.

@@ -3,8 +3,8 @@
 The people in a room can talk to each other, and see each other. Why it is made like this is in
 [Voice and camera run in our own program, without a browser](adr/voice-without-a-browser.md).
 
-**Built:** voice and cameras on Linux and Windows. **Not tested yet:** pictures on a real Windows computer, and a real camera with
-the downloaded Linux program. Both [downloads](https://github.com/jaimeferj/stremiowt-rs/releases) include the call program.
+**Built:** voice and cameras on Linux and Windows. With 0.3.0 two people, one on Windows and one on Linux, saw each other.
+**Not tested yet:** a call between two homes. Both [downloads](https://github.com/jaimeferj/stremiowt-rs/releases) include the call program.
 Everybody who wants to join a call needs that program, and so does whoever opens the room. Use the same version.
 
 ## For the people in the room
@@ -206,16 +206,9 @@ If nothing can write H.264, the camera does not turn on and the panel says why. 
 The settings are under `callQuality` in `settings.json`, not in room messages: `upload`, `download`, `height` (0 means off), `fps`, `bitrate` (0 means by
 resolution), `hevc`, `adaptive` and `receive`. [Why they are like this](adr/camera-tuning.md).
 
-#### In windows of their own
-
-Until somebody has seen the pictures inside Stremio on a real Windows computer, the older way is still there. Write `"cameraWindows": true` in the
-[settings](APP.md#settings), which are `%LOCALAPPDATA%\stremiowt-rs\settings.json` on Windows and usually `~/.local/share/stremiowt-rs/settings.json` on
-Linux, and start the program again. If the file is not there, make it, with only `{"cameraWindows": true}` in it. Then each camera has [its own window](adr/camera-pictures.md) that asks to stay above the film.
-[Closing your own](adr/hide-or-stop.md) with Alt+F4 turns your camera off. These windows have letters for European languages only, and keep their places in `camera-pictures.json`.
-
 ## Building it
 
-`crates/wt-call` is apart from the other crates, with a lock file of its own: it brings about a thousand packages. On Linux it needs a C compiler,
+`crates/wt-call` is apart from the other crates, with a lock file of its own: it brings about 600 packages. On Linux it needs a C compiler,
 `pkg-config` and ALSA's headers (`libasound2-dev` on Debian and Ubuntu, `alsa-lib-devel` on Fedora). To run, it needs only what every desktop has.
 
 ```sh
@@ -223,7 +216,7 @@ cargo build --release --manifest-path crates/wt-call/Cargo.toml --target-dir tar
 ```
 
 That puts it next to our other programs, where `stremiowt-rs` looks for it and `install` takes it from. Without `--release` it is too slow for live
-sound. Before the slow connection settings, the Linux result was 50 MB. In a sandbox without a graphics card, each person's took 50 to 55 MB of memory and 10% of a processor core with voice only,
+sound. Before the slow connection settings, and still with windows for the cameras, the Linux result was 50 MB. In a sandbox without a graphics card, each person's took 50 to 55 MB of memory and 10% of a processor core with voice only,
 and 183 to 206 MB and up to 54% of a core with two cameras on.
 
 The Linux program has no H.264 inside. Without a graphics card that has it, it loads Cisco's file, which `stremiowt-rs` downloads into its data folder when its person says so, and only if the file

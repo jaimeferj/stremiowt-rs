@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-29
 - **Decided by:** user and agent
-- **Built:** partly: voice and cameras on Linux and Windows; on Windows only voice and a missing video encoder tested
+- **Built:** partly: voice and cameras on Linux and Windows; our own tests on Windows are only for voice and a missing video encoder, but with 0.3.0 two people, one on Windows and one on Linux, saw each other
 
 The rule for the window and for closing it is [replaced by one for each picture](camera-pictures.md), and the window itself by [pictures inside Stremio's](cameras-in-stremio.md).
 
@@ -75,7 +75,8 @@ Before that, and still valid:
   test picture and a test tone.
 - **Windows.** The [download checks](downloads-from-github.md) start a local relay and two copies of the helper with test tones, before and after installation. No real microphone or Stremio is involved.
   [Our checks of calls](windows-calls.md) do the same with a camera and no H.264 encoder: the camera goes off with an error and a voice still gets through.
-- **Not tested, because it needs people:** a real Windows 11, real microphones, speakers and cameras, two real homes, and whether the window stays above a
+- **Seen since then:** [with 0.3.0](cameras-only-in-stremio.md) two people, one on Windows and one on Linux, saw each other.
+- **Not tested then, because it needs people:** a real Windows 11, real microphones, speakers and cameras, two real homes, and whether the window stays above a
   film that fills the screen of a real desktop.
 - The film's sound comes from another program, so the echo canceller does not know it. In a simulation some of the film stayed audible to the others,
   28 dB quieter instead of 52. Headphones are better.

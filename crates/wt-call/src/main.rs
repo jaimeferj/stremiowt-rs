@@ -6,8 +6,6 @@
 mod call;
 mod camera;
 mod codec;
-mod controls;
-mod layout;
 #[cfg(test)]
 mod line;
 mod memory;
@@ -21,7 +19,6 @@ mod show;
 mod sound;
 mod stats;
 mod way;
-mod window;
 mod wire;
 
 use std::error::Error;
@@ -34,7 +31,7 @@ use crate::pictures::Pictures;
 
 const USAGE: &str = "This is a part of stremiowt-rs, which starts it when you join a call.";
 
-/// How long the end may take. Sound systems, windows and networks can hang, and nobody waits for us any more.
+/// How long the end may take. Sound systems and networks can hang, and nobody waits for us any more.
 const GOODBYE: Duration = Duration::from_secs(3);
 
 fn main() -> ExitCode {
@@ -68,25 +65,16 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let pictures = Pictures::default();
-    let work = runtime.spawn({
-        let pictures = pictures.clone();
-        async move {
-            // On its own, so that even a bug in it comes back here.
-            let result = match relay {
-                true => tokio::spawn(relay::run()).await,
-                false => tokio::spawn(call::run(pictures.clone())).await,
-            };
-            let result = result.unwrap_or_else(|error| Err(error.into()));
-            ends(&result);
-            pictures.end();
-            result.is_ok()
-        }
-    });
-    window::follow(&runtime, &pictures);
-    let is_well = runtime.block_on(work).unwrap_or(false);
+    // On its own, so that even a bug in it comes back here.
+    let work = match relay {
+        true => runtime.spawn(relay::run()),
+        false => runtime.spawn(call::run(Pictures::default())),
+    };
+    let result = runtime.block_on(work);
+    let result = result.unwrap_or_else(|error| Err(error.into()));
+    ends(&result);
     runtime.shutdown_timeout(GOODBYE / 2);
-    ExitCode::from(u8::from(!is_well))
+    ExitCode::from(u8::from(result.is_err()))
 }
 
 /// Says why, and makes sure that it really ends.

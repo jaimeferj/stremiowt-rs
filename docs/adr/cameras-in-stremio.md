@@ -3,10 +3,12 @@
 - **Status:** accepted
 - **Date:** 2026-12-29
 - **Decided by:** user and agent
-- **Built:** yes, on Linux; tried in a sandbox with Stremio and made-up cameras, not yet on Windows
+- **Built:** yes, tried on Linux in a sandbox with Stremio and made-up cameras, and with 0.3.0 two people, one on Windows and one on Linux, saw each other
 
 This replaces the windows in [Voice and camera without a browser](voice-without-a-browser.md) and in [Camera pictures](camera-pictures.md),
 and [what closing your own window does](hide-or-stop.md). The other decisions there stand.
+
+"The windows stay as a way back" is [replaced](cameras-only-in-stremio.md): the windows are gone.
 
 ## What the user asked
 
@@ -109,7 +111,7 @@ pictures with the browser's own `fromBase64`, and saw no difference in the worst
 
 ## Not known
 
-- **Windows.** Neither seen nor measured there. The way of the pictures is another one, Chromium's debugging port.
+- **Windows.** [Seen there with 0.3.0](cameras-only-in-stremio.md), not measured. The way of the pictures is another one, Chromium's debugging port.
 - **A small processor.** A core of our laptop is faster than one of an older laptop with two cores: there the same work can take two or three times the share.
 - **A Stremio behind another window.** The page can tell that it is minimized, but not always that another window covers it.
 

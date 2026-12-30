@@ -13,7 +13,6 @@
 
 use std::collections::BTreeMap;
 use std::io;
-use std::path::PathBuf;
 use std::pin::Pin;
 use std::process::Stdio;
 use std::sync::Arc;
@@ -59,7 +58,6 @@ const HAS_CODEC: &str =
 const NO_CODEC: &str = "Le codec vidéo n'a pas pu être téléchargé ({0}). Tu peux toujours parler.";
 const WRONG_CODEC: &str = "ce n'est pas le fichier attendu";
 const NO_COPY: &str = "Les caméras des autres ne peuvent pas s'afficher ici : la carte graphique ne donne pas leurs images. Tu peux toujours parler.";
-const NO_WINDOW: &str = "La fenêtre des caméras ne s'ouvre pas ({0}).";
 const NO_SPEAKER: &str = "Tu n'entends pas l'appel : le son ne s'ouvre pas ({0}).";
 pub const NOT_IN_CALL: &str = "Tu n'es pas dans l'appel.";
 const VOLUME: &str = "Volume de {0}";
@@ -179,8 +177,6 @@ fn run(mut command: tokio::process::Command) -> io::Result<Program> {
 pub struct Setup {
     /// Shows the cameras.
     pub page: Arc<dyn Page>,
-    /// Or they have windows of their own, which keep their places in this file.
-    pub windows: Option<PathBuf>,
     /// Cisco's, where it is of use.
     pub codec: Option<Codec>,
     pub program: CallProgram,
@@ -716,16 +712,6 @@ impl State {
             .with("direct", direct.is_some())
             .with("name", &self.setup.name)
             .with("preview", self.setup.preview);
-        if let Some(places) = &self.setup.windows {
-            let texts = &self.setup.texts;
-            let hide = "Masquer mon image. Les autres me voient toujours.";
-            let windows = Msg::new()
-                .with("title", texts.t("Caméras"))
-                .with("filming", texts.t("caméra activée"))
-                .with("hide", texts.t(hide))
-                .with("places", places.to_str());
-            join.set("windows", windows);
-        }
         join.set("quality", self.setup.limits.message());
         if let Some(path) = self
             .setup
@@ -952,7 +938,8 @@ impl State {
                     Some("no-decoder") if self.needs_codec() => self.setup.texts.t(NEEDS_CODEC),
                     Some("no-decoder") => self.setup.texts.t(NO_DECODER),
                     Some("no-copy") => self.setup.texts.t(NO_COPY),
-                    Some(why) => self.setup.texts.f(NO_WINDOW, &[why]),
+                    // From another version, with windows that do not open.
+                    Some(why) => return tracing::warn!("{CALL}: {}", for_the_log(why)),
                 };
                 self.say(text);
             }
@@ -1389,7 +1376,6 @@ mod tests {
         let (start, started) = mpsc::unbounded_channel();
         let mut setup = Setup {
             page: Arc::new(NoPage),
-            windows: None,
             codec: None,
             program: Arc::new(move |part| {
                 let (tell, told) = mpsc::unbounded_channel();
@@ -2165,21 +2151,6 @@ mod tests {
         assert!(page.recv().await.unwrap().starts_with("draw(1"));
         drop(bea);
         assert_eq!(page.recv().await.unwrap(), "off()");
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn the_way_back_to_windows() {
-        let mut bea = bea(|setup| setup.windows = Some("places.json".into()));
-        bea.order(Order::Join);
-        let mut call = bea.starts(Part::Call).await;
-        let join = call.told.recv().await.unwrap();
-        assert!(
-            join.contains(r#""windows":{"title":"Cameras","filming":"#),
-            "{join}"
-        );
-        assert!(join.contains(r#""places":"places.json"}"#), "{join}");
-        call.says(r#"{"is":"pictures","shown":false,"error":"no screen"}"#);
-        bea.reads("(no screen)").await;
     }
 
     #[tokio::test(start_paused = true)]

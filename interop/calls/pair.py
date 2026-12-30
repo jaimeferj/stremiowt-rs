@@ -11,7 +11,7 @@ import threading
 from time import monotonic, sleep
 import traceback
 
-from devices import devices, motion, shot
+from devices import devices, motion
 from observations import Recovery, frame_rates, frames, pressure, require, traffic
 
 START = monotonic()
@@ -143,7 +143,8 @@ def heard(people, marks):
 @contextmanager
 def call(first, second, way, kind):
     with phase("devices"), ThreadPoolExecutor(max_workers=2) as pool:
-        displays = (kind != "page", kind not in ("page", "voice") or second == "v020")
+        # Only that version has the cameras in windows of their own.
+        displays = (first == "v020", second == "v020")
         ana_env, bea_env = pool.map(devices, ("ana", "bea"), displays)
     with phase("room"):
         relay = Person("relay", first)
@@ -155,9 +156,8 @@ def call(first, second, way, kind):
         for person, address in ((ana, "127.0.0.1"), (bea, "localhost")):
             options = {}
             if "DISPLAY" in person.env:
-                windows = dict(title="Our room", filming="Your camera is on", hide="Hide my picture",
+                options = dict(title="Our room", filming="Your camera is on", hide="Hide my picture",
                                places=person.env["HOME"] + "/places")
-                options = dict(windows, windows=windows)
             person.tell(do="join", relay=dict(url=f"http://{address}:{door}/call/", token="private-test"),
                         name=person.name, direct=way == "direct", listen_on="127.0.0.1", finders=[],
                         picture="test:gradient" if kind == "page" and person is ana and second == "new" else "test:bounce",
@@ -190,38 +190,55 @@ def call(first, second, way, kind):
             require(room.wait(timeout=10) == 0, "room did not exit cleanly")
 
 
+def moves(*views, wait=True):
+    """Whether each picture changes within a second: in v0.2.0's window, or in what a newer one makes for Stremio's page."""
+    windows = [view for view in views if "DISPLAY" in view[0].env]
+    pages = [view for view in views if view not in windows]
+    if wait:
+        for person, slot in pages:
+            picture(person, slot, lambda wide, high: wide > 0)
+    good = motion(*windows, wait=wait)
+    end = monotonic()
+    for person, slot in pages:
+        person.check()
+        size, fps = frames(person.frames, slot, end - 1, end)
+        print(f"{person.name} slot={slot} size={size} fps={fps:.1f}")
+        good &= fps >= 2
+    return good
+
+
 def compatibility(ana, bea, kind):
     if kind == "voice":
         with phase("own camera with v0.1.0"):
             ana.camera()
             marks = [len(person.events) for person in (ana, bea)]
-            require(motion((ana, OWN)) and motion((ana, OWN)), "no moving preview with old voice client")
+            require(moves((ana, OWN)) and moves((ana, OWN)), "no moving preview with old voice client")
             heard((ana, bea), marks)
         return
     with phase("one camera"):
         bea.camera(ana)
-        require(motion((ana, FRIEND)), "Ana cannot see Bea")
-        require(motion((ana, FRIEND)), "Bea stopped moving")
+        require(moves((ana, FRIEND)), "Ana cannot see Bea")
+        require(moves((ana, FRIEND)), "Bea stopped moving")
         require(not ana.since("person")[-1].get("paused"), "Bea paused")
     with phase("both cameras"):
         ana.camera(bea)
-        require(motion((bea, FRIEND)), "Bea cannot see Ana")
-        require(motion((ana, OWN), (ana, FRIEND), (bea, OWN), (bea, FRIEND)), "a camera froze")
+        require(moves((bea, FRIEND)), "Bea cannot see Ana")
+        require(moves((ana, OWN), (ana, FRIEND), (bea, OWN), (bea, FRIEND)), "a camera froze")
     if ana.version == "new":
         with phase("manual profile"):
             ana.sending(DEFAULT)
             low = dict(SETTINGS, height=144, fps=10, hevc=True)
             mark = ana.quality(low)
             ana.sending("H.264 · 144p · 10 fps", mark)
-            require(motion((bea, FRIEND)), "no motion at 144p")
+            require(moves((bea, FRIEND)), "no motion at 144p")
         with phase("receive off"):
-            ana.quality(low, receive=False)
-            until("Ana still sees Bea", lambda: shot((ana, FRIEND)).std() <= 5, 10)
-            require(motion((ana, OWN), (bea, FRIEND)), "turning reception off stopped sending")
-            require(shot((ana, FRIEND)).std() <= 5, "Bea reappeared with reception off")
+            ana.wait("no-picture", ana.quality(low, receive=False), of=FRIEND)
+            off = monotonic()
+            require(moves((ana, OWN), (bea, FRIEND)), "turning reception off stopped sending")
+            require(not any(at > off and of == FRIEND for at, of, *_ in ana.frames), "Bea reappeared with reception off")
         with phase("restore defaults"):
             ana.sending(DEFAULT, ana.quality(SETTINGS))
-            require(motion((ana, FRIEND)), "Ana did not see Bea again")
+            require(moves((ana, FRIEND)), "Ana did not see Bea again")
             require(not any(not event["on"] for event in ana.since("camera", mark)), "camera cycled")
 
 
@@ -245,14 +262,14 @@ def narrow(ana, bea, rate):
         if rate == 220:
             views.append((ana, FRIEND))
         sleep(10)
-        require(motion(*views, wait=False), "missing video before pressure")
+        require(moves(*views, wait=False), "missing video before pressure")
         sleep(max(0, 12 - (monotonic() - start)))
         require(ana.since("sending")[-1]["profile"] == DEFAULT, "not at 240p before pressure")
     with phase(f"{rate} kbit/s"):
         line(rate)
         first, second = len(ana.events), len(bea.events)
         sleep(12)
-        moving = motion((bea, FRIEND), wait=False)
+        moving = moves((bea, FRIEND), wait=False)
         voices = [any(event["talks"] for event in person.since("person", mark))
                   for person, mark in ((ana, first), (bea, second))]
         changes = ana.events[first:]
@@ -276,7 +293,7 @@ def narrow(ana, bea, rate):
             return state.stable(events, monotonic())
 
         until("no stable 240p after 80 seconds", recovered, 80)
-        require(motion((bea, FRIEND), wait=False) and recovered(), "picture lost after recovery")
+        require(moves((bea, FRIEND), wait=False) and recovered(), "picture lost after recovery")
 
 
 def observe(*views, seconds=3):
@@ -399,12 +416,12 @@ def page(ana, bea):
             picture(ana, FRIEND, lambda wide, high: (wide, high) == (640, 360))
             [(size, fps)] = observe((ana, FRIEND))
             require(size == (640, 360) and fps > 3, "old camera not shown whole")
-            require(motion((bea, FRIEND)), "old receiver lost Ana")
+            require(moves((bea, FRIEND)), "old receiver lost Ana")
         mark = len(bea.events)
         for height in (144, 360, 240):
             with phase(f"v0.2.0 sees {height}p"):
                 ana.sending(f"{height}p", ana.quality(PAGE, height=height))
-                require(motion((bea, FRIEND)) and motion((bea, FRIEND)), "old receiver froze")
+                require(moves((bea, FRIEND)) and moves((bea, FRIEND)), "old receiver froze")
     with phase("still speaking"):
         heard((ana, bea), [len(person.events) for person in (ana, bea)])
     if readings:
