@@ -2,6 +2,7 @@
 #![cfg(target_os = "linux")]
 
 mod bus;
+mod choices;
 mod close;
 mod hook;
 mod host;
