@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-30
 - **Decided by:** user and agent
-- **Built:** no
+- **Built:** yes
 
 ## What the user asked
 
@@ -48,7 +48,15 @@ The user decided that it is built, and that Stremio is not started. The rest is 
 - **Pictures compared with earlier ones**: another font, another version or Stremio's Christmas lights change them.
 - **Playwright's WebKit**: it is not the GTK one, and a package from npm.
 
+## What it showed
+
+- On the page as it was, both browsers say of each volume slider that it "has no line to be seen, only a knob". With the change for issue 116 both say that all is right.
+- A second fault that nobody had reported: a time next to a long name broke into "12:0" and "3". It is repaired here, and the test now looks for short words on two lines.
+- Thirteen states take about 40 seconds in Chromium and 55 in WebKitGTK. The way without the runtime, which GitHub uses, was tried in a container with Ubuntu 24.04.
+
 ## Not built or not tested
+
+- The blur behind our panel: it is not in WebKitGTK's pictures, and Stremio's text shows through. Whether that is so in Stremio's app too, where a graphics card draws it, was not looked at.
 
 - WebView2 itself, and what differs between it and Chromium.
 - The player with its bar. It comes next, and needs a made-up film behind the page.

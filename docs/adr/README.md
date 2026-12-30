@@ -115,7 +115,7 @@ None at the moment.
 | [The tests that run the original's code run only when somebody asks](original-only-when-asked.md) | user and agent | yes, in `check` and in the workflow With the original |
 | [Integration tests run for a release, when their own part changes or when somebody asks, and one command runs a release's](integration-tests-for-a-release.md) | user and agent | yes: `./check release`, the workflow Integration, and the tests with [a stand-in for Stremio](stand-in-for-stremio.md) |
 | [What Stremio's page looks like is tested in a browser without a window, with a stand-in for Stremio around it](stand-in-for-stremio.md) | agent | yes: the cameras, the volume of each person in the call, a page loaded again in the middle of a room, one person's subtitle for everyone, the chat, the role of the host, and leaving |
-| [How our panel looks is tested inside Stremio's own page, in both kinds of browser, without starting Stremio](real-page-for-the-look.md) | user and agent | no |
+| [How our panel looks is tested inside Stremio's own page, in both kinds of browser, without starting Stremio](real-page-for-the-look.md) | user and agent | yes |
 | [GitHub's checks wait until a pull request is ready](checks-wait-until-ready.md) | user and agent | yes |
 
 ## Proposed
