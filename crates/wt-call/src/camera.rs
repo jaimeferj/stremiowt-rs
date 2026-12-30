@@ -215,6 +215,12 @@ impl Camera {
         let mut tick = tokio::time::interval(LOOK_EVERY);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let mut uplink = Uplink::default();
+        // The camera can wait for the connection as long as it takes. If it ended, a program from before this would stop
+        // looking for it.
+        let (switch, sent) = VideoSource::switchable(format);
+        switch.replace(source.clone());
+        let mut films = switch.status();
+        let mut waits = false;
         let mut hevc_failed = false;
         let mut live = None::<Plan>;
         let mut said = String::new();
@@ -231,9 +237,6 @@ impl Camera {
                 return Some("budget".into());
             };
             uplink.apply(&mut rungs);
-            if rungs.is_empty() {
-                return Some("full".into());
-            }
             hevc_failed &= settings.hevc;
             let prefer = settings.hevc && !hevc_failed;
             let codec = codec::choose(prefer, &people, &self.offers.borrow_and_update());
@@ -243,7 +246,7 @@ impl Camera {
                 self.changes = next;
                 let set = self
                     .broadcast
-                    .set_video(source.clone(), encoding(&plan, format));
+                    .set_video(sent.clone(), encoding(&plan, format));
                 match set {
                     Err(_) if plan.codec == Codec::H265 => {
                         hevc_failed = true;
@@ -255,6 +258,24 @@ impl Camera {
                 }
                 live = Some(plan.clone());
             }
+            if waits != uplink.waits() {
+                waits = !waits;
+                if waits {
+                    switch.clear();
+                } else {
+                    switch.replace(source.clone());
+                }
+                say(&Is::Camera {
+                    on: true,
+                    paused: waits,
+                    error: waits.then(|| "full".into()),
+                });
+            }
+            match &*films.borrow_and_update() {
+                SlotState::Ended => return Some("it is gone".into()),
+                SlotState::Failed(error) => return Some(own::why(error)),
+                _ => {}
+            }
             let (active, profile) = {
                 let status = status.borrow_and_update();
                 let is_broken = plan.codec == Codec::H265
@@ -262,14 +283,14 @@ impl Camera {
                         name.ends_with(codec::HEVC) && matches!(state, RenditionState::Failed(_))
                     });
                 match &status.video {
-                    SlotState::Ended => return Some("it is gone".into()),
                     SlotState::Failed(error) if plan.codec != Codec::H265 => {
                         return Some(own::why(error));
                     }
                     SlotState::Failed(_) => hevc_failed = true,
                     _ => hevc_failed |= is_broken,
                 }
-                let watched = plan.watched(&status);
+                // What is still encoded has no pictures while the camera waits.
+                let watched = plan.watched(&status).filter(|_| !waits);
                 (
                     watched.map_or(0, |rung| rung.kbps),
                     watched.map_or_else(String::new, |rung| plan.describe(rung, format)),
@@ -288,6 +309,7 @@ impl Camera {
             tokio::select! {
                 changed = self.wanted.changed() => if changed.is_err() { return None; },
                 Ok(()) = self.offers.changed() => {}
+                Ok(()) = films.changed() => {}
                 changed = status.changed() => if changed.is_err() { return Some("the call is over".into()); },
                 why = copying.failed() => return Some(why),
                 _ = tick.tick(), if only.is_some() => {

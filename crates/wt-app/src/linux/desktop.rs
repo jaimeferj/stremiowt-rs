@@ -275,7 +275,7 @@ mod tests {
     /// Shows notifications to nobody.
     struct Server {
         shown: watch::Sender<Vec<u32>>,
-        answers: bool,
+        answers: watch::Receiver<bool>,
     }
 
     #[interface(name = "org.freedesktop.Notifications")]
@@ -297,9 +297,7 @@ mod tests {
             _expires: i32,
         ) -> u32 {
             self.shown.send_modify(|all| all.push(1));
-            if !self.answers {
-                std::future::pending::<()>().await;
-            }
+            self.answers.clone().wait_for(|&now| now).await.unwrap();
             1
         }
 
@@ -310,7 +308,7 @@ mod tests {
 
     /// With a question that can be seen. The connection is the server's.
     async fn asking(
-        answers: bool,
+        answers: watch::Receiver<bool>,
     ) -> (
         Arc<SystemDesktop>,
         tokio::task::JoinHandle<Answer>,
@@ -320,7 +318,7 @@ mod tests {
         let (sender, mut shown) = watch::channel(Vec::new());
         let server = Server {
             shown: sender,
-            answers,
+            answers: answers.clone(),
         };
         let (ours, theirs) = UnixStream::pair().unwrap();
         let theirs = connection::Builder::unix_stream(theirs)
@@ -345,7 +343,7 @@ mod tests {
             async move { desktop.ask("Again?", &["Yes"]).await }
         });
         shown.wait_for(|all| !all.is_empty()).await.unwrap();
-        if answers {
+        if *answers.borrow() {
             // Comes after the number of the question, so that one is known by then.
             server.get_capabilities().await.unwrap();
             tokio::task::yield_now().await;
@@ -357,15 +355,26 @@ mod tests {
     /// it cannot be faster by chance.
     #[tokio::test]
     async fn waits_for_a_question_whose_task_is_still_ending() {
-        let (desktop, question, shown, _server) = asking(true).await;
+        let (_answer, answers) = watch::channel(true);
+        let (desktop, question, shown, _server) = asking(answers).await;
         question.abort();
         desktop.finish().await;
         assert!(shown.borrow().is_empty());
     }
 
     #[tokio::test]
+    async fn takes_away_a_question_that_gets_its_number_while_we_end() {
+        let (answer, answers) = watch::channel(false);
+        let (desktop, question, shown, _server) = asking(answers).await;
+        question.abort();
+        tokio::join!(desktop.finish(), async { answer.send_replace(true) });
+        assert!(shown.borrow().is_empty());
+    }
+
+    #[tokio::test]
     async fn a_desktop_that_does_not_answer_does_not_keep_us() {
-        let (desktop, question, _shown, _server) = asking(false).await;
+        let (_answer, answers) = watch::channel(false);
+        let (desktop, question, _shown, _server) = asking(answers).await;
         question.abort();
         let soon = LAST_PATIENCE + Duration::from_secs(1);
         assert!(timeout(soon, desktop.finish()).await.is_ok());

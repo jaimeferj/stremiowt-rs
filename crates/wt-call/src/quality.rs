@@ -74,15 +74,35 @@ pub fn send(settings: Quality, people: usize) -> Vec<Rung> {
 /// How long all has to go well before we send more.
 const HOLD: Duration = Duration::from_secs(8);
 
+/// So much delay on top of the shortest one means that a connection is full.
+const LATE: Duration = Duration::from_millis(100);
+
+/// How long a full connection gets with the smallest picture, until we look again if less waits in it.
+const SETTLE: Duration = Duration::from_secs(3);
+
+/// Its delay has to be at least so much shorter by then.
+const SHORTER: Duration = Duration::from_millis(5);
+
 /// Going well for this long while we send more, the connection carries it.
 const PROVEN: Duration = Duration::from_secs(30);
+
+/// A connection that is full.
+struct Full {
+    since: Instant,
+    /// Since when it is much too full, without a break.
+    severe: Option<Instant>,
+    /// What always waits in it: the shortest delay since then, without the peaks that whole pictures make.
+    waiting: Duration,
+    /// The same for the time before that.
+    before: Option<Duration>,
+}
 
 /// Sends less while the connection to the one other person is full, and slowly more again.
 #[derive(Default)]
 pub struct Uplink {
-    /// In kbit/s for the picture. With 0 not even the smallest one fits.
-    pub limit: Option<u64>,
-    pressure: Option<Instant>,
+    /// In kbit/s for the picture. With 0 not even the smallest one fits, and the camera waits.
+    limit: Option<u64>,
+    full: Option<Full>,
     clear: Option<Instant>,
     /// Since when more is really sent after going up, and what was sent before.
     raised: Option<(Instant, u64)>,
@@ -94,8 +114,15 @@ pub struct Uplink {
 }
 
 impl Uplink {
+    /// Nothing is sent until the connection is free.
+    pub fn waits(&self) -> bool {
+        self.limit == Some(0)
+    }
+
+    /// The smallest one always stays on offer, also while nothing is sent.
     pub fn apply(&self, rungs: &mut Vec<Rung>) {
         let Some(limit) = self.limit else { return };
+        let limit = limit.max(LADDER[0].kbps);
         while let Some(top) = rungs.last_mut() {
             if top.kbps <= limit {
                 break;
@@ -118,7 +145,8 @@ impl Uplink {
         }
     }
 
-    /// `active` is what the picture takes now, 0 while nobody watches. Then a full connection is not our doing.
+    /// `active` is what the picture takes now, 0 while nobody watches. Then a full connection is not our doing. While the
+    /// camera waits it is 0 too, and the voice alone shows when the connection is free.
     pub fn record(
         &mut self,
         now: Instant,
@@ -131,13 +159,15 @@ impl Uplink {
         if active < self.too_much {
             self.carried = None;
         }
+        // What went well for long is no longer a try, whatever comes after it.
+        self.raised = (self.raised).filter(|(since, _)| now.duration_since(*since) < PROVEN);
         if let Some((since, before)) = &mut self.raised
             && active <= *before
         {
             *since = now;
         }
-        if active == 0 {
-            (self.pressure, self.clear) = (None, None);
+        if active == 0 && !self.waits() {
+            (self.full, self.clear) = (None, None);
             return;
         }
         let delay = link
@@ -148,39 +178,64 @@ impl Uplink {
             || delay.is_some_and(|queue| queue >= Duration::from_millis(250));
         let congested = severe
             || link.loss.is_some_and(|loss| loss >= 0.05)
-            || delay.is_some_and(|queue| queue >= Duration::from_millis(100))
+            || delay.is_some_and(|queue| queue >= LATE)
             || link.send_rate.is_some_and(|rate| {
                 rate > u64::from(upload) * 1000
                     || estimate.is_some_and(|capacity| capacity > 0 && rate > capacity)
             });
         if congested {
             self.clear = None;
-            let elapsed = now.duration_since(*self.pressure.get_or_insert(now));
-            if active <= LADDER[0].kbps {
-                // The camera then goes off, so not for a short trouble.
-                if elapsed >= Duration::from_secs(6) {
-                    self.limit = Some(0);
+            let waiting = delay.unwrap_or_default();
+            let full = self.full.get_or_insert(Full {
+                since: now,
+                severe: None,
+                waiting,
+                before: None,
+            });
+            full.waiting = full.waiting.min(waiting);
+            full.severe = severe.then(|| full.severe.unwrap_or(now));
+            let elapsed = now.duration_since(full.since);
+            let a_try = self.raised.is_some_and(|(_, before)| before == 0);
+            let too_much = full
+                .severe
+                .is_some_and(|since| now.duration_since(since) >= Duration::from_secs(1));
+            let target = if a_try && too_much {
+                // Nothing was in the connection before, so this is the picture's own doing.
+                0
+            } else if active <= LADDER[0].kbps {
+                if elapsed < SETTLE {
+                    return;
                 }
-            } else if elapsed >= Duration::from_millis(if severe { 500 } else { 1000 }) {
-                let target = if severe {
-                    48
-                } else if active == 75 {
-                    60
-                } else {
-                    (active * 3 / 4).max(48)
-                };
-                self.limit = Some(target);
-                (self.pressure, self.carried) = (None, None);
-                let raised = self.raised.take();
-                if raised.is_some_and(|(since, before)| {
-                    active > before && now.duration_since(since) < PROVEN
-                }) {
-                    self.too_much = active;
-                    self.failures += 1;
+                // Less and less waits, so it fits: that is still from the larger picture. If little waited before too and packets
+                // get lost all the same, it says nothing that it is less. Not what waits now: when a connection gets free,
+                // nothing does, and what it lost just before still counts for a moment.
+                if full
+                    .before
+                    .is_none_or(|before| before >= LATE && full.waiting + SHORTER <= before)
+                {
+                    (full.since, full.before) = (now, Some(full.waiting));
+                    full.waiting = waiting;
+                    return;
                 }
+                0
+            } else if elapsed < Duration::from_millis(if severe { 500 } else { 1000 }) {
+                return;
+            } else if severe {
+                48
+            } else if active == 75 {
+                60
+            } else {
+                (active * 3 / 4).max(48)
+            };
+            self.limit = Some(target);
+            (self.full, self.carried) = (None, None);
+            let raised = self.raised.take();
+            if raised.is_some_and(|(_, before)| active > before) {
+                self.too_much = active;
+                self.failures += 1;
             }
         } else {
-            self.pressure = None;
+            self.full = None;
             if active >= self.too_much
                 && now.duration_since(*self.carried.get_or_insert(now)) >= PROVEN
             {
@@ -189,7 +244,7 @@ impl Uplink {
             if link.loss.is_none() && delay.is_none() {
                 self.clear = None;
             } else if let Some(limit) = self.limit {
-                let next = (limit * 4).div_ceil(3);
+                let next = (limit * 4).div_ceil(3).max(LADDER[0].kbps);
                 let hold = if next < self.too_much {
                     HOLD
                 } else {
@@ -331,18 +386,72 @@ mod tests {
             );
             let mut rungs = send(256, 1, 240);
             uplink.apply(&mut rungs);
-            rungs.last().map(|top| top.kbps)
+            (rungs.last().unwrap().kbps, uplink.waits())
         };
-        assert_eq!(apply(0, sample(160, 0.0), 75), Some(75));
-        assert_eq!(apply(1, sample(160, 0.0), 75), Some(60));
-        assert_eq!(apply(2, sample(50, 0.0), 60), Some(60));
-        assert_eq!(apply(9, sample(50, 0.0), 60), Some(60));
-        assert_eq!(apply(10, sample(50, 0.0), 60), Some(75));
-        assert_eq!(apply(11, sample(50, 0.2), 75), Some(75));
-        assert_eq!(apply(12, sample(50, 0.2), 75), Some(48));
-        assert_eq!(apply(13, sample(50, 0.2), 48), Some(48));
-        assert_eq!(apply(18, sample(50, 0.2), 48), Some(48));
-        assert_eq!(apply(19, sample(50, 0.2), 48), None);
+        assert_eq!(apply(0, sample(160, 0.0), 75), (75, false));
+        assert_eq!(apply(1, sample(160, 0.0), 75), (60, false));
+        assert_eq!(apply(2, sample(50, 0.0), 60), (60, false));
+        assert_eq!(apply(9, sample(50, 0.0), 60), (60, false));
+        assert_eq!(apply(10, sample(50, 0.0), 60), (75, false));
+        assert_eq!(apply(11, sample(50, 0.2), 75), (75, false));
+        assert_eq!(apply(12, sample(50, 0.2), 75), (48, false));
+        for seconds in 13..19 {
+            assert_eq!(apply(seconds, sample(50, 0.2), 48), (48, false));
+        }
+        // Even the smallest one is too much. It waits, but stays on offer.
+        assert_eq!(apply(19, sample(50, 0.2), 48), (48, true));
+        // The voice alone shows when the connection is free again.
+        for seconds in 20..40 {
+            assert_eq!(apply(seconds, sample(50, 0.2), 0), (48, true));
+        }
+        assert_eq!(apply(40, sample(50, 0.0), 0), (48, true));
+        assert_eq!(apply(47, sample(50, 0.0), 0), (48, true));
+        assert_eq!(apply(48, sample(50, 0.0), 0), (48, false));
+        // It was free, so what waits in it now is only from the picture.
+        assert_eq!(apply(49, sample(160, 0.0), 48), (48, false));
+        assert_eq!(apply(50, sample(400, 0.0), 48), (48, false));
+        assert_eq!(apply(51, sample(400, 0.0), 48), (48, true));
+
+        // After it went well for long, it gets as much time as any other, also when it stops for a moment.
+        let mut uplink = Uplink {
+            raised: Some((start, 0)),
+            ..Uplink::default()
+        };
+        for (seconds, active) in [(30, 0), (31, 48), (32, 48), (33, 48), (34, 48), (35, 48)] {
+            let now = start + Duration::from_secs(seconds);
+            uplink.record(now, sample(400, 0.0), Some(100_000), 128, 48, active);
+            assert!(!uplink.waits());
+        }
+    }
+
+    #[test]
+    fn the_smallest_picture_stays_while_less_and_less_waits() {
+        // The last one loses packets and hardly waits. Then it says nothing that the delay gets shorter.
+        for (first, shorter, loss, waits) in [
+            (240, 4, 0.0, false),
+            (240, 0, 0.0, true),
+            (90, 3, 0.2, true),
+        ] {
+            let mut uplink = Uplink {
+                limit: Some(48),
+                ..Uplink::default()
+            };
+            let start = Instant::now();
+            // With a peak for each whole picture.
+            for seconds in 0..30 {
+                let delay = first - shorter * seconds + if seconds % 2 == 0 { 80 } else { 0 };
+                let link = NetworkSample {
+                    rtt: Some(Duration::from_millis(50 + delay)),
+                    min_rtt: Some(Duration::from_millis(50)),
+                    loss: Some(loss),
+                    ..NetworkSample::default()
+                };
+                let now = start + Duration::from_secs(seconds);
+                uplink.record(now, link, None, 256, 75, 48);
+                assert!(waits || !uplink.waits(), "after {seconds} s");
+            }
+            assert_eq!(uplink.waits(), waits);
+        }
     }
 
     #[test]
