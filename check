@@ -98,6 +98,9 @@ stage() {
   same
   if [ -e "$notes/$name.passed" ]; then echo "ok    $name, already"; return; fi
   if ! "$@" > "$notes/$name.log" 2>&1 7>&-; then
+    # The calls for a release say so themselves if one of the programs they got is not the right one.
+    if grep -m 1 '^SKIP run' "$notes/$name.log" > "$notes/$name.skipped"; then echo "skip  $name: $(cat "$notes/$name.skipped")"; exit 2; fi
+    rm "$notes/$name.skipped"
     # The tests that failed (cargo's, and the rooms), or the end of what it said.
     sed -n '/^test .* FAILED$/p; /^failed  /p; /^FAIL /,/^ *again: /p' "$notes/$name.log" | sort -u | grep . || tail -n 40 "$notes/$name.log"
     echo "FAIL  $name, $((SECONDS - start)) s. All of it: $notes/$name.failed"

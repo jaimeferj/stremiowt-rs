@@ -100,6 +100,7 @@ printf '#!/bin/sh\necho "SKIP run (blocked): wrong codec" >&2\nexit 2\n' > "$TRY
 chmod +x "$TRY/bin/python3"
 release 2
 says '^skipped +calls +SKIP run .blocked.: wrong codec'
+! grep -q '^FAIL' "$TRY/said" || wrong 'it calls that a failure'
 mv "$TRY/python3" "$TRY/bin/python3"
 release 0
 says '^passed +calls +$'

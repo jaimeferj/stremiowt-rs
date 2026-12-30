@@ -93,7 +93,7 @@ naming=1 found=() table=() result=0 sealed='' missing=''
 row() { table+=("$(printf '%-9s%-28s%s' "$@")"); }
 skip() { row skipped "$@"; [ $result = 1 ] || result=2; }
 test_of() {
-  local name=$1 need before=''
+  local name=$1 need before='' code=0
   if [ "$naming" ]; then found+=("$name"); return; fi
   wanted "$name" || return 0
   if [ "$listing" ]; then row '' "$name" "${2:+needs $2}"; return; fi
@@ -108,12 +108,12 @@ test_of() {
     done
     if [ -e "$notes/$name.failed" ]; then before="but it failed before, with nothing changed since: $notes/$name.failed"; fi
   fi
-  if (stage "$name" "${@:3}"); then row passed "$name" "$before"
-  # The calls say so themselves if one of the programs they got is not the right one.
-  elif missing=$(grep -m 1 '^SKIP run' "$notes/$name.failed"); then
-    mv "$notes/$name.failed" "$notes/$name.skipped"
-    skip "$name" "$missing"
-  else row FAILED "$name" "$notes/$name.failed"; result=1; fi
+  (stage "$name" "${@:3}") || code=$?
+  case $code in
+    0) row passed "$name" "$before" ;;
+    2) skip "$name" "$(cat "$notes/$name.skipped")" ;;
+    *) row FAILED "$name" "$notes/$name.failed"; result=1 ;;
+  esac
 }
 left_out() {
   if [ -z "$naming" ] && [ ${#asked[@]} = 0 ]; then row 'not run' "$1" "nobody asked: $2"; fi
