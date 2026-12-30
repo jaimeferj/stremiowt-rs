@@ -551,9 +551,12 @@ pub struct FakeRoulette {
     said: UnboundedSender<String>,
     /// `None` while the wheel turns.
     refused: Refused,
+    room: Changes,
 }
 
 pub type Refused = Arc<Mutex<Option<Vec<String>>>>;
+/// Who came in and left, and when the host was named.
+pub type Changes = Arc<Mutex<Vec<String>>>;
 
 impl RoulettePort for FakeRoulette {
     fn on_room(&self, kind: &str, msg: Msg) {
@@ -573,6 +576,13 @@ impl RoulettePort for FakeRoulette {
     fn take_over(&self, refused: &[String]) {
         let _ = self.said.send(format!("take over {refused:?}"));
     }
+    fn on_presence(&self, who: &str, joined: bool) {
+        let how = if joined { "came in" } else { "left" };
+        self.room.lock().unwrap().push(format!("{who} {how}"));
+    }
+    fn on_host_is(&self) {
+        self.room.lock().unwrap().push("host".to_owned());
+    }
 }
 
 // ---- One person ----
@@ -588,6 +598,7 @@ pub struct Someone {
     pub roulette: UnboundedReceiver<String>,
     /// What the roulette hands over.
     pub refused: Refused,
+    pub changes: Changes,
     pub port: Arc<dyn RoomPort>,
     /// Hands over a stream to the relay.
     pub hand: UnboundedSender<BoxStream>,
@@ -634,9 +645,11 @@ impl Someone {
         let (link, link_out) = unbounded_channel();
         let (heard, roulette) = unbounded_channel();
         let refused: Refused = Arc::new(Mutex::new(Some(vec![])));
+        let changes = Changes::default();
         let fake = FakeRoulette {
             said: heard,
             refused: refused.clone(),
+            room: changes.clone(),
         };
         let port: Arc<OnceLock<Arc<dyn RoomPort>>> = Default::default();
         let given = port.clone();
@@ -671,6 +684,7 @@ impl Someone {
             relay,
             roulette,
             refused,
+            changes,
             port,
             hand,
             _still: still,
@@ -764,7 +778,7 @@ impl Someone {
     }
 
     /// The same, for the start: throws away what was on its way to the page.
-    async fn settled(&mut self) {
+    pub async fn settled(&mut self) {
         self.server.say(&[r#"{"type":"mark"}"#]);
         while self.shown().await != r#"{"type":"mark"}"# {}
     }

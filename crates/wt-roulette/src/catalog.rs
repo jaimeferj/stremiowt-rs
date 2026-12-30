@@ -174,11 +174,20 @@ impl Catalog {
 
     /// One film, or None if the catalogue does not know it.
     pub async fn film(&self, id: &str) -> Result<Option<Film>, BadRuntime> {
+        self.title("movie", id).await
+    }
+
+    /// The same for a series.
+    pub async fn series(&self, id: &str) -> Result<Option<Film>, BadRuntime> {
+        self.title("series", id).await
+    }
+
+    async fn title(&self, kind: &str, id: &str) -> Result<Option<Film>, BadRuntime> {
         // `is_film_id` accepts a line feed at the end, which our client would drop and .NET's escapes.
         let id = id.replace('\n', "%0A");
         let answer = self
             .0
-            .get(&format!("/meta/movie/{id}.json"), FILM_WAIT)
+            .get(&format!("/meta/{kind}/{id}.json"), FILM_WAIT)
             .await;
         match answer.as_ref().and_then(|a| a.obj("meta")) {
             Some(meta) => to_film(meta),

@@ -126,7 +126,7 @@ What is left gets `from` (the sender's name, replacing any `from` it had) and go
 `presence` is the only message the relay writes: `{type, event: "join"|"leave", who, members: [name…]}`. It has no `from`, which tells it apart from
 one that somebody in the room made up. Our relay also writes `rs-call-gone`, for somebody who did not say it themselves, and drops what somebody says about
 another person's place in the call: see [CALLS.md](CALLS.md#who-is-in-it). It gives `rs-pong` only to whoever it is `to`, and `rs-ping` to nobody who polls
-like the original or has 100 messages waiting.
+like the original or has 100 messages waiting. The roulette's own rules for `rs-roulette-*` are in section 6.
 
 ## 4. Host controls
 
@@ -266,6 +266,25 @@ The host decides everything. A round has a number; answers for another round are
 - A guest reads at most 40 genres with names up to 30 characters.
 - `roulette-request` and `roulette-list-clear` are protected by the relay, but 4.2.x never sends them.
 
+**Only between our programs** ([why](adr/roulette-together.md)): everybody starts the wheel, and the list has series. Our relay gives these to nobody
+who polls like the original. "Home" is whoever opened the room, also when somebody else is the host.
+
+| Type | From | Fields | |
+|---|---|---|---|
+| `rs-roulette-here` | anyone | | "my program can do this"; again whenever somebody comes in |
+| `rs-roulette-start` | guest | `mode, battle, mystery, source, genres` | the host turns the wheel, and says the guest's name in `by`. Nothing while one turns or the room votes. Refused under "Host controls" |
+| `rs-roulette-spin` | host | as `roulette-spin`, with `series: true` in some `items` | instead of it, when the draw has a series |
+| `rs-roulette-open` | host | `id, name` | a series was accepted; pages open its page |
+| `rs-roulette-list` | home | `at, series, more` | the list's series from place `at` on, 12 at a time, before each `roulette-list` |
+| `rs-roulette-list-add`, `-remove` | guest | `id` | home answers with both lists |
+
+- Asking, voting, vetoes and reactions are the original's messages, also for a draw with series.
+- Series are offered, sent into the wheel and shown only while everybody in the room has said `rs-roulette-here`. Two people with one name count as
+  somebody who has not.
+- `series` has the fields of `films`. Both together are at most 50, so `max` in `roulette-list` is 50 less the series: a program that knows only films
+  sees a shorter list.
+- `rs-roulette-start` and the two for the list count for the flood rule with the original's.
+
 ## 7. Between the app and the page (`src/Stremio/inject.js`)
 
 The app calls `window.__wt.onNode(message)`; the page calls `window.__wtSend(text)` with one JSON object. This never leaves the
@@ -277,6 +296,8 @@ the page. From the page, besides the playback messages of 5.2:
 - `roulette {mode, battle, mystery, source, genres}`, `roulette-go {id}`, `roulette-done {round}`,
   `roulette-vote {yes}`, `roulette-veto`, `roulette-react {e}`, `roulette-trailer {yt}`, `roulette-feedback {good}`,
   `roulette-list-get`, `-add {id}`, `-remove {id}`, `-clear`
+- `rs-roulette-get`, `rs-roulette-list-add {id}`, `-remove {id}`: ours. The page gets `rs-roulette {start, series, items}`: whether this person can start
+  the wheel, whether series are offered, and those in the list. `roulette-open` has `series: true` for a series
 - `panel {action, …}`: for the app, not the session
 - `subtitle-…`: ours, see [SUBTITLES.md](SUBTITLES.md)
 

@@ -39,6 +39,7 @@ None at the moment.
 | [Between our own programs, the same messages travel a faster way](fast-protocol.md) | user and agent | yes, but a whole film through a real tunnel is not proved yet |
 | [Start together on the relay’s clock and meet at the person behind](stay-close.md) | user and agent | yes, tried with simulated players only; not yet with the real Stremio app |
 | [With no acknowledgements, protect a guest’s action for 1.5 seconds](own-action-counts.md) | agent | yes, tried with simulated players only; not yet with the real Stremio app |
+| [Everybody in the room can start the roulette, and add series as well as films](roulette-together.md) | user and agent | yes |
 | [One person's subtitle can be used for everyone, from each one's own list if it is there](share-the-subtitle.md) | user and agent | yes, on Linux; seen between two real Stremio apps in a sandbox, and in rooms with the original |
 | [After a stall, mpv too loads a reserve while the others wait](reserve-after-a-stall.md) | agent | yes, with a model of mpv |
 | [While everyone waits for the host's own video, the host says that the film is paused](paused-while-the-host-loads.md) | agent | yes, in rooms with a model of Stremio's page |

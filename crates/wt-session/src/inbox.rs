@@ -47,7 +47,9 @@ impl Core {
                     self.nobody_answered_yet(from);
                 }
             }
-            _ if kind.starts_with("roulette-") => self.roulette().on_room(&kind, msg),
+            _ if kind.starts_with("roulette-") || kind.starts_with("rs-roulette") => {
+                self.roulette().on_room(&kind, msg);
+            }
             "rs-ping" => self.on_ping(&msg),
             "rs-pong" => self.on_pong(&msg),
             _ if kind.starts_with("rs-call") => self.emit(SessionEvent::Call(msg)),
@@ -125,6 +127,7 @@ impl Core {
         if joined && !other {
             self.we_came_in();
         }
+        self.roulette().on_presence(who, joined);
         if other || !joined {
             let text = if joined {
                 "{0} a rejoint le salon"
@@ -237,7 +240,9 @@ impl Core {
                 // A host posts it too, though nobody answers.
                 self.post(&msg);
             }
-            _ if kind.starts_with("roulette") => self.roulette().on_page(&kind, msg),
+            _ if kind.starts_with("roulette") || kind.starts_with("rs-roulette") => {
+                self.roulette().on_page(&kind, msg);
+            }
             _ if kind.starts_with("subtitle") => return self.on_subtitle_page(&kind, &msg),
             _ => {}
         }

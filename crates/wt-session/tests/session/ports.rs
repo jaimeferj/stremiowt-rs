@@ -10,8 +10,13 @@ async fn roulette_messages_only_pass_through() {
     let mut me = Someone::guest().await;
     let vote = r#"{"type":"roulette-vote","round":3,"yes":true,"from":"Hote"}"#;
     let unknown = r#"{"type":"roulette-plus-tard","from":"Hote"}"#;
-    me.server.say(&[vote, unknown]);
-    for (kind, msg) in [("roulette-vote", vote), ("roulette-plus-tard", unknown)] {
+    let ours = r#"{"type":"rs-roulette-here","from":"Hote"}"#;
+    me.server.say(&[vote, unknown, ours]);
+    for (kind, msg) in [
+        ("roulette-vote", vote),
+        ("roulette-plus-tard", unknown),
+        ("rs-roulette-here", ours),
+    ] {
         assert_eq!(
             now(me.roulette.recv()).await.unwrap(),
             format!("room {kind} {msg}")
@@ -20,6 +25,7 @@ async fn roulette_messages_only_pass_through() {
     for (kind, msg) in [
         ("roulette", r#"{"type":"roulette","mode":"film"}"#),
         ("roulette-react", r#"{"type":"roulette-react","e":"x"}"#),
+        ("rs-roulette-get", r#"{"type":"rs-roulette-get"}"#),
     ] {
         me.page_says(msg);
         assert_eq!(
@@ -28,6 +34,21 @@ async fn roulette_messages_only_pass_through() {
         );
     }
     me.nothing_more().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_roulette_hears_who_is_here_and_who_the_host_is() {
+    let mut me = Someone::guest().await;
+    assert_eq!(me.port.host(), None, "the relay did not say");
+    me.server.say(&[
+        r#"{"type":"host-is","who":"Hote","you":false,"admin":false}"#,
+        r#"{"type":"presence","event":"join","who":"Zoé","members":["Hote","Invite","Zoé"]}"#,
+        r#"{"type":"presence","event":"leave","who":"Zoé","members":["Hote","Invite"]}"#,
+    ]);
+    me.settled().await;
+    assert_eq!(me.port.host().as_deref(), Some("Hote"));
+    let heard = me.changes.lock().unwrap().clone();
+    assert_eq!(heard, ["Invite came in", "host", "Zoé came in", "Zoé left"]);
 }
 
 /// What is in them is no business of the session.
