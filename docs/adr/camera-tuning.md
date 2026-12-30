@@ -46,4 +46,5 @@ or restart the camera for each network sample. This is not a continuous in-place
 ## Not built or not tested
 
 Real calls and film playback on the older laptop, AMD and NVIDIA cards, H.265 between two real computers and competing BitTorrent
-uploads need tests there. AV1, VP9, denoising and face tracking are not part of this change. See [Calls](../CALLS.md).
+uploads need tests there. AV1, VP9, denoising and face tracking are not part of this change. See [Calls](../CALLS.md)
+and [The camera opens again when its settings ask it for something else](camera-opens-again.md).

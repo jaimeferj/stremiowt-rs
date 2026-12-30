@@ -1266,8 +1266,7 @@
 #wt-panel .wt-row span.wt-grow { flex: 1; }
 #wt-panel .wt-quality > summary { cursor: pointer; color: var(--wt-fg); font-weight: 600; font-size: 13px; }
 #wt-panel .wt-quality > * + * { margin-top: 12px; }
-#wt-panel .wt-row select { color-scheme: dark; color: var(--wt-fg); font: inherit; max-width: 48%;
-  border: 1px solid rgba(255,255,255,.15); border-radius: 8px; padding: 5px; background: #282635; cursor: pointer; }
+#wt-panel .wt-row .wt-input-choice { flex: none; width: auto; max-width: 48%; margin-left: 8px; }
 #wt-panel input.wt-sw { appearance: none; -webkit-appearance: none; position: relative; flex: none; width: 38px; height: 22px; margin: 0; opacity: 1; border-radius: 999px;
   background: rgba(255,255,255,.18); cursor: inherit; transition: background .2s; }
 #wt-panel input.wt-sw::before { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .2s; box-shadow: 0 1px 3px rgba(0,0,0,.4); }
@@ -1694,6 +1693,25 @@
   window.addEventListener('hashchange', () => { placeFab(); if (panelOpen) renderPanel(); if (box) wake(); });
 
   // stremiowt-rs: the call of the room. Its sound is in a program of our own, this only shows and asks.
+  // Its lists are our own: a `select` closes when the panel is drawn again, which can happen at any moment.
+  let choosing = null;
+  // The button that opens a list, and what it holds while it is open.
+  function choices(key, title, current, names, chosen, pick) {
+    const isOpen = choosing === key;
+    const open = make('button', 'wt-input-choice', current + (isOpen ? ' ▴' : ' ▾'));
+    open.title = title;
+    open.ariaExpanded = String(isOpen);
+    open.dataset.key = key;
+    open.onclick = () => { choosing = isOpen ? null : key; renderPanel(); };
+    if (!isOpen) return [open];
+    return [open, ...names.map((name, i) => {
+      const option = make('button', 'wt-input-choice', (i === chosen ? '✓ ' : '') + name);
+      option.ariaPressed = String(i === chosen);
+      option.dataset.key = key + '-' + i;
+      option.onclick = () => { choosing = null; open.focus(); pick(i); renderPanel(); };
+      return option;
+    })];
+  }
   let tuningOpen = false;
   function callQuality(sec, quality) {
     const tuning = make('details', 'wt-quality');
@@ -1702,18 +1720,11 @@
     tuning.append(make('summary', null, T('Réglages de la caméra')));
     const change = (key, value) => send('camera-quality', { key, value });
     const choice = (key, label, values, unit, zero) => {
-      const row = make('label', 'wt-row');
-      const field = make('select');
-      field.dataset.key = 'call-' + key;
-      values.forEach(value => {
-        const option = make('option', null, value ? value + unit : zero);
-        option.value = String(value);
-        option.selected = value === quality[key];
-        field.append(option);
-      });
-      field.onchange = () => change(key, Number(field.value));
-      row.append(make('span', 'wt-grow', label), field);
-      tuning.append(row);
+      const name = value => value ? value + unit : zero;
+      const [open, ...options] = choices('call-' + key, label, name(quality[key]), values.map(name), values.indexOf(quality[key]), i => change(key, values[i]));
+      const row = make('div', 'wt-row off');
+      row.append(make('span', 'wt-grow', label), open);
+      tuning.append(row, ...options);
     };
     choice('upload', T("Envoi de l'appel"), quality.budgets, ' kbit/s');
     choice('download', T("Réception de l'appel"), quality.budgets, ' kbit/s');
@@ -1730,29 +1741,11 @@
     if (quality.receive && quality.paused) sec.append(make('div', 'wt-hint', T('Débit insuffisant pour certaines caméras.')));
   }
 
-  // Keep the list open across panel updates, even when a headset appears or disappears.
-  let choosingMic = false;
   function microphoneChoices(sec, call) {
     if (!call.microphones) return;
     if (call.missingMic) sec.append(make('div', 'wt-hint', call.missingMic));
-    const title = T('Choisir le micro');
-    const current = call.microphones[call.selectedMic] || title;
-    const open = make('button', 'wt-input-choice', current + (choosingMic ? ' ▴' : ' ▾'));
-    open.title = title;
-    open.ariaExpanded = String(choosingMic);
-    open.onclick = () => { choosingMic = !choosingMic; renderPanel(); };
-    sec.append(open);
-    if (choosingMic) call.microphones.forEach((name, i) => {
-      const chosen = i === call.selectedMic;
-      const option = make('button', 'wt-input-choice', (chosen ? '✓ ' : '') + name);
-      option.ariaPressed = String(chosen);
-      option.onclick = () => {
-        choosingMic = false;
-        send('use-mic', { name: i === 0 ? null : name });
-        renderPanel();
-      };
-      sec.append(option);
-    });
+    const title = T('Choisir le micro'), names = call.microphones;
+    sec.append(...choices('call-mic', title, names[call.selectedMic] || title, names, call.selectedMic, i => send('use-mic', { name: i === 0 ? null : names[i] })));
   }
   // stremiowt-rs: the sentence in English is Cisco's, who want it here as it is, in every language.
   function codecChoices(sec, call) {
@@ -1778,7 +1771,7 @@
       sec.append(row);
     });
     if (call.joined === 'no') {
-      choosingMic = false;
+      choosing = null;
       sec.append(button('phone', T("Rejoindre l'appel"), '', () => send('call', { on: true })));
       sec.append(make('div', 'wt-hint', call.hint));
       codecChoices(sec, call);

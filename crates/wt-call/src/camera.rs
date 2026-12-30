@@ -122,6 +122,41 @@ fn encoding(plan: &Plan, source: VideoFormat) -> VideoEncoding {
     }))
 }
 
+/// What the camera is asked for. That only changes while it is closed.
+fn opening(settings: Quality) -> (Size, FrameRate) {
+    let size = if settings.height >= 480 {
+        Size::new(854, 480)
+    } else {
+        Size::new(640, 360)
+    };
+    (size, frame_rate(settings.fps))
+}
+
+/// For so long nobody may watch while an encoder starts again.
+const STARTS: Duration = Duration::from_secs(2);
+
+/// What we have said that we send.
+#[derive(Default)]
+struct Sending {
+    said: String,
+    /// Since when nobody watches, without a word about it.
+    nobody: Option<Instant>,
+}
+
+impl Sending {
+    /// Whether `profile` is news, which is then said. With an empty one nobody watches, and `at_once` tells that it stays so.
+    fn is_news(&mut self, profile: &str, at_once: bool, now: Instant) -> bool {
+        if self.said == profile || at_once || !profile.is_empty() {
+            self.nobody = None;
+        } else if now.duration_since(*self.nobody.get_or_insert(now)) < STARTS {
+            return false;
+        }
+        let is_news = self.said != profile;
+        self.said = profile.into();
+        is_news
+    }
+}
+
 /// How long Stremio may take to show the sign, and then the first picture. The program waits 10 seconds for both.
 const SHOWN_WITHIN: Duration = Duration::from_secs(4);
 
@@ -174,20 +209,12 @@ impl Camera {
         true
     }
 
-    async fn open(&self) -> Result<VideoSource, Error> {
-        let settings = self.wanted.borrow().quality;
+    async fn open(&self, (size, rate): (Size, FrameRate)) -> Result<VideoSource, Error> {
         let source = match &self.made_up {
             Some(picture) => picture.clone(),
             None => VideoSourceSpec::Camera(best().await),
         };
-        let size = if settings.height >= 480 {
-            Size::new(854, 480)
-        } else {
-            Size::new(640, 360)
-        };
-        let options = OpenOptions::default()
-            .with_size(size)
-            .with_framerate(frame_rate(settings.fps));
+        let options = OpenOptions::default().with_size(size).with_framerate(rate);
         source.open(&options).await
     }
 
@@ -208,31 +235,61 @@ impl Camera {
     }
 
     /// Sends it, as large as the settings and the connection allow, until that ends. Nobody is seen without seeing
-    /// themselves, so it also ends with the `copying` for our own picture.
-    async fn send(&mut self, source: VideoSource, mut copying: Copying) -> Option<String> {
-        let format = source.format();
+    /// themselves, so it also ends with the `copying` for our own picture. The `source` was `opened` with that.
+    async fn send(
+        &mut self,
+        mut opened: (Size, FrameRate),
+        mut source: VideoSource,
+        mut copying: Copying,
+    ) -> Option<String> {
+        let mut format = source.format();
         let mut status = self.broadcast.status();
         let mut tick = tokio::time::interval(LOOK_EVERY);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let mut uplink = Uplink::default();
         // The camera can wait for the connection as long as it takes. If it ended, a program from before this would stop
         // looking for it.
-        let (switch, sent) = VideoSource::switchable(format);
+        let (mut switch, mut sent) = VideoSource::switchable(format);
         switch.replace(source.clone());
         let mut films = switch.status();
+        // What is sent ends with its switch, so the old ones stay until the new one has taken over.
+        let mut before = Vec::new();
+        let mut is_new = true;
         let mut waits = false;
         let mut hevc_failed = false;
         let mut live = None::<Plan>;
-        let mut said = String::new();
+        let mut sending = Sending::default();
         loop {
             let (settings, people) = self.wanted();
+            if opened != opening(settings) {
+                opened = opening(settings);
+                // Nothing else may have the camera when it opens again. Until then the last picture stays.
+                switch.clear();
+                drop(source);
+                source = match self.open(opened).await {
+                    Ok(source) => source,
+                    Err(error) => return Some(own::why(&error)),
+                };
+                format = source.format();
+                let frames;
+                (frames, copying) = in_memory(source.frames());
+                self.pictures.film(self.node.id(), Some(frames));
+                before.push(switch);
+                (switch, sent) = VideoSource::switchable(format);
+                if !waits {
+                    switch.replace(source.clone());
+                }
+                films = switch.status();
+                is_new = true;
+            }
             // In a group each receiver chooses for itself, and nobody gets less because of somebody else's connection.
             let only = people.first().copied();
             let only = only.filter(|_| settings.adaptive && people.len() == 1);
             if only.is_none() {
                 uplink = Uplink::default();
             }
-            let mut rungs = quality::send(settings, people.len());
+            let height = quality::within(settings.height, format.size.height);
+            let mut rungs = quality::send(Quality { height, ..settings }, people.len());
             let Some(ceiling) = rungs.last().map(|top| top.kbps) else {
                 return Some("budget".into());
             };
@@ -242,7 +299,7 @@ impl Camera {
             let codec = codec::choose(prefer, &people, &self.offers.borrow_and_update());
             let next = self.changes + 1;
             let plan = Plan::new(rungs, codec, settings.fps, live.as_ref(), next);
-            if live.as_ref() != Some(&plan) {
+            if is_new || live.as_ref() != Some(&plan) {
                 self.changes = next;
                 let set = self
                     .broadcast
@@ -257,6 +314,12 @@ impl Camera {
                     Ok(()) => {}
                 }
                 live = Some(plan.clone());
+                is_new = false;
+                // Another change before this one has taken over would end what the others see.
+                let is_over = |now: &PublishStatus| !matches!(now.video, SlotState::Starting);
+                if status.wait_for(is_over).await.is_err() {
+                    return Some("the call is over".into());
+                }
             }
             if waits != uplink.waits() {
                 waits = !waits;
@@ -300,11 +363,11 @@ impl Camera {
                 tracing::warn!("no H.265 here, going on with H.264");
                 continue;
             }
-            // While an encoder starts again nothing is watched for a moment. That is no news.
-            let is_settled = matches!(status.borrow().video, SlotState::Running);
-            if is_settled && said != profile {
-                said.clone_from(&profile);
-                say(&Is::Sending { profile });
+            if matches!(status.borrow().video, SlotState::Running) {
+                before.clear();
+                if sending.is_news(&profile, waits, Instant::now()) {
+                    say(&Is::Sending { profile });
+                }
             }
             tokio::select! {
                 changed = self.wanted.changed() => if changed.is_err() { return None; },
@@ -312,7 +375,7 @@ impl Camera {
                 Ok(()) = films.changed() => {}
                 changed = status.changed() => if changed.is_err() { return Some("the call is over".into()); },
                 why = copying.failed() => return Some(why),
-                _ = tick.tick(), if only.is_some() => {
+                _ = tick.tick(), if only.is_some() || sending.nobody.is_some() => {
                     if let Some((link, estimate)) = only.and_then(|id| self.link(id)) {
                         uplink.record(Instant::now().into_std(), link, estimate, settings.upload, ceiling, active);
                     }
@@ -360,8 +423,9 @@ impl Own for Camera {
             if quality::send(settings, people.len()).is_empty() {
                 return Some("budget".into());
             }
-            let source = match self.open().await {
-                Ok(opened) => opened,
+            let opened = opening(settings);
+            let source = match self.open(opened).await {
+                Ok(source) => source,
                 Err(error) => return Some(own::why(&error)),
             };
             let (frames, mut copying) = in_memory(source.frames());
@@ -373,7 +437,7 @@ impl Own for Camera {
                 continue;
             }
             tokio::select! {
-                why = self.send(source, copying) => return why,
+                why = self.send(opened, source, copying) => return why,
                 () = pictures.unseen() => self.broadcast.clear_video(),
             }
             until = Instant::now() + AWAY;
@@ -611,6 +675,124 @@ mod tests {
         assert_eq!(names(&hevc), ["144p-48-4-hevc"]);
         let back = next(&all[..1], Codec::H264, &hevc, 5);
         assert_eq!(names(&back), ["144p-48-5"]);
+    }
+
+    #[test]
+    fn an_encoder_that_starts_again_is_no_news() {
+        let mut sending = Sending::default();
+        let start = Instant::now();
+        let mut is_news = |seconds, profile, at_once| {
+            sending.is_news(profile, at_once, start + Duration::from_secs(seconds))
+        };
+        assert!(!is_news(0, "", false));
+        assert!(is_news(1, "240p", false));
+        assert!(!is_news(9, "", false));
+        assert!(!is_news(10, "240p", false));
+        // Another one, and later nobody watches any more.
+        assert!(!is_news(11, "", false));
+        assert!(is_news(12, "480p", false));
+        assert!(!is_news(20, "", false));
+        assert!(!is_news(21, "", false));
+        assert!(is_news(22, "", false));
+        assert!(!is_news(23, "", false));
+        // The camera waits for the connection.
+        assert!(is_news(24, "480p", false));
+        assert!(is_news(24, "", true));
+    }
+
+    /// Whoever watches goes on with the same picture.
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "needs a video encoder: on Linux, Cisco's codec in STREMIOWT_CODEC"]
+    async fn a_camera_that_is_on_opens_again_for_more() {
+        use iroh::address_lookup::MemoryLookup;
+        use tokio::time::{sleep, timeout};
+
+        #[cfg(target_os = "linux")]
+        if let Some(file) = std::env::var_os("STREMIOWT_CODEC") {
+            openh264_sys2::use_file(file.into());
+        }
+        let join: Join = serde_json::from_value(serde_json::json!({
+            "direct": true, "preview": true, "picture": "test:bounce"
+        }))
+        .unwrap();
+        let (_endpoint, node) = crate::person::node_for_test(&MemoryLookup::new()).await;
+        let pictures = Pictures::default();
+        pictures.start(&join, node.id());
+        let broadcast = LocalBroadcast::new();
+        let (orders, wanted) = watch::channel(Wanted::default());
+        let (_offers, offers) = watch::channel(Offers::new());
+        let mut camera = Camera::new(
+            node,
+            broadcast.clone(),
+            pictures.clone(),
+            &join,
+            wanted,
+            offers,
+        )
+        .unwrap();
+
+        let own = || pictures.follow().borrow().own().cloned();
+        let page = async {
+            loop {
+                if let Some(film) = own() {
+                    pictures.is_drawn(&film);
+                }
+                sleep(Duration::from_millis(20)).await;
+            }
+        };
+        let films = async |size| loop {
+            if let Some(mut frames) = own().and_then(|film| film.frames)
+                && let Some(frame) = frames.next().await
+                && frame.surface.to_i420().unwrap().size() == size
+            {
+                break;
+            }
+            sleep(Duration::from_millis(5)).await;
+        };
+        let names = async |count| {
+            let mut status = broadcast.status();
+            let is_on = |now: &PublishStatus| {
+                matches!(now.video, SlotState::Running) && now.renditions.len() == count
+            };
+            let now = status.wait_for(is_on).await.unwrap();
+            now.renditions.keys().cloned().collect::<Vec<_>>()
+        };
+        let test = async {
+            films(Size::new(640, 360)).await;
+            let before = names(3).await;
+            let watched = async {
+                let track = broadcast.consume().track(&before[0]).unwrap();
+                let mut track = track.subscribe(None).await.unwrap();
+                while track.recv_group().await.unwrap().is_some() {}
+            };
+            let more = async {
+                sleep(Duration::from_millis(300)).await;
+                orders.send_modify(|wanted| {
+                    wanted.quality.height = 480;
+                    wanted.quality.upload = 1000;
+                });
+                films(Size::new(854, 480)).await;
+                let after = names(5).await;
+                assert_eq!(after[..3], before);
+                // Sooner than what is sent was handed over.
+                for (height, wait) in [480, 360, 240].repeat(10).into_iter().zip(0..) {
+                    orders.send_modify(|wanted| wanted.quality.height = height);
+                    sleep(Duration::from_millis(wait)).await;
+                }
+                assert_eq!(names(3).await, before);
+                sleep(Duration::from_millis(300)).await;
+            };
+            tokio::select! {
+                () = watched => panic!("the picture ended for those who watch"),
+                () = more => {}
+            }
+        };
+        let test = timeout(Duration::from_secs(10), test);
+        tokio::select! {
+            why = camera.run(None) => panic!("{why:?}"),
+            () = page => {}
+            done = test => done.unwrap(),
+        }
     }
 
     #[test]

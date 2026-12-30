@@ -43,6 +43,12 @@ const LADDER: [Rung; 5] = [
     },
 ];
 
+/// The largest height up to `height` with no more lines than the camera gives.
+pub fn within(height: u32, camera: u32) -> u32 {
+    let fits = LADDER.iter().rev().find(|rung| rung.height <= camera);
+    height.min(fits.unwrap_or(&LADDER[0]).height)
+}
+
 pub fn send(settings: Quality, people: usize) -> Vec<Rung> {
     let share = u64::from(settings.upload) / people.max(1) as u64;
     let available = if people == 0 {
@@ -549,6 +555,20 @@ mod tests {
         assert_eq!(send(256, 1, 240), &LADDER[..3]);
         assert_eq!(send(512, 1, 360), &LADDER[..4]);
         assert_eq!(send(512, 1, 480), LADDER);
+    }
+
+    #[test]
+    fn no_picture_is_larger_than_what_the_camera_gives() {
+        for (height, camera, sent) in [
+            (480, 480, 480),
+            (480, 360, 360),
+            (360, 288, 240),
+            (240, 360, 240),
+            (240, 120, 144),
+            (0, 360, 0),
+        ] {
+            assert_eq!(within(height, camera), sent, "{height} from {camera}");
+        }
     }
 
     #[test]

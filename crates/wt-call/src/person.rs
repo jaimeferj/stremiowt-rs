@@ -183,6 +183,17 @@ impl Viewer {
         if watching && !paused { share } else { 0 }
     }
 
+    /// What came in last would count against the others until there is a connection again.
+    fn receives_nothing(&self) {
+        let mut downloads = self
+            .downloads
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some(incoming) = downloads.get_mut(&self.id) {
+            incoming.link = None;
+        }
+    }
+
     fn plays_with(&self, player: &Arc<Player>) {
         self.downloads
             .lock()
@@ -376,6 +387,7 @@ async fn listen(
         let started = Instant::now();
         let ended = listen_once(node, &mut speaker, player, viewer).await;
         viewer.codecs.forget(viewer.id);
+        viewer.receives_nothing();
         set(player, None);
         if let Err(error) = ended {
             tracing::debug!(%error, "not connected");
@@ -398,6 +410,8 @@ async fn listen_once(
 ) -> Result<(), Box<dyn Error + Send + Sync>> {
     let id = viewer.id;
     let path = LiveLayout::default().path(id, CALL)?;
+    // For a moment after a lost connection, the library still answers with what is no longer there.
+    node.connect(id).await?;
     let subscription = node.subscribe(path, Reach::Direct(id)).await?;
     let codecs = viewer.codecs.clone();
     let offers = codecs.read(id, &subscription);
@@ -447,7 +461,7 @@ async fn listen_once(
                     });
             let (requested, retry) = {
                 let seen = seen.borrow_and_update();
-                (seen.asked_for(id), seen.retry)
+                (seen.receives(id), seen.retry)
             };
             let (error, failure) = {
                 let status = status.borrow();
@@ -511,7 +525,8 @@ async fn listen_once(
                 });
                 showing = Some(show);
             }
-            // One that the person closed or never asked for can still be shown. One that the connection can't take can't.
+            // One that the person closed, never asked for or can't see now can still be shown. One that the connection
+            // can't take can't.
             let has_picture = show || (camera.is_some() && !requested);
             if had_picture != Some(has_picture) {
                 let copies = has_picture.then(|| in_memory(player.video_frames()));
@@ -529,6 +544,7 @@ async fn listen_once(
             tokio::select! {
                 () = &mut offers, if reading => reading = false,
                 () = theirs.closed() => return Ok(()),
+                () = alone(node, id) => return Ok(()),
                 // The loudspeaker appeared.
                 Ok(()) = speaker.changed() => break,
                 // A codec appeared. The player keeps the error of the attempt before it.
@@ -537,7 +553,7 @@ async fn listen_once(
                     break;
                 }
                 Ok(()) = catalog.changed() => {}
-                Ok(_) = seen.wait_for(|seen| seen.asked_for(id) != requested || seen.retry != retry) => {}
+                Ok(_) = seen.wait_for(|seen| seen.receives(id) != requested || seen.retry != retry) => {}
                 Ok(()) = viewer.wanted.changed() => {}
                 _ = tick.tick() => {}
                 _ = failed(&mut copying) => {
@@ -546,6 +562,18 @@ async fn listen_once(
                     trouble = Some("no-copy");
                 }
             }
+        }
+    }
+}
+
+/// Until no connection to them is left. The library then waits seconds for another one, but never makes it.
+async fn alone(node: &Node, id: EndpointId) {
+    let mut sessions = node.sessions();
+    let mut now = sessions.get();
+    while now.iter().any(|session| session.peer() == id) {
+        match sessions.updated().await {
+            Ok(new) => now = new,
+            Err(_) => return,
         }
     }
 }
@@ -646,5 +674,102 @@ fn way(node: &Node, id: EndpointId) -> Way {
         None => Way::None,
         Some(TransportAddr::Relay(_)) => Way::Relay,
         Some(_) => Way::Direct,
+    }
+}
+
+/// On this computer only. It finds the others in the `book`.
+#[cfg(test)]
+pub async fn node_for_test(book: &iroh::address_lookup::MemoryLookup) -> (iroh::Endpoint, Node) {
+    let endpoint = iroh::Endpoint::builder(iroh_live::MinimalPreset)
+        .address_lookup(book.clone())
+        .clear_ip_transports()
+        .bind_addr((std::net::Ipv4Addr::LOCALHOST, 0))
+        .unwrap()
+        .bind()
+        .await
+        .unwrap();
+    book.add_endpoint_info(endpoint.addr());
+    let config = iroh_live::NodeConfig::default().with_policy(LiveLayout::default().policy());
+    let node = Node::new(endpoint.clone(), config);
+    (endpoint, node)
+}
+
+/// The library alone waits four seconds for somebody else to connect them again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lost_connection_is_soon_made_again() {
+    use std::sync::Weak;
+
+    use iroh::protocol::Router;
+    use iroh_live::Audience;
+    use iroh_live::media::{AudioEncoding, AudioSourceSpec, LocalBroadcast, MediaSpec};
+
+    let book = iroh::address_lookup::MemoryLookup::new();
+    let mut open = Vec::new();
+    for _ in 0..2 {
+        let (endpoint, node) = node_for_test(&book).await;
+        let path = LiveLayout::default().path(node.id(), CALL).unwrap();
+        let (shown, voice) = node
+            .publish_with(path, Audience::Granted, |producer| {
+                LocalBroadcast::try_from(producer.clone())
+            })
+            .unwrap();
+        let tone = MediaSpec::default()
+            .with_audio("test:tone".parse::<AudioSourceSpec>().unwrap())
+            .with_audio_encoding(AudioEncoding::voice());
+        voice.set_media(tone).await.unwrap();
+        let router = node.mount(Router::builder(endpoint)).spawn();
+        open.push((node, shown, voice, router));
+    }
+    let nodes = [&open[0].0, &open[1].0];
+    let players = [const { Mutex::new(None) }; 2];
+    let calls = async {
+        let wanted = channel::channel(Wanted::default()).1;
+        let [mut bea, mut ana] = [nodes[1], nodes[0]].map(|other| Viewer {
+            id: other.id(),
+            pictures: Pictures::default(),
+            wanted: wanted.clone(),
+            downloads: Downloads::default(),
+            codecs: Codecs::default(),
+            retry: 0,
+            overload: Overload::default(),
+            offered: None,
+        });
+        let nobody = || channel::channel(None).1;
+        tokio::join!(
+            listen(nodes[0], nobody(), &players[0], &mut bea),
+            listen(nodes[1], nobody(), &players[1], &mut ana)
+        )
+    };
+    let playing = || {
+        let players = players.each_ref().map(|player| player.lock().unwrap());
+        players.map(|player| player.as_ref().map(Arc::downgrade).unwrap_or_default())
+    };
+    // Both hear the other with a player that is not the one from `before`.
+    let hear = async |before: [Weak<Player>; 2]| {
+        let hears = |(now, before): (Weak<Player>, &Weak<Player>)| {
+            let new = now.upgrade().filter(|_| !now.ptr_eq(before));
+            new.and_then(|player| player.stats().audio?.rms) > Some(VOICE_LEVEL)
+        };
+        while !playing().into_iter().zip(&before).all(hears) {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    let test = async {
+        hear([Weak::new(), Weak::new()]).await;
+        let before = playing();
+        for session in nodes[0].sessions().get() {
+            session
+                .connection()
+                .close(3_u32.into(), b"protocol violation");
+        }
+        let start = Instant::now();
+        hear(before).await;
+        let after = start.elapsed();
+        assert!(after < Duration::from_secs(1), "back after {after:?}");
+    };
+    let test = tokio::time::timeout(Duration::from_secs(10), test);
+    tokio::select! {
+        _ = calls => {}
+        done = test => done.unwrap(),
     }
 }

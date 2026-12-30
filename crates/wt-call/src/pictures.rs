@@ -13,8 +13,9 @@ use crate::layout::Layout;
 use crate::own::Request;
 use crate::wire::{Is, Join, Windows, say};
 
-/// If our picture is not seen for so long, or the sign that our camera is on, nobody can see that we film.
-const UNSEEN: Duration = Duration::from_secs(3);
+/// If our picture is not seen for so long, or the sign that our camera is on, nobody can see that we film. Someone
+/// else's picture is not received either then.
+pub const UNSEEN: Duration = Duration::from_secs(3);
 
 /// One of those who film.
 #[derive(Clone)]
@@ -36,6 +37,8 @@ pub struct Seen {
     pub preview: bool,
     wanted: bool,
     closed: BTreeSet<EndpointId>,
+    /// Those that the page does not show, for example because it is minimized.
+    away: BTreeSet<EndpointId>,
     /// Goes up each time the person asks to see the others: then what was given up is tried again.
     pub retry: u64,
     /// The pictures are in windows of our own, not on Stremio's page.
@@ -52,6 +55,11 @@ impl Seen {
     /// The person wants to see it, also when there is no picture now.
     pub fn asked_for(&self, id: EndpointId) -> bool {
         self.wanted && !self.closed.contains(&id)
+    }
+
+    /// The person wants to see it, and can.
+    pub fn receives(&self, id: EndpointId) -> bool {
+        self.asked_for(id) && !self.away.contains(&id)
     }
 
     /// Our own.
@@ -98,6 +106,7 @@ impl Seen {
                 .find(|slot| self.films.values().all(|film| film.slot != *slot))
                 .expect("fewer people than numbers"),
         };
+        self.away.remove(&id);
         self.turns += 1;
         let turn = self.turns;
         self.films.insert(id, Film { slot, turn, frames });
@@ -221,10 +230,19 @@ impl Pictures {
                 seen.put(id, frames);
                 return true;
             }
+            seen.away.remove(&id);
             let removed = seen.films.remove(&id).is_some();
             // Someone else's comes back by itself, for example when their Stremio was minimized for a moment.
             seen.wanted &= seen.me != Some(id) || seen.has_something();
             removed
+        });
+    }
+
+    /// Whether the page shows it. The last picture stays there, and asks for more once somebody can see it again.
+    pub fn on_page(&self, id: EndpointId, is_shown: bool) {
+        self.seen.send_if_modified(|seen| match is_shown {
+            true => seen.away.remove(&id),
+            false => seen.films.contains_key(&id) && seen.away.insert(id),
         });
     }
 
@@ -272,6 +290,11 @@ impl Pictures {
         if let Some(waiting) = self.asked().waiting.remove(&id) {
             let _ = waiting.send(width);
         }
+    }
+
+    #[cfg(test)]
+    pub fn is_asked(&self, id: u64) -> bool {
+        self.asked().waiting.contains_key(&id)
     }
 
     /// The person can see it. Only our own matters.

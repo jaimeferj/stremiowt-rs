@@ -111,7 +111,7 @@ jobs:
           echo "STREMIOWT_CODEC=$RUNNER_TEMP/$CODEC" >> "$GITHUB_ENV"
       - run: cargo test --locked --no-run
       - run: cargo test --locked
-      - run: xvfb-run -a cargo test --locked --test two_people -- --ignored --test-threads 1
+      - run: xvfb-run -a cargo test --locked -- --ignored --test-threads 1
       # Neither a build of OpenH264 nor Cisco's file may be in what `main` keeps of `target`. If this fails, nothing is kept.
       # In pull requests too, so that it does not fail for the first time on `main`.
       - name: Keep nothing of OpenH264

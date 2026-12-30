@@ -12,9 +12,9 @@ use iroh::EndpointId;
 use iroh_live::media::video::{Frame, Output, Size, convert, resize};
 use jpeg_encoder::{ColorType, Encoder, SamplingFactor};
 use n0_future::task::AbortOnDropHandle;
-use tokio::time::{sleep, timeout};
+use tokio::time::{Instant, sleep, timeout};
 
-use crate::pictures::{Film, Pictures};
+use crate::pictures::{Film, Pictures, UNSEEN};
 use crate::wire::{Is, say};
 
 /// Until the page has said how wide it shows them.
@@ -114,6 +114,7 @@ async fn show(pictures: Pictures, id: EndpointId, film: Film) {
     let mut width = WIDTH;
     let mut last = None;
     let mut is_told = false;
+    let mut unseen = None;
     loop {
         let next = async {
             match frames.next().await {
@@ -137,8 +138,15 @@ async fn show(pictures: Pictures, id: EndpointId, film: Film) {
         let Some(jpeg) = last.clone() else { continue };
         let name = pictures.name_of(id);
         match pictures.draw(film.slot, name, Some(jpeg)).await {
-            0 => sleep(RETRY).await,
+            0 => {
+                if unseen.get_or_insert_with(Instant::now).elapsed() >= UNSEEN {
+                    pictures.on_page(id, false);
+                }
+                sleep(RETRY).await;
+            }
             shown => {
+                unseen = None;
+                pictures.on_page(id, true);
                 width = shown;
                 pictures.is_drawn(&film);
             }
@@ -167,16 +175,23 @@ fn jpeg(frame: &Arc<Frame>, width: u32) -> Result<String, Box<dyn Error + Send +
 
 #[cfg(test)]
 mod tests {
-    use iroh_live::media::video::Surface;
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    use iroh_live::media::video::{FrameRate, Surface};
+    use iroh_live::media::{VideoFormat, VideoSource};
     use iroh_live::moq_net::Timestamp;
 
     use super::*;
 
-    #[test]
-    fn a_picture_is_as_wide_as_it_is_shown() {
+    fn grey() -> Frame {
         let grey = vec![128; 640 * 360 * 4];
         let surface = Surface::rgba(&grey, Size::new(640, 360)).unwrap();
-        let frame = Arc::new(Frame::new(Timestamp::ZERO, surface));
+        Frame::new(Timestamp::ZERO, surface)
+    }
+
+    #[test]
+    fn a_picture_is_as_wide_as_it_is_shown() {
+        let frame = Arc::new(grey());
         for (shown, width, height) in [(426, 432, 242), (145, 160, 90), (2000, 640, 360)] {
             let jpeg = BASE64_STANDARD
                 .decode(jpeg(&frame, shown).unwrap())
@@ -185,6 +200,50 @@ mod tests {
             let at = jpeg.windows(2).position(|two| two == [0xFF, 0xC0]).unwrap();
             let size = [5, 7].map(|n| u16::from_be_bytes([jpeg[at + n], jpeg[at + n + 1]]));
             assert_eq!(size, [height, width]);
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_picture_that_the_page_does_not_show_is_not_received() {
+        let pictures = Pictures::default();
+        let id = iroh::SecretKey::generate().public();
+        let format = VideoFormat {
+            size: Size::new(640, 360),
+            rate: FrameRate::new(15, 1).unwrap(),
+        };
+        let (camera, source) = VideoSource::push(format);
+        pictures.set(id, Some(source.frames()));
+        pictures.want(true);
+        camera.push(grey()).unwrap();
+        // The page answers with this for each.
+        let width = AtomicU32::new(426);
+        let page = async {
+            for asked in 1..=u64::MAX {
+                while !pictures.is_asked(asked) {
+                    sleep(Duration::from_millis(1)).await;
+                }
+                pictures.answer(asked, width.load(Ordering::Relaxed));
+            }
+        };
+        let mut seen = pictures.follow();
+        let test = async {
+            sleep(UNSEEN * 2).await;
+            assert!(seen.borrow().receives(id));
+            width.store(0, Ordering::Relaxed);
+            let start = Instant::now();
+            seen.wait_for(|seen| !seen.receives(id)).await.unwrap();
+            let after = start.elapsed();
+            assert!(after >= UNSEEN && after < UNSEEN * 2, "after {after:?}");
+            // It stays on the page, or nothing would tell when the page is back.
+            assert!(seen.borrow().shown(id));
+            width.store(426, Ordering::Relaxed);
+            seen.wait_for(|seen| seen.receives(id)).await.unwrap();
+        };
+        let limit = timeout(UNSEEN * 10, test);
+        tokio::select! {
+            () = follow(pictures.clone()) => {}
+            () = page => {}
+            done = limit => done.unwrap(),
         }
     }
 }
