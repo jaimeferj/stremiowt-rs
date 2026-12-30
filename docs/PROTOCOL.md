@@ -125,7 +125,8 @@ What is left gets `from` (the sender's name, replacing any `from` it had) and go
 
 `presence` is the only message the relay writes: `{type, event: "join"|"leave", who, members: [name…]}`. It has no `from`, which tells it apart from
 one that somebody in the room made up. Our relay also writes `rs-call-gone`, for somebody who did not say it themselves, and drops what somebody says about
-another person's place in the call: see [CALLS.md](CALLS.md#who-is-in-it).
+another person's place in the call: see [CALLS.md](CALLS.md#who-is-in-it). It gives `rs-pong` only to whoever it is `to`, and `rs-ping` to nobody who polls
+like the original or has 100 messages waiting.
 
 ## 4. Host controls
 
@@ -174,6 +175,8 @@ unchanged.
 | `rating` | anyone | `imdb, title, rating` | someone rates a film |
 | `roulette-*` | | | section 6 |
 | `rs-call-*` | anyone, `rs-call-relay` only whoever opened the room | | only ours: who is in the call, see [CALLS.md](CALLS.md#who-is-in-it) |
+| `rs-ping` | anyone | `id, at` | only ours: every 2 s while the panel shows [the ping](adr/ping-in-the-room.md). `id` is random for each session, `at` is the sender's own clock |
+| `rs-pong` | anyone | `to, id, at` | only ours: at once after an `rs-ping`, with its `id` and `at`. `to` is who asked |
 | `rs-…` | anyone | | not the original's, whose page passes over them: [a shared subtitle](SUBTITLES.md) |
 
 Times are milliseconds. `hash` is Stremio's address (`#/player/…`); `v5` is the same video for the other Stremio.
@@ -193,6 +196,7 @@ Times are milliseconds. `hash` is Stremio's address (`#/player/…`); `v5` is th
   dropped. 700 ms between our own messages.
 - `slow`: numbers are kept within 0–1e9, 0–1e9 and 0–10000; one notice per person and minute.
 - `rating`: kept within 0.5–5.
+- `rs-ping`: ours answers, and `rs-pong` with our `id` goes to the program as a number. Neither goes to the page.
 - `rs-call-*`: ours goes to the program and not to the page. To the original it is an unknown type, which its page ignores.
 
 ### 5.4 Waiting for each other (`Session.Waiting.cs`, host only)

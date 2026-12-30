@@ -48,6 +48,8 @@ impl Core {
                 }
             }
             _ if kind.starts_with("roulette-") => self.roulette().on_room(&kind, msg),
+            "rs-ping" => self.on_ping(&msg),
+            "rs-pong" => self.on_pong(&msg),
             _ if kind.starts_with("rs-call") => self.emit(SessionEvent::Call(msg)),
             _ if kind.starts_with("rs-subtitle") => return self.on_subtitle_room(&kind, &msg),
             // What only we tell our page.

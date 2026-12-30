@@ -498,11 +498,16 @@ impl Rooms {
             tracing::debug!(room, "dropped: not theirs to say");
             return Ok(());
         }
-        // Only the host has any use for what guests say of their clocks.
-        let to = match clients.iter().position(|c| self.role.is_host(&c.id)) {
-            Some(host) if !is_host && msg.kind() == Some("rs-clock") => &mut clients[host..=host],
-            _ => &mut clients[..],
+        let to_host = !is_host && clients.iter().any(|c| self.role.is_host(&c.id));
+        let has_use = |c: &Client| match msg.kind() {
+            // Only the host has any for what guests say of their clocks.
+            Some("rs-clock") if to_host => self.role.is_host(&c.id),
+            // The original can't answer, and what matters must not find a queue full of these.
+            Some("rs-ping") => c.fast.is_some() && c.queue.len() < MAX_QUEUE / 2,
+            Some("rs-pong") => msg.str("to") == Some(&c.name),
+            _ => true,
         };
+        let to = clients.iter_mut().filter(|c| has_use(c));
         broadcast(to, &Queued { text, said }, Some(id));
         Ok(())
     }
@@ -575,7 +580,11 @@ fn call_is_over(clients: &mut [Client], name: &str, call: &str, except: Option<&
     broadcast(clients, &Queued { text, said }, except);
 }
 
-fn broadcast(clients: &mut [Client], message: &Queued, except: Option<&str>) {
+fn broadcast<'a>(
+    clients: impl IntoIterator<Item = &'a mut Client>,
+    message: &Queued,
+    except: Option<&str>,
+) {
     for client in clients {
         if Some(client.id.as_str()) == except {
             continue;
@@ -914,6 +923,31 @@ mod tests {
     }
 
     /// The others only see the name, and two people may have the same.
+    #[test]
+    fn a_ping_goes_to_whoever_can_answer_and_the_answer_to_whoever_asked() {
+        let mut rooms = Rooms::default();
+        for id in ["a", "b", "c"] {
+            claim(&mut rooms, id, Place::default(), at(0)).unwrap();
+        }
+        join(&mut rooms, &["old"], at(0));
+        let mut heard = |by: &str, text: &str| {
+            let queued = |rooms: &mut Rooms| {
+                ["a", "b", "c", "old"].map(|id| rooms.client("ROOM", id).unwrap().queue.len())
+            };
+            let before = queued(&mut rooms);
+            assert!(say(&mut rooms, by, text, at(0)).is_fine());
+            let after = queued(&mut rooms);
+            std::array::from_fn(|i| after[i] - before[i])
+        };
+        assert_eq!(heard("a", r#"{"type":"rs-ping"}"#), [0, 1, 1, 0]);
+        assert_eq!(heard("b", r#"{"type":"rs-pong","to":"a"}"#), [1, 0, 0, 0]);
+        for _ in 0..MAX_QUEUE {
+            heard("a", r#"{"type":"rs-ping"}"#);
+        }
+        // Somebody who is away still hears what matters.
+        assert_eq!(heard("a", r#"{"type":"play"}"#), [0, 1, 1, 1]);
+    }
+
     #[test]
     fn nobody_speaks_for_somebody_else_in_the_call() {
         let mut rooms = Rooms::default();

@@ -113,6 +113,11 @@ pub enum SessionEvent {
     },
     /// Every `rs-call…` message from the room, `from` included. Ours only: the original knows no calls.
     Call(Msg),
+    /// How long a message to someone and their answer took just now, after `Session::ping`.
+    Ping {
+        who: String,
+        ms: u32,
+    },
     /// The session is over and will not retry.
     Fatal(Fatal),
 }
