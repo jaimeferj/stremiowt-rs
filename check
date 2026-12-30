@@ -25,8 +25,9 @@ asked=()
 for word in "$@"; do
   if [ "$mode" = part ] && [ -z "$part" ]; then part=$word; continue; fi
   if [ "$mode" = release ]; then asked+=("$word"); continue; fi
+  if [ "$mode" = all ] && [ "$word" = release ]; then mode=release; continue; fi
   case $word in
-    edit | commit | pr | plan | core | waiting | parts | part | release) mode=$word ;;
+    edit | commit | pr | plan | core | waiting | parts | part) mode=$word ;;
     recorded | original | windows | beside | call) why[$word]="you asked" ;;
     *) sed -n '2,16s/^# \?//p' check >&2; exit 2 ;;
   esac

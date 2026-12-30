@@ -54,20 +54,25 @@ release() {
   shift
   : > "$TRY/ran"
   env -i PATH="$TRY/bin:$PATH" HOME="$home" TRY="$TRY" DOTNET="$TRY/bin/dotnet" WT_PROOF_DIR="$TRY/proof" WT_NATIVE_DIR="$TRY/native" \
-    CALL_010=x CALL_020=x ${codec:+STREMIOWT_CODEC=x} ./check release "$@" > "$TRY/said" 2>&1 || code=$?
+    CALL_010=x CALL_020=x ${codec:+STREMIOWT_CODEC=x} ./check $before release "$@" > "$TRY/said" 2>&1 || code=$?
   [ $code = "$expected" ] || wrong "it ended with $code and not with $expected"
 }
 wrong() { echo "WRONG $1"; cat "$TRY/said"; echo 'What ran:'; cat "$TRY/ran"; exit 1; }
 says() { grep -qE -- "$1" "$TRY/said" || wrong "it does not say: $1"; }
 ran() { grep -qE -- "$1" "$TRY/ran" || wrong "this did not run: $1"; }
 not_run() { ! grep -E -- "$1" "$TRY/ran" || wrong "this ran"; }
-codec='' original='upstream|dotnet|--bin original|original\.sh|relay\.sh|side-by-side|room\.sh|rooms\.sh.*cs|proof.mjs.*(host|guest)'
+before='' codec='' original='upstream|dotnet|--bin original|original\.sh|relay\.sh|side-by-side|room\.sh|rooms\.sh.*cs|proof.mjs.*(host|guest)'
 
 release 0 list
 says 'needs docker strip calls-image'
 all=$(grep -c '^ ' "$TRY/said")
 release 2 size nothing-has-this-name
 not_run .
+# It would only do what is in both.
+before='part tests'
+release 2 size
+not_run .
+before=''
 
 # One fails and another has something missing: the rest runs all the same, and nobody hides either.
 echo interop/native/film.sh > "$TRY/fail"
@@ -88,8 +93,16 @@ says '^passed +real-linux-film +but it failed before'
 says '^passed +real-linux-app +before'
 ran 'interop/native/check.sh'
 not_run 'native/app.sh|evening.sh'
+# The calls themselves say that they got a wrong file.
 codec=1
+mv "$TRY/bin/python3" "$TRY/python3"
+printf '#!/bin/sh\necho "SKIP run (blocked): wrong codec" >&2\nexit 2\n' > "$TRY/bin/python3"
+chmod +x "$TRY/bin/python3"
+release 2
+says '^skipped +calls +SKIP run .blocked.: wrong codec'
+mv "$TRY/python3" "$TRY/bin/python3"
 release 0
+says '^passed +calls +$'
 ran 'interop/calls/run.py'
 
 # In a sandbox that is not tight nothing starts, and what needs no sandbox does.

@@ -32,8 +32,8 @@ And right after:
   the real Stremio on Linux and on Windows. It goes on after a failure, and at the end says of each whether it passed, failed or was skipped, and why.
 - **It ends with 0 only if everything passed**, with 1 if something failed, and with 2 if something was skipped. A run that skipped the calls because the codec
   isn't there is not a release that was tested.
-- **What passed doesn't run again for the same commit**, so that a second try takes minutes. The exception is the check of the sandbox: it runs each time,
-  and without it nothing opens Stremio.
+- **What passed doesn't run again for the same commit**, so that a second try takes minutes. The exception is the check of the sandbox: it runs each
+  time that something is to start in there, and without it nothing opens Stremio.
 - **It never opens Stremio on somebody's desktop.** Everything with the real app is in the sandbox or the container that it already had.
 - **It names what it leaves out**, with the command: [the original's code](original-only-when-asked.md), and the two long measurements of what we cost. The user
   said that [20 minutes of measuring "is too much"](message-costs.md#what-the-user-asked). What they asked for instead, `wt-bench messages`, takes seconds.

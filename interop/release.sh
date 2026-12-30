@@ -62,7 +62,8 @@ has() {
     docker) docker info ;;
     calls-image) missing='no image: see interop/calls/README.md'; docker image inspect "${CALL_IMAGE:-wt-call-checks}" ;;
     stremio) [ -d "$HOME/.local/share/flatpak/app/com.stremio.Stremio" ] || [ -d /var/lib/flatpak/app/com.stremio.Stremio ] ;;
-    # Whether the sandbox keeps everything in. Asked every time, not only once for this commit: it depends on this computer.
+    # Whether the sandbox keeps everything in. Asked every time something is to start in it, not once for this commit: it depends on
+    # this computer.
     sealed)
       if [ -z "$sealed" ]; then
         rm -f "$notes/sealed.passed"
@@ -90,6 +91,7 @@ wanted() {
 # The first time only their names, to know before anything runs whether each word means something.
 naming=1 found=() table=() result=0 sealed='' missing=''
 row() { table+=("$(printf '%-9s%-28s%s' "$@")"); }
+skip() { row skipped "$@"; [ $result = 1 ] || result=2; }
 test_of() {
   local name=$1 need before=''
   if [ "$naming" ]; then found+=("$name"); return; fi
@@ -101,13 +103,16 @@ test_of() {
     for need in $2; do
       has "$need" && continue
       echo "skip  $name: $missing"
-      row skipped "$name" "$missing"
-      [ $result = 1 ] || result=2
+      skip "$name" "$missing"
       return
     done
     if [ -e "$notes/$name.failed" ]; then before="but it failed before, with nothing changed since: $notes/$name.failed"; fi
   fi
   if (stage "$name" "${@:3}"); then row passed "$name" "$before"
+  # The calls say so themselves if one of the programs they got is not the right one.
+  elif missing=$(grep -m 1 '^SKIP run' "$notes/$name.failed"); then
+    mv "$notes/$name.failed" "$notes/$name.skipped"
+    skip "$name" "$missing"
   else row FAILED "$name" "$notes/$name.failed"; result=1; fi
 }
 left_out() {

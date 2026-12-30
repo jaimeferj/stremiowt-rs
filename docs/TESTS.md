@@ -104,8 +104,8 @@ It runs numbers 1 to 10, on a computer of ours, whatever changed. It goes on aft
 skipped, and why. Only if all passed does it end with 0; with 1 something failed, and with 2 something was skipped. Run it again after you
 installed what was missing: what passed for the same commit doesn't run again. Everything it says is in `target/check-release/`.
 
-It doesn't open Stremio on your desktop. The real one runs in the sandbox of `interop/native/run.sh`, which is checked first each time, and in a
-container for Windows. What each script shows is in [STREMIO.md](STREMIO.md), [INTEROP.md](INTEROP.md#the-whole-program) and [WINDOWS.md](WINDOWS.md).
+It doesn't open Stremio on your desktop. The real one runs in the sandbox of `interop/native/run.sh`, which is checked each time before
+something starts in it, and in a container for Windows. What each script shows is in [STREMIO.md](STREMIO.md), [INTEROP.md](INTEROP.md#the-whole-program) and [WINDOWS.md](WINDOWS.md).
 What is left for a person is in [issue 39](https://github.com/jaimeferj/stremiowt-rs/issues/39).
 
 On GitHub, the tag of a release starts Integration, which has number 8. To start it by hand: `gh workflow run integration.yml --ref BRANCH`. No pull
