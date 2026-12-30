@@ -1473,6 +1473,8 @@
 #wt-roulette .wt-res { flex: none; display: flex; flex-direction: column; width: 92px; margin-right: 8px; padding: 4px; border: 2px solid transparent; border-radius: 12px; background: transparent; color: #fff; cursor: pointer; text-align: left; }
 #wt-roulette .wt-res:hover, #wt-roulette .wt-res.sel { border-color: rgba(123,91,245,.8); background: rgba(123,91,245,.15); }
 #wt-roulette .wt-res-pic, #wt-roulette .wt-tile-pic { width: 100%; aspect-ratio: 2 / 3; border-radius: 8px; background: rgba(255,255,255,.08) center / cover no-repeat; }
+/* stremiowt-rs: a long page must not squeeze the names found. */
+#wt-roulette .wt-results { flex: none; }
 /* stremiowt-rs: which of them are series. */
 #wt-roulette .wt-res-pic, #wt-roulette .wt-tile-pic { position: relative; }
 #wt-roulette .wt-series { position: absolute; left: 5px; bottom: 5px; padding: 2px 6px; border-radius: 6px; background: rgba(0,0,0,.75); color: #fff; font-size: 10px; font-weight: 700; }
