@@ -73,6 +73,7 @@ None at the moment.
 | [You can turn each person in the call down](turn-each-person-down.md) | user and agent | yes, tried with made-up sounds and people |
 | ["Advanced" in the panel shows what the call really sends and receives, once a second while it is open](live-numbers.md) | user and agent | yes, tried with made-up numbers, and on Linux in a call of two programs with made-up pictures |
 | [The panel shows the ping to each other person in the room while it is open](ping-in-the-room.md) | user and agent | yes, tried with stand-ins for the room and for Stremio's page, not yet between two real computers |
+| [The roulette is the last part of the panel, and closed until somebody opens it](roulette-at-the-bottom.md) | user and agent | no |
 | [Voice and camera run in our own program, without a browser](voice-without-a-browser.md) | user and agent | partly: voice and cameras on Linux and Windows; our own tests on Windows are only for voice and a missing video encoder, but with 0.3.0 two people, one on Windows and one on Linux, saw each other |
 | [On a slow connection, give speech priority over the camera](call-quality.md) | user and agent | yes, tried in containers on one computer, not on a real slow connection or next to a film or a torrent |
 | [While the connection is full the camera waits, and comes back by itself](camera-waits-for-the-connection.md) | agent | yes, tried on a made-up line and in one call with v0.2.0 in a container, not on a real slow connection |
