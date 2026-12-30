@@ -58,8 +58,16 @@ async fn the_ping_is_next_to_the_name_while_the_panel_is_open() {
     room.panel("names: ['Bea · Work', 'Bea · Work']").await;
     assert_eq!(room.pinged().await, r#""/""#);
     assert!(!room.pings().await, "nobody to ask about");
+    room.look(answer).await;
     room.panel(TWO).await;
+    assert_eq!(room.pinged().await, r#""/""#, "one of them left");
     assert!(room.pings().await);
+
+    // Another room, where somebody has the same name.
+    room.look(answer).await;
+    assert_eq!(room.pinged().await, r#""/23 ms""#);
+    room.panel(&format!("{TWO}, room: 'another'")).await;
+    assert_eq!(room.pinged().await, r#""/""#);
     room.look(CLICK).await;
     assert!(!room.pings().await, "closed again");
 }

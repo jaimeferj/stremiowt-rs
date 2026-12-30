@@ -9,8 +9,12 @@
   const OLD_MS = 7000;      // three questions without an answer
 
   const last = new Map();   // name → { ms, at }
+  let room = null, names = [];
   let places = [];          // { name, el }, in the panel as it was drawn last
   let timer = null;
+
+  // People are only known by their names, so there is no number for two with the same.
+  const isOne = name => names.filter(other => other === name).length === 1;
 
   function fill({ name, el }) {
     const known = last.get(name);
@@ -38,10 +42,15 @@
   }
 
   W.ping = {
-    // One person in the panel's list. People are only known by their names, so there is no number for two with the same.
+    // One person in the panel's list.
     row(row, at, s) {
-      const names = s.names || [], name = names[at];
-      if (!name || name === s.name || names.filter(other => other === name).length > 1) return;
+      // Somebody else may have the same name in another room.
+      if (s.room !== room) last.clear();
+      room = s.room;
+      names = s.names || [];
+      const name = names[at];
+      if (!isOne(name)) last.delete(name);
+      if (!name || name === s.name || !isOne(name)) return;
       const el = make('small');
       el.title = 'Ping';
       el.style.cssText = 'flex:none;white-space:nowrap;font-variant-numeric:tabular-nums';
@@ -52,7 +61,7 @@
       setTimeout(start); // once it is on the page
     },
     show({ who, ms }) {
-      last.set(who, { ms, at: Date.now() });
+      if (isOne(who)) last.set(who, { ms, at: Date.now() });
       places.forEach(fill);
       return 0;
     },

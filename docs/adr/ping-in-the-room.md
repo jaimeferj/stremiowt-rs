@@ -24,7 +24,7 @@ room, not only those in the call, and there is nothing to switch on.
 - **The relay keeps it small.** An answer goes only to whoever asked. A question doesn't go to somebody on the original's connection, nor to somebody for whom half a queue is waiting already:
   what matters must not lose its place to it.
 - **No number rather than a wrong one.** There is none for the original StremioWT or an older version of ours, for two people with the same name, for an answer after more than 10 seconds, or
-  when the last one is older than 7 seconds.
+  when the last one is older than 7 seconds, which the page looks at every 2 seconds. A number from another room is not shown either.
 - **The panel is not drawn again.** Only the text of the number changes.
 
 ## Set aside
