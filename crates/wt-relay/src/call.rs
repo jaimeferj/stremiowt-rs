@@ -5,15 +5,20 @@ use std::io;
 use std::net::Ipv4Addr;
 use std::time::Duration;
 
-use tokio::io::{AsyncWriteExt, copy};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, copy, split};
 use tokio::net::TcpStream;
 use tokio::time::timeout;
+use wt_ports::BoxStream;
+use wt_protocol::MAX_HEAD;
 
 use crate::Shared;
 use crate::http::{Request, TEXT, read_head, respond};
 
 /// Everybody has one connection, and two for a moment after a new start.
 pub(crate) const MAX_CALLERS: usize = 64;
+
+/// How long somebody who came directly may take to say what they want.
+const ASKS_WITHIN: Duration = Duration::from_secs(10);
 
 /// How long the call's relay may take to answer. It is on this computer.
 const ANSWERS_WITHIN: Duration = Duration::from_secs(10);
@@ -28,8 +33,37 @@ pub(crate) fn port(request: &Request<'_>, shared: &Shared) -> Option<u16> {
         .then(|| shared.call_relay())?
 }
 
-pub(crate) async fn pass_on(
-    stream: &mut TcpStream,
+/// Somebody who came directly, on a stream that is only for the call: nothing else of ours can be asked for on it.
+pub(crate) async fn serve(mut stream: BoxStream, shared: &Shared) {
+    let Ok(Ok(head)) = timeout(ASKS_WITHIN, head_of(&mut stream)).await else {
+        return;
+    };
+    let Some(request) = Request::parse(&head) else {
+        return;
+    };
+    // A broken connection and a request that gets no answer end alike.
+    let _ = match port(&request, shared) {
+        Some(port) => pass_on(&mut stream, shared, port, &request).await,
+        None => respond(&mut stream, "404 Not Found", TEXT, "").await,
+    };
+    let _ = stream.shutdown().await;
+}
+
+/// [`read_head`] for a stream that cannot be looked at without reading it. A byte at a time, because what follows is
+/// already for the call's relay.
+async fn head_of(stream: &mut BoxStream) -> io::Result<String> {
+    let mut head = String::new();
+    while !head.ends_with("\r\n\r\n") {
+        if head.len() >= MAX_HEAD {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        head.push(char::from(stream.read_u8().await?));
+    }
+    Ok(head)
+}
+
+pub(crate) async fn pass_on<S: AsyncRead + AsyncWrite + Unpin>(
+    stream: &mut S,
     shared: &Shared,
     port: u16,
     request: &Request<'_>,
@@ -53,7 +87,7 @@ pub(crate) async fn pass_on(
         return respond(stream, "403 Forbidden", TEXT, "").await;
     }
     stream.write_all(&bytes(&answer)).await?;
-    let (mut from_caller, mut to_caller) = stream.split();
+    let (mut from_caller, mut to_caller) = split(stream);
     let (mut from_relay, mut to_relay) = relay.split();
     // The first end is the end of both: the other side may have nothing more to say, and would keep its seat.
     tokio::select! {

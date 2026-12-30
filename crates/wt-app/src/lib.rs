@@ -7,6 +7,7 @@
 
 mod app;
 mod call;
+mod call_way;
 mod clipboard;
 mod codec;
 pub mod command;

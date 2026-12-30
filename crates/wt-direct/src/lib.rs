@@ -5,6 +5,8 @@
 //! what comes in to the relay and puts the door's ticket in the invite. Everybody else gives that ticket to [`reach`]
 //! and what comes out to the session. Either can begin at any moment.
 //!
+//! Beside the stream that a connection is for, the guest can open a few more on it, for as long as it lasts.
+//!
 //! Both sides see each other's IP address. Who doesn't want that must call neither.
 
 mod door;
@@ -22,10 +24,12 @@ use iroh::RelayUrl;
 
 pub use door::Door;
 pub use endpoint::{SystemNames, addresses};
-pub use reach::reach;
+pub use reach::{Beside, Reached, reach};
 
 /// What both sides speak to agree that they are ours. A change that old apps don't understand gets a new number.
-const ALPN: &[u8] = b"stremiowt-direct/1";
+const ALPN: &[u8] = b"stremiowt-direct/2";
+/// The first one had a single stream on each connection. Both sides still speak it with those who know no other.
+const ONE_STREAM: &[u8] = b"stremiowt-direct/1";
 
 /// To connect, to become direct and to say the first thing, all together.
 const PATIENCE: Duration = Duration::from_secs(10);

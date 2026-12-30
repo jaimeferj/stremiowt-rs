@@ -4,7 +4,7 @@
 use std::io;
 use std::net::Shutdown;
 
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::time::timeout;
 use wt_fast::notes::{Answered, HEADER, KEY, Numbered, Place, is_ours};
@@ -197,8 +197,8 @@ async fn send(
     }
 }
 
-pub(crate) async fn respond(
-    stream: &mut TcpStream,
+pub(crate) async fn respond<S: AsyncWrite + Unpin>(
+    stream: &mut S,
     status: &str,
     kind: &str,
     body: &str,
@@ -246,7 +246,7 @@ pub(crate) struct Request<'a> {
 
 impl<'a> Request<'a> {
     /// None when the first line has no space. Nothing looks at the HTTP version.
-    fn parse(head: &'a str) -> Option<Self> {
+    pub(crate) fn parse(head: &'a str) -> Option<Self> {
         let mut words = head.split("\r\n").next()?.split(' ');
         let (method, target) = (words.next()?, words.next()?);
         let (path, query) = target.split_once('?').unwrap_or((target, ""));
