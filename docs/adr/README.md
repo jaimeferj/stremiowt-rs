@@ -65,6 +65,7 @@ None at the moment.
 | [Without a name of your own, the room sees your first name](default-name.md) | agent | yes, on Linux |
 | [If our program dies, the film goes on without us](film-goes-on-if-we-die.md) | agent | yes, on Linux |
 | [The screen stays on while a film plays, and for one minute after it stops](screen-on-while-a-film-plays.md) | agent | yes, on Linux; tried in a sandbox with GNOME's own service, not on a real desktop |
+| [The room's line at the top of Stremio is a small tab with three dots, and a click opens it](small-line-at-the-top.md) | user and agent | yes, on Linux; tried in Stremio's own page without Stremio |
 | [Move and resize each picture and hide your own without turning the camera off](camera-pictures.md) | user and agent | yes, on Linux; tried with made-up cameras, on virtual screens and in GNOME 50.1 in a container, not on a real desktop |
 | [The cameras are inside Stremio's window, not in windows of their own](cameras-in-stremio.md) | user and agent | yes, tried on Linux in a sandbox with Stremio and made-up cameras, and with 0.3.0 two people, one on Windows and one on Linux, saw each other |
 | [The cameras are only inside Stremio, and the windows of their own are gone](cameras-only-in-stremio.md) | agent | yes |
