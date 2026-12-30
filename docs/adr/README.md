@@ -102,7 +102,7 @@ None at the moment.
 
 | Decision | Who decided | Built |
 | --- | --- | --- |
-| [Every feature has a decision record, and one index says what holds today](decision-records.md) | user and agent | yes |
+| [A choice that is hard to undo has a decision record, and one index says what holds today](decision-records.md) | user and agent | yes |
 | [Each part is a crate built on its own branch, on the computer that has CPU to spare](one-crate-per-part.md) | user and agent | yes |
 | [Tests run sealed off from the Stremio and the room somebody may be using](tests-in-a-sandbox.md) | user and agent | yes |
 | [Observe both ends of a release call together and keep different measurements apart](measure-calls-once.md) | agent | yes, local Linux checks with synthetic speech and pictures |
@@ -142,7 +142,7 @@ No longer true. Kept to know why things changed.
 
 ## Adding or changing a decision
 
-1. Before you build a feature, copy [template.md](template.md) on the feature's branch. The file name says the decision, without a number: `no-window.md`.
+1. Only for a choice that is [hard to undo](decision-records.md), and before you build it: copy [template.md](template.md) on its branch. The file name says the decision, without a number: `no-window.md`.
 2. Write "user" only if you can quote the user's own message. Issues, briefs and summaries are mostly written by agents, also when GitHub shows them under the user's name. When in doubt, write "agent".
 3. Don't invent reasons or alternatives. If nobody wrote down why, say so.
 4. Status is **accepted** (what the project does or will do; "Built" says how far it is), **proposed** (waiting for an answer or a test) or **replaced by** another page.
