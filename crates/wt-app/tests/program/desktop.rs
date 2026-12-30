@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::io::{BufRead, BufReader};
 use std::process::{Child, Command, Stdio};
+use std::time::Duration;
 
 use tokio::sync::watch;
 use zbus::object_server::SignalEmitter;
@@ -405,8 +406,11 @@ async fn quits_while_the_offer_is_being_shown() {
     notifications
         .one("Stremio closed. The room stays open")
         .await;
-    ana.gets("quit");
+    let mut quit = (ana.command("quit").stdout(Stdio::null())).spawn().unwrap();
+    // The program waits a second for the desktop. On a busy computer the command alone can take longer to return.
+    tokio::time::sleep(Duration::from_millis(200)).await;
     notifications.answers.send_replace(true);
+    assert!(quit.wait().unwrap().success());
     assert_eq!(program.ends().code(), Some(0));
     assert_eq!(*notifications.shown.borrow(), []);
 }
