@@ -171,7 +171,7 @@ the target of the largest picture only, and never goes over what the upload targ
 
 The sender counts distinct other people admitted to the call, even if they have hidden the pictures. Nobody watching means no frames sent.
 The camera opens with 360p or, if selected, 480p, and with the selected frame rate. If one of these changes, [it opens again](adr/camera-opens-again.md).
-A size with more lines than the camera gives is not offered.
+Apart from the smallest, no size with more lines than the camera gives is offered.
 Only requested sizes are encoded and the ceiling applies to what goes out.
 At the defaults, two people can send 240p, three can send 144p (two copies at 124 each), and four or more keep voice only for outgoing media.
 The receiver splits what is left after voice among the cameras you want to see. It starts small without a capacity estimate. A camera with no affordable
