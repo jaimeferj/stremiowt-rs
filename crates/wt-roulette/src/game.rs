@@ -46,7 +46,7 @@ pub struct Game {
     /// The list's series, apart from the films so that the original never takes them for some.
     pub series_file: ListFile,
     /// Everything random. Held for a whole turn, so that there is only one at a time.
-    pub chance: tokio::sync::Mutex<Box<dyn RngCore + Send>>,
+    pub chance: Arc<tokio::sync::Mutex<Box<dyn RngCore + Send>>>,
     /// [`ANSWERS`] places. Each may wait for a question to our page, and the page may hang.
     pub answering: Arc<Semaphore>,
     pub state: Mutex<State>,
@@ -360,6 +360,11 @@ impl Game {
             }
         };
         if self.is_series(id) {
+            // Somebody came in during the vote whose program knows no series. It stays in the list.
+            if !self.everyone_can() {
+                self.tell_everyone(room::roulette_error());
+                return self.state().stop(round);
+            }
             self.room.post(room::rs_roulette_open(id, name.as_deref()));
             self.state().stop(round);
             return self.series_opens(id);
@@ -402,7 +407,7 @@ impl Game {
         let round = self.state().round;
         match kind {
             "roulette" if host => {
-                tokio::spawn(self.clone().turn(Options::read(msg), None));
+                self.turn(Options::read(msg), None);
             }
             "roulette" => self.ask_for_a_turn(msg),
             "roulette-go" => self.open_film(round, msg.str("id").unwrap_or("")),
@@ -490,6 +495,7 @@ impl Game {
                     state.seen_answered.insert(from.to_owned());
                 }
             }
+            "rs-roulette-spin" if !self.is_from_host(from) => {}
             "roulette-spin" | "rs-roulette-spin" => {
                 self.keep_spin(round, &msg);
                 self.room.to_page(self.for_our_page(&msg, false));

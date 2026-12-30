@@ -190,6 +190,10 @@ async fn nothing_of_ours_reaches_somebody_with_another_program() {
     bob.click(turn().with("source", "list"));
     let spin = ana.sees("roulette-spin", 1).await;
     assert_eq!(on_the_wheel(&spin), ["tt8000001"]);
+    // Nor lost by whoever clears the list without seeing them.
+    ana.click(Msg::typed("roulette-list-clear"));
+    bob.post(room::rs_roulette_list_remove("tt7000001"));
+    room.settles().await;
 
     room.leave("Zoé");
     room.say("Zoé", false);
@@ -212,6 +216,41 @@ async fn a_draw_with_series_is_called_off_for_a_newcomer() {
     bob.sees("roulette-error", 1).await;
     assert!(bob.shown("roulette-spin").is_empty());
     assert!(ana.shown("roulette-spin").is_empty());
+}
+
+/// The same while the room votes: the series would open for some, and leave the list.
+#[tokio::test(start_paused = true)]
+async fn a_series_does_not_open_with_a_newcomer_who_cannot() {
+    let (room, ana, bob) = two().await;
+    ana.click(about("rs-roulette-list-add", "tt7000001"));
+    room.settles().await;
+    ana.click(turn().with("source", "list"));
+    bob.sees("roulette-spin", 1).await;
+    ana.click(done(1));
+    bob.sees("roulette-vote-open", 1).await;
+    room.comes_with_another_program("Zoé").await;
+    ana.click(vote(true));
+    bob.sees("roulette-error", 1).await;
+    assert!(ana.shown("roulette-open").is_empty());
+    assert!(bob.shown("roulette-open").is_empty());
+    room.leave("Zoé");
+    room.say("Zoé", false);
+    room.settles().await;
+    assert_eq!(bob.offers().2, ["tt7000001"]);
+}
+
+/// An older relay of ours passes on whatever a guest says.
+#[tokio::test(start_paused = true)]
+async fn only_the_host_spins_and_opens_a_series() {
+    let (room, ana, bob) = two().await;
+    let zoe = room.comes("Zoé", watched([])).await;
+    zoe.post(room::rs_roulette_open("tt7000001", None));
+    zoe.post(Msg::typed("rs-roulette-spin").with("round", 1));
+    room.settles().await;
+    for seat in [&ana, &bob] {
+        assert!(seat.shown("roulette-open").is_empty());
+        assert!(seat.shown("roulette-spin").is_empty());
+    }
 }
 
 #[tokio::test(start_paused = true)]

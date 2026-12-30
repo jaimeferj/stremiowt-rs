@@ -283,6 +283,10 @@ who polls like the original. "Home" is whoever opened the room, also when somebo
   somebody who has not.
 - `series` has the fields of `films`. Both together are at most 50, so `max` in `roulette-list` is 50 less the series: a program that knows only films
   sees a shorter list.
+- An older relay of ours gives them to everybody and lets anybody send them. So each program takes `rs-roulette-spin` and `rs-roulette-open` only from
+  the host, and the host's takes no `rs-roulette-start` under "Host controls".
+- Clearing the list leaves the series in it while they are hidden. If somebody who can't comes in during the vote, an accepted series doesn't open:
+  `roulette-error`, and it stays in the list.
 - `rs-roulette-start` and the two for the list count for the flood rule with the original's.
 
 ## 7. Between the app and the page (`src/Stremio/inject.js`)

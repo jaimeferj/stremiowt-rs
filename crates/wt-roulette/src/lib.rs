@@ -67,7 +67,7 @@ impl Roulette {
             series_file: ListFile::new(file("rs-roulette-list.json")),
             texts: config.texts,
             open_url: config.open_url,
-            chance: tokio::sync::Mutex::new(rng),
+            chance: Arc::new(tokio::sync::Mutex::new(rng)),
             answering: Arc::new(tokio::sync::Semaphore::new(ANSWERS)),
             state: Mutex::new(State::default()),
         })))

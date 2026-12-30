@@ -98,21 +98,25 @@ struct Choice {
 
 impl Game {
     /// Does nothing while the wheel is already turning. `guest`: who asked us for it. They do not end what goes on; we may.
-    pub async fn turn(self: Arc<Self>, options: Options, guest: Option<String>) {
-        let Ok(mut chance) = self.chance.try_lock() else {
+    /// The turn is theirs when this returns, so that the first one who asks gets it.
+    pub fn turn(self: &Arc<Self>, options: Options, guest: Option<String>) {
+        let Ok(mut chance) = self.chance.clone().try_lock_owned() else {
             return;
         };
         if guest.is_some() && self.state().is_busy() {
             return;
         }
         let round = self.state().next_round();
-        if let Err(e) = self.draw(round, options, guest, &mut **chance).await {
-            tracing::warn!("roulette: {e}");
-            // Someone who is no longer the host cannot say so to the others, and need not.
-            self.room.post(room::roulette_error());
-            self.state().stop(round);
-            self.room.to_page(room::roulette_error());
-        }
+        let game = self.clone();
+        tokio::spawn(async move {
+            if let Err(e) = game.draw(round, options, guest, &mut **chance).await {
+                tracing::warn!("roulette: {e}");
+                // Someone who is no longer the host cannot say so to the others, and need not.
+                game.room.post(room::roulette_error());
+                game.state().stop(round);
+                game.room.to_page(room::roulette_error());
+            }
+        });
     }
 
     async fn draw(

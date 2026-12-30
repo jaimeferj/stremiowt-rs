@@ -116,6 +116,7 @@ impl Game {
                 Err(e) => return tracing::warn!("roulette: {id}: {e}"),
             };
             let list = game.list.change(|list| {
+                let series = game.series_file.load().len();
                 if list.len() + series >= LIST_MAX || list.iter().any(|f| f.id == id) {
                     return false;
                 }

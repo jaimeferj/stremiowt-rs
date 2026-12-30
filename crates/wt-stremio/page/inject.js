@@ -2357,7 +2357,7 @@
   let pickerRefresh = null, listRender = null, listAsked = 0, addedAt = 0;
   function rouletteListUpdate(msg) {
     rouletteList.films = (msg.films || []).filter(f => f && /^tt\d+$/.test(f.id)).slice(0, 100);
-    rouletteList.max = msg.max || 50;
+    rouletteList.max = msg.max ?? 50;
     rouletteList.host = !!msg.host;
     rouletteList.known = true;
     // Les avertissements ne concernent que celui qui vient d'ajouter un film.

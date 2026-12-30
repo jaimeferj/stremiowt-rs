@@ -47,6 +47,8 @@ impl Core {
                     self.nobody_answered_yet(from);
                 }
             }
+            // The relay keeps it back, but not an older one of ours.
+            "rs-roulette-start" if self.state().admin => {}
             _ if kind.starts_with("roulette-") || kind.starts_with("rs-roulette") => {
                 self.roulette().on_room(&kind, msg);
             }

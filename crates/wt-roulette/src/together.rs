@@ -89,6 +89,11 @@ impl Game {
         host.is_some_and(|host| self.can(&host, &self.room.members()))
     }
 
+    /// An older relay of ours lets anybody say what is only the host's to say.
+    pub fn is_from_host(&self, from: &str) -> bool {
+        self.room.host().as_deref() == Some(from) && self.host_can()
+    }
+
     fn anyone_else_can(&self) -> bool {
         !self.state().together.able.is_empty()
     }
@@ -107,9 +112,9 @@ impl Game {
 
     // ---- The wheel ----
 
-    /// A guest wants to turn the wheel. While it turns or the room votes, the first one counts.
+    /// A guest wants to turn the wheel. The host's program knows if one turns already.
     pub fn ask_for_a_turn(&self, options: &Msg) {
-        if self.hand_over().is_some() && self.host_can() {
+        if self.host_can() {
             self.room.post(room::rs_roulette_start(options));
         }
     }
@@ -211,14 +216,17 @@ impl Game {
                 tracing::info!("roulette: the series {id} is not in the catalogue");
                 return game.send_list(&game.list.load(), Some("notfound"));
             };
-            let films = game.list.load();
-            game.series_file.change(|list| {
-                let fits = films.len() + list.len() < LIST_MAX;
-                let is_new = fits && !list.iter().any(|s| s.id == id);
-                if is_new {
-                    list.push(crate::list::to_list(series, &by));
-                }
-                is_new
+            // Nobody adds a film meanwhile: both count for the same 50.
+            let films = game.list.change(|films| {
+                game.series_file.change(|list| {
+                    let fits = films.len() + list.len() < LIST_MAX;
+                    let is_new = fits && !list.iter().any(|s| s.id == id);
+                    if is_new {
+                        list.push(crate::list::to_list(series, &by));
+                    }
+                    is_new
+                });
+                false
             });
             game.send_list(&films, None);
         });
@@ -233,7 +241,11 @@ impl Game {
         self.send_list(&self.list.load(), None);
     }
 
+    /// Not while they are hidden: whoever clears the list doesn't know of them.
     pub fn clear_series(&self) {
+        if !self.everyone_can() {
+            return;
+        }
         self.series_file.change(|list| {
             let some = !list.is_empty();
             list.clear();
@@ -261,7 +273,8 @@ impl Game {
         }
     }
 
-    /// The relay sees to it that only the host spins and opens, and that the list comes from home.
+    /// The relay sees to it that the list comes from home. An older one doesn't, but then its owner's program can't do
+    /// this, and no series is shown.
     pub fn together_on_room(self: &Arc<Self>, kind: &str, msg: &Msg) {
         let from = msg.from_name();
         let id = msg.str("id").filter(|id| is_film_id(id));
@@ -271,10 +284,9 @@ impl Game {
                 self.tell_our_page(false);
             }
             ("rs-roulette-start", _) if self.room.is_host() => {
-                let turn = self.clone().turn(Options::read(msg), Some(from.to_owned()));
-                tokio::spawn(turn);
+                self.turn(Options::read(msg), Some(from.to_owned()));
             }
-            ("rs-roulette-open", Some(id)) => {
+            ("rs-roulette-open", Some(id)) if self.is_from_host(from) => {
                 self.state().its_over();
                 self.series_opens(id);
             }
@@ -282,7 +294,9 @@ impl Game {
             ("rs-roulette-list-add", Some(id)) if self.room.is_home() => {
                 self.add_series(from.to_owned(), id);
             }
-            ("rs-roulette-list-remove", Some(id)) if self.room.is_home() => self.remove_series(id),
+            ("rs-roulette-list-remove", Some(id)) if self.room.is_home() && self.everyone_can() => {
+                self.remove_series(id);
+            }
             _ => {}
         }
     }
