@@ -184,6 +184,45 @@ fn they_hear_each_other() {
     call.ends();
 }
 
+/// What Ana's panel shows of a call with two cameras.
+#[test]
+#[ignore = "needs a video encoder and a decoder: on Linux, Cisco's codec in STREMIOWT_CODEC"]
+fn the_numbers_of_a_call() {
+    let call = call(codec(), codec());
+    for person in [&call.ana, &call.bea] {
+        person.tell(json!({"do": "camera", "on": true}));
+    }
+    for person in [&call.ana, &call.bea] {
+        person.says(json!({"is": "picture", "of": 1}));
+    }
+    // It takes a while until there is an average of each.
+    let measured = (0..40).find_map(|_| {
+        std::thread::sleep(Duration::from_millis(250));
+        call.ana.tell(json!({"do": "numbers"}));
+        let said = call.ana.says(json!({"is": "numbers"}));
+        let is_all = said["up"].is_u64()
+            && said["down"].is_u64()
+            && said["camera"][0]["kbps"].is_u64()
+            && said["people"][0]["picture"].is_object();
+        is_all.then_some(said)
+    });
+    let measured = measured.expect("not all of it was measured");
+    let bea = &measured["people"][0];
+    assert_eq!(bea["id"], call.bea_is);
+    // There is only one other person.
+    assert_eq!(bea["down"], measured["down"]);
+    assert!(bea["rtt"].is_u64(), "{measured}");
+    for picture in [&measured["camera"][0], &bea["picture"]] {
+        for what in ["width", "height", "fps"] {
+            assert!(picture[what].as_u64().unwrap() > 0, "{measured}");
+        }
+    }
+    let [up, video] =
+        [&measured["up"], &measured["camera"][0]["kbps"]].map(|n| n.as_u64().unwrap());
+    assert!(up > 0 && video > 0, "{measured}");
+    call.ends();
+}
+
 /// GitHub's Windows machines have no hardware H.264 encoder. On Linux, Ana's file is not Cisco's.
 #[test]
 #[ignore = "needs a machine without an encoder"]

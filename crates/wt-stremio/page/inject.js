@@ -1795,6 +1795,7 @@
     if (quality) callQuality(sec, quality);
     if (call.hiddenCameras) sec.append(button('camera', T('Voir les caméras'), '', () => send('cameras')));
     codecChoices(sec, call);
+    W.stats.part(sec, call); // stremiowt-rs: stats.js
     sec.append(button('leave', T("Quitter l'appel"), 'danger', () => send('call', { on: false })));
     return sec;
   }
@@ -2740,7 +2741,7 @@
   // Page ouverte (ou rechargée) directement sur le lecteur : le torrent est signalé tout de suite.
   if (V5 && inPlayer()) reportTorrent('');
   setInterval(() => { if (panelState) ensureFab(); }, 2000);
-  // stremiowt-rs: for host.js, volume.js and subtitles.js, which takes it away again.
-  W.parts = { T, toast, toNode, send, debug, sharedHash, make, section, button, gone: () => gone, redraw: () => { if (panelOpen) renderPanel(); },
+  // stremiowt-rs: for host.js, volume.js, stats.js and subtitles.js, which takes it away again.
+  W.parts = { T, toast, toNode, send, debug, sharedHash, make, section, button, gone: () => gone, panelOpen: () => panelOpen, redraw: () => { if (panelOpen) renderPanel(); },
     ready: () => inPlayer() && !loading && isReady(device()), readyAt: () => readyAt };
 })();
