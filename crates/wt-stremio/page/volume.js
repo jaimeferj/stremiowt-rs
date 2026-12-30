@@ -26,10 +26,6 @@
   // Adds the slider to the row of a person. Without a volume the call cannot change it.
   function row(row, p) {
     if (p.volume == null) return;
-    const name = row.children[1];
-    // Two lines at most, and all of it under the mouse.
-    name.title = p.name;
-    name.style.cssText = 'flex:1;min-width:0;overflow:hidden;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2';
     const slider = make('input', 'wt-volume'), percent = make('small');
     slider.type = 'range';
     // In steps of 1: it can only show what is on a step, and a terminal can ask for any.
@@ -52,7 +48,9 @@
     slider.onpointerdown = e => { if (e.button === 0) held = true; };
     // Held down for a moment on the film, the mouse makes it go faster.
     slider.onmousedown = e => e.stopPropagation();
-    row.append(slider, percent);
+    const level = make('span', 'wt-level');
+    level.append(slider, percent);
+    row.append(level);
     row.wtVolume = p => show(shown(p));
   }
 

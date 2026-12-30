@@ -109,6 +109,7 @@ does through Chromium's debugging port. Six files are ours: `page/host.js`, the 
 | The page copies the code and the link by itself | it has the click that WebKit wants. `navigator.clipboard` works in the app, and so does the other way if that is refused |
 | The film the page was loaded with is not told as chosen | Stremio opens it again by itself after `reload`, below |
 | An address from the room (`v5`) is only opened if it is the player's, for the episode it came with | else anybody in the room could open any page of Stremio, such as the one that installs an addon |
+| The panel has [its own sizes](adr/panel-fits-and-grows.md), an edge to drag, and `A−` and `A+` | Stremio's `* { font-size: 1rem; overflow: hidden; … }` reached every text in it, and its interface scale put the panel outside the window |
 | `quiet()` | for when our program is gone, below |
 
 Also good to know:

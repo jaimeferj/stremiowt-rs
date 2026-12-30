@@ -7,7 +7,7 @@
   const { T, send, make, button } = P;
 
   const pass = to => send('pass-host', { to });
-  const small = b => { b.style.cssText = 'flex: none; width: auto; min-height: 30px; margin-left: auto; padding: 0 12px; font-size: 12px;'; return b; };
+  const small = b => { b.style.cssText = 'flex: none; width: auto; min-height: 32px; margin-left: auto; padding: 4px 12px; font-size: var(--wt-small);'; return b; };
 
   // Who the host is, and to whom they can pass that.
   const role = (row, name, s) => {
@@ -27,7 +27,7 @@
     const skipped = (s.notWaited || []).includes(name);
     if (!skipped && !(s.loading || []).includes(name)) return;
     const line = make('div');
-    line.style.cssText = 'flex: 1 0 100%; box-sizing: border-box; display: flex; align-items: center; margin: 4px 0 0; padding-left: 40px;';
+    line.style.cssText = 'flex: 1 0 100%; box-sizing: border-box; display: flex; align-items: center; margin: 4px 0 0; padding-left: 38px;';
     // Texts of the original for a list, with blanks in front.
     line.append(make('span', 'wt-hint', T(skipped ? "   ⏩ on ne l'attend pas" : '   ⏳ chargement…').trim()));
     if (s.host && name !== s.name)
