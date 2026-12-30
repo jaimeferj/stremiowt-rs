@@ -30,7 +30,12 @@ pub async fn follow(
         let people = wanted.borrow().people.clone();
         let sessions = node.sessions().get();
         let links: Vec<_> = (sessions.iter())
-            .map(|session| (session.peer(), session.sample()))
+            .map(|session| {
+                // The library keeps the last sample while the connection has no way to go.
+                let goes = session.network_paths().iter().any(|path| path.selected);
+                let sample = goes.then(|| session.sample());
+                (session.peer(), sample.unwrap_or_default())
+            })
             .collect();
         let shown = person::playing(&downloads);
         say(&Is::Numbers(numbers(
@@ -62,9 +67,10 @@ fn numbers(
     let people = people.iter().map(|id| Theirs {
         id: id.to_string(),
         down: sum(theirs(*id).map(|link| link.throughput)),
+        // Of the one that brings their picture. The other has nothing to do.
         rtt: theirs(*id)
-            .filter_map(|link| link.rtt)
-            .min()
+            .max_by_key(|link| link.throughput)
+            .and_then(|link| link.rtt)
             .map(|rtt| rtt.as_millis() as u64),
         picture: shown
             .get(id)
@@ -137,10 +143,14 @@ mod tests {
     #[test]
     fn everything_that_is_measured() {
         let [ana, bea] = [(); 2].map(|()| iroh::SecretKey::generate().public());
+        let idle = NetworkSample {
+            rtt: Some(Duration::from_millis(5)),
+            ..link(Some(1_000), Some(5_300))
+        };
         let links = [
             (ana, link(Some(60_400), Some(80_000))),
             (bea, link(Some(50_000), Some(10_300))),
-            (bea, link(Some(1_000), Some(5_300))),
+            (bea, idle),
         ];
         let ours = PublishStats {
             renditions: BTreeMap::from([
@@ -187,7 +197,8 @@ mod tests {
         assert_eq!((picture.width, picture.height), (320, 240));
         assert!(picture.hevc && picture.kbps.is_none());
         assert_eq!((of(ana).down, of(ana).rtt), (Some(80), Some(23)));
-        assert_eq!((of(bea).down, of(bea).picture.as_ref()), (Some(16), None));
+        assert_eq!((of(bea).down, of(bea).rtt), (Some(16), Some(23)));
+        assert!(of(bea).picture.is_none());
     }
 
     #[test]
