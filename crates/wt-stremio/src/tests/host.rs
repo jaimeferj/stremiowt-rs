@@ -27,6 +27,11 @@ impl Room {
     /// Clicks it, and gives what the program is told.
     async fn clicked(&mut self, text: &str) -> String {
         self.look(&format!("button({text:?}); 0")).await;
+        self.panel_asks().await
+    }
+
+    /// What the panel asks the program to do.
+    async fn panel_asks(&mut self) -> String {
         loop {
             match self.next_event().await {
                 PageEvent::Message(msg) if msg.kind() == Some("panel") => {
@@ -38,7 +43,8 @@ impl Room {
                         return format!("{action} {who} {}", msg.flag("on"));
                     }
                     let to = msg.str("to").map(|to| format!(" to '{to}'"));
-                    let yes = msg.contains("yes").then(|| format!(" {}", msg.flag("yes")));
+                    let key = if action == "admin" { "on" } else { "yes" };
+                    let yes = msg.contains(key).then(|| format!(" {}", msg.flag(key)));
                     return action + &to.unwrap_or_default() + &yes.unwrap_or_default();
                 }
                 _ => {}
@@ -113,6 +119,26 @@ async fn nothing_without_a_relay_that_knows_of_it() {
         assert!(!room.shows(PANEL, text).await, "{text}");
     }
     assert!(!room.shows(CARD, "").await);
+}
+
+/// The switch in the panel. A guest sees how it is, and cannot move it.
+#[tokio::test]
+async fn only_the_host_can_switch_the_host_controls() {
+    let mut room = Room::new().await;
+    room.panel("host: true, admin: false").await;
+    room.look("document.getElementById('wt-fab').onclick({ stopPropagation() {} }); 0")
+        .await;
+    let switch = "document.getElementById('wt-panel').querySelector('.wt-sw')";
+    let shown = format!("[{switch}.checked, {switch}.disabled]");
+    for on in [true, false] {
+        assert_eq!(room.look(&shown).await, format!("[{},false]", !on));
+        room.look(&format!("{switch}.checked = {on}; {switch}.onchange(); 0"))
+            .await;
+        assert_eq!(room.panel_asks().await, format!("admin {on}"));
+        room.panel(&format!("host: true, admin: {on}")).await;
+    }
+    room.panel("host: false, admin: true").await;
+    assert_eq!(room.look(&shown).await, "[true,true]");
 }
 
 /// Waiting works with an original relay too. Whoever is not host cannot change it.

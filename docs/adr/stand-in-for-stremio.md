@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-30
 - **Decided by:** agent
-- **Built:** partly: the cameras, the volume of each person in the call, a page loaded again in the middle of a room, and one person's subtitle for everyone
+- **Built:** yes: the cameras, the volume of each person in the call, a page loaded again in the middle of a room, one person's subtitle for everyone, the chat, the role of the host, and leaving
 
 The user wants [integration tests that don't slow down everything else](integration-tests-for-a-release.md#what-the-user-asked). This is how those for Stremio are made.
 
@@ -22,6 +22,8 @@ The user wants [integration tests that don't slow down everything else](integrat
 | A real mouse: a drag, a corner, a click that must not reach the film, a slider that is held | Chromium |
 | The window as full screen, and a page that is really loaded again with what it had remembered | Chromium |
 | A subtitle on its whole way, from one page through both programs to the other page, and the notice under the mouse | Chromium. Stremio's player and its menu are the ones made up for Node |
+| Real keys: what somebody types in the chat, while the page listens for the same keys | Chromium |
+| The question who hosts, over the film, and that no film notices the answer | Chromium |
 
 - **The page is ours, with Stremio's measures.** The height of the player's bar, its keys and where it listens for the mouse are those of
   [Stremio's own page](https://github.com/Stremio/stremio-web), read once. None of its code is here.
@@ -47,9 +49,28 @@ The real Stremio stays in `./check release`, because only that shows:
 - A window on a desktop: minimised, behind another one, or on a second screen.
 - A camera, a microphone and a connection. For those there are [the calls between two programs](measure-calls-once.md).
 
-## Not built yet
+## Where the rest of `proof` is found
 
-The rest of what `interop/native/proof.sh` shows.
+`interop/native/proof.sh` has two people in a room with the real Stremio. What they do, and what has to come of it, is also looked for without Stremio, most of it always. What only `proof` can tell is in the table too:
+
+| What `proof` shows | Where it is found without Stremio |
+|---|---|
+| One person opens a film, pauses, goes on and jumps, and the other's film follows | Always: `evening`, with both programs, and `rooms` |
+| Each of these is told once, and nothing that comes from the room is told again | Always: the page in Node |
+| The next episode, and that it doesn't get the time of the last | Always: the page in Node, and `rooms`. The player's own key for it is Stremio's |
+| The chat arrives once | Always: `rooms`. Here: that no film notices its keys |
+| With host controls on, a guest's film comes back, and the host's doesn't notice | Always: `rooms`, and the page in Node for the switch in the panel |
+| The role of the host goes to someone else and back | Always: `rooms`, and the page in Node for the buttons. Here: that no film notices |
+| Somebody declines it | Always: the tests of `wt-app`, and the page in Node for the button |
+| Whoever leaves has their film back where it was, and the other's goes on | Here |
+| Two of ours talk over one stream, or in numbered requests where none gets through | Always: `rooms` looks for the one stream, and `polling` for the numbered requests. That every message after the start goes that way: only in `proof`, for a release |
+| A room where no stream gets through (`requests`) | Always: `polling`, which has the scenarios of `rooms`. What the players do there: only in `proof`, for a release |
+| No film ends up at a speed of ours (`apart`) | Always: the page in Node |
+| How close the players of three people are, and how soon (`apart`) | With a made-up player always: the page in Node. With real ones: only in `proof`, for a release |
+| What we cost while a film plays, and lost pictures (`numbers`) | Only in `proof`, when somebody asks: [nothing waits for those numbers](message-costs.md) |
+| A room with the original's program (`host`, `guest`) | [Only when somebody asks](original-only-when-asked.md) |
+
+So those steps aren't repeated here.
 
 ## Set aside
 

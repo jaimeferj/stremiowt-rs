@@ -6,7 +6,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 here=$PWD
-if [ $# = 0 ]; then set -- cameras reload subtitles; fi
+if [ $# = 0 ]; then set -- cameras reload subtitles room; fi
 browser=$(stand-in/browser.sh)
 target=$(cargo metadata --format-version 1 --no-deps | sed 's/.*"target_directory":"\([^"]*\)".*/\1/')
 # Alone, as people get it: built together with our tests it would get features of theirs.

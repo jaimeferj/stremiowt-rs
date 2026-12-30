@@ -112,8 +112,8 @@ None at the moment.
 | [The network is measured, and the downloads are tried, only for a change that can alter what they show](fewer-runs-for-a-pull-request.md) | user and agent | yes |
 | [Start the longest checks first and share the builds they use](start-the-longest-checks-first.md) | user and agent | yes, 118 seconds for the median full Check with warm caches |
 | [The tests that run the original's code run only when somebody asks](original-only-when-asked.md) | user and agent | yes, in `check` and in the workflow With the original |
-| [Integration tests run for a release, when their own part changes or when somebody asks, and one command runs a release's](integration-tests-for-a-release.md) | user and agent | partly: `./check release`, the workflow Integration, and the first tests with [a stand-in for Stremio](stand-in-for-stremio.md) |
-| [What Stremio's page looks like is tested in a browser without a window, with a stand-in for Stremio around it](stand-in-for-stremio.md) | agent | partly: the cameras, the volume of each person in the call, a page loaded again in the middle of a room, and one person's subtitle for everyone |
+| [Integration tests run for a release, when their own part changes or when somebody asks, and one command runs a release's](integration-tests-for-a-release.md) | user and agent | yes: `./check release`, the workflow Integration, and the tests with [a stand-in for Stremio](stand-in-for-stremio.md) |
+| [What Stremio's page looks like is tested in a browser without a window, with a stand-in for Stremio around it](stand-in-for-stremio.md) | agent | yes: the cameras, the volume of each person in the call, a page loaded again in the middle of a room, one person's subtitle for everyone, the chat, the role of the host, and leaving |
 | [GitHub's checks wait until a pull request is ready](checks-wait-until-ready.md) | user and agent | yes |
 
 ## Proposed
