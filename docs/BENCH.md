@@ -5,7 +5,7 @@ For the size and processor time of [one message at a time](#what-one-message-cos
 `wt-bench run` plays whole rooms. It measures how much our program sends and receives, how often, and how fast a room reacts.
 `wt-bench report` compares the
 numbers with `crates/wt-bench/limits.json` and fails when one is over its limit, so a change that makes the program
-heavier is seen before it goes in. GitHub runs it for each pull request that touches the code, with the tables on the
+heavier is seen before it goes in. GitHub runs it for each pull request that [can alter the numbers](adr/fewer-runs-for-a-pull-request.md), with the tables on the
 page of that run ([why, and what it costs](adr/network-limits.md)). Times have no limit: the report shows
 them, next to what they were before.
 

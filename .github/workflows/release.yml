@@ -9,7 +9,14 @@ on:
   # Not for a draft: see docs/adr/checks-wait-until-ready.md.
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-    paths: [".github/workflows/release.yml", "downloads/**", "windows/**"]
+    paths:
+      - ".github/workflows/release.yml"
+      - "downloads/**"
+      # Texts that go into a download, or next to it, as they are.
+      - "!downloads/linux.txt"
+      - "!downloads/windows.txt"
+      - "!downloads/notes.md"
+      - "windows/**"
   workflow_dispatch:
 
 permissions:
