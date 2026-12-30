@@ -1881,6 +1881,7 @@
         const row = make('div', 'wt-member');
         row.append(avatar(name), make('span', null, name));
         if (at >= 0) row.append(make('small', null, m.slice(at + 3)));
+        W.ping.row(row, i, s); // stremiowt-rs: ping.js
         W.host.row(row, i, s); // stremiowt-rs: host.js
         who.append(row);
       });
@@ -2734,7 +2735,7 @@
   // Page ouverte (ou rechargée) directement sur le lecteur : le torrent est signalé tout de suite.
   if (V5 && inPlayer()) reportTorrent('');
   setInterval(() => { if (panelState) ensureFab(); }, 2000);
-  // stremiowt-rs: for host.js, volume.js, stats.js and subtitles.js, which takes it away again.
+  // stremiowt-rs: for host.js, volume.js, stats.js, ping.js and subtitles.js, which takes it away again.
   W.parts = { T, toast, toNode, send, debug, sharedHash, make, section, button, gone: () => gone, panelOpen: () => panelOpen, redraw: () => { if (panelOpen) renderPanel(); },
     ready: () => inPlayer() && !loading && isReady(device()), readyAt: () => readyAt };
 })();

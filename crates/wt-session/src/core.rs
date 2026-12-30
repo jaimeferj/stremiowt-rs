@@ -24,6 +24,7 @@ use crate::SessionConfig;
 use crate::health::Torrent;
 use crate::http::Http;
 use crate::line::{Line, News, Post, Way, When};
+use crate::ping::Pinger;
 use crate::role::Passing;
 use crate::subtitles::Shared;
 use crate::waiting::{WaitTurn, Waiting};
@@ -139,6 +140,7 @@ pub(crate) struct Core {
     pub http: Http,
     pub relay: Option<Arc<dyn RelayControl>>,
     pub wait_turn: tokio::sync::Mutex<WaitTurn>,
+    pub pinger: Pinger,
     state: Mutex<State>,
     events: mpsc::UnboundedSender<SessionEvent>,
     posts: mpsc::UnboundedSender<Post>,
@@ -192,6 +194,7 @@ impl Core {
             streaming_server: config.streaming_server,
             http,
             wait_turn: Default::default(),
+            pinger: Pinger::new(),
             state: Mutex::new(State {
                 is_host: config.relay.is_some(),
                 // A page can outlive a room, and must not take the next one's for something it has heard.
