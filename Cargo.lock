@@ -5184,10 +5184,12 @@ version = "0.3.0"
 dependencies = [
  "arboard",
  "async-trait",
+ "base64 0.22.1",
  "bzip2",
  "filedescriptor",
  "futures-util",
  "interprocess",
+ "iroh",
  "ksni",
  "rand 0.9.5",
  "regex",
