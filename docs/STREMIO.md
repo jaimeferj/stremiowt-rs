@@ -194,7 +194,8 @@ through, so nothing comes back.
 `cargo test -p wt-stremio` needs `node`, and neither Stremio nor a network: a page over a real WebSocket, a `flatpak` that is a small script, a
 desktop bus made for the test, and the hook in a small server.
 
-With the real app, sealed off from the computer's own Stremio, its profile and its ports, as `check.sh` shows:
+With the real app, sealed off from the computer's own Stremio, its profile and its ports, as `check.sh` shows. `./check release 'real-linux-*'` runs
+them all, except `profile.mjs` and what has the original:
 
 ```
 # Nothing of the computer is reachable. First, every time.

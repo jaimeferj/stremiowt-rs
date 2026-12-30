@@ -74,6 +74,7 @@ call=(--locked --manifest-path crates/wt-call/Cargo.toml --target-dir target)
 if [ "$mode" = commit ]; then
   stage fmt cargo fmt --all --check
   if grep -Eq '^interop/(test-)?slot\.sh$' <<< "$changed"; then stage slot interop/test-slot.sh; fi
+  if grep -Eq '^(check|interop/(test-)?release\.sh)$' <<< "$changed"; then stage release interop/test-release.sh; fi
   if [ -n "$voice" ]; then
     stage call-fmt cargo fmt --manifest-path crates/wt-call/Cargo.toml --check
     scheduled commit-call-clippy --shared cargo clippy "${call[@]}" --all-targets -- -D warnings
