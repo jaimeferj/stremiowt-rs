@@ -218,7 +218,7 @@ mod tests {
         // The page answers with this for each.
         let width = AtomicU32::new(426);
         let page = async {
-            for asked in 1.. {
+            for asked in 1..=u64::MAX {
                 while !pictures.is_asked(asked) {
                     sleep(Duration::from_millis(1)).await;
                 }
