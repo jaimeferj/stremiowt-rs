@@ -53,6 +53,8 @@ winsafe = { workspace = true, features = ["advapi", "gui"] }
 winresource.workspace = true
 
 [dev-dependencies]
+base64.workspace = true
+iroh.workspace = true
 tempfile.workspace = true
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]

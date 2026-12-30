@@ -2,19 +2,27 @@
 //! about it goes through a real room.
 
 use std::collections::BTreeSet;
-use std::sync::Arc;
+use std::net::Ipv4Addr;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use iroh::RelayMode;
+use iroh::endpoint::{Endpoint, QuicTransportConfig, presets};
+use tokio::io::{AsyncReadExt, AsyncWriteExt, join};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc;
 use tokio::time::timeout;
 use wt_app::{Part, Program};
+use wt_direct::Door;
 use wt_invite::Invite;
 use wt_protocol::{Msg, Value, json};
+use wt_relay::Relay;
 
+use crate::direct::{always_by_tunnel, directly, here, no_tunnel, only_directly, with_relay};
 use crate::host::{is_asked, is_the_host};
-use crate::{ADDRESS, Person};
+use crate::{ADDRESS, Person, Setup};
 
 /// A part of the program that carries the call.
 struct Fake {
@@ -67,6 +75,14 @@ fn id(letter: char) -> String {
 type Started = mpsc::UnboundedReceiver<Fake>;
 
 async fn person(name: &str, first: &str) -> (Person, Started) {
+    person_with(name, first, |_| {}).await
+}
+
+async fn person_with(
+    name: &str,
+    first: &str,
+    change: impl FnOnce(&mut Setup),
+) -> (Person, Started) {
     let (start, started) = mpsc::unbounded_channel();
     let person = Person::start_with(name, first, |setup| {
         setup.options.call_program = Ok(Arc::new(move |part| {
@@ -80,6 +96,7 @@ async fn person(name: &str, first: &str) -> (Person, Started) {
             start.send(fake).unwrap();
             Ok(Program { tell, says })
         }));
+        change(setup);
     });
     (person.await, started)
 }
@@ -98,6 +115,54 @@ async fn joins(person: &Person, started: &mut Started, letter: char) -> Fake {
     fake.is_told("join").await;
     fake.says(&format!(r#"{{"is":"ready","id":"{}"}}"#, id(letter)));
     fake
+}
+
+/// Asks for the relay of a call as the program that carries it does, with the address it was given.
+async fn upgrade(url: &str) -> TcpStream {
+    let address = url.strip_prefix("http://").unwrap();
+    let (address, _) = address.split_once('/').unwrap();
+    let mut stream = TcpStream::connect(address).await.unwrap();
+    let head = "GET /call/relay HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nAuthorization: Bearer x\r\n\r\n";
+    stream.write_all(head.as_bytes()).await.unwrap();
+    stream
+}
+
+/// Both ends of a connection to what stands in for the relay of a call, after each has heard the other.
+async fn through(url: &str, relay: &TcpListener) -> (TcpStream, TcpStream) {
+    let mut ours = upgrade(url).await;
+    let accepted = timeout(Duration::from_secs(20), relay.accept()).await;
+    let (mut theirs, _) = accepted.expect("nobody gets to the relay").unwrap();
+    let mut head = String::new();
+    while !head.ends_with("\r\n\r\n") {
+        head.push(char::from(theirs.read_u8().await.unwrap()));
+    }
+    let head = head.to_lowercase();
+    assert!(head.starts_with("get /relay http/1.1\r\n"), "{head}");
+    assert!(head.contains("\r\nauthorization: bearer x\r\n"), "{head}");
+    let welcome =
+        "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n";
+    theirs.write_all(welcome.as_bytes()).await.unwrap();
+    let mut answer = String::new();
+    while !answer.ends_with("\r\n\r\n") {
+        let byte = timeout(Duration::from_secs(20), ours.read_u8()).await;
+        answer.push(char::from(byte.expect("no answer").unwrap()));
+    }
+    assert!(answer.starts_with("HTTP/1.1 101 "), "{answer}");
+    ours.write_all(b"ping").await.unwrap();
+    theirs.write_all(b"pong").await.unwrap();
+    for (stream, said) in [(&mut theirs, b"ping"), (&mut ours, b"pong")] {
+        let mut heard = [0; 4];
+        stream.read_exact(&mut heard).await.unwrap();
+        assert_eq!(&heard, said);
+    }
+    (ours, theirs)
+}
+
+async fn ends(mut stream: TcpStream) {
+    let mut rest = Vec::new();
+    let end = timeout(Duration::from_secs(20), stream.read_to_end(&mut rest)).await;
+    // Closed or cut off, whichever it was.
+    let _ = end.expect("it goes on");
 }
 
 impl Person {
@@ -172,14 +237,6 @@ async fn two_people_call() {
         .unwrap()
         .replace(&ADDRESS.to_string(), "127.0.0.1");
     assert_eq!(url, format!("{server}/call/"));
-    let upgrade = async |url: &str| {
-        let address = url.strip_prefix("http://").unwrap();
-        let (address, _) = address.split_once('/').unwrap();
-        let mut stream = TcpStream::connect(address).await.unwrap();
-        let head = "GET /call/relay HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n";
-        stream.write_all(head.as_bytes()).await.unwrap();
-        stream
-    };
     let _through = upgrade(&url).await;
     timeout(Duration::from_secs(20), behind.accept())
         .await
@@ -408,4 +465,184 @@ async fn without_the_program_nothing_shows_that_there_are_calls() {
         why.contains("stremiowt-rs-call") && why.contains("not there"),
         "{why}"
     );
+}
+
+/// What stands in for the relay of the call on the computer of who opened the room, once somebody has joined.
+async fn its_relay(started: &mut Started) -> (Fake, TcpListener) {
+    let mut relay = next(started, Part::Relay).await;
+    relay.hears().await.unwrap();
+    let behind = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = behind.local_addr().unwrap().port();
+    relay.says(&format!(r#"{{"is":"relay","port":{port}}}"#));
+    (relay, behind)
+}
+
+async fn relay_address(call: &mut Fake) -> String {
+    loop {
+        let msg = call.hears().await.expect("it was ended");
+        if msg.str("do") == Some("relay") {
+            return msg.str("url").unwrap().to_owned();
+        }
+    }
+}
+
+/// The door of version 0.3.0: one stream on each connection, and no word of any other.
+async fn older_door(relay: Arc<Relay>) -> (Msg, impl Future<Output = ()>) {
+    let transport = QuicTransportConfig::builder().max_concurrent_bidi_streams(1u8.into());
+    let endpoint = Endpoint::builder(presets::Minimal)
+        .alpns(vec![b"stremiowt-direct/1".to_vec()])
+        .transport_config(transport.build())
+        .relay_mode(RelayMode::Disabled)
+        .clear_ip_transports()
+        .bind_addr((Ipv4Addr::LOCALHOST, 0))
+        .unwrap();
+    let endpoint = endpoint.bind().await.unwrap();
+    let addresses = endpoint.bound_sockets().into_iter();
+    let addresses = addresses.map(|address| Value::Str(address.to_string()));
+    let ticket = Msg::new()
+        .with("i", URL_SAFE_NO_PAD.encode(endpoint.id().as_bytes()))
+        .with("a", Value::Arr(addresses.collect()));
+    let lets_in = async move {
+        let connection = endpoint.accept().await.unwrap().await.unwrap();
+        let (send, recv) = connection.accept_bi().await.unwrap();
+        relay.serve(Box::new(join(recv, send)));
+        connection.closed().await;
+    };
+    (ticket, lets_in)
+}
+
+/// Nothing gets to the address in the invite, as when the tunnel has none yet.
+#[tokio::test]
+async fn whoever_came_directly_calls_directly() {
+    let (ana, mut anas) = person_with("Ana", "host", directly).await;
+    let join = format!("join {}", ana.invite().await);
+    let (bea, mut beas) = person_with("Bea", &join, only_directly).await;
+    ana.is_with(2).await;
+    let mut b = joins(&bea, &mut beas, 'b').await;
+    let (_relay, behind) = its_relay(&mut anas).await;
+    let url = relay_address(&mut b).await;
+    let (ours, theirs) = through(&url, &behind).await;
+    // Either end ends it, and it can be asked for again.
+    drop(theirs);
+    ends(ours).await;
+    let (ours, theirs) = through(&url, &behind).await;
+    drop(ours);
+    ends(theirs).await;
+    let (ours, _theirs) = through(&url, &behind).await;
+
+    // Before it uses a relay, iroh looks whether there is one.
+    let address = url.strip_prefix("http://").unwrap();
+    let (address, _) = address.split_once('/').unwrap();
+    let mut looks = TcpStream::connect(address).await.unwrap();
+    let head = b"GET /ping HTTP/1.1\r\nHost: x\r\n\r\n";
+    looks.write_all(head).await.unwrap();
+    let mut answer = String::new();
+    looks.read_to_string(&mut answer).await.unwrap();
+    assert!(answer.starts_with("HTTP/1.1 200 "), "{answer}");
+
+    // It is there for as long as they are in the room.
+    bea.types("leave").await.unwrap();
+    ends(ours).await;
+    assert!(TcpStream::connect(address).await.is_err());
+}
+
+#[tokio::test]
+async fn a_room_without_a_tunnel_has_a_call() {
+    let (ana, mut anas) = person_with("Ana", "host", |setup| {
+        directly(setup);
+        setup.options.open_room = no_tunnel();
+    })
+    .await;
+    ana.is_with(1).await;
+    let join = format!("join {}", ana.invite().await);
+    let (bea, mut beas) = person_with("Bea", &join, directly).await;
+    ana.is_with(2).await;
+    let mut a = joins(&ana, &mut anas, 'a').await;
+    let (_relay, behind) = its_relay(&mut anas).await;
+    let mut b = joins(&bea, &mut beas, 'b').await;
+    for call in [&mut a, &mut b] {
+        let url = relay_address(call).await;
+        through(&url, &behind).await;
+    }
+}
+
+/// The direct connection comes and goes, and the call always has a way to its relay.
+#[tokio::test]
+async fn a_call_takes_the_way_that_there_is() {
+    let relay = Arc::new(Mutex::new(None));
+    let open = with_relay(relay.clone());
+    let (ana, mut anas) = person_with("Ana", "host", |setup| setup.options.open_room = open).await;
+    ana.is_with(1).await;
+    let mut invite = Invite::parse(&ana.invite().await).unwrap();
+    // The test has the door, so that it can close it without closing the room.
+    let relay = relay.lock().unwrap().take().unwrap();
+    let (came, mut calls) = mpsc::unbounded_channel();
+    let room = relay.clone();
+    let beside = move |stream| {
+        came.send(()).unwrap();
+        relay.serve_call(stream);
+    };
+    let serve = move |stream| room.serve(stream);
+    let door = Door::open(&here(), serve, beside).await.unwrap();
+    invite.direct = Some(door.ticket());
+    let join = format!("join {}", invite.code());
+
+    let (bea, mut beas) = person_with("Bea", &join, directly).await;
+    ana.is_with(2).await;
+    let mut b = joins(&bea, &mut beas, 'b').await;
+    let (_relay, behind) = its_relay(&mut anas).await;
+    let url = relay_address(&mut b).await;
+    let mut both = through(&url, &behind).await;
+    // The first time the direct connection may not be there yet.
+    let directly = async {
+        while calls.try_recv().is_err() {
+            both = through(&url, &behind).await;
+        }
+    };
+    let directly = timeout(Duration::from_secs(20), directly).await;
+    directly.expect("the call only ever takes the tunnel");
+    drop(door);
+    ends(both.0).await;
+    let (_ours, _theirs) = through(&url, &behind).await;
+    assert!(calls.try_recv().is_err(), "nobody opens that door any more");
+
+    // Without direct connections it is as it was.
+    let (carla, mut carlas) = person_with("Carla", &join, always_by_tunnel).await;
+    carla.is_with(3).await;
+    let mut c = joins(&carla, &mut carlas, 'c').await;
+    let theirs = relay_address(&mut c).await;
+    let server = invite.server.unwrap();
+    let server = server.replace(&ADDRESS.to_string(), "127.0.0.1");
+    assert_eq!(theirs, format!("{server}/call/"));
+}
+
+/// Version 0.3.0 does not know this way, and a call with it still works through the tunnel.
+#[tokio::test]
+async fn a_call_with_an_older_host_takes_the_tunnel() {
+    let relay = Arc::new(Mutex::new(None));
+    let open = with_relay(relay.clone());
+    let (ana, mut anas) = person_with("Ana", "host", |setup| setup.options.open_room = open).await;
+    ana.is_with(1).await;
+    let mut invite = Invite::parse(&ana.invite().await).unwrap();
+    let relay = relay.lock().unwrap().take().unwrap();
+    let (ticket, lets_in) = older_door(relay).await;
+    let mut lets_in = tokio::spawn(lets_in);
+    invite.direct = Some(ticket);
+
+    let join = format!("join {}", invite.code());
+    let (bea, mut beas) = person_with("Bea", &join, directly).await;
+    ana.is_with(2).await;
+    let mut b = joins(&bea, &mut beas, 'b').await;
+    let (_relay, behind) = its_relay(&mut anas).await;
+    let url = relay_address(&mut b).await;
+    // Also once they are connected directly, which this gives time for.
+    let (_ours, _theirs) = through(&url, &behind).await;
+    let stays = timeout(Duration::from_secs(1), &mut lets_in).await;
+    assert!(stays.is_err(), "the direct connection ended");
+    let (_ours, _theirs) = through(&url, &behind).await;
+    bea.says_to("hello", &[&ana]).await;
+    bea.types("leave").await.unwrap();
+    // It was there: without one this would wait for ever.
+    let left = timeout(Duration::from_secs(20), lets_in).await;
+    left.expect("nobody came directly").unwrap();
 }

@@ -10,13 +10,17 @@ use iroh_relay::RelayQuicConfig;
 use n0_error::AnyError;
 use rustls_pki_types::CertificateDer;
 
-use crate::{ALPN, DirectError, MeetingServer, Settings};
+use crate::{ALPN, DirectError, MeetingServer, ONE_STREAM, Settings};
 
 /// A path without an answer for this long is given up. iroh waits 15 s, which is long in the middle of a film.
 const LOST_AFTER: Duration = Duration::from_secs(4);
 
-/// What the other side may send before the relay or the session has read it.
+/// What the other side may send on a stream before the relay or the session has read it.
 const WINDOW: u32 = 256 * 1024;
+
+/// What a guest may have open on a connection: the room's stream and a call's, which may leave an old one behind when it
+/// starts again.
+const STREAMS: u8 = 4;
 
 pub(crate) async fn open(
     settings: &Settings,
@@ -30,10 +34,11 @@ pub(crate) async fn open(
     let transport = QuicTransportConfig::builder()
         .default_path_max_idle_timeout(LOST_AFTER)
         .default_path_keep_alive_interval(LOST_AFTER / 3)
-        .max_concurrent_bidi_streams(1u8.into())
+        .max_concurrent_bidi_streams(STREAMS.into())
         .max_concurrent_uni_streams(0u8.into())
         .datagram_receive_buffer_size(None)
-        .receive_window(WINDOW.into())
+        // Enough for all of them, or a stream that nobody reads would hold up the room's.
+        .receive_window((WINDOW * u32::from(STREAMS)).into())
         .stream_receive_window(WINDOW.into());
     let servers = meeting.iter().map(|server| {
         let quic = RelayQuicConfig::new(server.udp_port);
@@ -49,7 +54,7 @@ pub(crate) async fn open(
     // `Minimal` publishes nothing and asks nobody where someone is: the invite says it.
     let mut builder = Endpoint::builder(presets::Minimal)
         .secret_key(key)
-        .alpns(vec![ALPN.to_vec()])
+        .alpns(vec![ALPN.to_vec(), ONE_STREAM.to_vec()])
         .transport_config(transport.build())
         .dns_resolver(DnsResolver::custom(SystemNames))
         .ca_tls_config(

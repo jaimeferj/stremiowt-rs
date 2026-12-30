@@ -102,8 +102,8 @@ mod direct {
         }
         if let Ok(ticket) = std::env::var("WT_COST_TICKET") {
             let ticket = json::parse_msg(&ticket)?.ok_or("what kind of ticket is that?")?;
-            let mut streams =
-                reach(&ticket, &settings, false).ok_or("a ticket that leads nowhere")?;
+            let reached = reach(&ticket, &settings, false).ok_or("a ticket that leads nowhere")?;
+            let mut streams = reached.streams;
             tokio::spawn(async move {
                 while let Some(mut stream) = streams.recv().await {
                     println!("connected");
@@ -116,9 +116,10 @@ mod direct {
             return Ok(None);
         }
         let inside = Arc::new(Mutex::new(0));
-        let door = Door::open(&settings, move |stream| {
+        let serve = move |stream| {
             tokio::spawn(answer(stream, inside.clone()));
-        });
+        };
+        let door = Door::open(&settings, serve, |_| ());
         let door = door.await?;
         println!("ticket {}", json::write_msg(&door.ticket())?);
         Ok(Some(door))

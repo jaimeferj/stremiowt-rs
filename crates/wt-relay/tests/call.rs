@@ -3,7 +3,7 @@
 use std::net::Ipv4Addr;
 use std::time::Duration;
 
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncReadExt, AsyncWriteExt, duplex};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::time::timeout;
 use wt_relay::{Relay, RelayConfig};
@@ -132,4 +132,42 @@ async fn without_a_call_it_is_an_address_like_any_other() {
     relay.set_call_relay(Some(1));
     relay.set_call_relay(None);
     assert_eq!(all(&mut ask(&relay, JOIN).await).await, unknown);
+}
+
+/// Whoever came directly asks for it on a stream that is only for that.
+#[tokio::test]
+async fn a_direct_stream_leads_to_the_call_and_to_nothing_else() {
+    let relay = relay().await;
+    let asks = async |request: &str| {
+        let (mut caller, ours) = duplex(1024);
+        relay.serve_call(Box::new(ours));
+        caller.write_all(request.as_bytes()).await.unwrap();
+        caller
+    };
+    let refused = async |request: &str| {
+        let mut answer = String::new();
+        let mut caller = asks(request).await;
+        let read = timeout(Duration::from_secs(5), caller.read_to_string(&mut answer)).await;
+        read.expect("the connection ends").unwrap();
+        assert!(answer.starts_with("HTTP/1.1 404 "), "{answer}");
+    };
+    refused(JOIN).await;
+
+    let (listener, port) = other().await;
+    relay.set_call_relay(Some(port));
+    // The host's own computer is not a way around the rules of the room.
+    refused("GET /r/ROOM/poll?id=a&name=a&v=3.6 HTTP/1.1\r\n\r\n").await;
+    refused(&JOIN.replace("/call/relay", "/call/../relay")).await;
+
+    let mut caller = asks(&format!("{JOIN}first words")).await;
+    let (mut other, _) = listener.accept().await.unwrap();
+    let head = JOIN.replace("/call/relay", "/relay");
+    assert_eq!(next(&mut other, head.len()).await, head);
+    other.write_all(WELCOME.as_bytes()).await.unwrap();
+    let mut seen = vec![0; WELCOME.len()];
+    caller.read_exact(&mut seen).await.unwrap();
+    assert_eq!(seen, WELCOME.as_bytes());
+    assert_eq!(next(&mut other, 11).await, "first words");
+    drop(caller);
+    assert_eq!(all(&mut other).await, "");
 }

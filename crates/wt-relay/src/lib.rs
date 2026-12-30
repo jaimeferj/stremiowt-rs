@@ -71,7 +71,7 @@ pub struct Relay {
     shared: Arc<Shared>,
     /// Stopped when dropped, held polls included.
     _tasks: JoinSet<()>,
-    /// Those handed to [`Relay::serve`]. Stopped when dropped too.
+    /// Those handed to [`Relay::serve`] and [`Relay::serve_call`]. Stopped when dropped too.
     streams: Mutex<JoinSet<()>>,
 }
 
@@ -175,9 +175,20 @@ impl Relay {
     /// stream is closed when either side ends it or the relay is dropped. Call it from within the runtime.
     pub fn serve(&self, stream: BoxStream) {
         let shared = self.shared.clone();
+        self.spawn(async move { fast::serve(stream, &shared).await });
+    }
+
+    /// The same for somebody who wants the relay of the call: they ask for it as they would at our port, and can ask for
+    /// nothing else.
+    pub fn serve_call(&self, stream: BoxStream) {
+        let shared = self.shared.clone();
+        self.spawn(async move { call::serve(stream, &shared).await });
+    }
+
+    fn spawn(&self, serve: impl Future<Output = ()> + Send + 'static) {
         let mut streams = self.streams.lock().unwrap_or_else(PoisonError::into_inner);
         while streams.try_join_next().is_some() {}
-        streams.spawn(async move { fast::serve(stream, &shared).await });
+        streams.spawn(serve);
     }
 
     /// Passes everything under `/call/` on to the relay of a call, which listens on this port of this computer.
@@ -235,10 +246,10 @@ async fn accept(door: Arc<Door>, shared: Arc<Shared>) {
     }
 }
 
-/// Without this, a program we start later holds the connection too, and the guest does not see it end with us. Rust
+/// Without this, a program we start later holds the connection too, and the other end does not see it end with us. Rust
 /// does it for the listener, but not for what that accepts.
 #[cfg(windows)]
-fn keep_from_programs(stream: &TcpStream) {
+pub fn keep_from_programs(stream: &TcpStream) {
     if let Err(error) = socket2::SockRef::from(stream).set_no_inherit(true) {
         tracing::warn!(%error, "programs started from now on will hold this connection");
     }
