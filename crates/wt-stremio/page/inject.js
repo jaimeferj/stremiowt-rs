@@ -1225,27 +1225,38 @@
 #wt-fab .wt-count { display: flex; align-items: center; color: var(--wt-muted); font-weight: 600; }
 #wt-fab.small { font-size: 12px; padding: 4px 12px 4px 4px; }
 #wt-fab.small .wt-fab-ic { width: 24px; height: 24px; }
-#wt-panel { position: fixed; z-index: 2147483647; width: 360px; max-height: calc(100vh - 150px); overflow: auto; padding: 20px;
+/* stremiowt-rs: the panel's sizes. Three for text, and 4, 8, 12 or 16 px between things. docs/adr/panel-fits-and-grows.md */
+/* Stremio's own interface scale is a zoom of the whole page. Our places are in pixels of the window, so only what is inside follows it. */
+#wt-fab, #wt-panel, #wt-grip { zoom: calc(1 / var(--interface-scale, 1)); }
+#wt-fab > * { zoom: var(--interface-scale, 1); white-space: nowrap; overflow: visible; }
+#wt-panel { --wt-big: 17px; --wt-text: 14px; --wt-small: 13px; --wt-zoom: 1; }
+/* Stremio has « * { font-size: 1rem; overflow: hidden; word-break: break-word } » for the whole page. */
+#wt-panel * { font-size: inherit; overflow: visible; word-break: normal; overflow-wrap: break-word; }
+/* Not the panel itself: its place is in pixels of the window. */
+#wt-panel > * { zoom: var(--wt-zoom); }
+#wt-panel input:placeholder-shown { text-overflow: ellipsis; }
+#wt-panel { position: fixed; z-index: 2147483647; width: 380px; max-height: calc(100vh - 150px); overflow: auto; padding: calc(16px * var(--wt-zoom));
   background: var(--wt-glass); backdrop-filter: blur(28px) saturate(160%); -webkit-backdrop-filter: blur(28px) saturate(160%);
   border: 1px solid rgba(255,255,255,.09); border-radius: 20px; box-shadow: 0 24px 64px rgba(0,0,0,.55), 0 0 15px rgba(123,91,245,.2);
-  font-size: 14px; line-height: 1.4; animation: wt-in .18s ease-out; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.2) transparent; }
+  font-size: var(--wt-text); line-height: 1.4; animation: wt-in .18s ease-out; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.2) transparent; }
 @keyframes wt-in { from { opacity: 0; transform: translateY(8px) scale(.98); } to { opacity: 1; transform: none; } }
 #wt-panel .wt-head { display: flex; align-items: center; }
 #wt-panel .wt-logo { display: flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 11px; color: #fff;
   background: linear-gradient(135deg, var(--wt-accent), #5a3fd8); box-shadow: 0 0 15px rgba(123,91,245,.4); flex: none; }
-#wt-panel .wt-title { flex: 1; font-weight: 700; font-size: 17px; }
-#wt-panel .wt-sub { display: block; font-weight: 500; font-size: 12px; color: var(--wt-muted); }
-#wt-panel .wt-ib { display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border: 0; border-radius: 50%; padding: 0;
+#wt-panel .wt-title { flex: 1; font-weight: 700; font-size: var(--wt-big); }
+#wt-panel .wt-sub { display: block; font-weight: 500; font-size: var(--wt-small); color: var(--wt-muted); }
+#wt-panel .wt-ib { display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border: 0; border-radius: 50%; padding: 0; flex: none; font-weight: 700;
   background: transparent; color: var(--wt-muted); cursor: pointer; transition: background .15s, color .15s; }
-#wt-panel .wt-ib:hover { background: rgba(255,255,255,.1); color: #fff; }
-#wt-panel .wt-sec { margin-top: 14px; padding: 16px; border-radius: 14px; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.05); display: flex; flex-direction: column; }
-#wt-panel .wt-label { display: flex; align-items: center; font-weight: 700; font-size: 13px; color: var(--wt-fg); }
+#wt-panel .wt-ib:disabled { opacity: .35; cursor: default; }
+#wt-panel .wt-ib:hover:enabled { background: rgba(255,255,255,.1); color: #fff; }
+#wt-panel .wt-sec { margin-top: 12px; padding: 12px; border-radius: 14px; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.05); display: flex; flex-direction: column; }
+#wt-panel .wt-label { display: flex; align-items: center; font-weight: 700; color: var(--wt-fg); }
 #wt-panel .wt-label svg { color: var(--wt-accent); }
-#wt-panel .wt-hint { color: var(--wt-muted); font-size: 12px; }
+#wt-panel .wt-hint { color: var(--wt-muted); font-size: var(--wt-small); }
 #wt-panel .wt-code { text-align: center; font-size: 22px; font-weight: 800; letter-spacing: .12em; padding: 6px 0; color: #fff; user-select: all; }
-#wt-panel .wt-btn { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 44px; padding: 0 16px; border-radius: 999px; cursor: pointer;
-  font-weight: 700; font-size: 14px; color: #fff; border: 1px solid transparent; background: rgba(255,255,255,.08); transition: background .15s, box-shadow .15s, transform .1s, opacity .15s; }
-#wt-panel .wt-input-choice { display: block; width: 100%; padding: 8px 12px; border: 0; border-radius: 9px; background: rgba(255,255,255,.07); color: inherit; text-align: start; font: inherit; font-size: 13px; overflow-wrap: anywhere; cursor: pointer; }
+#wt-panel .wt-btn { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 44px; padding: 8px 16px; text-align: center; border-radius: 999px; cursor: pointer;
+  font-weight: 700; font-size: var(--wt-text); color: #fff; border: 1px solid transparent; background: rgba(255,255,255,.08); transition: background .15s, box-shadow .15s, transform .1s, opacity .15s; }
+#wt-panel .wt-input-choice { display: block; width: 100%; padding: 8px 12px; border: 0; border-radius: 9px; background: rgba(255,255,255,.07); color: inherit; text-align: start; font: inherit; cursor: pointer; }
 #wt-panel .wt-input-choice:hover, #wt-panel .wt-input-choice[aria-pressed=true] { background: rgba(123,91,245,.32); }
 #wt-panel .wt-btn:hover { background: rgba(255,255,255,.14); }
 #wt-panel .wt-btn:active { transform: scale(.98); }
@@ -1258,14 +1269,14 @@
 #wt-panel .wt-field { display: flex; align-items: center; padding: 0 12px; border-radius: 12px; background: rgba(255,255,255,.06);
   border: 1px solid rgba(255,255,255,.08); color: var(--wt-muted); transition: border-color .15s, background .15s; }
 #wt-panel .wt-field:focus-within { border-color: var(--wt-accent); background: rgba(123,91,245,.08); color: var(--wt-accent); }
-#wt-panel .wt-field input { flex: 1; min-width: 0; height: 42px; border: 0; outline: 0; background: transparent; color: var(--wt-fg); font-size: 14px; padding: 0; }
+#wt-panel .wt-field input { flex: 1; min-width: 0; height: 42px; border: 0; outline: 0; background: transparent; color: var(--wt-fg); font-size: var(--wt-text); padding: 0; }
 #wt-panel .wt-field input::placeholder { color: rgba(255,255,255,.35); }
-#wt-panel .wt-row { display: flex; align-items: center; cursor: pointer; font-weight: 600; font-size: 13px; }
+#wt-panel .wt-row { display: flex; align-items: center; cursor: pointer; font-weight: 600; }
 #wt-panel .wt-row.off { cursor: default; }
 #wt-panel .wt-row .wt-row-ic { color: var(--wt-muted); display: flex; }
 #wt-panel .wt-row span.wt-grow { flex: 1; }
 /* In Stremio the browser's own arrow is missing, and without one nothing says that these open. */
-#wt-panel .wt-quality > summary { display: block; cursor: pointer; color: var(--wt-fg); font-weight: 600; font-size: 13px; }
+#wt-panel .wt-quality > summary { display: block; cursor: pointer; color: var(--wt-fg); font-weight: 600; }
 #wt-panel .wt-quality > summary::after { content: " ▾"; }
 #wt-panel .wt-quality[open] > summary::after { content: " ▴"; }
 #wt-panel .wt-quality > * + * { margin-top: 12px; }
@@ -1276,30 +1287,38 @@
 #wt-panel input.wt-sw:checked { background: var(--wt-accent); }
 #wt-panel input.wt-sw:checked::before { transform: translateX(16px); }
 #wt-panel input.wt-sw:disabled { opacity: .6; }
-#wt-panel .wt-status { display: flex; align-items: center; margin-top: 14px; padding: 10px 12px; border-radius: 12px; font-weight: 600; font-size: 13px; background: rgba(34,179,101,.12); color: #6fe3a2; }
+#wt-panel .wt-status { display: flex; align-items: center; margin-top: 12px; padding: 8px 12px; border-radius: 12px; font-weight: 600; background: rgba(34,179,101,.12); color: #6fe3a2; }
 #wt-panel .wt-status.wait { background: rgba(255,165,0,.12); color: #ffc46b; }
 #wt-panel .wt-status .wt-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; box-shadow: 0 0 8px currentColor; }
-#wt-panel .wt-member { display: flex; align-items: center; font-weight: 600; }
-#wt-panel .wt-av { display: flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 50%; font-size: 13px; font-weight: 800; color: #fff; flex: none; }
+#wt-panel .wt-member { display: flex; flex-wrap: wrap; align-items: center; font-weight: 600; }
+/* As wide as its longest word at least. What has no room next to it then goes below. */
+#wt-panel .wt-member .wt-who { flex: 1 1 90px; max-width: calc(100% - 38px); }
+#wt-panel .wt-more small + small::before { content: "·"; margin: 0 4px; }
+#wt-panel .wt-av { display: flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 50%; font-size: var(--wt-small); font-weight: 800; color: #fff; flex: none; }
 #wt-panel .wt-member.lost { opacity: .5; }
 #wt-panel .wt-member.talks .wt-av { box-shadow: 0 0 0 2px var(--wt-green); }
-#wt-panel .wt-member small { color: var(--wt-muted); font-weight: 500; }
-#wt-panel .wt-msg { display: flex; align-items: flex-start; margin-top: 12px; font-size: 13px; color: var(--wt-muted); }
+#wt-panel .wt-member small { color: var(--wt-muted); font-weight: 500; font-size: var(--wt-small); }
+#wt-panel .wt-msg { display: flex; align-items: flex-start; margin-top: 12px; color: var(--wt-muted); }
 #wt-panel .wt-msg.err { color: #ff8a8a; }
 #wt-panel .wt-msg svg { flex: none; margin-top: 1px; }
 #wt-panel .wt-spin { width: 14px; height: 14px; flex: none; margin-top: 2px; border-radius: 50%; border: 2px solid rgba(255,255,255,.2); border-top-color: var(--wt-accent); animation: wt-spin .8s linear infinite; }
 @keyframes wt-spin { to { transform: rotate(360deg); } }
-#wt-panel .wt-foot { display: flex; align-items: center; margin: 12px 2px; color: var(--wt-muted); font-size: 12px; }
-#wt-panel kbd { all: unset; display: inline-block; margin: 0 2px; padding: 0 7px; line-height: 20px; font-size: 12px; font-weight: 700; color: var(--wt-fg); background: rgba(255,255,255,.12); border-radius: 6px; }
+#wt-panel .wt-foot { display: flex; align-items: center; margin: 12px 0; color: var(--wt-muted); font-size: var(--wt-small); }
+#wt-panel kbd { all: unset; display: inline-block; margin: 0 2px; padding: 0 7px; line-height: 20px; font-size: var(--wt-small); font-weight: 700; color: var(--wt-fg); background: rgba(255,255,255,.12); border-radius: 6px; }
 /* Espacements en marges : le navigateur intégré à Stremio est trop ancien pour « gap » en flexbox. */
-#wt-fab > * + *, #wt-panel .wt-head > * + *, #wt-panel .wt-btn > * + *, #wt-panel .wt-status > * + *, #wt-panel .wt-msg > * + * { margin-left: 10px; }
-#wt-panel .wt-label > * + *, #wt-panel .wt-member > * + *, #wt-panel .wt-row > * + * { margin-left: 10px; }
-#wt-panel .wt-field > * + * { margin-left: 10px; }
+#wt-fab > * + *, #wt-panel .wt-head > * + *, #wt-panel .wt-btn > * + *, #wt-panel .wt-status > * + *, #wt-panel .wt-msg > * + * { margin-left: 8px; }
+#wt-panel .wt-label > * + *, #wt-panel .wt-member > * + *, #wt-panel .wt-row > * + * { margin-left: 8px; }
+#wt-panel .wt-caller > input { margin-left: auto; }
+#wt-panel .wt-field > * + * { margin-left: 8px; }
 #wt-panel .wt-head > .wt-ib { margin-left: 4px; }
 #wt-fab .wt-count > * + * { margin-left: 4px; }
 #wt-panel .wt-foot > svg { margin-right: 8px; }
 #wt-panel .wt-sec > * + * { margin-top: 12px; }
 #wt-panel .wt-sec > .wt-hint { margin-top: 8px; }
+/* stremiowt-rs: the edge of the panel that can be dragged. Outside of it, where its scrollbar is not in the way. */
+#wt-grip { position: fixed; z-index: 2147483647; width: 12px; cursor: ew-resize; touch-action: none; }
+#wt-grip::before { content: ""; position: absolute; top: 50%; left: 4px; width: 4px; height: 40px; margin-top: -20px; border-radius: 4px; background: rgba(255,255,255,.35); transition: background .15s; }
+#wt-grip:hover::before, #wt-grip.drag::before { background: var(--primary-accent-color, #7b5bf5); }
 #wt-chatbar { position: fixed; left: 20px; bottom: 70px; z-index: 2147483647; width: 440px; max-width: calc(100vw - 40px); }
 #wt-chatbar .wt-bar { display: flex; align-items: center; height: 48px; padding: 0 6px 0 14px; border-radius: 999px; background: var(--wt-glass);
   backdrop-filter: blur(20px) saturate(160%); -webkit-backdrop-filter: blur(20px) saturate(160%); border: 1px solid rgba(123,91,245,.6);
@@ -1427,7 +1446,7 @@
 #wt-panel .wt-rbig { display: flex; align-items: center; justify-content: center; width: 100%; height: 56px; border: 0; border-radius: 16px; cursor: pointer; color: #fff;
   font-weight: 800; font-size: 16px; background: linear-gradient(90deg, #7b5bf5, #ff5c8a); box-shadow: 0 8px 24px rgba(123,91,245,.45); transition: transform .12s, box-shadow .2s; }
 #wt-panel .wt-rbig:hover { transform: translateY(-2px); box-shadow: 0 12px 30px rgba(255,92,138,.55); }
-#wt-panel .wt-rbig .wt-rbig-ic { font-size: 24px; margin-right: 10px; }
+#wt-panel .wt-rbig .wt-rbig-ic { font-size: 24px; margin-right: 8px; }
 #wt-roulette .wt-art, #wt-panel .wt-art { display: inline-flex; flex: none; filter: drop-shadow(0 3px 6px rgba(0,0,0,.45)); }
 #wt-roulette .wt-artl, #wt-panel .wt-artl { display: inline-flex; align-items: center; }
 #wt-roulette .wt-artl > .wt-art, #wt-panel .wt-artl > .wt-art { margin-right: 6px; }
@@ -1496,7 +1515,7 @@
 #wt-roulette .wt-opt > .wt-art { margin-right: 6px; }
 #wt-roulette .wt-pick-go { display: inline-flex; align-items: center; }
 #wt-roulette .wt-pick-go > .wt-art { margin-right: 10px; }
-#wt-panel .wt-rbig > .wt-art { margin-right: 10px; }
+#wt-panel .wt-rbig > .wt-art { margin-right: 8px; }
 #wt-panel .wt-rchoice { display: flex; flex-wrap: wrap; align-items: center; }
 #wt-panel .wt-rchoice > * { margin: 2px 8px 2px 0; }
 #wt-panel .wt-rchoice .wt-plus { margin: 0 6px 0 0; }
@@ -1664,18 +1683,80 @@
     movePanel();
     if (W.cameras) W.cameras.arrange(); // stremiowt-rs: the panel would cover the pictures of a call
   }
+  // stremiowt-rs: how large somebody wants the panel, kept on this computer. docs/adr/panel-fits-and-grows.md
+  const SIZE_KEY = 'wt-panel-size', TEXTS = [0.9, 1, 1.15, 1.3, 1.5, 1.75];
+  const PANEL_W = 380, NARROW_W = 280; // with text of size 1
+  let size = {}, grip = null, freeEdge = 'left';
+  try { size = JSON.parse(localStorage.getItem(SIZE_KEY) || '{}') || {}; } catch (e) {}
+  const saveSize = () => { try { localStorage.setItem(SIZE_KEY, JSON.stringify(size)); } catch (e) {} };
+  const textSize = () => TEXTS.indexOf(size.text) < 0 ? 1 : size.text;
+  function sizePanel() {
+    // Stremio's own text is 14 px, and up to 18 px on a large window.
+    const page = getComputedStyle(document.documentElement);
+    const theirs = clamp(parseFloat(page.fontSize) / 14 || 1, 1, 1.4) * (parseFloat(page.getPropertyValue('--interface-scale')) || 1);
+    const most = innerWidth - 24, zoom = Math.floor(Math.min(theirs * textSize(), most / NARROW_W) * 1000 + 0.01) / 1000;
+    const width = Math.round(clamp(size.width > 0 ? size.width : PANEL_W * zoom, NARROW_W * zoom, most));
+    panelEl.style.setProperty('--wt-zoom', String(zoom));
+    panelEl.style.width = width + 'px';
+    return width;
+  }
+  const textButton = (label, title, step) => {
+    const b = make('button', 'wt-ib', label), to = TEXTS[TEXTS.indexOf(textSize()) + step];
+    b.title = b.ariaLabel = title;
+    b.dataset.key = 'text' + step;
+    b.disabled = !to;
+    b.onclick = e => { e.stopPropagation(); size.text = to; saveSize(); renderPanel(); };
+    return b;
+  };
+  // Not in the panel, whose content is replaced all the time: a drag goes on through that.
+  function placeGrip() {
+    if (!grip || !document.body.contains(grip)) {
+      grip = make('div');
+      grip.id = 'wt-grip';
+      grip.title = T('Fais glisser pour élargir ou rétrécir le panneau. Double-clic : largeur habituelle.');
+      ['click', 'mousedown'].forEach(type => grip.addEventListener(type, e => e.stopPropagation()));
+      grip.addEventListener('pointerdown', e => {
+        if (e.button !== 0) return;
+        e.stopPropagation(); e.preventDefault();
+        const x0 = e.clientX, from = panelEl.offsetWidth, way = freeEdge === 'left' ? -1 : 1;
+        try { grip.setPointerCapture(e.pointerId); } catch (error) {}
+        grip.classList.toggle('drag', true);
+        grip.onpointermove = e => { size.width = Math.max(1, from + (e.clientX - x0) * way); placePanel(); };
+      });
+      ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(type => grip.addEventListener(type, () => {
+        if (!grip.onpointermove) return;
+        grip.onpointermove = null;
+        grip.classList.toggle('drag', false);
+        if (size.width) size.width = panelEl.offsetWidth; // not beyond where it stopped
+        saveSize();
+      }));
+      grip.addEventListener('dblclick', e => { e.stopPropagation(); delete size.width; saveSize(); placePanel(); });
+      document.body.appendChild(grip);
+      if (window.ResizeObserver) new ResizeObserver(placeGrip).observe(panelEl);
+    }
+    const { offsetLeft: left, offsetTop: top, offsetWidth: wide, offsetHeight: high } = panelEl;
+    grip.style.cssText = wide ? 'top:' + top + 'px;height:' + high + 'px;left:' + (freeEdge === 'left' ? left - 12 : left + wide) + 'px' : 'display:none';
+  }
   function movePanel() {
-    if (!panelEl || panelEl.style.display === 'none') return;
+    if (!panelEl) return;
+    if (panelEl.style.display !== 'none') putPanel(sizePanel());
+    placeGrip();
+  }
+  function putPanel(pw) {
     const player = inPlayer();
     Object.assign(panelEl.style, { top: '', bottom: '', left: '', right: '', maxHeight: '' });
     if (!fab || !fabPos[fabKey()]) {
       Object.assign(panelEl.style, player ? { top: '108px', right: '16px' } : { bottom: '84px', right: '24px' });
+      freeEdge = 'left';
+      // Up to the edge of a window that is not wide enough for more.
+      if (pw + 24 > innerWidth - 16) panelEl.style.right = '4px';
       return;
     }
-    const r = fab.getBoundingClientRect(), W = innerWidth, H = innerHeight, pw = Math.min(360, W - 16);
-    panelEl.style.left = clamp(r.left + r.width / 2 > W / 2 ? r.right - pw : r.left, 8, W - pw - 8) + 'px';
-    if (r.top + r.height / 2 < H / 2) { panelEl.style.top = (r.bottom + 10) + 'px'; panelEl.style.maxHeight = Math.max(200, H - r.bottom - 26) + 'px'; }
-    else { panelEl.style.bottom = (H - r.top + 10) + 'px'; panelEl.style.maxHeight = Math.max(200, r.top - 26) + 'px'; }
+    const r = fab.getBoundingClientRect(), W = innerWidth, H = innerHeight;
+    freeEdge = r.left + r.width / 2 > W / 2 ? 'left' : 'right';
+    panelEl.style.left = clamp(freeEdge === 'left' ? r.right - pw : r.left, 8, W - pw - 8) + 'px';
+    if (r.top + r.height / 2 < H / 2) { panelEl.style.top = (r.bottom + 10) + 'px'; panelEl.style.maxHeight = (H - r.bottom - 26) + 'px'; }
+    else { panelEl.style.bottom = (H - r.top + 10) + 'px'; panelEl.style.maxHeight = (r.top - 26) + 'px'; }
   }
   // Hors lecture : en bas à droite. Pendant un film : petit et discret en haut à droite, pour ne pas gêner les commandes.
   function placeFab() {
@@ -1768,7 +1849,7 @@
     call.people.forEach(p => {
       const row = make('div', 'wt-member wt-caller' + (p.lost ? ' lost' : ''));
       row.classList.toggle('talks', p.talks);
-      row.append(avatar(p.name), make('span', null, p.name));
+      row.append(avatar(p.name), make('span', 'wt-who', p.name));
       if (p.camera) row.append(withIcon(make('small'), 'camera', null, 15));
       W.volume.row(row, p); // stremiowt-rs: volume.js
       sec.append(row);
@@ -1842,7 +1923,7 @@
     close.onclick = e => { e.stopPropagation(); panelOpen = false; renderPanel(); };
     head.append(logo, title);
     if (s.window) head.append(app); // stremiowt-rs: only for a program that has a window
-    head.append(close);
+    head.append(textButton('A−', T('Texte plus petit'), -1), textButton('A+', T('Texte plus grand'), 1), close); // stremiowt-rs
     panelEl.append(head);
 
     if (s.mode === 'room') {
@@ -1882,9 +1963,12 @@
       (s.members || []).forEach((m, i) => {
         const at = m.indexOf(' · '), name = (at < 0 ? m : m.slice(0, at)).trim();
         const row = make('div', 'wt-member');
-        row.append(avatar(name), make('span', null, name));
-        if (at >= 0) row.append(make('small', null, m.slice(at + 3)));
-        W.ping.row(row, i, s); // stremiowt-rs: ping.js
+        // stremiowt-rs: what is said about a person is under their name, which gets the whole line.
+        const about = make('div', 'wt-who'), more = make('div', 'wt-more');
+        about.append(make('div', null, name), more);
+        row.append(avatar(name), about);
+        if (at >= 0) more.append(make('small', null, m.slice(at + 3)));
+        W.ping.row(more, i, s); // stremiowt-rs: ping.js
         W.host.row(row, i, s); // stremiowt-rs: host.js
         who.append(row);
       });

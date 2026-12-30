@@ -19,10 +19,6 @@
   // Adds the slider to the row of a person. Without a volume the call cannot change it.
   function row(row, p) {
     if (p.volume == null) return;
-    const name = row.children[1];
-    // Two lines at most, and all of it under the mouse.
-    name.title = p.name;
-    name.style.cssText = 'flex:1;min-width:0;overflow:hidden;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2';
     const slider = make('input'), percent = make('small');
     slider.type = 'range';
     // In steps of 1: it can only show what is on a step, and a terminal can ask for any.

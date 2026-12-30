@@ -25,7 +25,7 @@ impl Room {
 
     /// The numbers in the list, for those who have one.
     async fn pinged(&mut self) -> String {
-        self.look("document.getElementById('wt-panel').querySelectorAll('.wt-member').map(row => row.children.filter(e => e.title === 'Ping').map(e => e.textContent).join()).join('/')")
+        self.look("document.getElementById('wt-panel').querySelectorAll('.wt-more').map(row => row.children.filter(e => e.title === 'Ping').map(e => e.textContent).join()).join('/')")
             .await
     }
 }

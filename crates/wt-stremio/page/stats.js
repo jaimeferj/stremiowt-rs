@@ -40,7 +40,7 @@
         const line = make('div'), numbers = make('div', 'wt-hint');
         numbers.style.cssText = 'white-space:pre-line;font-variant-numeric:tabular-nums'; // the digits don't move when they change
         const name = make('div');
-        name.style.cssText = 'font-size:13px;overflow-wrap:anywhere';
+        name.style.cssText = 'font-weight:600';
         if (i) line.style.cssText = 'margin-top:8px';
         line.append(name, numbers);
         lines.append(line);
