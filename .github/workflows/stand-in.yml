@@ -17,6 +17,7 @@ on:
       # What they share with the tests of the real app.
       - "interop/native/program.mjs"
       - "interop/native/stremio.mjs"
+      - "interop/native/proof/**"
       - "interop/native/stand-in/**"
       - ".github/workflows/stand-in.yml"
 

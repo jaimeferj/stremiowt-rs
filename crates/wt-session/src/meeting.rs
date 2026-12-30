@@ -130,6 +130,9 @@ impl Core {
     pub fn person_acted(self: &Arc<Self>, who: &str, msg: &Msg) {
         let lined_up = {
             let mut st = self.state();
+            if msg.kind() != Some("seek") {
+                st.waiting.paused = msg.kind() == Some("pause");
+            }
             if st.clock.host.is_none() {
                 return;
             }

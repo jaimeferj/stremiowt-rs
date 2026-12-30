@@ -471,6 +471,10 @@ async fn nothing_goes_on_at_a_speed_of_ours() {
                         "location.hash = '{FILM}'; person('mpv-set-prop', 'time-pos', 60)"
                     ))
                     .await;
+                // Stremio opens a film again when the person comes back to it, and without that the page waits for the next film.
+                if end.contains("'#/'") {
+                    room.play(FILM).await;
+                }
                 room.page
                     .run("for (const p of ['pause', 'seeking', 'paused-for-cache']) player.tell(p, false)")
                     .await;

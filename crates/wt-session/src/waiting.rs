@@ -29,6 +29,8 @@ pub(crate) struct Waiting {
     pub turns: u64,
     /// Our player was paused already when that began. Only known where the host is, and at home.
     pub paused_before: bool,
+    /// Whether somebody has paused this film. For when our own page cannot say: it is loaded again, and Stremio plays then.
+    pub paused: bool,
     /// An [`Core::update_wait`] has not begun yet, because another is at work.
     due: bool,
     /// Where the last person waited for ended up, paused on what they loaded: everyone starts again from there.
@@ -175,6 +177,7 @@ impl Core {
         let key = hash.split('/').take(5).collect::<Vec<_>>().join("/");
         {
             let mut st = self.state();
+            st.waiting.paused = false;
             if st.waiting.opened_key.as_ref() == Some(&key) {
                 st.waiting.opening.remove(who);
             } else {
@@ -324,7 +327,10 @@ impl Core {
     }
 
     async fn is_paused(&self) -> bool {
-        self.page_state().await.is_some_and(|s| s.flag("paused"))
+        match self.page_state().await {
+            Some(state) => state.flag("paused"),
+            None => self.state().waiting.paused,
+        }
     }
 
     pub fn on_wait(self: &Arc<Self>, msg: &Msg) -> Result<(), Unreadable> {

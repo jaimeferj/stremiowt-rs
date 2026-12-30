@@ -107,8 +107,10 @@ export class Ours extends Person {
   #number = 0; #answers = {};
   constructor(name, part) {
     super(name, part);
-    mkdirSync(this.dir + '/clips');
-    for (const clip of ['a.mp4', 'b.mp4']) linkSync(`${CLIPS}/${clip}`, `${this.dir}/clips/${clip}`);
+    if (CLIPS) { // a stand-in for Stremio plays none
+      mkdirSync(this.dir + '/clips');
+      for (const clip of ['a.mp4', 'b.mp4']) linkSync(`${CLIPS}/${clip}`, `${this.dir}/clips/${clip}`);
+    }
     this.on_a_computer(['node', HERE + '/proof/ours.mjs', name], { WT_NATIVE_DIR: this.dir, WT_SHARE: `${BASE}/${part}`, LIMIT: process.env.LIMIT || '1500' });
     this.gone.then(() => Object.values(this.#answers).forEach(([, no]) => no(new Error(`${name}'s computer is gone (${this.code}): ${this.log.at(-1)?.[2]}`))));
   }
