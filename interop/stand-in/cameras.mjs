@@ -1,7 +1,7 @@
 // The cameras of a call above the film: docs/adr/cameras-in-stremio.md. What crates/wt-stremio/page/cameras.js does with places, sizes
 // and the mouse, which the tests in Node cannot see, and at the end a volume slider that is dragged while people talk. ../stand-in.sh runs it.
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { TUNNEL, attached, command, env, panel, prepare, press as pressIn, run, status } from '../native/program.mjs';
+import { FOLDER, TUNNEL, attached, command, env, panel, prepare, press as pressIn, run, status } from '../native/program.mjs';
 import { app, check, click, done, keys, player, screenshot, sleep, until } from '../native/stremio.mjs';
 import { colour, drag, move, press, pull, release, wheel } from './desk.mjs';
 
@@ -147,16 +147,22 @@ async function comes(name) {
 await comes('Bea');
 await until('nobody loads', async () => !(await status()).loading.length); // the page was loaded again, and the panel is drawn when that is over
 await pressIn('#wt-fab');
+await until('the panel is open', () => app.ask(`document.querySelector('#wt-panel')?.getAnimations().length === 0`));
 const SLIDER = '[data-key="call-volume-1"]';
 await until('the friend talks', () => app.ask(`!!document.querySelector('.wt-caller.talks ${SLIDER}')`));
 await app.ask(`document.querySelector('${SLIDER}').scrollIntoView({ block: 'center' })`);
-const rail = await place(SLIDER);
+let rail = await place(SLIDER);
+const cut = () => app.ask(`[...document.querySelectorAll('.wt-caller small')].filter(it => it.scrollWidth > it.clientWidth).map(it => it.innerText)`);
 const volume = () => app.ask(`+document.querySelector('${SLIDER}').value`);
 const heard = () => lines('call.log').findLast(msg => msg.do === 'people').volumes;
 // How often they start or stop talking on the page.
 await app.ask(`(it => { window.slider = it; window.turns = 0; new MutationObserver(() => window.turns++).observe(it.closest('.wt-member'), { attributeFilter: ['class'] }); })(document.querySelector('${SLIDER}'))`);
 const same = () => app.ask(`window.slider === document.querySelector('${SLIDER}')`);
 async function talk() { const turns = await app.ask('window.turns'); await until('they start and stop talking', async () => await app.ask('window.turns') >= turns + 2); }
+// Its knob is white, and what is under it is filled up to there.
+const [filled, rest] = [await colour(...inside(rail, .5, .5)), await colour(...inside(rail, .5, .2))];
+check(!near(filled, rest, 40), 'the slider has a track to be seen', { filled, rest });
+const fast = told('speed');
 await move(...inside(rail, .9, .5));
 await press(...inside(rail, .9, .5));
 await pull(...inside(rail, .7, .5));
@@ -176,6 +182,21 @@ await until('the other one is in the panel', async () => (await panel()).include
 check((await panel()).includes('Cleo'), 'who is in the panel once the mouse lets go');
 await sleep(2200); // by then only what the program says counts
 check(await volume() === low && near(heard(), [low, 100], 0), 'the friend is as loud as it says, and nobody else is', { shown: await volume(), heard: heard(), wanted: low });
+check(told('speed') === fast, 'and holding the slider is not holding the mouse on the film');
+rail = await place(SLIDER); // it is lower now, under one more person
+check(near(await colour(...inside(rail, .15, .5)), filled, 12) && !near(await colour(...inside(rail, .6, .5)), filled, 40), 'the track is filled up to the knob only');
+await click(...inside(rail, .8, .5));
+const high = await volume();
+check(high > 70 && high < 90, 'a click on the track puts the knob there', high);
+await keys(['Right', 'Right']);
+check(await volume() === high + 2, 'and the arrow keys move it from there', await volume());
+await until('the call hears of it', () => near(heard(), [high + 2, 100], 0)).catch(() => {});
+check(near(heard(), [high + 2, 100], 0), 'which changes the volume of the call too', heard());
+const logged = () => readFileSync(`${FOLDER}/stremiowt-rs.log`, 'utf8').split('\n').flatMap(line => /volume of person .*/.exec(line) ?? []);
+await until('the last one is in the log', () => logged().length > 3).catch(() => {});
+check(logged().join() === [low, high, high + 1, high + 2].map(volume => `volume of person 1 at ${volume} %`).join(), 'the log has a line for each change, not for each step of it', logged());
+check(!(await cut()).length, 'and what is written beside a slider is all there', await cut());
+await screenshot('slider-after');
 await pressIn('#wt-fab');
 
 await command('camera', 'off');

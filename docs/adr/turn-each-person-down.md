@@ -19,6 +19,8 @@
 - Someone at 0 % still shows as talking: that is measured before the volume.
 - **It is kept by the person's identifier in the call.** So it stays when their connection drops and comes back, and when you leave the call
   and join again. It ends with the room, or when they join again themselves: both give a new identifier.
+- The panel draws the slider itself: the track, filled up to the volume, and the knob. Stremio's own style takes a browser's track away, and left only
+  a knob ([issue 116](https://github.com/jaimeferj/stremiowt-rs/issues/116)). The log gets one line for each change, with the person's number and no name.
 - It is not saved. Identifiers are new for each call, and names are not unique: the next Ana may be somebody else.
 - The page gets a number for each person, not the identifier. Two people with the same name each have their own slider. The terminal cannot tell them
   apart, so there it says to use the panel.
