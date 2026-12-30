@@ -110,6 +110,7 @@ Stremio changes them, sharing says that Stremio did not accept it and nothing el
 - `cargo test -p wt-stremio`: the script in a small page with a stand-in for Stremio's player and menu.
 - `cargo test -p wt-session --test session`: the room's part, with a real relay.
 - `interop/rooms.sh --only a_shared_subtitle rs,cs,rs cs,rs`: with the original's program in the room, as host and as guest.
+- `interop/stand-in.sh subtitles`: two whole programs, from one page to the other, with [a stand-in for Stremio](adr/stand-in-for-stremio.md) in a real browser.
 - `interop/native/subtitles.sh`: two real Stremio apps in one room, sealed off as [STREMIO.md](STREMIO.md) says. With `Ana` or `Bruno` after it,
   the host or the guest has the program itself, as people get it.
 

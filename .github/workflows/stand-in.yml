@@ -19,6 +19,8 @@ on:
       - "interop/native/stremio.mjs"
       - "interop/native/proof/**"
       - "interop/native/stand-in/**"
+      # The player and the menu of the tests in Node.
+      - "crates/wt-stremio/src/tests/stremio.mjs"
       - ".github/workflows/stand-in.yml"
 
 permissions:
