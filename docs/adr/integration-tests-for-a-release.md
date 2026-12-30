@@ -57,7 +57,7 @@ And right after:
 ## Not built or not tested
 
 - The whole of `./check release` has not run yet: nobody is making a release. Its test (`interop/test-release.sh`) has a stand-in for every command.
-- Nothing is left to build. The slow connection is made up in the voice program's own tests, which run always: [the camera waits for the connection](camera-waits-for-the-connection.md).
+- Nothing is left to build. The slow connection is made up in the voice program's own tests, which run when that program changes: [the camera waits for the connection](camera-waits-for-the-connection.md).
 - What still needs a person, or no command has: [issue 39](https://github.com/jaimeferj/stremiowt-rs/issues/39).
 
 ## See also

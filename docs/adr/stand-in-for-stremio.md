@@ -51,7 +51,7 @@ The real Stremio stays in `./check release`, because only that shows:
 
 ## Where the rest of `proof` is found
 
-`interop/native/proof.sh` has two people in a room with the real Stremio. Everything it shows is also looked for without Stremio, most of it always:
+`interop/native/proof.sh` has two people in a room with the real Stremio. What they do, and what has to come of it, is also looked for without Stremio, most of it always. How close real players are (`apart`) and what we cost (`numbers`) only the real Stremio tells:
 
 | What `proof` shows | Where it is found without Stremio |
 |---|---|
@@ -60,10 +60,14 @@ The real Stremio stays in `./check release`, because only that shows:
 | The next episode, and that it doesn't get the time of the last | Always: the page in Node, and `rooms`. The player's own key for it is Stremio's |
 | The chat arrives once | Always: `rooms`. Here: that no film notices its keys |
 | With host controls on, a guest's film comes back, and the host's doesn't notice | Always: `rooms`, and the page in Node for the switch in the panel |
-| The role of the host goes to someone else and back, or is declined | Always: `rooms`, and the page in Node for the buttons. Here: that no film notices |
+| The role of the host goes to someone else and back | Always: `rooms`, and the page in Node for the buttons. Here: that no film notices |
+| Somebody declines it | Always: the tests of `wt-app`, and the page in Node for the button |
 | Whoever leaves has their film back where it was, and the other's goes on | Here |
 | The same where no stream gets through | Always: `polling` |
-| No film ends up at a speed of ours, and what we cost (`apart`, `numbers`) | Always: the page in Node for the speed, and `wt-bench` for the cost |
+| Two of ours talk over one stream all the time, or over none where none gets through | Always: `rooms` and `polling` count them |
+| No film ends up at a speed of ours (`apart`) | Always: the page in Node |
+| How close the players of three people are, and how soon (`apart`) | With a made-up player always: the page in Node. With real ones only there, for a release |
+| What we cost while a film plays, and lost pictures (`numbers`) | Only there, when somebody asks: [nothing waits for those numbers](message-costs.md) |
 | All of it with the original's program | [Only when somebody asks](original-only-when-asked.md) |
 
 So those steps aren't repeated here.

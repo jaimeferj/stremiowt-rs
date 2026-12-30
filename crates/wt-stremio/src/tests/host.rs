@@ -43,8 +43,8 @@ impl Room {
                         return format!("{action} {who} {}", msg.flag("on"));
                     }
                     let to = msg.str("to").map(|to| format!(" to '{to}'"));
-                    let yes = ["yes", "on"].into_iter().find(|key| msg.contains(key));
-                    let yes = yes.map(|key| format!(" {}", msg.flag(key)));
+                    let key = if action == "admin" { "on" } else { "yes" };
+                    let yes = msg.contains(key).then(|| format!(" {}", msg.flag(key)));
                     return action + &to.unwrap_or_default() + &yes.unwrap_or_default();
                 }
                 _ => {}
@@ -129,18 +129,15 @@ async fn only_the_host_can_switch_the_host_controls() {
     room.look("document.getElementById('wt-fab').onclick({ stopPropagation() {} }); 0")
         .await;
     let switch = "document.getElementById('wt-panel').querySelector('.wt-sw')";
+    let shown = format!("[{switch}.checked, {switch}.disabled]");
     for on in [true, false] {
-        assert_eq!(
-            room.look(&format!("{switch}.checked")).await,
-            (!on).to_string()
-        );
+        assert_eq!(room.look(&shown).await, format!("[{},false]", !on));
         room.look(&format!("{switch}.checked = {on}; {switch}.onchange(); 0"))
             .await;
         assert_eq!(room.panel_asks().await, format!("admin {on}"));
         room.panel(&format!("host: true, admin: {on}")).await;
     }
     room.panel("host: false, admin: true").await;
-    let shown = format!("[{switch}.checked, {switch}.disabled]");
     assert_eq!(room.look(&shown).await, "[true,true]");
 }
 

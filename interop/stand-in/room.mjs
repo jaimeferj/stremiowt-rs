@@ -51,12 +51,14 @@ goesOn(since, '  and the film does not notice');
 
 await bea.do('ask', { js: 'window.old = 1' });
 since = Date.now();
-const from = bea.position();
+const from = bea.position(), { clip } = bea;
 await bea.leaves();
 const fresh = await until('a new page', async () => await bea.do('ask', { js: `!window.old && !!document.querySelector('#wt-fab')` }) === true).catch(() => false);
 check(fresh, 'whoever leaves gets a new page');
-const on = await until('the film goes on', () => bea.plays && bea.position() - from).catch(() => NaN);
-check(on > -1500 && on < Date.now() - since + 1000, '  and their film goes on from where it was', { on, where: where() });
+// `plays` looks two seconds back, and all of that has to be the new page.
+const back = Date.now() + 2500;
+const on = await until('the film goes on', () => Date.now() > back && bea.plays && bea.position() - from).catch(() => NaN);
+check(bea.clip === clip && on > -1500 && on < Date.now() - since + 1000, '  and their film goes on from where it was', { clip: bea.clip, on, where: where() });
 const again = await until('Ana hosts again', async () => await ana.hostNow() === 'Ana').catch(() => false);
 const other = [...ana.changes('pause', since), ...ana.jumps(since)];
 if (!check(again && ana.plays && !other.length, '  and the other hosts again, with a film that does not notice', { other, where: where() })) evidence(people, since);
