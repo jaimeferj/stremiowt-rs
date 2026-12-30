@@ -11,6 +11,7 @@ mod own_action;
 mod page;
 mod ping;
 mod reserve;
+mod roulette;
 mod start;
 mod stats;
 mod streaming;
