@@ -51,7 +51,7 @@ The real Stremio stays in `./check release`, because only that shows:
 
 ## Where the rest of `proof` is found
 
-`interop/native/proof.sh` has two people in a room with the real Stremio. What they do, and what has to come of it, is also looked for without Stremio, most of it always. How close real players are (`apart`) and what we cost (`numbers`) only the real Stremio tells:
+`interop/native/proof.sh` has two people in a room with the real Stremio. What they do, and what has to come of it, is also looked for without Stremio, most of it always. What only `proof` can tell is in the table too:
 
 | What `proof` shows | Where it is found without Stremio |
 |---|---|
@@ -64,7 +64,7 @@ The real Stremio stays in `./check release`, because only that shows:
 | Somebody declines it | Always: the tests of `wt-app`, and the page in Node for the button |
 | Whoever leaves has their film back where it was, and the other's goes on | Here |
 | The same where no stream gets through | Always: `polling` |
-| Two of ours talk over one stream all the time, or over none where none gets through | Always: `rooms` and `polling` count them |
+| Two of ours talk over one stream, or in numbered requests where none gets through | Always: `rooms` looks for the one stream, and `polling` for the numbered requests. That every message of a whole session goes that way: only there, for a release |
 | No film ends up at a speed of ours (`apart`) | Always: the page in Node |
 | How close the players of three people are, and how soon (`apart`) | With a made-up player always: the page in Node. With real ones only there, for a release |
 | What we cost while a film plays, and lost pictures (`numbers`) | Only there, when somebody asks: [nothing waits for those numbers](message-costs.md) |
