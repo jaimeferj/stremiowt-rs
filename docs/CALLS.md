@@ -38,6 +38,9 @@ Everybody who wants to join a call needs that program, and so does whoever opens
   "Prefer H.265 for my camera", and "Reduce video when upload is congested". Everything takes effect during the call, without turning the camera off.
   For another frame rate or 480p your camera [opens again by itself](adr/camera-opens-again.md). Until then your last picture stays.
   "Active video targets" shows what is being sent while somebody watches. "Restore call defaults" brings everything back.
+- **Under "Advanced" you see what the call really sends and receives**, in kbit/s, about once a second: all of it, the size your camera sends, and for each other
+  person the size that arrives and how much. A dash is something nobody has measured, for example while nobody watches you. The film, the room's messages, and what the host passes on
+  for others are [not in it](adr/live-numbers.md).
 - **H.265** gives a better face at the same bitrate, but it needs a graphics card that can encode it, and everybody else in the call must be able to show it.
   If not, your camera sends H.264, and nobody has to do anything. It is off until you turn it on.
 - With "Reduce video when upload is congested" (on by default) your picture gets smaller while your connection is full, and slowly better again. If even the
@@ -118,6 +121,9 @@ input ends it. The pictures go the same way: `stremiowt-rs-call` says `picture` 
 
 How loud each person is goes along with the list of people, in `volumes`. `stremiowt-rs-call` says in `ready` whether it knows them. Next to one that doesn't,
 the panel shows no sliders.
+
+While "Advanced" is open, the page asks once a second (`stats.js`), `stremiowt-rs` asks `numbers`, and `stremiowt-rs-call` answers once with what the libraries have measured.
+`stremiowt-rs` puts the names in the place of the `id`s and hands it to the page. `ready` says whether `stremiowt-rs-call` knows it; without it there is no "Advanced".
 
 It has to be in the same folder as `stremiowt-rs`.
 

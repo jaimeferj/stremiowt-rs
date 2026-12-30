@@ -2,14 +2,14 @@
 
 use std::collections::BTreeMap;
 use std::error::Error;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
 use iroh::{EndpointId, TransportAddr};
 use iroh_live::layout::LiveLayout;
 use iroh_live::media::{
     Adaptation, AudioMode, AudioPlaybackStats, Delay, Error as MediaError, NetworkSample, Player,
-    PlayerConfig, RenditionMode, SlotState, SubscriptionExt, video,
+    PlayerConfig, RenditionMode, SlotState, SubscriptionExt, VideoPlaybackStats, video,
 };
 use iroh_live::node::{LinkId, ServingLink};
 use iroh_live::{Node, Reach};
@@ -57,7 +57,7 @@ fn adaptation() -> Adaptation {
     settings
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Incoming {
     camera: bool,
     requested: bool,
@@ -65,6 +65,8 @@ pub(crate) struct Incoming {
     link: Option<(LinkId, u64)>,
     /// What an old picture takes, in bit/s.
     old: u64,
+    /// What plays their voice and picture, while it is there.
+    player: Weak<Player>,
 }
 
 /// The camera that somebody offers.
@@ -91,6 +93,20 @@ impl Offered {
 }
 
 pub(crate) type Downloads = Arc<Mutex<BTreeMap<EndpointId, Incoming>>>;
+
+/// How the picture of each goes that is playing.
+pub(crate) fn playing(downloads: &Downloads) -> BTreeMap<EndpointId, VideoPlaybackStats> {
+    let players: Vec<_> = downloads
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .iter()
+        .filter_map(|(id, incoming)| Some((*id, incoming.player.upgrade()?)))
+        .collect();
+    let videos = players.iter();
+    videos
+        .filter_map(|(id, player)| Some((*id, player.stats().video?)))
+        .collect()
+}
 
 struct Viewer {
     id: EndpointId,
@@ -176,6 +192,15 @@ impl Viewer {
         if let Some(incoming) = downloads.get_mut(&self.id) {
             incoming.link = None;
         }
+    }
+
+    fn plays_with(&self, player: &Arc<Player>) {
+        self.downloads
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .entry(self.id)
+            .or_default()
+            .player = Arc::downgrade(player);
     }
 
     fn clear(&self) {
@@ -415,6 +440,7 @@ async fn listen_once(
         let player = Arc::new(theirs.play(config)?);
         let status = player.status();
         set(shared, Some(player.clone()));
+        viewer.plays_with(&player);
         // A new player starts as loud as they come.
         let mut volume = None;
         let mut showing = None;
@@ -621,7 +647,7 @@ async fn watch(
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .get(&id)
-            .copied()
+            .cloned()
             .unwrap_or_default();
         let now = Is::Person {
             id: id.to_string(),

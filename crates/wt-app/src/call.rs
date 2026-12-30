@@ -30,6 +30,7 @@ use wt_relay::Relay;
 
 use crate::codec::Codec;
 use crate::command::Talk;
+use crate::numbers::{self, Known};
 use crate::pictures::Pictures;
 use crate::settings::CallLimits;
 use crate::view::{
@@ -226,6 +227,8 @@ pub enum Order {
     /// The same, by their name.
     VolumeOf(String, u8, Talk),
     Preview(bool, Talk),
+    /// The page wants to know what is measured now.
+    Numbers,
     /// Download it, or do without it.
     Codec(bool, Talk),
     /// An `rs-call…` message from the room.
@@ -379,6 +382,7 @@ struct Mine {
     camera: Switch,
     supports_limits: bool,
     supports_volumes: bool,
+    supports_numbers: bool,
     sending: Option<String>,
     camera_hint: Option<&'static str>,
     preview: bool,
@@ -494,6 +498,13 @@ impl State {
             Order::CloseCamera(n) => {
                 if let Some(mine) = &self.mine {
                     tell(&mine.program, &Msg::new().with("do", "close").with("of", n));
+                }
+            }
+            Order::Numbers => {
+                if let Some(mine) = &self.mine
+                    && mine.supports_numbers
+                {
+                    tell(&mine.program, &Msg::new().with("do", "numbers"));
                 }
             }
             Order::Volume(n, volume) => {
@@ -743,6 +754,7 @@ impl State {
             camera: Switch::default(),
             supports_limits: false,
             supports_volumes: false,
+            supports_numbers: false,
             sending: None,
             camera_hint: None,
             has_window: false,
@@ -856,6 +868,7 @@ impl State {
                 mine.id = msg.str("id").map(str::to_owned);
                 mine.supports_limits = msg.flag("quality");
                 mine.supports_volumes = msg.flag("volumes");
+                mine.supports_numbers = msg.flag("numbers");
             }
             Some("person") => {
                 let id = msg.str("id").unwrap_or_default();
@@ -915,6 +928,23 @@ impl State {
             }
             Some("picture") => self.pictures.show(&msg),
             Some("no-picture") => self.pictures.hide(&msg),
+            Some("numbers") => {
+                let camera = mine.camera.is_on;
+                let mut people: Vec<_> = self.people.iter().collect();
+                people.sort_by(|(_, a), (_, b)| a.name.cmp(&b.name));
+                let people = people.into_iter().map(|(id, person)| Known {
+                    id,
+                    name: &person.name,
+                    way: person.way,
+                    camera: person.camera,
+                });
+                let Some(js) = numbers::for_page(&msg, camera, people) else {
+                    return;
+                };
+                let page = self.setup.page.clone();
+                // If this is lost, the next one comes in a second.
+                tokio::spawn(async move { page.eval(&js).await });
+            }
             Some("pictures") => {
                 mine.has_window = msg.flag("shown");
                 let text = match error.as_deref() {
@@ -1182,6 +1212,7 @@ impl State {
                 }),
             preview: self.mine.as_ref().is_some_and(|mine| mine.preview),
             has_window: self.mine.as_ref().is_some_and(|mine| mine.has_window),
+            has_numbers: self.mine.as_ref().is_some_and(|m| m.supports_numbers),
             shows_address: self.setup.direct.is_some() && !self.setup.is_lan,
             codec: self.codec,
             people,
@@ -1332,8 +1363,9 @@ mod tests {
     #[async_trait::async_trait]
     impl Page for OnPage {
         async fn eval(&self, js: &str) -> Result<Value, PageError> {
-            let what = js.strip_prefix("window.__wt && window.__wt.cameras ? window.__wt.cameras.");
-            let what = what.and_then(|js| js.strip_suffix(" : 0")).unwrap();
+            let (_, what) = js.split_once(" ? window.__wt.").unwrap();
+            let what = what.strip_suffix(" : 0").unwrap();
+            let what = what.strip_prefix("cameras.").unwrap_or(what);
             let _ = self.0.send(what.to_owned());
             Ok(match what.starts_with("off") {
                 true => Value::Null,
@@ -2065,6 +2097,46 @@ mod tests {
         says(&bea, false);
         bea.sees(|call| call.codec == view::Codec::Quiet).await;
         assert!(!file.exists());
+    }
+
+    /// Only when the page asks, and without anybody's name in the call.
+    #[tokio::test(start_paused = true)]
+    async fn numbers_go_to_the_page() {
+        let (send, mut page) = mpsc::unbounded_channel();
+        let mut bea = bea(|setup| setup.page = Arc::new(OnPage(send)));
+        let mut call = bea.joins().await;
+        // An older one is not asked: the next it hears is something else.
+        bea.order(Order::Numbers);
+        bea.order(Order::CloseCamera(1));
+        call.is_told(r#"{"do":"close","of":1}"#).await;
+
+        let ready = READY
+            .replace("{}", &id('b'))
+            .replace('}', r#","numbers":true}"#);
+        call.says(&ready);
+        bea.sees(|call| call.has_numbers).await;
+        call.says(&format!(
+            r#"{{"is":"person","id":"{}","way":"direct","talks":false,"camera":true}}"#,
+            id('a')
+        ));
+        bea.sees(|call| call.people[0].camera).await;
+        bea.order(Order::Numbers);
+        call.is_told(r#"{"do":"numbers"}"#).await;
+        let picture = r#"{"width":430,"height":242,"fps":15,"hevc":false}"#;
+        call.says(&format!(
+            r#"{{"is":"numbers","up":118,"down":null,"camera":[],"people":[{{"id":"{}","down":95,"rtt":23,"picture":{picture}}}]}}"#,
+            id('a')
+        ));
+        assert_eq!(
+            page.recv().await.unwrap(),
+            format!(
+                r#"stats.show({{"on":false,"people":[{{"name":"Ana","way":"direct","camera":true,"down":95,"rtt":23,"picture":{picture}}}],"up":118,"down":null,"camera":[]}})"#
+            )
+        );
+        // Somebody who came after it was measured.
+        call.says(r#"{"is":"numbers","up":118,"down":95,"camera":[],"people":[]}"#);
+        let said = page.recv().await.unwrap();
+        assert!(said.contains(r#""camera":true,"down":null,"rtt":null,"picture":null}"#));
     }
 
     #[tokio::test(start_paused = true)]

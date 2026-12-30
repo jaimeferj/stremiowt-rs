@@ -19,6 +19,7 @@ mod quality;
 mod relay;
 mod show;
 mod sound;
+mod stats;
 mod way;
 mod window;
 mod wire;

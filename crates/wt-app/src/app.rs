@@ -705,6 +705,13 @@ impl App {
                 }
                 return;
             }
+            // Every second, while somebody looks at them.
+            "numbers" => {
+                if let Ok(call) = self.call() {
+                    let _ = call.orders.send(Order::Numbers);
+                }
+                return;
+            }
             // Many, while the slider is dragged. The page shows what we say after each.
             "volume" => {
                 if let (Some(&Value::Int(n)), Some(&Value::Int(volume)), Ok(call)) =
