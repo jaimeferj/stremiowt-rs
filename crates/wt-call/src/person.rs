@@ -101,43 +101,9 @@ struct Viewer {
     retry: u64,
     overload: Overload,
     offered: Option<(Offered, Instant)>,
-    /// The limits allow for the smallest picture.
-    has_room: bool,
 }
 
 impl Viewer {
-    fn new(
-        id: EndpointId,
-        pictures: Pictures,
-        wanted: channel::Receiver<Wanted>,
-        downloads: Downloads,
-        codecs: Codecs,
-    ) -> Self {
-        Self {
-            id,
-            pictures,
-            wanted,
-            downloads,
-            codecs,
-            retry: 0,
-            overload: Overload::default(),
-            offered: None,
-            has_room: false,
-        }
-    }
-
-    #[cfg(test)]
-    fn for_test(id: EndpointId, wanted: &channel::Receiver<Wanted>) -> Self {
-        let wanted = wanted.clone();
-        Self::new(
-            id,
-            Pictures::default(),
-            wanted,
-            Downloads::default(),
-            Codecs::default(),
-        )
-    }
-
     fn offered(&mut self, camera: Option<Offered>, now: Instant) -> Option<Offered> {
         if let Some(camera) = camera {
             self.offered = Some((camera, now));
@@ -189,7 +155,6 @@ impl Viewer {
             share = share.max(camera.least);
         }
         let fits = camera.is_some_and(|camera| camera.least <= share);
-        self.has_room = limits.receive && fits;
         let slow = link
             .and_then(|link| link.sample.delivery)
             .is_some_and(|bps| bps < quality::smallest());
@@ -209,7 +174,6 @@ impl Viewer {
             .unwrap_or_else(PoisonError::into_inner)
             .remove(&self.id);
         self.pictures.set(self.id, None);
-        self.pictures.waits(self.id, false);
     }
 }
 
@@ -226,19 +190,25 @@ fn video_requires_demand_a_budget_and_a_retry_after_overload() {
     orders.send_modify(|current| {
         current.people.insert(id);
     });
-    let mut viewer = Viewer::for_test(id, &wanted);
+    let mut viewer = Viewer {
+        id,
+        pictures: Pictures::default(),
+        wanted,
+        downloads: Downloads::default(),
+        codecs: Codecs::default(),
+        retry: 0,
+        overload: Overload::default(),
+        offered: None,
+    };
     let offers = |height, bps| Offered::new([(Some(height), bps)].into_iter());
     let small = offers(144, Some(48_000));
     assert_eq!(viewer.allowance(None, None, true, 0), 0);
     assert_eq!(viewer.allowance(small, None, false, 0), 0);
-    assert!(viewer.has_room);
     assert_eq!(viewer.allowance(offers(144, None), None, true, 0), 0);
     let large = offers(144, Some(500_000));
     assert_eq!(viewer.allowance(large, None, true, 0), 0);
     assert_eq!(viewer.allowance(small, None, true, 0), 192_000);
     orders.send_modify(|current| current.quality.download = 64);
-    assert_eq!(viewer.allowance(small, None, false, 0), 0);
-    assert!(!viewer.has_room);
     assert_eq!(viewer.allowance(small, None, true, 0), 0);
     orders.send_modify(|current| current.quality.download = 128);
     viewer.overload.paused = true;
@@ -252,7 +222,16 @@ fn video_requires_demand_a_budget_and_a_retry_after_overload() {
 #[test]
 fn a_camera_is_only_off_when_it_offers_nothing_for_a_while() {
     let id = iroh::SecretKey::generate().public();
-    let mut viewer = Viewer::for_test(id, &channel::channel(Wanted::default()).1);
+    let mut viewer = Viewer {
+        id,
+        pictures: Pictures::default(),
+        wanted: channel::channel(Wanted::default()).1,
+        downloads: Downloads::default(),
+        codecs: Codecs::default(),
+        retry: 0,
+        overload: Overload::default(),
+        offered: None,
+    };
     let start = Instant::now();
     let small = Offered::new([(Some(144), Some(48_000))].into_iter());
     let mut is_on = |seconds, camera| {
@@ -302,8 +281,17 @@ fn the_only_picture_of_an_older_program_is_shown_beside_the_others() {
     orders.send_modify(|current| {
         current.people.extend([old, new]);
     });
-    let [mut old, mut new] = [old, new].map(|id| Viewer::for_test(id, &wanted));
-    new.downloads = old.downloads.clone();
+    let downloads = Downloads::default();
+    let [mut old, mut new] = [old, new].map(|id| Viewer {
+        id,
+        pictures: Pictures::default(),
+        wanted: wanted.clone(),
+        downloads: downloads.clone(),
+        codecs: Codecs::default(),
+        retry: 0,
+        overload: Overload::default(),
+        offered: None,
+    });
     let single = Offered::new([(Some(360), Some(500_000))].into_iter());
     let ladder = [(144, 48_000), (360, 500_000)];
     let ladder = Offered::new(
@@ -335,7 +323,16 @@ pub async fn hear(
     downloads: Downloads,
     codecs: Codecs,
 ) {
-    let mut viewer = Viewer::new(id, pictures, wanted, downloads.clone(), codecs);
+    let mut viewer = Viewer {
+        id,
+        pictures,
+        wanted,
+        downloads: downloads.clone(),
+        codecs,
+        retry: 0,
+        overload: Overload::default(),
+        offered: None,
+    };
     let player = Mutex::new(None);
     tokio::join!(
         listen(&node, speaker, &player, &mut viewer),
@@ -490,9 +487,9 @@ async fn listen_once(
                 });
                 showing = Some(show);
             }
-            // One that the person closed, never asked for or can't see now can still be shown. One without room can't.
-            let has_picture = show || (camera.is_some() && !requested && viewer.has_room);
-            viewer.pictures.waits(id, camera.is_some() && !has_picture);
+            // One that the person closed, never asked for or can't see now can still be shown. One that the connection
+            // can't take can't.
+            let has_picture = show || (camera.is_some() && !requested);
             if had_picture != Some(has_picture) {
                 let copies = has_picture.then(|| in_memory(player.video_frames()));
                 let (frames, new) = copies.unzip();
@@ -687,8 +684,16 @@ async fn a_lost_connection_is_soon_made_again() {
     let players = [const { Mutex::new(None) }; 2];
     let calls = async {
         let wanted = channel::channel(Wanted::default()).1;
-        let [mut bea, mut ana] =
-            [nodes[1], nodes[0]].map(|other| Viewer::for_test(other.id(), &wanted));
+        let [mut bea, mut ana] = [nodes[1], nodes[0]].map(|other| Viewer {
+            id: other.id(),
+            pictures: Pictures::default(),
+            wanted: wanted.clone(),
+            downloads: Downloads::default(),
+            codecs: Codecs::default(),
+            retry: 0,
+            overload: Overload::default(),
+            offered: None,
+        });
         let nobody = || channel::channel(None).1;
         tokio::join!(
             listen(nodes[0], nobody(), &players[0], &mut bea),

@@ -39,8 +39,6 @@ pub struct Seen {
     closed: BTreeSet<EndpointId>,
     /// Those that the page does not show, for example because it is minimized.
     away: BTreeSet<EndpointId>,
-    /// They film, but the connection or its limits have no room for it.
-    waiting: BTreeSet<EndpointId>,
     /// Goes up each time the person asks to see the others: then what was given up is tried again.
     pub retry: u64,
     /// The pictures are in windows of our own, not on Stremio's page.
@@ -198,8 +196,7 @@ impl Pictures {
         }
         self.seen.send_modify(|seen| {
             // With no camera on, the next one must not open by itself. One that waits for room in the connection has no film.
-            let is_on = !seen.films.is_empty() || !seen.waiting.is_empty();
-            seen.wanted = wanted && (seen.wanted || is_on);
+            seen.wanted = wanted && (seen.wanted || !seen.films.is_empty());
             seen.closed.clear();
             if wanted {
                 seen.retry += 1;
@@ -238,17 +235,6 @@ impl Pictures {
             // Someone else's comes back by itself, for example when their Stremio was minimized for a moment.
             seen.wanted &= seen.me != Some(id) || seen.has_something();
             removed
-        });
-    }
-
-    /// Whether this camera is on without a picture, for lack of room. Nobody sees a difference.
-    pub fn waits(&self, id: EndpointId, waits: bool) {
-        self.seen.send_if_modified(|seen| {
-            match waits {
-                true => seen.waiting.insert(id),
-                false => seen.waiting.remove(&id),
-            };
-            false
         });
     }
 
@@ -408,16 +394,6 @@ mod tests {
         pictures.set(ana, None);
         pictures.set(ana, Some(frames.clone()));
         assert_eq!(count(), 0);
-        // One that has no room yet is on all the same.
-        pictures.want(false);
-        pictures.set(ana, None);
-        pictures.waits(ana, true);
-        pictures.want(true);
-        assert!(pictures.seen.borrow().asked_for(ana));
-        pictures.want(false);
-        pictures.waits(ana, false);
-        pictures.want(true);
-        assert!(!pictures.seen.borrow().asked_for(ana));
         // Our own camera brings the others, but not those that were closed. Without our picture there is still the sign.
         pictures.film(bea, Some(frames));
         let seen = pictures.seen.borrow().clone();
