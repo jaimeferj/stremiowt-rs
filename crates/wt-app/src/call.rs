@@ -512,7 +512,7 @@ impl State {
                 let who = self.people.iter().find(|(_, person)| person.n == n);
                 let (id, but) = match who {
                     None => (None, ", but nobody has this number"),
-                    Some(_) if !self.hears_volumes() => (None, ", but the call is too old for it"),
+                    Some(_) if !self.hears_volumes() => (None, ", but the call cannot change it"),
                     Some((id, _)) => (Some(id.clone()), ""),
                 };
                 if ended {
