@@ -642,28 +642,34 @@ fn way(node: &Node, id: EndpointId) -> Way {
     }
 }
 
+/// On this computer only. It finds the others in the `book`.
+#[cfg(test)]
+pub async fn node_for_test(book: &iroh::address_lookup::MemoryLookup) -> (iroh::Endpoint, Node) {
+    let endpoint = iroh::Endpoint::builder(iroh_live::MinimalPreset)
+        .address_lookup(book.clone())
+        .clear_ip_transports()
+        .bind_addr((std::net::Ipv4Addr::LOCALHOST, 0))
+        .unwrap()
+        .bind()
+        .await
+        .unwrap();
+    book.add_endpoint_info(endpoint.addr());
+    let config = iroh_live::NodeConfig::default().with_policy(LiveLayout::default().policy());
+    let node = Node::new(endpoint.clone(), config);
+    (endpoint, node)
+}
+
 /// The library alone waits four seconds for somebody else to connect them again.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_lost_connection_is_soon_made_again() {
-    use iroh::address_lookup::MemoryLookup;
-    use iroh::{Endpoint, protocol::Router};
+    use iroh::protocol::Router;
+    use iroh_live::Audience;
     use iroh_live::media::{AudioEncoding, AudioSourceSpec, LocalBroadcast, MediaSpec};
-    use iroh_live::{Audience, MinimalPreset, NodeConfig};
 
-    let book = MemoryLookup::new();
+    let book = iroh::address_lookup::MemoryLookup::new();
     let mut open = Vec::new();
     for _ in 0..2 {
-        let endpoint = Endpoint::builder(MinimalPreset)
-            .address_lookup(book.clone())
-            .clear_ip_transports()
-            .bind_addr((std::net::Ipv4Addr::LOCALHOST, 0))
-            .unwrap()
-            .bind()
-            .await
-            .unwrap();
-        book.add_endpoint_info(endpoint.addr());
-        let config = NodeConfig::default().with_policy(LiveLayout::default().policy());
-        let node = Node::new(endpoint.clone(), config);
+        let (endpoint, node) = node_for_test(&book).await;
         let path = LiveLayout::default().path(node.id(), CALL).unwrap();
         let (shown, voice) = node
             .publish_with(path, Audience::Granted, |producer| {
