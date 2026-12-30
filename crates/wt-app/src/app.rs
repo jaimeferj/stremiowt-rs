@@ -26,6 +26,7 @@ use crate::call_way;
 use crate::codec::Codec;
 use crate::command::{Command, Talk};
 use crate::desktop::{Answer, Desktop};
+use crate::numbers;
 use crate::opened::{self, Opened};
 use crate::page::{Offers, RoomPage, keep_panel};
 use crate::settings::Settings;
@@ -711,6 +712,13 @@ impl App {
             "numbers" => {
                 if let Ok(call) = self.call() {
                     let _ = call.orders.send(Order::Numbers);
+                }
+                return;
+            }
+            // The same, every 2 seconds.
+            "ping" => {
+                if let At::Room(room) = &self.at {
+                    room.session.ping();
                 }
                 return;
             }
@@ -1632,6 +1640,15 @@ impl App {
                 if let Ok(call) = self.call() {
                     let _ = call.orders.send(Order::Heard(msg));
                 }
+                return;
+            }
+            Some(SessionEvent::Ping { who, ms }) => {
+                let (stremio, js) = (self.stremio.page(), numbers::ping_for_page(&who, ms));
+                tokio::spawn(async move {
+                    if let Some(js) = js {
+                        let _ = stremio.eval(&js).await;
+                    }
+                });
                 return;
             }
             Some(SessionEvent::Fatal(Fatal::Version { host })) => {

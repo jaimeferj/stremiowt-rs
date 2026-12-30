@@ -219,6 +219,15 @@ impl Page for FakeStremio {
             self.change(|now| now.told.push(msg));
             return Ok(Value::Null);
         }
+        let ping = "window.__wt && window.__wt.ping ? window.__wt.ping.show(";
+        if let Some(ping) = js
+            .strip_prefix(ping)
+            .and_then(|js| js.strip_suffix(") : 0"))
+        {
+            let ping = json::parse_msg(ping).unwrap().unwrap();
+            self.change(|now| now.told.push(ping.with("type", "ping")));
+            return Ok(Value::Null);
+        }
         match js {
             // Nothing is playing.
             "window.__wt && window.__wt.state()" => Ok(Value::Null),
