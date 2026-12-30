@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-30
 - **Decided by:** user and agent
-- **Built:** partly: `./check release` and the workflow Integration. The new tests with a stand-in for Stremio come next
+- **Built:** partly: `./check release`, the workflow Integration, and the first tests with [a stand-in for Stremio](stand-in-for-stremio.md)
 
 ## What the user asked
 
