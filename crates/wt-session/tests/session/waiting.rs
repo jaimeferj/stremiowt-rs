@@ -96,6 +96,51 @@ async fn a_paused_room_stays_paused_after_the_wait() {
     }
 }
 
+/// Our page is loaded again in the middle of a film. Until Stremio has opened that again the page knows nothing.
+#[tokio::test(start_paused = true)]
+async fn a_paused_room_stays_paused_when_the_host_s_page_is_loaded_again() {
+    let pause = r#"{"type":"pause","time":5000}"#;
+    let play = r#"{"type":"play","time":5000}"#;
+    let again = r##"{"type":"open","hash":"#/player/a"}"##;
+    let asked = r#"{"type":"need-sync","from":"Invite"}"#;
+    for (did, paused) in [
+        (&[pause][..], true),
+        (&[pause, play], false),
+        // Somebody chose a film, and that plays.
+        (&[pause, again], false),
+        // It was paused already when the room began, and only the page knew.
+        (&[asked], true),
+    ] {
+        let mut me = Someone::host_of(&["Hote", "Invite"]).await;
+        for msg in did {
+            if *msg == asked {
+                *me.page.state.lock().unwrap() = Some(PAUSED_AT_5.to_owned());
+                me.server.say(&[asked]);
+                assert!(me.posted().await.contains(r#""paused":true"#));
+                *me.page.state.lock().unwrap() = None;
+                continue;
+            }
+            me.page_says(msg);
+            assert_eq!(me.posted().await, *msg);
+        }
+        me.page_says(r#"{"type":"buffer","on":true}"#);
+        while !me.shown().await.contains(r#""toi""#) {}
+        *me.page.state.lock().unwrap() = Some(PAUSED_AT_5.replace("true", "false"));
+        me.page_says(r#"{"type":"buffer","on":false}"#);
+        me.server.say(&[asked]);
+        let go = loop {
+            let shown = me.shown().await;
+            if shown.starts_with(r#"{"type":"go""#) {
+                break shown;
+            }
+        };
+        assert!(
+            go.contains(&format!(r#""paused":{paused}"#)),
+            "{did:?}: {go}"
+        );
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn the_loader_s_position_replaces_the_host_s() {
     let mut me = Someone::host_of(&["Hote", "Invite"]).await;

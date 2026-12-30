@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-30
 - **Decided by:** agent
-- **Built:** partly: the cameras, and the volume of each person in the call
+- **Built:** partly: the cameras, the volume of each person in the call, and a page loaded again in the middle of a room
 
 The user wants [integration tests that don't slow down everything else](integration-tests-for-a-release.md#what-the-user-asked). This is how those for Stremio are made.
 
@@ -27,6 +27,9 @@ The user wants [integration tests that don't slow down everything else](integrat
 - **Whoever carries the call is made up too** (`call.mjs`): the pictures are two JPEGs of 64 × 36, and whoever is in the call starts and stops talking all the
   time.
 - **It runs in [our sandbox](tests-in-a-sandbox.md)**: no network, no screen, a profile that is empty and gone afterwards, and a port that the browser picks.
+- **Two people have a sandbox each**, as at two computers: our program looks among all the programs of a computer for a Stremio that it has opened before, and
+  would find the other person's. They are the people of `interop/native/proof.sh`, which does the same with the real Stremio, and what one says to the other
+  goes through a proxy that writes it down. Around both is the home network that `evening` has, which leads nowhere.
 - **Chromium is a tool for these tests, as Node is.** Nothing of it goes into the program or its downloads, and nobody needs it to build or use them. The
   tests take one that is on the computer already, and download none.
 - **It runs for a release, by hand, and when our page or one of its few files changes.** Never in Check, and no pull request waits for it.
@@ -45,8 +48,7 @@ The real Stremio stays in `./check release`, because only that shows:
 
 ## Not built yet
 
-The page that is loaded again in the middle of a room, the subtitles between two people, and the rest of what `interop/native/proof.sh` shows. They come in
-that order.
+The subtitles between two people, and the rest of what `interop/native/proof.sh` shows. They come in that order.
 
 ## Set aside
 

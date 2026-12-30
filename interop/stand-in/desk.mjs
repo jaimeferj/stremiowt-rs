@@ -5,8 +5,17 @@ import { inflateSync } from 'node:zlib';
 import { connected } from './devtools.mjs';
 
 let page = null;
-const call = async (...what) => (await (page ??= connected(() => {}, () => { page = null; })))(...what);
+const call = async (...what) => (await (page ??= connect()))(...what);
+async function connect() {
+  const call = await connected((method, params) => { if (method === 'Runtime.bindingCalled' && params.name === 'wtTell') app.told(params.payload); }, () => { page = null; });
+  await call('Runtime.enable');
+  await call('Runtime.addBinding', { name: 'wtTell' });
+  return call;
+}
 export const app = {
+  // For a script that watches the page: stremio.mjs puts it there, and what it tells comes here.
+  spy: '', tell: 'text => window.wtTell(text)',
+  told() {},
   async ask(js) {
     const { result, exceptionDetails: wrong } = await call('Runtime.evaluate', { expression: js, returnByValue: true, awaitPromise: true });
     return wrong ? String(wrong.exception?.description) : result.value ?? null;
@@ -37,8 +46,10 @@ export async function drag([x, y], [toX, toY]) {
   for (const part of [.3, .7, 1]) await pull(x + (toX - x) * part, y + (toY - y) * part);
   await release(toX, toY);
 }
+const NAMES = { space: 'Space', Right: 'ArrowRight', Return: 'Enter' }; // as the scripts in ../native/ call them
 export async function keys(names) {
-  for (const name of names) {
+  for (let name of names) {
+    name = NAMES[name] ?? name;
     const key = { key: name, code: name.length === 1 ? 'Key' + name.toUpperCase() : name, ...(name.length === 1 && { text: name }) };
     await call('Input.dispatchKeyEvent', { type: 'keyDown', ...key });
     await call('Input.dispatchKeyEvent', { type: 'keyUp', ...key, text: undefined });

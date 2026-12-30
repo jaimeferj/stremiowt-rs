@@ -13,7 +13,8 @@ const FILM = { r: 20, g: 120, b: 60, a: 1 }, WINDOW = [1280, 720], SCREEN = [192
 
 // ---- The server
 
-const PAGE = readFileSync(new URL('page.html', import.meta.url));
+// With the script of the test that watches it, as ../native/spy.cjs does it in the real one.
+const PAGE = readFileSync(new URL('page.html', import.meta.url), 'utf8').replace('</head>', () => `<script>${readFileSync(T + '/spy.js', 'utf8')}</script></head>`);
 http.createServer((req, res) => {
   if (!req.url.startsWith('/proxy/d=https%3A%2F%2Fweb.stremio.com/')) return res.writeHead(404).end();
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(PAGE);
@@ -21,7 +22,7 @@ http.createServer((req, res) => {
 
 // ---- mpv, which goes on while the page is loaded again
 
-const mpv = { path: null, pause: false, speed: 1, duration: null, seeking: false, 'paused-for-cache': false };
+const mpv = { path: null, pause: false, speed: 1, duration: null, seeking: false, 'paused-for-cache': false, 'demuxer-cache-time': null };
 let at = 0, since = 0; // where the film was, and when
 const now = () => performance.now() / 1000;
 Object.defineProperty(mpv, 'time-pos', {
@@ -36,8 +37,8 @@ function command([what, ...args]) {
     mpv.path = mpv.duration = null;
   }
   if (what === 'loadfile') setTimeout(() => {
-    Object.assign(mpv, { path: args[0], duration: LENGTH, 'time-pos': /start=\+?([\d.]+)/.exec(args[3])?.[1] ?? 0 });
-    ['path', 'duration', 'time-pos', 'pause'].forEach(tell);
+    Object.assign(mpv, { path: args[0], duration: LENGTH, 'demuxer-cache-time': LENGTH, 'time-pos': /start=\+?([\d.]+)/.exec(args[3])?.[1] ?? 0 });
+    ['path', 'duration', 'time-pos', 'pause', 'demuxer-cache-time'].forEach(tell);
   }, 20);
 }
 setInterval(() => { if (mpv.path && !mpv.pause) tell('time-pos'); }, 50);

@@ -57,8 +57,8 @@
       '<div class="buttons"><button class="pause">pause</button><button class="full">full</button></div></div></div>';
     app.querySelector('.video').onclick = app.querySelector('.pause').onclick = pause;
     app.querySelector('.video').ondblclick = app.querySelector('.full').onclick = full;
-    for (const name of ['path', 'time-pos', 'pause', 'seeking', 'duration', 'paused-for-cache', 'speed']) send('mpv-observe-prop', name);
-    const url = 'http://films.test/' + encodeURIComponent(location.hash.split('/').at(-1)), from = stopped()[film.hash];
+    for (const name of ['path', 'time-pos', 'pause', 'seeking', 'duration', 'demuxer-cache-time', 'paused-for-cache', 'speed']) send('mpv-observe-prop', name);
+    const url = 'http://127.0.0.1/' + encodeURIComponent(location.hash.split('/').at(-1)), from = stopped()[film.hash];
     send('mpv-command', from ? ['loadfile', url, 'replace', '-1', 'start=+' + Math.floor(from)] : ['loadfile', url]);
     set('pause', false);
     set('speed', 1);

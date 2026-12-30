@@ -668,12 +668,16 @@ impl Core {
             let Some(mut state) = self.page_state().await else {
                 return;
             };
-            let st = self.state();
+            let mut st = self.state();
             if !st.is_host {
                 return;
             }
             // Never attach a newer receipt to an older answer from the page.
             if st.waiting.turns == turns && st.clock.revision == revision {
+                // A pause while people are waited for is nobody's.
+                if !st.waiting.now {
+                    st.waiting.paused = state.flag("paused");
+                }
                 // Nobody pauses our player when it is our own video that they wait for. "Playing" would start them again.
                 // In any other wait it is paused, unless somebody has pressed play, and then everyone plays.
                 if for_us {

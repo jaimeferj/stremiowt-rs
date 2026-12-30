@@ -81,7 +81,7 @@ Here, "always" means in the full check, not after each edit.
 | 6 | `windows`: clippy for Windows, and the tests of the crates that changed, under Wine | any crate, `windows/` or `.cargo/` changed |
 | 7 | `call`: clippy and the tests of the voice program, which is apart from the workspace. It needs [ALSA's headers](CALLS.md#building-it) | `wt-call` or `wt-direct` changed |
 | 8 | `./check windows`: the whole workspace under Wine, and who our program contacts | for a release, when somebody asks, or when one of the few files in the workflow [Integration](../.github/workflows/integration.yml) changed |
-| 9 | `interop/stand-in.sh`: the whole program with a stand-in for Stremio, [whose page is in a real browser](adr/stand-in-for-stremio.md): places, sizes and a real mouse | for a release, when somebody asks, or when our page or one of the few files in [its workflow](../.github/workflows/stand-in.yml) changed |
+| 9 | `interop/stand-in.sh`: the whole program with a stand-in for Stremio, [whose page is in a real browser](adr/stand-in-for-stremio.md): places, sizes, a real mouse, and a page loaded again in the middle of a room | for a release, when somebody asks, or when our page or one of the few files in [its workflow](../.github/workflows/stand-in.yml) changed |
 | 10 | `python3 interop/calls/run.py`: [local two-person calls](../interop/calls/README.md) with synthetic sound and pictures, [timed separately](adr/measure-calls-once.md) | for a release, or when somebody asks |
 | 11 | Everything with the real Stremio | for a release, or when somebody asks |
 | 12 | `original`: the scenarios with the original's code, and its relay | only when somebody asks |
@@ -156,7 +156,7 @@ looked for again when the dear one runs, and for the real Stremio that is the ne
 - What people see of each other: a scenario in `wt-interop`. It can then also run with the original.
 - That the parts of the program fit together, from its command line to its end: `interop/evening.sh`, seven seconds by itself. It stays one
   story; what can go wrong inside it belongs in a test above.
-- Where something of ours is in Stremio's page, what it covers, or what a real mouse does to it: `interop/stand-in/`. What the page script says and
+- Where something of ours is in Stremio's page, what it covers, what a real mouse does to it, or a page that is really loaded again: `interop/stand-in/`. What the page script says and
   answers belongs in the page in Node, which runs always.
 - What the player does by itself: `interop/native/`, and a stand-in that does the same for the tests above it.
 
