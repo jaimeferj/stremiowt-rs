@@ -114,8 +114,10 @@ for crate in "${mine[@]}"; do
   fi
   if [ -n "${whole[$crate]-}" ]; then
     if [ -f "crates/$crate/src/lib.rs" ]; then
-      if [ "$crate" = wt-session ] || [ "$crate" = wt-app ]; then
-        scheduled "$label-build" --shared interop/sandbox.sh cargo test --offline "${one[@]}" --no-run
+      if [ "$crate" = wt-session ] || [ "$crate" = wt-app ] || [ "$crate" = wt-stremio ]; then
+        build=("${one[@]}")
+        if [ "$crate" = wt-stremio ]; then build+=(--lib --bins --tests); fi
+        scheduled "$label-build" --shared interop/sandbox.sh cargo test --offline "${build[@]}" --no-run
         test_turn=()
       fi
       scheduled "$label" "${test_turn[@]}" interop/sandbox.sh interop/tests.sh "${one[@]}"

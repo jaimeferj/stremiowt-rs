@@ -178,8 +178,9 @@ A second writer stops before it can erase the first one's logs.
   Windows checks also run alone because all checkouts use the same Docker image tag.
   In a full check, the workspace tests run beside our rooms in one exclusive turn. The recorded and original rooms and `beside`
   share another exclusive turn. Once an exclusive turn is next, new builds wait even if one build place is free.
-  For the full `wt-session` and `wt-app` suites, `./check commit` shares the build, then runs the test programs in one
-  exclusive turn. These suites spend much of their time waiting. Limiting them to two test threads tripled the wait.
+  For `wt-session`, `wt-app` and `wt-stremio`, `./check commit` shares each build, then gives the full suite its own
+  turn. Limiting `wt-session` and `wt-app` to two test threads tripled the wait. The `wt-stremio` tests run in one
+  program, which gets eight threads in its own turn instead of one in a shared turn.
 - **One quick command alongside heavy work:** a warm `./check edit` uses `interop/slot.sh --beside` for checks that take
   seconds. To exclude even those, a measurement takes `/tmp/stremiowt-rs-beside` after it gets its heavy turn, never before.
 
