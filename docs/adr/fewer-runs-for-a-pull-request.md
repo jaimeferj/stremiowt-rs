@@ -29,20 +29,25 @@ Before that they had asked [to measure each change on the network](network-limit
 
 | What no longer starts | What it could find | Where that is found now |
 |---|---|---|
-| Network use, for a change only in those six crates or in the translations | Nothing | If `wt-bench` ever needs one of the six, `Cargo.lock` changes, and with it the workflow starts. Whoever does that takes the crate off the list |
+| Network use, for a change only in those six crates or in the translations | Nothing about the network | If `wt-bench` ever needs one of the six, `Cargo.lock` changes, and with it the workflow starts. Whoever does that takes the crate off the list |
+| | Translations that don't compile | Check, in the same pull request |
+| | A crate that needs something new, without its `Cargo.lock` | The next change that starts Network use, or the next Downloads: both build with `--locked`, and Check does that only for `wt-call` |
 | Network use, for a draft | More bytes than the limit | The same, once it is ready, and again on `main` |
-| Downloads, for its texts | A text that is missing or empty | When there is a tag, before anything is published: without it there is no release |
+| Downloads, for how to install | A text that is missing or empty | When there is a tag, before anything is published: without it there is no release |
+| Downloads, for what the releases page says | Nothing: only a tag reads it | As before: whoever writes it reads it |
 
-So a text that somebody deletes is found later than before, at the release.
+So two mistakes are found later than before: a text on how to install that somebody deletes, at the release, and a forgotten `Cargo.lock`, by the next change that is built with `--locked`.
 
 ## What it saves
 
-Of the 88 merges until 2026-12-30:
+Of the 88 merges until 2026-12-30, by the files that each one changed:
 
-| | Started before | Would start now | Each takes |
+| | The list before | The list now | Each takes |
 |---|---|---|---|
 | Network use | 71 | 48 | 85 seconds |
 | Downloads | 17 | 11 | 19 minutes |
+
+These are not runs: 23 of the 71 and 3 of the 17 are older than their workflow.
 
 A pull request doesn't wait less for Check, which takes longer than Network use and runs beside it. One that changes a text of the downloads ends in about 2 minutes
 instead of 19.
