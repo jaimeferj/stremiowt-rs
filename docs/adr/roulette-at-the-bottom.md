@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-30
 - **Decided by:** user and agent
-- **Built:** no
+- **Built:** yes, tried in Stremio's own page with made-up people, not in the Stremio app
 
 ## What the user asked
 

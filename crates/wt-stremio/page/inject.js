@@ -1268,6 +1268,10 @@
 #wt-panel .wt-quality > summary { display: block; cursor: pointer; color: var(--wt-fg); font-weight: 600; font-size: 13px; }
 #wt-panel .wt-quality > summary::after { content: " ▾"; }
 #wt-panel .wt-quality[open] > summary::after { content: " ▴"; }
+/* Stremio hides what is outside of any element, such as the light around the roulette's button. */
+#wt-panel .wt-quality { overflow: visible; }
+#wt-panel .wt-quality > summary.wt-label { display: flex; font-weight: 700; }
+#wt-panel .wt-quality > summary.wt-label::after { margin-left: 5px; }
 #wt-panel .wt-quality > * + * { margin-top: 12px; }
 #wt-panel .wt-row .wt-input-choice { flex: none; width: auto; max-width: 48%; margin-left: 8px; }
 #wt-panel input.wt-sw { appearance: none; -webkit-appearance: none; position: relative; flex: none; width: 38px; height: 22px; margin: 0; opacity: 1; border-radius: 999px;
@@ -1808,6 +1812,7 @@
     return true;
   }
 
+  let rouletteOpened = false; // stremiowt-rs: the part of the panel, not the wheel
   function renderPanel() {
     ensureStyle();
     placeFab();
@@ -1852,18 +1857,6 @@
       // stremiowt-rs: what the host has to know about the room, such as « friends cannot get in yet ».
       if (s.notice) { const n = make('div', 'wt-msg'); n.append(make('span', null, s.notice)); panelEl.append(n); }
       if (player && V5 && W.subtitles) panelEl.append(W.subtitles()); // stremiowt-rs: subtitles.js
-      // Roulette : un film tiré au sort selon les goûts de tout le salon (historique Stremio de chacun).
-      const rou = section('shuffle', T('Roulette : un film pour le salon'));
-      const big = make('button', 'wt-rbig');
-      big.append(art('wheel', 30), make('span', null, T('Lancer la roulette')));
-      big.onclick = e => { e.stopPropagation(); panelOpen = false; renderPanel(); roulettePicker(); };
-      // Seul l'hôte fait tourner la roue ; les invités la voient tourner chez eux.
-      const listBtn = make('button', 'wt-rlist');
-      listBtn.append(art('list', 20), make('span', null, T('Notre liste de films') + (rouletteList.known ? ' (' + rouletteList.films.length + ')' : '')));
-      listBtn.onclick = e => { e.stopPropagation(); panelOpen = false; renderPanel(); roulettePicker('list'); };
-      if (s.host) rou.append(big, rouletteChoice('wt-hint wt-rchoice'), listBtn);
-      else rou.append(make('div', 'wt-hint', T('Seul l\'hôte peut lancer la roulette, mais tout le monde peut ajouter des films à la liste.')), listBtn);
-      panelEl.append(rou);
       if (s.code) { // stremiowt-rs: whoever opened the room keeps the invite, also when someone else is the host
         const inv = section('link', T('Inviter des amis'));
         // stremiowt-rs: there is always a link, and the long code comes last. The page copies by itself.
@@ -1898,6 +1891,27 @@
         ? (s.admin ? T('Activé : toi seul peux mettre pause, avancer ou changer d\'épisode. Les autres suivent.') : T('Désactivé : tout le monde peut mettre pause, avancer ou changer d\'épisode.'))
         : (s.admin ? T("Activé par l'hôte : seul l'hôte contrôle la lecture.") : T('Désactivé : tout le monde peut mettre pause, avancer ou changer d\'épisode.'))));
       panelEl.append(adm);
+      // Roulette : un film tiré au sort selon les goûts de tout le salon (historique Stremio de chacun).
+      // stremiowt-rs: at the bottom, and closed until somebody opens it.
+      const rouSec = section(null, null), rou = make('details', 'wt-quality');
+      rou.append(withIcon(make('summary', 'wt-label'), 'shuffle', T('Roulette'), 16));
+      rou.open = rouletteOpened;
+      rou.ontoggle = () => {
+        if (!document.body.contains(rou) || rou.open === rouletteOpened) return;
+        rouletteOpened = rou.open;
+        if (rouletteOpened) rouSec.scrollIntoView({ block: 'nearest' });
+      };
+      const big = make('button', 'wt-rbig');
+      big.append(art('wheel', 30), make('span', null, T('Lancer la roulette')));
+      big.onclick = e => { e.stopPropagation(); panelOpen = false; renderPanel(); roulettePicker(); };
+      // Seul l'hôte fait tourner la roue ; les invités la voient tourner chez eux.
+      const listBtn = make('button', 'wt-rlist');
+      listBtn.append(art('list', 20), make('span', null, T('Notre liste de films') + (rouletteList.known ? ' (' + rouletteList.films.length + ')' : '')));
+      listBtn.onclick = e => { e.stopPropagation(); panelOpen = false; renderPanel(); roulettePicker('list'); };
+      if (s.host) rou.append(big, rouletteChoice('wt-hint wt-rchoice'), listBtn);
+      else rou.append(make('div', 'wt-hint', T('Seul l\'hôte peut lancer la roulette, mais tout le monde peut ajouter des films à la liste.')), listBtn);
+      rouSec.append(rou);
+      panelEl.append(rouSec);
       const foot = make('div', 'wt-foot');
       foot.innerHTML = icon('chat', 15);
       const tip = T('Touche T dans Stremio'), k = tip.search(/\bT\b/);
