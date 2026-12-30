@@ -409,11 +409,6 @@ async fn listen_once(
         let mut hevc_failure = None;
         let mut copying = None;
         loop {
-            let wanted = gain(&viewer.wanted.borrow().volumes, id);
-            if volume != Some(wanted) {
-                player.set_volume(wanted);
-                volume = Some(wanted);
-            }
             let (camera, hevc) =
                 catalog
                     .borrow_and_update()
@@ -455,6 +450,12 @@ async fn listen_once(
             }
             let link = subscription.serving_link();
             let share = viewer.allowance(camera, link.as_ref(), requested, retry);
+            // After `allowance`, which takes note of what is wanted: a change in between would wait for the next tick.
+            let wanted = gain(&viewer.wanted.borrow().volumes, id);
+            if volume != Some(wanted) {
+                player.set_volume(wanted);
+                volume = Some(wanted);
+            }
             let current = link
                 .as_ref()
                 .map(|link| (link.id, link.sample.path_generation, share));

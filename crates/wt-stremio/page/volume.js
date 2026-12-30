@@ -25,7 +25,8 @@
     name.style.cssText = 'flex:1;min-width:0;overflow:hidden;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2';
     const slider = make('input'), percent = make('small');
     slider.type = 'range';
-    [slider.min, slider.max, slider.step] = ['0', '100', '5'];
+    // In steps of 1: it can only show what is on a step, and a terminal can ask for any.
+    [slider.min, slider.max, slider.step] = ['0', '100', '1'];
     slider.dataset.key = 'call-volume-' + p.n;
     slider.title = slider.ariaLabel = T('Volume de {0}', p.name);
     slider.style.cssText = 'flex:none;width:90px;margin-right:0;padding:0;opacity:1;cursor:pointer;accent-color:var(--wt-accent)';
