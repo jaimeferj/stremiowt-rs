@@ -109,6 +109,7 @@ None at the moment.
 | [Two local builds may run together, but a measurement gets the computer to itself](two-local-builds.md) | agent | yes, verified with isolated queues and separate checkouts |
 | [Use stand-ins while editing and run the full check on the ready pull request](stand-ins-while-editing.md) | user and agent | partly: the commands and guidance are in place, not every test uses a made-up clock |
 | [Every change is measured on the network, and one that costs more than its limit does not pass](network-limits.md) | user and agent | yes, and it has run on GitHub |
+| [The network is measured, and the downloads are tried, only for a change that can alter what they show](fewer-runs-for-a-pull-request.md) | user and agent | yes |
 | [Start the longest checks first and share the builds they use](start-the-longest-checks-first.md) | user and agent | yes, 118 seconds for the median full Check with warm caches |
 | [The tests that run the original's code run only when somebody asks](original-only-when-asked.md) | user and agent | yes, in `check` and in the workflow With the original |
 | [Integration tests run for a release, when their own part changes or when somebody asks, and one command runs a release's](integration-tests-for-a-release.md) | user and agent | partly: `./check release`, the workflow Integration, and the first tests with [a stand-in for Stremio](stand-in-for-stremio.md) |

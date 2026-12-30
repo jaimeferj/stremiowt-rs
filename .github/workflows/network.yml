@@ -1,13 +1,27 @@
 # What a room costs on the network, against the limits in crates/wt-bench/limits.json. See docs/BENCH.md.
-# Linux only, one job, and only when the code changes.
+# Linux only, one job, and only when what it measures can have changed: docs/adr/fewer-runs-for-a-pull-request.md.
 name: Network use
 
 on:
+  # A draft has no checks: see docs/adr/checks-wait-until-ready.md.
   pull_request:
-    paths: ["crates/**", "Cargo.*", ".github/workflows/network.yml"]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths: &paths
+      - "crates/**"
+      # `wt-bench` is built without these: `cargo tree -p wt-bench` says so.
+      - "!crates/wt-app/**"
+      - "!crates/wt-call/**"
+      - "!crates/wt-direct/**"
+      - "!crates/wt-install/**"
+      - "!crates/wt-privacy/**"
+      - "!crates/wt-stremio/**"
+      # It measures in French, and there a text is its own key.
+      - "!crates/wt-i18n/src/extra.rs"
+      - "Cargo.*"
+      - ".github/workflows/network.yml"
   push:
     branches: [main]
-    paths: ["crates/**", "Cargo.*", ".github/workflows/network.yml"]
+    paths: *paths
   workflow_dispatch:
 
 permissions:
@@ -19,6 +33,7 @@ concurrency:
 
 jobs:
   measure:
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:

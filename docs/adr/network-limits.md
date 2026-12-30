@@ -5,6 +5,8 @@
 - **Decided by:** user and agent
 - **Built:** yes, and it has run on GitHub
 
+It no longer starts for every change to the code: [only for one that can alter the numbers](fewer-runs-for-a-pull-request.md).
+
 ## What the user asked
 
 > In that issue put also a way to measure the network fingerprint of my solution, performance etc, as the t3code CI checks them (check it for ideas!!)
