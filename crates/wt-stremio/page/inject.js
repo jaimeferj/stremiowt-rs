@@ -1774,6 +1774,7 @@
       row.classList.toggle('talks', p.talks);
       row.append(avatar(p.name), make('span', null, p.name));
       if (p.camera) row.append(withIcon(make('small'), 'camera', null, 15));
+      W.volume.row(row, p); // stremiowt-rs: volume.js
       sec.append(row);
     });
     if (call.joined === 'no') {
@@ -1797,15 +1798,16 @@
     sec.append(button('leave', T("Quitter l'appel"), 'danger', () => send('call', { on: false })));
     return sec;
   }
-  // stremiowt-rs: people start and stop talking all the time. Drawing the whole panel again each time would take the
-  // click away from under the mouse. Says whether that was all that is new. If nothing is, the app wants the panel drawn
-  // again, because a switch may have moved without it.
-  function onlyTalkIsNew(before, now) {
-    const quiet = s => JSON.stringify(s, (key, value) => key === 'talks' ? undefined : value);
+  // stremiowt-rs: people start and stop talking all the time, and a volume changes with every step of its slider. Drawing
+  // the whole panel again each time would take the click away from under the mouse. Says whether that was all that is new.
+  // If nothing is, the app wants the panel drawn again, because a switch may have moved without it.
+  function onlyCallersAreNew(before, now) {
+    const quiet = s => JSON.stringify(s, (key, value) => key === 'talks' || key === 'volume' ? undefined : value);
+    if (W.volume.owed()) return false; // other people may be on the page still
     if (!before || !before.call || !now.call || quiet(before) !== quiet(now)) return false;
     if (JSON.stringify(before) === JSON.stringify(now)) return false;
     const rows = panelEl ? panelEl.querySelectorAll('.wt-caller') : [];
-    now.call.people.forEach((p, i) => { if (rows[i]) rows[i].classList.toggle('talks', p.talks); });
+    now.call.people.forEach((p, i) => { if (rows[i]) { rows[i].classList.toggle('talks', p.talks); if (rows[i].wtVolume) rows[i].wtVolume(p); } });
     return true;
   }
 
@@ -1823,6 +1825,7 @@
     panelEl.style.cssText = panelOpen && panelState ? '' : 'display:none';
     placePanel();
     if (!panelOpen || !panelState) return;
+    if (W.volume.putOff()) return; // stremiowt-rs: volume.js
     // L'animation d'ouverture ne rejoue qu'à l'ouverture, pas à chaque mise à jour.
     panelEl.style.animation = wasHidden || !panelEl.firstChild ? '' : 'none';
     // Garder le curseur dans le champ en cours de saisie quand on redessine.
@@ -1945,7 +1948,7 @@
       // stremiowt-rs: opening a room can take minutes, and nothing else in the panel works meanwhile.
       if (busy) panelEl.append(button('x', T('Annuler'), 'danger', () => send('leave')));
     }
-    if (focused) { const f = panelEl.querySelector('[data-key="' + focused + '"]'); if (f) { f.focus(); if (f.setSelectionRange) f.setSelectionRange(f.value.length, f.value.length); } }
+    if (focused) { const f = panelEl.querySelector('[data-key="' + focused + '"]'); if (f) { f.focus(); if (f.setSelectionRange && f.type !== 'range') f.setSelectionRange(f.value.length, f.value.length); } }
   }
 
   // ---- Roulette : la même roue tourne chez tout le monde et s'arrête sur le film tiré par l'hôte ----
@@ -2722,7 +2725,7 @@
 
   W.panel = s => {
     const first = !panelState;
-    const same = onlyTalkIsNew(panelState, s); // stremiowt-rs
+    const same = onlyCallersAreNew(panelState, s); // stremiowt-rs
     panelState = s;
     if (same) return; // stremiowt-rs
     if (s.open && (first || s.asks)) panelOpen = true; // stremiowt-rs: a link asks to join a room
@@ -2737,7 +2740,7 @@
   // Page ouverte (ou rechargée) directement sur le lecteur : le torrent est signalé tout de suite.
   if (V5 && inPlayer()) reportTorrent('');
   setInterval(() => { if (panelState) ensureFab(); }, 2000);
-  // stremiowt-rs: for host.js and subtitles.js, which takes it away again.
+  // stremiowt-rs: for host.js, volume.js and subtitles.js, which takes it away again.
   W.parts = { T, toast, toNode, send, debug, sharedHash, make, section, button, gone: () => gone, redraw: () => { if (panelOpen) renderPanel(); },
     ready: () => inPlayer() && !loading && isReady(device()), readyAt: () => readyAt };
 })();

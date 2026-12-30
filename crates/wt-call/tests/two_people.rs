@@ -173,9 +173,14 @@ fn they_hear_each_other() {
     call.bea.tell(json!({"do": "mic", "on": true}));
     call.ana
         .says(json!({"is": "person", "id": call.bea_is, "talks": true}));
-    call.ana.tell(json!({"do": "mic", "on": false}));
+    // Bea does not want to hear Ana, and still sees when they talk.
     call.bea
-        .says(json!({"is": "person", "id": call.ana_is, "talks": false}));
+        .tell(json!({"do": "people", "list": [call.ana_is], "names": ["Ana"], "volumes": [0]}));
+    for on in [false, true, false] {
+        call.ana.tell(json!({"do": "mic", "on": on}));
+        call.bea
+            .says(json!({"is": "person", "id": call.ana_is, "talks": on}));
+    }
     call.ends();
 }
 

@@ -264,6 +264,8 @@ mod tests {
     fn the_call() {
         let in_call = |joined, mic, talks| {
             let caller = view::Caller {
+                n: 1,
+                volume: None,
                 name: "Bea".into(),
                 way: view::Way::Direct,
                 talks,

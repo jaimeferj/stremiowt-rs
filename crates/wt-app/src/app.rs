@@ -705,6 +705,16 @@ impl App {
                 }
                 return;
             }
+            // Many, while the slider is dragged. The page shows what we say after each.
+            "volume" => {
+                if let (Some(&Value::Int(n)), Some(&Value::Int(volume)), Ok(call)) =
+                    (msg.get("n"), msg.get("volume"), self.call())
+                    && let Ok(volume @ 0..=call::LOUDEST) = u8::try_from(volume)
+                {
+                    let _ = call.orders.send(Order::Volume(n, volume));
+                }
+                return;
+            }
             "preview" => Command::Preview(msg.flag("on")),
             "codec" => Command::Codec(msg.flag("on")),
             "pass-host" => Command::PassHost(Some(text("to")).filter(|to| !to.is_empty())),
@@ -820,6 +830,9 @@ impl App {
             Command::Mic(on) => self.in_call(talk, |talk| Order::Turn(Own::Mic, on, talk)),
             Command::Camera(on) => self.in_call(talk, |talk| Order::Turn(Own::Camera, on, talk)),
             Command::Cameras => self.in_call(talk, Order::Cameras),
+            Command::Volume { who, volume } => {
+                self.in_call(talk, |talk| Order::VolumeOf(who, volume, talk));
+            }
             Command::Preview(on) => self.in_call(talk, |talk| Order::Preview(on, talk)),
             Command::Codec(on) => self.in_call(talk, |talk| Order::Codec(on, talk)),
             Command::Status { json } => {

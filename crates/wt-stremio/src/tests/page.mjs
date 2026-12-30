@@ -23,6 +23,18 @@ class Element extends Target {
   remove() { if (this.parent) this.parent.children = this.parent.children.filter(c => c !== this); }
   contains(item) { return item === this || this.children.some(c => c.contains(item)); }
   find(id) { return this.id === id ? this : this.children.map(c => c.find(id)).find(Boolean); }
+  // As much of CSS as the script asks for: one class, or one `data-key`.
+  querySelectorAll(what) {
+    const [, name, key] = /^\.([\w-]+)$|^\[data-key="(.*)"\]$/.exec(what);
+    const is = e => name ? e.classList.has(name) : e.dataset.key === key;
+    return this.children.flatMap(c => [...(is(c) ? [c] : []), ...c.querySelectorAll(what)]);
+  }
+  querySelector(what) { return this.querySelectorAll(what)[0] ?? null; }
+  get classList() {
+    const names = new Set((this.className ?? '').split(' ')), keep = () => (this.className = [...names].join(' '));
+    return { has: name => names.has(name), toggle: (name, on) => { on ? names.add(name) : names.delete(name); keep(); } };
+  }
+  focus() { page.context.document.activeElement = this; }
   get childElementCount() { return this.children.length; }
   get textContent() { return this.text + this.children.map(c => c.textContent).join(''); }
   set textContent(text) { this.text = String(text); this.children = []; }
@@ -79,6 +91,7 @@ async function load(hash) {
     // What the person does goes the same way as in the app: Stremio's page tells the player, and our script sees it pass.
     person: (what, ...args) => player.webview.postMessage(JSON.stringify({ id: 0, type: 6, args: [what, args] })),
     click: (href, download) => { let app = true; const link = { href, hasAttribute: () => !!download }; window.tell('click', { target: { closest: () => link }, preventDefault: () => (app = false) }); return app; },
+    tell: window.tell.bind(window),
     button: text => { const at = e => e.children.map(at).find(Boolean) || (e.onclick && e.textContent.includes(text) ? e : null); at(document.body).onclick({ stopPropagation() {} }); },
     drop: () => (windows ? browser.drop() : sockets.at(-1).close()), page, browser,
   });

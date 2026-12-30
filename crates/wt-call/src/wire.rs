@@ -26,6 +26,9 @@ pub enum Do {
         list: Vec<String>,
         #[serde(default)]
         names: Vec<String>,
+        /// How loud we want to hear each of them, up to 100. An older program does not say.
+        #[serde(default)]
+        volumes: Vec<u8>,
     },
     Mic {
         on: bool,
@@ -151,6 +154,8 @@ pub enum Is {
     Ready {
         id: String,
         quality: bool,
+        /// We take `volumes`.
+        volumes: bool,
     },
     Person {
         id: String,
@@ -289,7 +294,11 @@ mod tests {
         );
         let people = r#"{"do":"people","list":["ab"],"names":["Ana"]}"#;
         assert!(
-            matches!(serde_json::from_str(people), Ok(Do::People { list, names }) if list == ["ab"] && names == ["Ana"])
+            matches!(serde_json::from_str(people), Ok(Do::People { list, names, volumes }) if list == ["ab"] && names == ["Ana"] && volumes.is_empty())
+        );
+        let people = r#"{"do":"people","list":["ab"],"names":["Ana"],"volumes":[40]}"#;
+        assert!(
+            matches!(serde_json::from_str(people), Ok(Do::People { volumes, .. }) if volumes == [40])
         );
         let old = r#"{"do":"people","list":["ab"]}"#;
         assert!(matches!(serde_json::from_str(old), Ok(Do::People { list, .. }) if list == ["ab"]));
@@ -329,6 +338,15 @@ mod tests {
         assert_eq!(
             text(person),
             r#"{"is":"person","id":"ab","way":"direct","talks":false,"camera":true,"paused":false}"#
+        );
+        let ready = Is::Ready {
+            id: "ab".into(),
+            quality: true,
+            volumes: true,
+        };
+        assert_eq!(
+            text(ready),
+            r#"{"is":"ready","id":"ab","quality":true,"volumes":true}"#
         );
         let mic = Is::Mic {
             id: None,

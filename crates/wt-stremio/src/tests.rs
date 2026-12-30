@@ -12,6 +12,7 @@ mod reserve;
 mod start;
 mod streaming;
 mod subtitles;
+mod volume;
 mod windows;
 
 use std::path::Path;

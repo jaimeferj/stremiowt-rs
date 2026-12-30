@@ -33,6 +33,8 @@ pub(crate) struct Wanted {
     /// Counted: the same one again means that it is there now, and iroh should look at once.
     relay: Option<(u64, Relay)>,
     pub people: BTreeSet<EndpointId>,
+    /// How loud we hear them, up to 100. Whoever is not in here is as loud as they come.
+    pub volumes: BTreeMap<EndpointId, u8>,
     pub quality: Quality,
     /// Counted too: after an error, being told again means trying again.
     mic: Option<own::Request>,
@@ -63,6 +65,7 @@ pub async fn run(pictures: Pictures) -> Result<(), Box<dyn Error + Send + Sync>>
     say(&Is::Ready {
         id: me.to_string(),
         quality: true,
+        volumes: true,
     });
     let wanted = Wanted {
         quality: join.quality,
@@ -111,7 +114,11 @@ pub async fn run(pictures: Pictures) -> Result<(), Box<dyn Error + Send + Sync>>
                 orders.send_modify(|wanted| wanted.quality = quality);
             }
             Some(Do::Codec) => pictures.codec.send_replace(()),
-            Some(Do::People { list, names }) => {
+            Some(Do::People {
+                list,
+                names,
+                volumes,
+            }) => {
                 let mut people = BTreeSet::new();
                 for (i, id) in list.iter().enumerate() {
                     if let Ok(id) = id.parse()
@@ -121,7 +128,10 @@ pub async fn run(pictures: Pictures) -> Result<(), Box<dyn Error + Send + Sync>>
                         people.insert(id);
                     }
                 }
-                orders.send_modify(|wanted| wanted.people = people);
+                orders.send_modify(|wanted| {
+                    wanted.people = people;
+                    wanted.volumes = person::volumes(&list, &volumes);
+                });
             }
         }
     }

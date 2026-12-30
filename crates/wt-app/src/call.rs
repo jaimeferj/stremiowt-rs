@@ -61,6 +61,15 @@ const NO_COPY: &str = "Les caméras des autres ne peuvent pas s'afficher ici : l
 const NO_WINDOW: &str = "La fenêtre des caméras ne s'ouvre pas ({0}).";
 const NO_SPEAKER: &str = "Tu n'entends pas l'appel : le son ne s'ouvre pas ({0}).";
 pub const NOT_IN_CALL: &str = "Tu n'es pas dans l'appel.";
+const VOLUME: &str = "Volume de {0}";
+const WHO: &str = "« {0} » n'est pas dans l'appel.";
+const WHICH: &str =
+    "Plusieurs personnes dans l'appel s'appellent « {0} ». Règle leur volume dans le panneau.";
+const NO_VOLUMES: &str =
+    "Le volume de chacun ne se règle pas ici : {0} est trop ancien. Mets-le à jour.";
+
+/// As loud as they come, in percent.
+pub const LOUDEST: u8 = 100;
 
 /// How often each says that they are in the call.
 const HERE_EVERY: Duration = Duration::from_secs(20);
@@ -212,6 +221,10 @@ pub enum Order {
     Quality(CallLimits),
     /// Do not show this one any more, by its number on the page.
     CloseCamera(i64),
+    /// How loud we hear somebody, by their number on the page.
+    Volume(i64, u8),
+    /// The same, by their name.
+    VolumeOf(String, u8, Talk),
     Preview(bool, Talk),
     /// Download it, or do without it.
     Codec(bool, Talk),
@@ -258,6 +271,8 @@ pub async fn follow(
         report: Box::new(report),
         members: Vec::new(),
         people: BTreeMap::new(),
+        met: 0,
+        volumes: BTreeMap::new(),
         mine: None,
         host,
     };
@@ -325,6 +340,10 @@ struct State {
     /// Everybody else in the call, by their name there: two people in a room may have the same one. They and nobody
     /// else can hear us.
     people: BTreeMap<String, Person>,
+    /// How many there have been.
+    met: i64,
+    /// How loud we hear whom, by their name in the call. Only those we turned down. It outlives a lost connection.
+    volumes: BTreeMap<String, u8>,
     /// Our own end, if we are in the call.
     mine: Option<Mine>,
     pictures: Pictures,
@@ -336,6 +355,8 @@ struct State {
 type Download = Pin<Box<dyn Future<Output = io::Result<()>> + Send>>;
 
 struct Person {
+    /// On the page, which has no use for their name in the call.
+    n: i64,
     /// In the room.
     name: String,
     /// Not in the call any more from then on, unless they say something.
@@ -349,14 +370,15 @@ struct Person {
 struct Mine {
     program: Program,
     id: Option<String>,
-    /// The people it knows about: their name in the call, and in the room.
-    told: Vec<(String, String)>,
+    /// The people it knows about: their name in the call and in the room, and how loud we hear them.
+    told: Vec<(String, String, u8)>,
     mic: Switch,
     switching_mic: bool,
     microphones: Microphones,
     listed: bool,
     camera: Switch,
     supports_limits: bool,
+    supports_volumes: bool,
     sending: Option<String>,
     camera_hint: Option<&'static str>,
     preview: bool,
@@ -474,6 +496,15 @@ impl State {
                     tell(&mine.program, &Msg::new().with("do", "close").with("of", n));
                 }
             }
+            Order::Volume(n, volume) => {
+                let who = self.people.iter().find(|(_, person)| person.n == n);
+                if let Some((id, _)) = who
+                    && self.hears_volumes()
+                {
+                    self.set_volume(id.clone(), volume);
+                }
+            }
+            Order::VolumeOf(who, volume, talk) => self.turn_down(&who, volume, &talk),
             Order::Preview(on, talk) => talk.done(match &self.mine {
                 Some(mine) => {
                     tell(
@@ -502,6 +533,39 @@ impl State {
                 self.say_soon();
             }
         }
+    }
+
+    /// Whether our own end can hear one person less loud than another.
+    fn hears_volumes(&self) -> bool {
+        self.mine.as_ref().is_some_and(|mine| mine.supports_volumes)
+    }
+
+    fn set_volume(&mut self, id: String, volume: u8) {
+        // Anybody can come back under a new name again and again. Only what we chose takes space.
+        match volume {
+            LOUDEST.. => self.volumes.remove(&id),
+            _ => self.volumes.insert(id, volume),
+        };
+    }
+
+    fn turn_down(&mut self, who: &str, volume: u8, talk: &Talk) {
+        let texts = &self.setup.texts;
+        if self.mine.as_ref().is_none_or(|mine| mine.id.is_none()) {
+            return talk.done(Err(texts.t(NOT_IN_CALL)));
+        }
+        if !self.hears_volumes() {
+            return talk.done(Err(texts.f(NO_VOLUMES, &[CALL])));
+        }
+        let is_meant = |name: &str| one_line(name).to_lowercase() == who.to_lowercase();
+        let mut found = self.people.iter().filter(|(_, p)| is_meant(&p.name));
+        let (id, name) = match (found.next(), found.next()) {
+            (Some((id, person)), None) => (id.clone(), one_line(&person.name)),
+            (None, _) => return talk.done(Err(texts.f(WHO, &[who]))),
+            _ => return talk.done(Err(texts.f(WHICH, &[who]))),
+        };
+        let label = texts.f(VOLUME, &[&name]);
+        self.set_volume(id, volume);
+        confirm(talk, format!("{label}: {volume} %"));
     }
 
     fn use_codec(&mut self, on: bool) {
@@ -678,6 +742,7 @@ impl State {
             listed: false,
             camera: Switch::default(),
             supports_limits: false,
+            supports_volumes: false,
             sending: None,
             camera_hint: None,
             has_window: false,
@@ -752,13 +817,17 @@ impl State {
         if is_me || !is_id(id) || !is_member || is_known == Some(false) {
             return;
         }
-        let person = self.people.entry(id.to_owned()).or_insert_with(|| Person {
-            name: from.to_owned(),
-            until: Instant::now(),
-            way: Way::None,
-            talks: false,
-            camera: false,
-            paused: false,
+        let person = self.people.entry(id.to_owned()).or_insert_with(|| {
+            self.met += 1;
+            Person {
+                n: self.met,
+                name: from.to_owned(),
+                until: Instant::now(),
+                way: Way::None,
+                talks: false,
+                camera: false,
+                paused: false,
+            }
         });
         person.until = Instant::now() + FORGOTTEN_AFTER;
         let is_new = is_known.is_none();
@@ -786,6 +855,7 @@ impl State {
             Some("ready") => {
                 mine.id = msg.str("id").map(str::to_owned);
                 mine.supports_limits = msg.flag("quality");
+                mine.supports_volumes = msg.flag("volumes");
             }
             Some("person") => {
                 let id = msg.str("id").unwrap_or_default();
@@ -1047,10 +1117,20 @@ impl State {
                 (mine.said_at, mine.say_at) = (Some(now), now + next);
                 posts.push(here);
             }
-            let others: Vec<_> = named(&self.people).collect();
+            let others = self.people.iter().map(|(id, person)| {
+                let volume = self.volumes.get(id).copied().unwrap_or(LOUDEST);
+                (id.clone(), one_line(&person.name), volume)
+            });
+            let others: Vec<_> = others.collect();
             if others != mine.told {
-                let (ids, names): (Vec<_>, Vec<_>) = others.iter().cloned().unzip();
-                tell(&mine.program, &people(&ids).with("names", names.as_slice()));
+                let ids: Vec<_> = others.iter().map(|(id, ..)| id.clone()).collect();
+                let names: Vec<_> = others.iter().map(|(_, name, _)| name.clone()).collect();
+                let mut now = people(&ids).with("names", names.as_slice());
+                if mine.supports_volumes {
+                    let volumes = others.iter().map(|(.., v)| Value::Int(i64::from(*v)));
+                    now.set("volumes", Value::Arr(volumes.collect()));
+                }
+                tell(&mine.program, &now);
                 mine.told = others;
             }
         }
@@ -1060,7 +1140,10 @@ impl State {
     }
 
     fn view(&self) -> Call {
-        let people = self.people.values().map(|person| Caller {
+        let has_volumes = self.hears_volumes();
+        let people = self.people.iter().map(|(id, person)| Caller {
+            n: person.n,
+            volume: has_volumes.then(|| self.volumes.get(id).copied().unwrap_or(LOUDEST)),
             name: person.name.clone(),
             way: person.way,
             talks: person.talks,
@@ -1127,13 +1210,6 @@ impl Drop for Host {
 /// What the others are told when we leave the call.
 pub fn goodbye(id: &str) -> Msg {
     Msg::typed("rs-call-gone").with("id", id)
-}
-
-/// Each one's name in the call, and in the room.
-fn named(people: &BTreeMap<String, Person>) -> impl Iterator<Item = (String, String)> {
-    people
-        .iter()
-        .map(|(id, person)| (id.clone(), one_line(&person.name)))
 }
 
 /// Who is in the call, for a part of the program.
@@ -1541,6 +1617,115 @@ mod tests {
         // Ana's program ended without a word, whatever the others do.
         call.is_told(&people(&[])).await;
         assert_eq!(start.elapsed(), FORGOTTEN_AFTER);
+    }
+
+    const READY: &str = r#"{"is":"ready","id":"{}","volumes":true}"#;
+
+    /// `people`, and how loud we hear them.
+    fn heard_at(list: &[(&str, char, u8)]) -> String {
+        let who: Vec<_> = list.iter().map(|(name, c, _)| (*name, *c)).collect();
+        let volumes: Vec<_> = list.iter().map(|(.., v)| v.to_string()).collect();
+        let people = people(&who);
+        let start = people.strip_suffix('}').unwrap();
+        format!(r#"{start},"volumes":[{}]}}"#, volumes.join(","))
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn each_has_a_volume_that_outlives_a_lost_connection() {
+        let mut bea = bea(|_| {});
+        let mut call = bea.joins().await;
+        call.says(&READY.replace("{}", &id('b')));
+        bea.sees(|call| call.people[0].volume == Some(100)).await;
+        bea.hears_id("Carla", id('c'));
+        call.is_told(&heard_at(&[("Ana", 'a', 100), ("Carla", 'c', 100)]))
+            .await;
+        let now = bea.sees(|call| call.people.len() == 2).await;
+        assert!(now.people.iter().all(|p| p.volume == Some(100)));
+        let carla = now.people[1].n;
+        assert_ne!(now.people[0].n, carla);
+
+        bea.order(Order::Volume(carla, 40));
+        call.is_told(&heard_at(&[("Ana", 'a', 100), ("Carla", 'c', 40)]))
+            .await;
+        let now = bea.sees(|call| call.people[1].volume != Some(100)).await;
+        let volumes = now.people.iter().map(|p| p.volume);
+        assert!(volumes.eq([Some(100), Some(40)]));
+        // Nobody has this number.
+        bea.order(Order::Volume(carla + 1, 0));
+
+        // Silent, and still seen to talk.
+        bea.order(Order::Volume(carla, 0));
+        call.is_told(&heard_at(&[("Ana", 'a', 100), ("Carla", 'c', 0)]))
+            .await;
+        call.says(&format!(
+            r#"{{"is":"person","id":"{}","way":"direct","talks":true}}"#,
+            id('c')
+        ));
+        let now = bea.sees(|call| call.people[1].talks).await;
+        assert_eq!(now.people[1].volume, Some(0));
+
+        // Carla is away for so long that they are forgotten.
+        bea.hears("Carla", goodbye(&id('c')));
+        call.is_told(&heard_at(&[("Ana", 'a', 100)])).await;
+        bea.hears_id("Carla", id('c'));
+        call.is_told(&heard_at(&[("Ana", 'a', 100), ("Carla", 'c', 0)]))
+            .await;
+
+        // Then we are.
+        bea.order(Order::Leave);
+        call.ends().await;
+        let now = bea.sees(|call| call.joined == Joined::No).await;
+        assert!(now.people.iter().all(|p| p.volume.is_none()));
+        bea.order(Order::Join);
+        let mut call = bea.starts(Part::Call).await;
+        call.told.recv().await.unwrap();
+        call.says(&READY.replace("{}", &id('d')));
+        call.is_told(&heard_at(&[("Ana", 'a', 100), ("Carla", 'c', 0)]))
+            .await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_volume_by_name() {
+        let mut bea = bea(|_| {});
+        let set =
+            |who: &'static str, volume| move |talk| Order::VolumeOf(who.to_owned(), volume, talk);
+        let why = bea.asks(set("Ana", 40)).await.unwrap_err();
+        assert_eq!(why, "You are not in the call.");
+        let mut call = bea.joins().await;
+        // An older one does not know about it, and is not told.
+        let why = bea.asks(set("Ana", 40)).await.unwrap_err();
+        assert!(why.contains("stremiowt-rs-call is too old"), "{why}");
+        bea.order(Order::Volume(1, 40));
+        bea.hears_id("Carla", id('c'));
+        call.is_told(&people(&[("Ana", 'a'), ("Carla", 'c')])).await;
+        let now = bea.sees(|call| call.people.len() == 2).await;
+        assert!(now.people.iter().all(|p| p.volume.is_none()));
+
+        call.says(&READY.replace("{}", &id('b')));
+        bea.sees(|call| call.people[0].volume == Some(100)).await;
+        let said = bea.asks(set("ana", 40)).await.unwrap();
+        assert_eq!(said, "Volume of Ana: 40 %");
+        call.is_told(&heard_at(&[("Ana", 'a', 40), ("Carla", 'c', 100)]))
+            .await;
+        let why = bea.asks(set("Dora", 40)).await.unwrap_err();
+        assert_eq!(why, "“Dora” is not in the call.");
+        bea.members(&["Ana", "Ana", "Bea", "Carla"]);
+        bea.hears_id("Ana", id('e'));
+        call.is_told(&heard_at(&[
+            ("Ana", 'a', 40),
+            ("Carla", 'c', 100),
+            ("Ana", 'e', 100),
+        ]))
+        .await;
+        let why = bea.asks(set("Ana", 0)).await.unwrap_err();
+        assert!(why.contains("in the panel"), "{why}");
+        bea.asks(set("Carla", 0)).await.unwrap();
+        call.is_told(&heard_at(&[
+            ("Ana", 'a', 40),
+            ("Carla", 'c', 0),
+            ("Ana", 'e', 100),
+        ]))
+        .await;
     }
 
     const INPUTS: &str = r#"{"is":"devices","what":"mic","list":[{"id":"desk","name":"Desk Mic"},{"id":"usb","name":"Headset"}]}"#;

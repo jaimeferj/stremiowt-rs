@@ -8,8 +8,8 @@ use std::time::{Duration, Instant};
 use iroh::{EndpointId, TransportAddr};
 use iroh_live::layout::LiveLayout;
 use iroh_live::media::{
-    Adaptation, AudioMode, Delay, Error as MediaError, NetworkSample, Player, PlayerConfig,
-    RenditionMode, SlotState, SubscriptionExt, video,
+    Adaptation, AudioMode, AudioPlaybackStats, Delay, Error as MediaError, NetworkSample, Player,
+    PlayerConfig, RenditionMode, SlotState, SubscriptionExt, video,
 };
 use iroh_live::node::{LinkId, ServingLink};
 use iroh_live::{Node, Reach};
@@ -267,6 +267,33 @@ fn a_camera_is_only_off_when_it_offers_nothing_for_a_while() {
     assert!(!is_on(5, None));
 }
 
+#[test]
+fn each_is_as_loud_as_we_want() {
+    let [ana, bea, carla] = [(); 3].map(|()| iroh::SecretKey::generate().public());
+    let list = [
+        ana.to_string(),
+        "nobody".into(),
+        bea.to_string(),
+        carla.to_string(),
+    ];
+    let volumes = volumes(&list, &[0, 10, 50, 255]);
+    let gains = [ana, bea, carla].map(|id| gain(&volumes, id));
+    assert_eq!(gains, [0.0, 0.125, 1.0]);
+    // Who is not in the list, like everybody beside an older program.
+    assert_eq!(gain(&BTreeMap::new(), ana), 1.0);
+}
+
+#[test]
+fn who_is_turned_down_still_talks() {
+    let level = |peak, rms| AudioPlaybackStats {
+        peak,
+        rms: Some(rms),
+        ..Default::default()
+    };
+    assert!(is_voice(&level(0.0, 0.1)));
+    assert!(!is_voice(&level(1.0, 0.001)));
+}
+
 /// Such a program has one picture of 360 lines and 500 kbit/s, which is more than the usual download.
 #[test]
 fn the_only_picture_of_an_older_program_is_shown_beside_the_others() {
@@ -379,6 +406,8 @@ async fn listen_once(
         let player = Arc::new(theirs.play(config)?);
         let status = player.status();
         set(shared, Some(player.clone()));
+        // A new player starts as loud as they come.
+        let mut volume = None;
         let mut showing = None;
         let mut had_picture = None;
         let mut last_error = None;
@@ -426,6 +455,12 @@ async fn listen_once(
             }
             let link = subscription.serving_link();
             let share = viewer.allowance(camera, link.as_ref(), requested, retry);
+            // After `allowance`, which takes note of what is wanted: a change in between would wait for the next tick.
+            let wanted = gain(&viewer.wanted.borrow().volumes, id);
+            if volume != Some(wanted) {
+                player.set_volume(wanted);
+                volume = Some(wanted);
+            }
             let current = link
                 .as_ref()
                 .map(|link| (link.id, link.sample.path_generation, share));
@@ -537,6 +572,24 @@ fn set(player: &Mutex<Option<Arc<Player>>>, new: Option<Arc<Player>>) {
     drop(old);
 }
 
+/// The two lists that we are told, together.
+pub fn volumes(list: &[String], volumes: &[u8]) -> BTreeMap<EndpointId, u8> {
+    let both = list.iter().zip(volumes);
+    both.filter_map(|(id, volume)| Some((id.parse().ok()?, *volume)))
+        .collect()
+}
+
+/// What their voice is multiplied by. Half of that does not sound half as loud, so it goes like mpv's volume.
+fn gain(volumes: &BTreeMap<EndpointId, u8>, id: EndpointId) -> f32 {
+    let volume = volumes.get(&id).map_or(100, |volume| (*volume).min(100));
+    (f32::from(volume) / 100.0).powi(3)
+}
+
+/// Whether they talk, however loud we want to hear them: `peak` is what is left after the volume.
+fn is_voice(level: &AudioPlaybackStats) -> bool {
+    level.rms.is_some_and(|level| level > VOICE_LEVEL)
+}
+
 /// Says how it goes, each time that changes.
 async fn watch(
     node: &Node,
@@ -551,8 +604,8 @@ async fn watch(
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .as_ref()
-            .and_then(|player| player.stats().audio?.rms);
-        if level.is_some_and(|level| level > VOICE_LEVEL) {
+            .and_then(|player| player.stats().audio);
+        if level.is_some_and(|level| is_voice(&level)) {
             last_voice = Some(Instant::now());
         }
         let incoming = downloads
