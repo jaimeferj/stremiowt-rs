@@ -1,4 +1,5 @@
-//! What our end of the call measures, for the page. `stats.js` shows it there. See docs/adr/live-numbers.md.
+//! What is measured, for the page: our end of the call, which `stats.js` shows there (docs/adr/live-numbers.md), and the
+//! ping of each person in the room, which `ping.js` shows (docs/adr/ping-in-the-room.md).
 
 use wt_protocol::{Msg, Value, json};
 
@@ -46,5 +47,13 @@ pub fn for_page<'a>(
     // Nothing on a page that is still loading.
     Some(format!(
         "window.__wt && window.__wt.stats ? window.__wt.stats.show({report}) : 0"
+    ))
+}
+
+/// What the page has to run when `who` answered after so many ms.
+pub fn ping_for_page(who: &str, ms: u32) -> Option<String> {
+    let ping = json::write_msg(&Msg::new().with("who", who).with("ms", i64::from(ms))).ok()?;
+    Some(format!(
+        "window.__wt && window.__wt.ping ? window.__wt.ping.show({ping}) : 0"
     ))
 }

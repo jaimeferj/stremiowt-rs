@@ -11,6 +11,7 @@ const HOST: &str = include_str!("../page/host.js");
 const CAMERAS: &str = include_str!("../page/cameras.js");
 const VOLUME: &str = include_str!("../page/volume.js");
 const STATS: &str = include_str!("../page/stats.js");
+const PING: &str = include_str!("../page/ping.js");
 const SUBTITLES: &str = include_str!("../page/subtitles.js");
 
 /// `system` is `linux.js` or `windows.js`. The original fills in the other two in the same way, see `StremioApp.ReadInject`.
@@ -27,5 +28,5 @@ pub fn page(system: &str, texts: &Texts) -> String {
     let bridge = BRIDGE
         .replace("__WT_STOPPED__", STOPPED.trim_end())
         .replace("__WT_SYSTEM__", system);
-    format!("{bridge}\n{inject}\n{HOST}\n{CAMERAS}\n{VOLUME}\n{STATS}\n{SUBTITLES}")
+    format!("{bridge}\n{inject}\n{HOST}\n{CAMERAS}\n{VOLUME}\n{STATS}\n{PING}\n{SUBTITLES}")
 }

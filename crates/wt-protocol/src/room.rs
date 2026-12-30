@@ -72,6 +72,20 @@ pub fn info(shell: &str) -> Msg {
     Msg::typed("info").with("shell", shell)
 }
 
+/// Whoever hears it answers with a [`pong`] that has the same `id` and `at`: whose question it is, and when it was asked by
+/// the clock of whoever asks. Ours only.
+pub fn ping(id: &str, at: i64) -> Msg {
+    Msg::typed("rs-ping").with("id", id).with("at", at)
+}
+
+/// `to` is the name of whoever asked. Our relay gives it to nobody else.
+pub fn pong(to: &str, id: &str, at: i64) -> Msg {
+    Msg::typed("rs-pong")
+        .with("to", to)
+        .with("id", id)
+        .with("at", at)
+}
+
 pub fn rating(imdb: &str, title: &str, rating: f64) -> Msg {
     Msg::typed("rating")
         .with("imdb", imdb)

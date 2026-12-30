@@ -93,10 +93,10 @@ not ours. `Link::streaming_server()` gives an address on our own small server, w
 ## The page
 
 `page/inject.js` is the original's script. Each change has a comment that starts with `stremiowt-rs:`, and `page/bridge.js` is what the original
-does through Chromium's debugging port. Five files are ours: `page/host.js`, the part of the panel that
+does through Chromium's debugging port. Six files are ours: `page/host.js`, the part of the panel that
 [passes the host](FAST.md#8-passing-the-host) and lets the host choose whom to wait for, `page/subtitles.js`, for [a subtitle shared with the room](SUBTITLES.md),
-`page/cameras.js`, which shows [the cameras of a call](CALLS.md) above the film, `page/volume.js`, the slider of each person in it, and
-`page/stats.js`, what the call [sends and receives](adr/live-numbers.md). What had to change:
+`page/cameras.js`, which shows [the cameras of a call](CALLS.md) above the film, `page/volume.js`, the slider of each person in it,
+`page/stats.js`, what the call [sends and receives](adr/live-numbers.md), and `page/ping.js`, [the ping](adr/ping-in-the-room.md) of each person in the room. What had to change:
 
 | | Why |
 |---|---|

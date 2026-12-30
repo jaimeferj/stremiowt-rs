@@ -36,7 +36,7 @@ impl Room {
             match self.next_event().await {
                 PageEvent::Message(msg) if msg.kind() == Some("panel") => {
                     let action = msg.str("action").unwrap().to_owned();
-                    if action == "ready" {
+                    if matches!(&*action, "ready" | "ping") {
                         continue;
                     }
                     if let Some(who) = msg.str("who") {

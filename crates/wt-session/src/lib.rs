@@ -11,6 +11,7 @@ mod http;
 mod inbox;
 mod line;
 mod meeting;
+mod ping;
 mod ratings;
 mod role;
 mod shells;
@@ -103,6 +104,12 @@ impl Session {
     pub fn post_call(&self, msg: &Msg) -> oneshot::Receiver<()> {
         let _context = self.core.runtime.enter();
         self.core.post(msg)
+    }
+
+    /// Asks everyone in the room for a sign. Each program of ours that answers in time gives a [`SessionEvent::Ping`].
+    pub fn ping(&self) {
+        let _context = self.core.runtime.enter();
+        self.core.ping();
     }
 
     /// Host only: asks one of [`Role::can`](wt_ports::Role::can) to be the host, or with `None` takes the question back.
