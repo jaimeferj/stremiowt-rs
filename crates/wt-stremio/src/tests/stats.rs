@@ -19,7 +19,7 @@ impl Room {
         room.look("document.getElementById('wt-fab').onclick({ stopPropagation() {} }); 0")
             .await;
         // This clock moves only when it is told to, and a second is a tenth of one.
-        room.look("globalThis.now = Date.now(); Date.now = () => now; const every = setInterval; globalThis.setInterval = (what, ms) => every(what, ms / 10); globalThis.advanced = () => document.body.querySelectorAll('.wt-quality').at(-1); 0")
+        room.look("globalThis.now = Date.now(); Date.now = () => now; const every = setInterval; globalThis.setInterval = (what, ms) => every(what, ms / 10); globalThis.advanced = () => document.body.querySelectorAll('.wt-quality').find(part => part.children[0].textContent === 'Advanced'); 0")
             .await;
         room
     }
