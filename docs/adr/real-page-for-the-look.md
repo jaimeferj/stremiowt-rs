@@ -34,6 +34,8 @@ The user decided that it is built, and that Stremio is not started. The rest is 
   - it can be seen, nothing is over it, and its text is not cut off;
   - a real mouse does something to it: our program hears of it or the panel changes;
   - a slider has a track, and the part up to its knob looks different from the rest.
+- **The player is Stremio's own, with its bar**, and a few lines in the page answer it as mpv would (`interop/ui/mpv.js`). The film is a picture behind the page, half
+  bright and half dark. There nothing of ours may be over Stremio's words, buttons and sliders, or over something else of ours. Our open panel may: a person closes it again.
 - **It leaves a picture of each state** in `target/ui/`. A person or an agent looks at them after changing how something looks. Whether it is nice is not something that a test says.
 - **Stremio's page is downloaded and kept, not committed**: 18 MB, and its code is not ours. It is in the user's cache folder, for all checkouts. The browser has no
   network. What it asks for and is not there yet, a small program outside its sandbox gets from `web.stremio.com`, and from nowhere else.
@@ -52,14 +54,15 @@ The user decided that it is built, and that Stremio is not started. The rest is 
 
 - On the page as it was, both browsers say of each volume slider that it "has no line to be seen, only a knob". With the change for issue 116 both say that all is right.
 - A second fault that nobody had reported: a time next to a long name broke into "12:0" and "3". It is repaired here, and the test now looks for short words on two lines.
-- Thirteen states take about 40 seconds in Chromium and 55 in WebKitGTK. The way without the runtime, which GitHub uses, was tried in a container with Ubuntu 24.04.
+- In the player, three faults that nobody had reported. The room's line at the top was over the name of the film: [the small tab](small-line-at-the-top.md) repairs that.
+  The chat bar's hint was over the time and the line of the film, and the last message was behind the bar. Both are higher now. Stremio also cut the bar's shadow into a rectangle.
+- Eighteen states take about 45 seconds in Chromium and 80 in WebKitGTK. The way without the runtime, which GitHub uses, was tried in a container with Ubuntu 24.04.
 
 ## Not built or not tested
 
 - The blur behind our panel: it is not in WebKitGTK's pictures, and Stremio's text shows through. Whether that is so in Stremio's app too, where a graphics card draws it, was not looked at.
-
 - WebView2 itself, and what differs between it and Chromium.
-- The player with its bar. It comes next, and needs a made-up film behind the page.
+- What Stremio puts over the film later: its menus, the next episode, the end.
 - Whether the picture is right in front of a real film, which mpv draws under the page.
 
 ## See also

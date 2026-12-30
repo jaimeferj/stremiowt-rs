@@ -581,7 +581,10 @@
     chatBox.id = 'wt-chat';
     chatBox.style.cssText = 'position:fixed;left:20px;bottom:120px;z-index:2147483647;display:flex;flex-direction:column;align-items:flex-start;gap:6px;max-width:420px;pointer-events:none;font:14px/1.4 "Segoe UI",sans-serif';
     document.body.appendChild(chatBox);
+    placeChat();
   }
+  // stremiowt-rs: the messages are above the bar for a new one, which used to be over the last of them.
+  function placeChat() { if (chatBox) chatBox.style.bottom = chatInputWrap ? '180px' : '120px'; }
 
   function addChatLine(from, text, gif, mine) {
     ensureChatBox();
@@ -631,6 +634,7 @@
     const hint = make('div', 'wt-hint', T('Entrée pour envoyer · Échap pour fermer'));
     chatInputWrap.append(gifPicker, bar, hint);
     document.body.appendChild(chatInputWrap);
+    placeChat();
     chatInputEl.focus();
   }
 
@@ -667,6 +671,7 @@
   function closeChatInput() {
     if (chatInputWrap) chatInputWrap.remove();
     chatInputWrap = chatInputEl = gifPicker = gifSearchIn = gifGrid = gifStatus = null;
+    placeChat();
     clearTimeout(gifTimer);
   }
 
@@ -1339,7 +1344,8 @@
 #wt-panel .wt-foot > svg { margin-right: 8px; }
 #wt-panel .wt-sec > * + * { margin-top: 12px; }
 #wt-panel .wt-sec > .wt-hint { margin-top: 8px; }
-#wt-chatbar { position: fixed; left: 20px; bottom: 70px; z-index: 2147483647; width: 440px; max-width: calc(100vw - 40px); }
+/* stremiowt-rs: above the times and the line of Stremio's player. Stremio cuts everything at its box, so also our shadow. */
+#wt-chatbar { position: fixed; left: 20px; bottom: 100px; overflow: visible; z-index: 2147483647; width: 440px; max-width: calc(100vw - 40px); }
 #wt-chatbar .wt-bar { display: flex; align-items: center; height: 48px; padding: 0 6px 0 14px; border-radius: 999px; background: var(--wt-glass);
   backdrop-filter: blur(20px) saturate(160%); -webkit-backdrop-filter: blur(20px) saturate(160%); border: 1px solid rgba(123,91,245,.6);
   box-shadow: 0 8px 28px rgba(0,0,0,.45), 0 0 15px rgba(123,91,245,.3); }

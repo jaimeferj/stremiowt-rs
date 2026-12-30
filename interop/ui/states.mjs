@@ -11,6 +11,8 @@ const call = { joined: 'yes', people: [{ n: 1, name: 'Bea', talks: true, camera:
     budgets: [500, 1500, 3000], heights: [0, 360, 720], frameRates: [15, 30], videoRates: [0, 500, 1000] } };
 const films = [['tt0083658', 'Blade Runner', 1982], ['tt0110912', 'Pulp Fiction', 1994], ['tt0057012', 'Dr. Strangelove or: How I Learned to Stop Worrying and Love the Bomb', 1964]]
   .map(([id, name, year]) => ({ id, name, year, by: 'Bea' }));
+const status = `__wt.onNode({ type: 'status', connected: true, room: 'TEST12', members: ['Ana', 'Bea'], me: 'Ana', host: true });`;
+const write = `document.activeElement.blur(); dispatchEvent(new KeyboardEvent('keydown', { key: 't' }));`;
 const roulette = tab => `__wt.onNode(${JSON.stringify({ type: 'roulette-list', host: true, max: 50, films })}); document.querySelector('#wt-panel .wt-rbig').click(); document.querySelector('[data-src=${tab}]').click()`;
 
 export const states = {
@@ -23,8 +25,14 @@ export const states = {
   call: { panel: { ...room, call } },
   'call-settings': { panel: { ...room, call }, opened: true },
   'host-card': { panel: { ...guest, asksMe: true }, only: '#wt-host' },
-  chat: { panel: room, then: `__wt.onNode({ type: 'status', connected: true, room: 'TEST12', members: ['Ana', 'Bea'], me: 'Ana', host: true }); document.activeElement.blur(); dispatchEvent(new KeyboardEvent('keydown', { key: 't' })); document.querySelector('.wt-gifbtn').click()`, only: '#wt-chatbar' },
+  chat: { panel: room, then: `${status} ${write} document.querySelector('.wt-gifbtn').click()`, only: '#wt-chatbar' },
   roulette: { panel: room, then: roulette('taste'), only: '#wt-roulette' },
   'roulette-genres': { panel: room, then: roulette('genres'), only: '#wt-roulette' },
   'roulette-list': { panel: room, then: roulette('list'), only: '#wt-roulette' },
+  // With a film behind.
+  film: { film: true, panel: room, closed: true, then: status },
+  'film-room': { film: true, panel: { ...room, call } },
+  'film-chat': { film: true, panel: room, closed: true, then: `${status} ${write} __wt.onNode({ type: 'chat', from: 'Bea', text: 'Wait, I have to get something from the kitchen.' })`, only: '#wt-chatbar' },
+  'film-roulette': { film: true, panel: room, then: roulette('taste'), only: '#wt-roulette' },
+  'film-host-card': { film: true, panel: { ...guest, asksMe: true }, closed: true, only: '#wt-host' },
 };
