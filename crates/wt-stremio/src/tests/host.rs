@@ -6,20 +6,20 @@ use super::page::Room;
 
 impl Room {
     /// What the program tells the panel. The names in the room are Ana and "Bea · Work".
-    async fn panel(&mut self, more: &str) {
+    pub(super) async fn panel(&mut self, more: &str) {
         let names = "members: ['Ana  · Stremio 5', 'Bea · Work  · Stremio 5'], names: ['Ana', 'Bea · Work']";
         let state = "{mode: 'room', room: 'ABC123', name: 'Ana', connected: true, host: false,";
         self.look(&format!("window.__wt.panel({state} {names}, {more}}}); 0"))
             .await;
     }
 
-    async fn look(&mut self, js: &str) -> String {
+    pub(super) async fn look(&mut self, js: &str) -> String {
         let answer = self.page.run(js).await;
         assert!(!answer.starts_with("\"threw"), "{js}: {answer}");
         answer
     }
 
-    async fn shows(&mut self, id: &str, text: &str) -> bool {
+    pub(super) async fn shows(&mut self, id: &str, text: &str) -> bool {
         let js = format!("!!document.getElementById('{id}')?.textContent.includes({text:?})");
         self.look(&js).await == "true"
     }

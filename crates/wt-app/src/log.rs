@@ -241,6 +241,8 @@ mod tests {
                     joined: Joined::Yes,
                     mic,
                     people: vec![Caller {
+                        n: 1,
+                        volume: None,
                         name: "PrivateCaller".into(),
                         way: Way::Relay,
                         talks,

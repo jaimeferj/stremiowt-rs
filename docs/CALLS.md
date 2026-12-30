@@ -17,6 +17,9 @@ Everybody who wants to join a call needs that program, and so does whoever opens
   Use the full name, for example `stremiowt-rs mic use Desk Mic`. Use `stremiowt-rs mic use` without a name to go back to the system default.
   The choice stays on this computer for future calls. Change it while talking or while muted. If a chosen microphone goes away, you stay in the
   call with the microphone off. Plug it back in or choose another, then turn the microphone on yourself.
+- **To hear somebody less, move the slider next to their name**, from 0 to 100 %. In a terminal, `stremiowt-rs volume 40 Ana`. Only you hear the difference,
+  and nobody is told. The others, the film and your microphone stay as they are. It lasts until you leave the room or they join the call again.
+  [It doesn't go above 100 %](adr/turn-each-person-down.md): to hear somebody quiet, turn the others and the film down.
 - **Only people who can be seen in the room** and who joined the call can hear and see you.
 - The cameras are [inside Stremio's window](adr/cameras-in-stremio.md), above the film, also in full screen. Turn your camera on or choose **Show the cameras** to see them.
   Drag a picture to move it. Pull a corner to resize it. Close someone else's picture to stop receiving it. **Show the cameras** brings it back.
@@ -111,6 +114,9 @@ They tell each other everything in lines of JSON, on the input and output of `st
 input ends it. The pictures go the same way: `stremiowt-rs-call` says `picture` with a JPEG. `stremiowt-rs` hands it to Stremio's page
 (`cameras.js`) and answers `drawn` with the width it has there, or 0 if nobody can see it. Only then comes the next, sized to that width rounded up to
 16 pixels at a time, never wider than the original. `STREMIOWT_CALL_LOG=debug` makes it write what it does to the terminal of `stremiowt-rs`; that includes people's addresses.
+
+How loud each person is goes along with the list of people, in `volumes`. `stremiowt-rs-call` says in `ready` whether it knows them. Next to one that doesn't,
+the panel shows no sliders.
 
 It has to be in the same folder as `stremiowt-rs`.
 

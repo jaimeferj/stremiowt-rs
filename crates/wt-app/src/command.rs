@@ -2,6 +2,8 @@
 
 use tokio::sync::mpsc;
 
+use crate::call::LOUDEST;
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Command {
     /// Start, or open Stremio again.
@@ -34,6 +36,11 @@ pub enum Command {
     Cameras,
     /// Whether we see ourselves. Never turns the camera on.
     Preview(bool),
+    /// How loud we hear somebody in the call, in percent.
+    Volume {
+        who: String,
+        volume: u8,
+    },
     /// Only in the panel: download Cisco's codec for the cameras, or do without it.
     Codec(bool),
     /// Asks someone to be the host instead of us, or takes the question back.
@@ -61,9 +68,20 @@ stremiowt-rs call on|off               join or leave the room's voice call; micr
 stremiowt-rs mic on|off                whether the others in the call hear you
 stremiowt-rs mic list                  list the microphones in a call; * marks your choice
 stremiowt-rs mic use [name]            choose one for this and future calls; no name: system default
+stremiowt-rs volume <0-100> <name>     how loud you hear somebody in the call; only you, and 100 is as they come
 stremiowt-rs camera on|off|show        whether they see you; show: bring the other pictures back
 stremiowt-rs camera preview on|off     whether you see yourself
 ";
+
+/// `40 Ana` or `40% Ana`.
+fn read_volume(words: &[&str]) -> Option<Command> {
+    let (percent, name) = words.split_first().filter(|(_, name)| !name.is_empty())?;
+    let volume = percent.strip_suffix('%').unwrap_or(percent).parse().ok()?;
+    (volume <= LOUDEST).then(|| Command::Volume {
+        who: name.join(" "),
+        volume,
+    })
+}
 
 /// Speaks of calls only where they can be made, like the panel and the menu.
 pub fn help(has_calls: bool) -> String {
@@ -169,6 +187,9 @@ impl Command {
             ["camera", "preview", "on"] => Typed::Command(Command::Preview(true)),
             ["camera", "preview", "off"] => Typed::Command(Command::Preview(false)),
             ["camera", ..] => return Err("camera needs on, off, show or preview on|off".to_owned()),
+            ["volume", rest @ ..] => Typed::Command(
+                read_volume(rest).ok_or("volume needs a number from 0 to 100 and a name")?,
+            ),
             ["pass"] => Typed::Command(Command::PassHost(None)),
             ["pass", name @ ..] => Typed::Command(Command::PassHost(Some(name.join(" ")))),
             ["accept"] => Typed::Command(Command::AnswerHost(true)),
@@ -298,6 +319,10 @@ mod tests {
             text: text.to_owned(),
             name: name.map(str::to_owned),
         };
+        let volume = |who: &str, volume| Command::Volume {
+            who: who.to_owned(),
+            volume,
+        };
         for (line, command) in [
             ("", Command::Open),
             ("host", host(None, false)),
@@ -331,6 +356,9 @@ mod tests {
             ("camera show", Command::Cameras),
             ("camera preview on", Command::Preview(true)),
             ("camera preview off", Command::Preview(false)),
+            ("volume 0 Ana", volume("Ana", 0)),
+            ("volume 40% Ana B", volume("Ana B", 40)),
+            ("volume 100 7", volume("7", 100)),
             ("pass", Command::PassHost(None)),
             ("pass Bea B", Command::PassHost(Some("Bea B".to_owned()))),
             ("accept", Command::AnswerHost(true)),
@@ -369,6 +397,11 @@ mod tests {
             "call Bea",
             "mic",
             "camera",
+            "volume",
+            "volume 40",
+            "volume Ana 40",
+            "volume 101 Ana",
+            "volume -1 Ana",
             "accept it",
             "leave --lan",
             "quit --json",

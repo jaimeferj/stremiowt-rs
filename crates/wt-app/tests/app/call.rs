@@ -311,7 +311,8 @@ async fn two_people_call() {
     })
     .await;
     let status = bea.types("status --json").await.unwrap();
-    let callers = r#""callers":[{"name":"Ana","way":"relay","talks":true,"camera":true}]"#;
+    let callers =
+        r#""callers":[{"name":"Ana","way":"relay","talks":true,"camera":true,"volume":null}]"#;
     assert!(status[0].contains(callers), "{status:?}");
 
     // Whoever leaves the room leaves the call.
