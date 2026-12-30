@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-30
 - **Decided by:** user and agent
-- **Built:** yes; tried with made-up sounds and people
+- **Built:** yes, tried with made-up sounds and people
 
 ## What the user asked
 
