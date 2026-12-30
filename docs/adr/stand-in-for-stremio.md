@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-30
 - **Decided by:** agent
-- **Built:** partly: the cameras, the volume of each person in the call, and a page loaded again in the middle of a room
+- **Built:** partly: the cameras, the volume of each person in the call, a page loaded again in the middle of a room, and one person's subtitle for everyone
 
 The user wants [integration tests that don't slow down everything else](integration-tests-for-a-release.md#what-the-user-asked). This is how those for Stremio are made.
 
@@ -21,6 +21,7 @@ The user wants [integration tests that don't slow down everything else](integrat
 | Where a picture is, what it covers, and whether it can be seen | Chromium |
 | A real mouse: a drag, a corner, a click that must not reach the film, a slider that is held | Chromium |
 | The window as full screen, and a page that is really loaded again with what it had remembered | Chromium |
+| A subtitle on its whole way, from one page through both programs to the other page, and the notice under the mouse | Chromium. Stremio's player and its menu are the ones made up for Node |
 
 - **The page is ours, with Stremio's measures.** The height of the player's bar, its keys and where it listens for the mouse are those of
   [Stremio's own page](https://github.com/Stremio/stremio-web), read once. None of its code is here.
@@ -48,7 +49,7 @@ The real Stremio stays in `./check release`, because only that shows:
 
 ## Not built yet
 
-The subtitles between two people, and the rest of what `interop/native/proof.sh` shows. They come in that order.
+The rest of what `interop/native/proof.sh` shows.
 
 ## Set aside
 
