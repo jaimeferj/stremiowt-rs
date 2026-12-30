@@ -44,12 +44,18 @@ impl Room {
             "slider({n}).value = '{volume}'; slider({n}).oninput(); 0"
         ))
         .await;
+        self.volume_told().await
+    }
+
+    /// The next thing the program is told of a volume.
+    async fn volume_told(&mut self) -> String {
         loop {
             if let PageEvent::Message(msg) = self.next_event().await
                 && msg.str("action") == Some("volume")
             {
                 let [n, volume] = ["n", "volume"].map(|key| msg.get(key).unwrap());
-                return format!("{n:?} {volume:?}");
+                let ended = if msg.flag("ended") { ", ended" } else { "" };
+                return format!("{n:?} {volume:?}{ended}");
             }
         }
     }
@@ -136,6 +142,27 @@ async fn the_panel_waits_for_the_mouse() {
     assert!(room.shows(PANEL, "Carla").await);
     assert_eq!(room.volume(1).await, r#""100, 100 %""#);
     assert_eq!(room.volume(2).await, r#""30, 30 %""#);
+}
+
+/// The program's log has a line for each change, not for each step of it.
+#[tokio::test]
+async fn a_change_ends_once() {
+    let bea = || who(1, "Bea", false, Some(100));
+    let mut room = Room::with_callers(&[bea()]).await;
+    room.look("slider(1).onpointerdown({ button: 0 }); 0").await;
+    assert_eq!(room.set(1, 60).await, "Int(1) Int(60)");
+    assert_eq!(room.set(1, 50).await, "Int(1) Int(50)");
+    // Letting go draws the panel again, and `change` comes to a slider that is gone, or not at all.
+    room.in_call(&[bea(), who(2, "Carla", false, Some(100))])
+        .await;
+    room.look("globalThis.old = slider(1); tell('pointerup'); old.onchange(); 0")
+        .await;
+    assert_eq!(room.volume_told().await, "Int(1) Int(50), ended");
+
+    // The arrow keys. Had the first change ended twice, this would come later.
+    assert_eq!(room.set(1, 51).await, "Int(1) Int(51)");
+    room.look("slider(1).onchange(); 0").await;
+    assert_eq!(room.volume_told().await, "Int(1) Int(51), ended");
 }
 
 /// With the arrow keys there is nothing to hold, but the next key must find it too.

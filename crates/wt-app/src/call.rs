@@ -219,7 +219,12 @@ pub enum Order {
     /// Do not show this one any more, by its number on the page.
     CloseCamera(i64),
     /// How loud we hear somebody, by their number on the page.
-    Volume(i64, u8),
+    Volume {
+        n: i64,
+        volume: u8,
+        /// The slider was let go: only that goes in the log.
+        ended: bool,
+    },
     /// The same, by their name.
     VolumeOf(String, u8, Talk),
     Preview(bool, Talk),
@@ -503,12 +508,18 @@ impl State {
                     tell(&mine.program, &Msg::new().with("do", "numbers"));
                 }
             }
-            Order::Volume(n, volume) => {
+            Order::Volume { n, volume, ended } => {
                 let who = self.people.iter().find(|(_, person)| person.n == n);
-                if let Some((id, _)) = who
-                    && self.hears_volumes()
-                {
-                    self.set_volume(id.clone(), volume);
+                let (id, but) = match who {
+                    None => (None, ", but nobody has this number"),
+                    Some(_) if !self.hears_volumes() => (None, ", but the call is too old for it"),
+                    Some((id, _)) => (Some(id.clone()), ""),
+                };
+                if ended {
+                    tracing::info!("call: volume of person {n} at {volume} %{but}");
+                }
+                if let Some(id) = id {
+                    self.set_volume(id, volume);
                 }
             }
             Order::VolumeOf(who, volume, talk) => self.turn_down(&who, volume, &talk),
@@ -1662,17 +1673,29 @@ mod tests {
         let carla = now.people[1].n;
         assert_ne!(now.people[0].n, carla);
 
-        bea.order(Order::Volume(carla, 40));
+        bea.order(Order::Volume {
+            n: carla,
+            volume: 40,
+            ended: false,
+        });
         call.is_told(&heard_at(&[("Ana", 'a', 100), ("Carla", 'c', 40)]))
             .await;
         let now = bea.sees(|call| call.people[1].volume != Some(100)).await;
         let volumes = now.people.iter().map(|p| p.volume);
         assert!(volumes.eq([Some(100), Some(40)]));
         // Nobody has this number.
-        bea.order(Order::Volume(carla + 1, 0));
+        bea.order(Order::Volume {
+            n: carla + 1,
+            volume: 0,
+            ended: false,
+        });
 
         // Silent, and still seen to talk.
-        bea.order(Order::Volume(carla, 0));
+        bea.order(Order::Volume {
+            n: carla,
+            volume: 0,
+            ended: false,
+        });
         call.is_told(&heard_at(&[("Ana", 'a', 100), ("Carla", 'c', 0)]))
             .await;
         call.says(&format!(
@@ -1713,7 +1736,11 @@ mod tests {
         // An older one does not know about it, and is not told.
         let why = bea.asks(set("Ana", 40)).await.unwrap_err();
         assert!(why.contains("stremiowt-rs-call is too old"), "{why}");
-        bea.order(Order::Volume(1, 40));
+        bea.order(Order::Volume {
+            n: 1,
+            volume: 40,
+            ended: false,
+        });
         bea.hears_id("Carla", id('c'));
         call.is_told(&people(&[("Ana", 'a'), ("Carla", 'c')])).await;
         let now = bea.sees(|call| call.people.len() == 2).await;

@@ -718,7 +718,8 @@ impl App {
                     (msg.get("n"), msg.get("volume"), self.call())
                     && let Ok(volume @ 0..=call::LOUDEST) = u8::try_from(volume)
                 {
-                    let _ = call.orders.send(Order::Volume(n, volume));
+                    let ended = msg.flag("ended");
+                    let _ = call.orders.send(Order::Volume { n, volume, ended });
                 }
                 return;
             }
