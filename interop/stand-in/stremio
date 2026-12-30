@@ -1,0 +1,4 @@
+#!/bin/sh
+# Stremio's app, for ../native/stand-in/flatpak: ours starts that one, and it starts this. Our hook takes the proxy out of the server's
+# environment, and here the server and the app are one program.
+exec env WT_PROXY="$http_proxy" node "$(dirname "$0")/stremio.mjs" "$@"

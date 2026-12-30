@@ -1,0 +1,85 @@
+<!doctype html>
+<!-- In the place of Stremio's page: as much of it as our script touches, or could get in the way of. The measures of the player's bar, which
+  keys and clicks it takes and where it listens for them are those of Stremio's own page (github.com/Stremio/stremio-web). None of its code is here. -->
+<html>
+<head>
+<meta charset="utf-8">
+<title>Not Stremio</title>
+<style>
+  html { font-size: 16px; }
+  body { margin: 0; overflow: hidden; background: #0c0b11; color: #fff; font: 1rem sans-serif; user-select: none; }
+  body.plays { background: none; }
+  nav a { display: block; width: 6rem; padding: .5rem; color: inherit; }
+  .player, .player > * { position: fixed; left: 0; right: 0; bottom: 0; }
+  .player, .video { top: 0; }
+  .player { z-index: 0; }
+  .bar { z-index: 1; padding: 0 2rem .5rem; }
+  .slider-container { display: flex; align-items: center; height: 2.5rem; }
+  .track { flex: 1; height: .5rem; background: #888; }
+  .thumb { width: 0; height: 100%; background: #fff; }
+  .buttons { display: flex; gap: 1rem; height: 4rem; }
+  .buttons button { width: 4rem; border: 0; background: none; color: inherit; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+  const app = document.getElementById('app'), shell = window.chrome.webview;
+  let n = 0;
+  const send = (what, args) => shell.postMessage(JSON.stringify({ id: ++n, type: 6, object: 'transport', method: 'onEvent', args: [what, args] }));
+  const set = (name, value) => send('mpv-set-prop', [name, value]);
+  const stopped = () => { try { return JSON.parse(localStorage.getItem('stopped')) || {}; } catch { return {}; } };
+
+  let film = null; // what mpv says of the one that is open
+  shell.addEventListener('message', e => {
+    const [what, { name, data } = {}] = JSON.parse(e.data).args;
+    if (what === 'win-visibility-changed') document.body.classList.toggle('full', JSON.parse(e.data).args[1].isFullscreen);
+    if (what !== 'mpv-prop-change' || !film) return;
+    film[name] = data;
+    if (name === 'time-pos' && data) app.querySelector('.thumb').style.width = data / film.duration * 100 + '%';
+  });
+  const pause = () => set('pause', !film.pause);
+  const seek = by => set('time-pos', Math.max(0, film['time-pos'] + by));
+  const full = () => send('win-set-visibility', { fullscreen: !document.body.classList.contains('full') });
+
+  function open() {
+    if (film) localStorage.setItem('stopped', JSON.stringify({ ...stopped(), [film.hash]: film['time-pos'] }));
+    const plays = location.hash.startsWith('#/player/');
+    if (film || plays) send('mpv-command', ['stop']);
+    document.body.classList.toggle('plays', plays);
+    film = null;
+    if (!plays) {
+      app.innerHTML = '<nav>' + ['', 'discover', 'library', 'calendar', 'addons', 'settings', 'search'].map(to => `<a href="#/${to}">${to || 'board'}</a>`).join('') + '</nav>';
+      return;
+    }
+    film = { hash: location.hash };
+    app.innerHTML = '<div class="player"><div class="video"></div><div class="bar"><div class="seek-bar"><div class="slider-container"><div class="track"><div class="thumb"></div></div></div></div>' +
+      '<div class="buttons"><button class="pause">pause</button><button class="full">full</button></div></div></div>';
+    app.querySelector('.video').onclick = app.querySelector('.pause').onclick = pause;
+    app.querySelector('.video').ondblclick = app.querySelector('.full').onclick = full;
+    for (const name of ['path', 'time-pos', 'pause', 'seeking', 'duration', 'paused-for-cache', 'speed']) send('mpv-observe-prop', name);
+    const url = 'http://films.test/' + encodeURIComponent(location.hash.split('/').at(-1)), from = stopped()[film.hash];
+    send('mpv-command', from ? ['loadfile', url, 'replace', '-1', 'start=+' + Math.floor(from)] : ['loadfile', url]);
+    set('pause', false);
+    set('speed', 1);
+  }
+
+  // The player listens on the window, so what our things don't keep for themselves arrives here too.
+  let hold = null;
+  addEventListener('mousedown', e => { if (film && !e.target.closest?.('.bar')) hold = setTimeout(() => { hold = 'fast'; set('speed', 2); }, 400); });
+  addEventListener('mouseup', () => { if (hold === 'fast') set('speed', 1); else clearTimeout(hold); hold = null; });
+  addEventListener('wheel', e => { if (film) set('volume', e.deltaY < 0 ? 105 : 95); });
+  addEventListener('keydown', e => {
+    if (!film) return;
+    if (e.code === 'Space') pause();
+    if (e.code === 'ArrowRight') seek(10);
+    if (e.code === 'ArrowLeft') seek(-10);
+    if (e.code === 'KeyF') full();
+  });
+  addEventListener('hashchange', open);
+  addEventListener('pagehide', () => { if (film) localStorage.setItem('stopped', JSON.stringify({ ...stopped(), [film.hash]: film['time-pos'] })); });
+  send('app-ready');
+  open();
+</script>
+</body>
+</html>

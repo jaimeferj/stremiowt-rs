@@ -202,7 +202,7 @@ if [ "$mode" != all ]; then
       interop/native/* | interop/windows/stremio* | interop/windows/app.sh | interop/windows/link.sh | interop/windows/proof.sh) ;;
       interop/side-by-side*) may_matter_to beside ;;
       # Nothing of the original: the first two are in every `./check`, the next ones are for a release, and the last one is for while you work.
-      interop/evening.sh | interop/home-network.sh | interop/performance.sh | interop/calls/* | interop/*release.sh | interop/edit.sh) ;;
+      interop/evening.sh | interop/home-network.sh | interop/performance.sh | interop/calls/* | interop/stand-in* | interop/*release.sh | interop/edit.sh) ;;
       interop/windows/*) need recorded; may_matter_to windows-original windows-beside ;;
       interop/*) need recorded; may_matter_to original ;;
       check | .github/workflows/check.yml | .github/prepare-check.sh) need recorded windows call ;;
