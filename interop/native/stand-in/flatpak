@@ -1,6 +1,6 @@
 #!/bin/bash
 # `flatpak` for a program that is already inside Stremio's Flatpak (see ../run.sh), where the real one is not.
-[ "$HOME" = "$T/home" ] && [ -e /.flatpak-info ] || { echo "refusing: not in the sealed sandbox" >&2; exit 2; }
+[ "$HOME" = "$T/home" ] && { [ -e /.flatpak-info ] || [ -n "${WT_STAND_IN:-}" ]; } || { echo "refusing: not in the sealed sandbox" >&2; exit 2; }
 unexpected() { echo "unexpected: $*" >&2; exit 1; }
 case "$1" in
   info) [ "$*" = "info --show-ref com.stremio.Stremio" ] || unexpected "$@"; echo "app/com.stremio.Stremio/x86_64/stable" ;;

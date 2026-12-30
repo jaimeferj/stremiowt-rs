@@ -1,0 +1,57 @@
+# The whole program with a stand-in for Stremio, whose page is in a real browser. No pull request waits for it: it runs for a release, by hand,
+# and when what it looks at changes. That is more often than for integration.yml, and needs no Windows, so it is apart.
+# See docs/adr/stand-in-for-stremio.md.
+name: Stand-in for Stremio
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+  # A draft has no checks: see docs/adr/checks-wait-until-ready.md.
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - "crates/wt-stremio/page/**"
+      - "interop/stand-in.sh"
+      - "interop/stand-in/**"
+      # What they share with the tests of the real app.
+      - "interop/native/program.mjs"
+      - "interop/native/stremio.mjs"
+      - "interop/native/stand-in/**"
+      - ".github/workflows/stand-in.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stand-in-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  stand-in:
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PART: stand-in
+      # The same as in check.yml, or the libraries that `main` keeps don't fit.
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+      RUST_TEST_THREADS: 16
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - run: rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          # From the part `evening`, which builds the program too.
+          shared-key: rooms-part
+          save-if: false
+      - run: bash .github/prepare-check.sh
+      - run: interop/stand-in.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: stand-in
+          path: target/stand-in

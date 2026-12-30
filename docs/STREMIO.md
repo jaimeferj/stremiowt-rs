@@ -195,6 +195,10 @@ through, so nothing comes back.
 `cargo test -p wt-stremio` needs `node`, and neither Stremio nor a network: a page over a real WebSocket, a `flatpak` that is a small script, a
 desktop bus made for the test, and the hook in a small server.
 
+With a stand-in for the app, whose page is in Chromium without a window: `interop/stand-in.sh`. It has the cameras of a call and the volume of each person,
+and takes seconds. [The decision](adr/stand-in-for-stremio.md) says what it can't tell. It takes the Chrome or Chromium that is installed, but not a snap, or
+the one that `WT_BROWSER` names.
+
 With the real app, sealed off from the computer's own Stremio, its profile and its ports, as `check.sh` shows. `./check release 'real-linux-*'` runs
 them all, except `profile.mjs` and what has the original:
 

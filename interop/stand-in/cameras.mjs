@@ -1,0 +1,194 @@
+// The cameras of a call above the film: docs/adr/cameras-in-stremio.md. What crates/wt-stremio/page/cameras.js does with places, sizes
+// and the mouse, which the tests in Node cannot see, and at the end a volume slider that is dragged while people talk. ../stand-in.sh runs it.
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { TUNNEL, attached, command, env, panel, prepare, press as pressIn, run, status } from '../native/program.mjs';
+import { app, check, click, done, keys, player, screenshot, sleep, until } from '../native/stremio.mjs';
+import { colour, drag, move, press, pull, release, wheel } from './desk.mjs';
+
+const { T } = process.env;
+const lines = name => existsSync(`${T}/${name}`) ? readFileSync(`${T}/${name}`, 'utf8').split('\n').slice(0, -1).map(line => JSON.parse(line)) : [];
+const near = (a, b, by = 1) => !!a && !!b && a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) <= by);
+const OWN = 0, FRIEND = 1, FILM = [20, 120, 60];
+
+// [left, top, width, height] of what is in the page, or null without it.
+const place = selector => app.ask(`(it => it && it.offsetWidth ? (r => [r.left, r.top, r.width, r.height])(it.getBoundingClientRect()) : null)(document.querySelector('${selector}'))`);
+const box = n => place('#wt-cam-' + n);
+const inside = ([left, top, width, height], x, y) => [left + width * x, top + height * y];
+const by = ([left, top, width, height], x, y) => [left + x, top + y, width, height];
+// What the program that carries the call was told of the last picture: how wide it is shown.
+const drawn = n => lines('call.log').findLast(msg => msg.do === 'drawn' && msg.of === n)?.width;
+const isDrawn = async (n, width, what) => check(await until(what, () => drawn(n) === width).catch(() => false), what, { told: drawn(n), wanted: width });
+// It gets there, and nothing moves it afterwards.
+async function settles(n, wanted, what) {
+  await until(what, async () => near(await box(n), wanted), 5000).catch(() => {});
+  await sleep(150);
+  const is = await box(n);
+  check(near(is, wanted), what, { is, wanted });
+}
+const goes = (n, what) => until(what, async () => !await box(n), 10000).then(() => sleep(300)).then(() => box(n)).catch(() => 'still there').then(is => check(!is, what, is));
+// Nothing of ours is above the line that shows where the film is, or above the player's buttons.
+const free = async what => check(await app.ask(`[...document.querySelectorAll('.track, .buttons')].every(it => { const r = it.getBoundingClientRect();
+  for (let x = r.left + 2; x < r.right; x += 10) if (!it.contains(document.elementFromPoint(x, r.top + r.height / 2))) return false;
+  return true; })`), what);
+// To full screen or back. The page hears of it after it has the size, and only then does the key do the opposite.
+async function full(on) {
+  await keys(['f']);
+  await until(on ? 'full screen' : 'the window again', async () => near(await app.ask(`[innerWidth, innerHeight, +document.body.matches('.full')]`), on ? [1920, 1080, 1] : [1280, 720, 0], 0));
+}
+// What the player was told of `name` until now.
+const told = name => lines('mpv.log').filter(line => line[0] === 'mpv-set-prop' && line[1] === name).length;
+
+prepare('#!/bin/sh\necho "$@" >"${0%/*}/tunnel"\necho "|  https://quiet-fake-name.trycloudflare.com  |" >&2\nexec sleep 100000\n', '');
+Object.assign(env, { USER: 'Ana', LOGNAME: 'Ana' });
+const ours = run('host');
+await until('the room', async () => ours.code !== undefined || (await status()).room);
+await attached();
+await app.ask(`location.hash = ${JSON.stringify(player('a'))}`);
+await until('the film', () => place('.thumb'));
+await command('call', 'on');
+await command('camera', 'on');
+
+await isDrawn(FRIEND, 320, "a friend's picture is shown, and the call knows how wide");
+await isDrawn(OWN, 192, 'so is ours');
+let friend = [936, 430, 320, 180], own = [732, 502, 192, 108];
+await settles(FRIEND, friend, "the friend's is at the right");
+await settles(OWN, own, 'ours is beside it, and smaller');
+await until('the film can be seen', async () => near(await colour(300, 300), FILM, 12));
+const colours = [await colour(...inside(friend, .5, .5)), await colour(...inside(own, .3, .5)), await colour(...inside(own, .7, .5)), await colour(300, 300)];
+check([[230, 210, 20], [30, 30, 220], [220, 30, 30], FILM].every((wanted, i) => near(colours[i], wanted, 12)), 'they are above the film, and ours is as in a mirror', colours);
+await free('the bar of the player is free');
+
+let before = told('pause');
+await click(300, 300);
+await until('the player pauses', () => told('pause') > before);
+await click(300, 300);
+await until('the player goes on', () => told('pause') > before + 1);
+before = [told('pause'), told('speed'), told('volume')];
+await click(...inside(friend, .5, .5));
+await press(...inside(own, .5, .5));
+await sleep(600); // held down on the film, it would go faster
+await release(...inside(own, .5, .5));
+await wheel(...inside(friend, .5, .5));
+await sleep(200);
+check(near([told('pause'), told('speed'), told('volume')], before, 0), 'what the mouse does on a picture is not for the film');
+await settles(FRIEND, friend, 'and a click does not move it');
+
+await pressIn('#wt-fab');
+await until('the panel is open', () => app.ask(`document.querySelector('#wt-panel')?.getAnimations().length === 0`));
+const beside = (await place('#wt-panel'))[0] - 12 - 320;
+await settles(FRIEND, [beside, ...friend.slice(1)], 'with the panel open they are beside it');
+await settles(OWN, by(own, beside - friend[0], 0), 'as they were to each other');
+let at = [beside, friend[1]];
+await drag(inside([...at, 320, 180], .5, .5), [300, 250]);
+friend = [140, 160, 320, 180];
+await settles(FRIEND, friend, 'the one that is moved meanwhile stays where it is put');
+await full(true);
+await full(false);
+await settles(FRIEND, friend, 'also when the window changes');
+await pressIn('#wt-fab');
+await settles(OWN, own, 'with the panel closed the other one is back');
+await settles(FRIEND, friend, 'and that one is still there');
+
+await drag(inside(own, .5, .5), by(inside(own, .5, .5), -100, -300));
+own = by(own, -100, -300);
+await settles(OWN, own, 'ours goes where the mouse takes it');
+await drag(inside(own, .5, .5), by(inside(own, .5, .5), 3, 0));
+await settles(OWN, own, 'a hand that trembles does not move it');
+await drag([friend[0] + 4, friend[1] + 4], [friend[0] + 4 - 80, friend[1] + 4 - 45]);
+friend = [60, 115, 400, 225];
+await settles(FRIEND, friend, 'pulled by a corner it grows, and the opposite one stays');
+await isDrawn(FRIEND, 400, 'and the call knows that it is wider');
+
+await full(true);
+await settles(FRIEND, friend.map(v => v * 1.5), 'in full screen they are in the same part of the window');
+await settles(OWN, own.map(v => v * 1.5), 'ours too');
+await isDrawn(FRIEND, 600, 'and still shown');
+await isDrawn(OWN, 288, 'both of them');
+await free('there too the bar is free');
+await full(false);
+await settles(FRIEND, friend, 'without it they are back');
+
+await app.ask('window.old = 1; location.reload()');
+await until('the page is another', () => app.ask('!window.old && !!document.querySelector("#wt-fab")'));
+await settles(FRIEND, friend, 'after the page was loaded again they are where they were');
+await settles(OWN, own, 'ours too');
+
+await move(...inside(own, .5, .5));
+await pressIn('#wt-cam-0 .wt-cam-x');
+await isDrawn(OWN, 1, 'our own is hidden, and the sign that our camera is on stays');
+await settles(OWN, [own[0] + 1, own[1] + 38, 190, 32], 'alone, where the picture was');
+check((await app.ask(`document.querySelector('#wt-cam-0').innerText`)).includes('camera'), 'it says so');
+check(near(await box(FRIEND), friend), "the friend's is still there");
+await app.ask(`document.body.insertAdjacentHTML('beforeend', '<div id="cover" style="position: fixed; inset: 0; z-index: 2147483647"></div>')`);
+await isDrawn(OWN, 0, 'if something covers the sign, the call knows');
+await app.ask(`document.querySelector('#cover').remove()`);
+await command('camera', 'preview', 'on');
+await isDrawn(OWN, 192, 'and it is shown again');
+await app.ask(`document.body.insertAdjacentHTML('beforeend', '<div id="wt-roulette"></div>')`);
+const answers = () => lines('call.log').filter(msg => msg.do === 'drawn' && msg.of === OWN).length, already = answers();
+await until('the page has drawn more', () => answers() > already + 1); // the first may be of a picture from before the roulette
+await isDrawn(OWN, 192, 'the roulette does not cover it');
+await app.ask(`document.querySelector('#wt-roulette').remove()`);
+
+await pressIn('#wt-cam-1 .wt-cam-x');
+await goes(FRIEND, "the friend's is closed");
+check(lines('call.log').some(msg => msg.do === 'close' && msg.of === FRIEND), 'and the call knows');
+await command('camera', 'show');
+await settles(FRIEND, friend, 'it is shown again where it was');
+await screenshot('cameras');
+
+// The slider of a friend who starts and stops talking meanwhile: docs/adr/turn-each-person-down.md. Two people come in by hand.
+const { room } = await status(), [, port] = /:(\d+)/.exec(readFileSync(TUNNEL, 'utf8'));
+async function comes(name) {
+  const ask = (what, body) => fetch(`http://127.0.0.1:${port}/r/${room}/${what}?id=${name}&name=${name}&v=3.6`, body && { method: 'POST', body: JSON.stringify(body) });
+  await ask('poll');
+  await ask('send', { type: 'rs-call-here', id: name[0].toLowerCase().repeat(64), asks: false });
+}
+await comes('Bea');
+await until('nobody loads', async () => !(await status()).loading.length); // the page was loaded again, and the panel is drawn when that is over
+await pressIn('#wt-fab');
+const SLIDER = '[data-key="call-volume-1"]';
+await until('the friend talks', () => app.ask(`!!document.querySelector('.wt-caller.talks ${SLIDER}')`));
+await app.ask(`document.querySelector('${SLIDER}').scrollIntoView({ block: 'center' })`);
+const rail = await place(SLIDER);
+const volume = () => app.ask(`+document.querySelector('${SLIDER}').value`);
+const heard = () => lines('call.log').findLast(msg => msg.do === 'people').volumes;
+// How often they start or stop talking on the page.
+await app.ask(`(it => { window.slider = it; window.turns = 0; new MutationObserver(() => window.turns++).observe(it.closest('.wt-member'), { attributeFilter: ['class'] }); })(document.querySelector('${SLIDER}'))`);
+const same = () => app.ask(`window.slider === document.querySelector('${SLIDER}')`);
+async function talk() { const turns = await app.ask('window.turns'); await until('they start and stop talking', async () => await app.ask('window.turns') >= turns + 2); }
+await move(...inside(rail, .9, .5));
+await press(...inside(rail, .9, .5));
+await pull(...inside(rail, .7, .5));
+await talk();
+await pull(...inside(rail, .5, .5));
+const half = await volume();
+check(half > 40 && half < 60 && await same(), 'a slider follows the mouse while the friend starts and stops talking', half);
+await comes('Cleo');
+await until('the call has another one', () => heard().length === 2);
+await sleep(900); // they start and stop talking, both of them
+await pull(...inside(rail, .3, .5));
+const low = await volume();
+check(low > 15 && low < 35 && await same(), 'and while somebody else comes in', low);
+await screenshot('slider');
+await release(...inside(rail, .3, .5));
+await until('the other one is in the panel', async () => (await panel()).includes('Cleo')).catch(() => {});
+check((await panel()).includes('Cleo'), 'who is in the panel once the mouse lets go');
+await sleep(2200); // by then only what the program says counts
+check(await volume() === low && near(heard(), [low, 100], 0), 'the friend is as loud as it says, and nobody else is', { shown: await volume(), heard: heard(), wanted: low });
+await pressIn('#wt-fab');
+
+await command('camera', 'off');
+await goes(OWN, 'without our camera, neither picture nor sign');
+check(near(await box(FRIEND), friend), "the friend's stays");
+await command('call', 'off');
+await goes(FRIEND, 'after the call there is none');
+await command('call', 'on');
+await until('the call', () => box(FRIEND));
+writeFileSync(`${T}/no-pictures`, '');
+await goes(FRIEND, 'nor when no new picture comes');
+rmSync(`${T}/no-pictures`);
+await until('new pictures', () => box(FRIEND));
+ours.process.kill('SIGKILL');
+await goes(FRIEND, 'nor when our program is gone');
+done();

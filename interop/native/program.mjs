@@ -1,7 +1,7 @@
 // The program itself with the real app, for app.mjs and proof/ours.mjs: its commands, and a real mouse in its panel.
 import { spawn } from 'node:child_process';
 import { chmodSync, copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { WINDOWS, app, click, sleep, until } from './stremio.mjs';
+import { STAND_IN, WINDOWS, app, click, sleep, until } from './stremio.mjs';
 
 const { T, HERE } = process.env;
 const OURS = `${T}/stremiowt-rs`, DATA = WINDOWS ? `${process.env.HOME}/.wine/drive_c/users/dev/AppData/Local` : `${T}/app-data`;
@@ -23,7 +23,7 @@ export function prepare(tunnel, spy) {
 }
 
 export const env = { ...process.env, LANG: 'en_US.UTF-8', LC_ALL: '', LANGUAGE: 'en' };
-if (!WINDOWS) Object.assign(env, { XDG_DATA_HOME: DATA, PATH: `${HERE}/stand-in:${process.env.PATH}`, NODE_OPTIONS: `--require=${HERE}/spy.cjs` });
+if (!WINDOWS) Object.assign(env, { XDG_DATA_HOME: DATA, PATH: `${HERE}/stand-in:${process.env.PATH}`, ...(!STAND_IN && { NODE_OPTIONS: `--require=${HERE}/spy.cjs` }) });
 export function run(...args) {
   // Through a pipe, as from a shell, without the second end that bash keeps in 63. Node would give it a socket, and with that it takes itself for started from the desktop.
   const it = { text: '', process: spawn('bash', ['-c', `exec ${WINDOWS ? 'wine' : ''} "$0" "$@" > >(cat) 2>&1 63>&-`, OURS + (WINDOWS ? '.exe' : ''), ...args], { env, stdio: ['ignore', 'pipe', 'pipe'] }) };

@@ -19,6 +19,9 @@ everything() {
   # It takes its turns itself.
   test_of calls 'docker strip calls-image CALL_010 CALL_020 STREMIOWT_CODEC' python3 -B interop/calls/run.py
 
+  # The whole program with a stand-in for Stremio.
+  test_of stand-in 'node strip browser' interop/slot.sh interop/stand-in.sh
+
   # The real Stremio, in a sandbox and never on the desktop of whoever uses this computer.
   test_of real-linux-app "$linux" interop/slot.sh interop/native/app.sh
   test_of real-linux-page "$linux" interop/slot.sh cargo test -p wt-privacy --test page -- --ignored
@@ -61,6 +64,7 @@ has() {
   case $1 in
     docker) docker info ;;
     calls-image) missing='no image: see interop/calls/README.md'; docker image inspect "${CALL_IMAGE:-wt-call-checks}" ;;
+    browser) missing='no Chromium: see interop/stand-in/browser.sh'; interop/stand-in/browser.sh ;;
     stremio) [ -d "$HOME/.local/share/flatpak/app/com.stremio.Stremio" ] || [ -d /var/lib/flatpak/app/com.stremio.Stremio ] ;;
     # Whether the sandbox keeps everything in. Asked every time something is to start in it, not once for this commit: it depends on
     # this computer.
