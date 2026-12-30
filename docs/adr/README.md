@@ -50,6 +50,7 @@ None at the moment.
 | --- | --- | --- |
 | [Every host opens their own Cloudflare tunnel](tunnel-per-host.md) | user and agent | yes |
 | [Between our own programs, a direct connection when it is possible and the tunnel when it is not](direct-connections.md) | user and agent | yes, on Windows tried only under Wine |
+| [A guest who came directly reaches the relay of the call over that same connection, and through the tunnel if that fails](call-over-the-direct-connection.md) | user and agent | yes, tried on one computer, not yet between two networks |
 | [A room has a short code and a link, and iroh's public lookup keeps what they lead to](short-codes-in-irohs-lookup.md) | user and agent | yes, on Windows tried only under Wine |
 
 ### The program
