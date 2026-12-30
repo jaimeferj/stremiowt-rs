@@ -63,12 +63,12 @@ The real Stremio stays in `./check release`, because only that shows:
 | The role of the host goes to someone else and back | Always: `rooms`, and the page in Node for the buttons. Here: that no film notices |
 | Somebody declines it | Always: the tests of `wt-app`, and the page in Node for the button |
 | Whoever leaves has their film back where it was, and the other's goes on | Here |
-| The same where no stream gets through | Always: `polling` |
-| Two of ours talk over one stream, or in numbered requests where none gets through | Always: `rooms` looks for the one stream, and `polling` for the numbered requests. That every message of a whole session goes that way: only there, for a release |
+| Two of ours talk over one stream, or in numbered requests where none gets through | Always: `rooms` looks for the one stream, and `polling` for the numbered requests. That every message after the start goes that way: only in `proof`, for a release |
+| A room where no stream gets through (`requests`) | Always: `polling`, which has the scenarios of `rooms`. What the players do there: only in `proof`, for a release |
 | No film ends up at a speed of ours (`apart`) | Always: the page in Node |
-| How close the players of three people are, and how soon (`apart`) | With a made-up player always: the page in Node. With real ones only there, for a release |
-| What we cost while a film plays, and lost pictures (`numbers`) | Only there, when somebody asks: [nothing waits for those numbers](message-costs.md) |
-| All of it with the original's program | [Only when somebody asks](original-only-when-asked.md) |
+| How close the players of three people are, and how soon (`apart`) | With a made-up player always: the page in Node. With real ones: only in `proof`, for a release |
+| What we cost while a film plays, and lost pictures (`numbers`) | Only in `proof`, when somebody asks: [nothing waits for those numbers](message-costs.md) |
+| A room with the original's program (`host`, `guest`) | [Only when somebody asks](original-only-when-asked.md) |
 
 So those steps aren't repeated here.
 
