@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::error::Error;
+use std::pin::pin;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -137,7 +138,16 @@ async fn show(pictures: Pictures, id: EndpointId, film: Film) {
         }
         let Some(jpeg) = last.clone() else { continue };
         let name = pictures.name_of(id);
-        match pictures.draw(film.slot, name, Some(jpeg)).await {
+        let mut drawn = pin!(pictures.draw(film.slot, name, Some(jpeg)));
+        let shown = match timeout(UNSEEN, &mut drawn).await {
+            Ok(shown) => shown,
+            // `stremiowt-rs` 0.2.0 can ask for the pictures, but never answers one.
+            Err(_) => {
+                pictures.on_page(id, false);
+                drawn.await
+            }
+        };
+        match shown {
             0 => {
                 if unseen.get_or_insert_with(Instant::now).elapsed() >= UNSEEN {
                     pictures.on_page(id, false);
@@ -175,7 +185,7 @@ fn jpeg(frame: &Arc<Frame>, width: u32) -> Result<String, Box<dyn Error + Send +
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
     use iroh_live::media::video::{FrameRate, Surface};
     use iroh_live::media::{VideoFormat, VideoSource};
@@ -215,11 +225,12 @@ mod tests {
         pictures.set(id, Some(source.frames()));
         pictures.want();
         camera.push(grey()).unwrap();
-        // The page answers with this for each.
+        // The page answers with this for each, if it does.
         let width = AtomicU32::new(426);
+        let answers = AtomicBool::new(true);
         let page = async {
             for asked in 1..=u64::MAX {
-                while !pictures.is_asked(asked) {
+                while !answers.load(Ordering::Relaxed) || !pictures.is_asked(asked) {
                     sleep(Duration::from_millis(1)).await;
                 }
                 pictures.answer(asked, width.load(Ordering::Relaxed));
@@ -237,6 +248,10 @@ mod tests {
             // It stays on the page, or nothing would tell when the page is back.
             assert!(seen.borrow().shown(id));
             width.store(426, Ordering::Relaxed);
+            seen.wait_for(|seen| seen.receives(id)).await.unwrap();
+            answers.store(false, Ordering::Relaxed);
+            seen.wait_for(|seen| !seen.receives(id)).await.unwrap();
+            answers.store(true, Ordering::Relaxed);
             seen.wait_for(|seen| seen.receives(id)).await.unwrap();
         };
         let limit = timeout(UNSEEN * 10, test);

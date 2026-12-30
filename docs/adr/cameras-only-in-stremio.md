@@ -37,7 +37,7 @@ filmed without a sign of it.
 | this one | 0.3.0 | inside Stremio |
 | 0.3.0, also with `"cameraWindows": true` | this one | inside Stremio: the wish for windows is not read |
 | this one | 0.2.0 | in the windows of 0.2.0. The sign that your camera is on is then a red dot without its text, as with 0.3.0 |
-| 0.2.0 | this one | none: 0.2.0 cannot draw them. Your camera does not open, and after four seconds you read that it is not available |
+| 0.2.0 | this one | none: 0.2.0 cannot draw them. Those of the others are received for three seconds at most. Your camera does not open, and after four seconds you read that it is not available |
 
 This is from reading the code of each version, not from trying each pair.
 
