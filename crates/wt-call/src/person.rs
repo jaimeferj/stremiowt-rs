@@ -167,6 +167,17 @@ impl Viewer {
         if watching && !paused { share } else { 0 }
     }
 
+    /// What came in last would count against the others until there is a connection again.
+    fn receives_nothing(&self) {
+        let mut downloads = self
+            .downloads
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some(incoming) = downloads.get_mut(&self.id) {
+            incoming.link = None;
+        }
+    }
+
     fn clear(&self) {
         self.codecs.forget(self.id);
         self.downloads
@@ -351,6 +362,7 @@ async fn listen(
         let started = Instant::now();
         let ended = listen_once(node, &mut speaker, player, viewer).await;
         viewer.codecs.forget(viewer.id);
+        viewer.receives_nothing();
         set(player, None);
         if let Err(error) = ended {
             tracing::debug!(%error, "not connected");
@@ -659,6 +671,8 @@ pub async fn node_for_test(book: &iroh::address_lookup::MemoryLookup) -> (iroh::
 /// The library alone waits four seconds for somebody else to connect them again.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_lost_connection_is_soon_made_again() {
+    use std::sync::Weak;
+
     use iroh::protocol::Router;
     use iroh_live::Audience;
     use iroh_live::media::{AudioEncoding, AudioSourceSpec, LocalBroadcast, MediaSpec};
@@ -700,30 +714,36 @@ async fn a_lost_connection_is_soon_made_again() {
             listen(nodes[1], nobody(), &players[1], &mut ana)
         )
     };
-    let hears = |player: &Mutex<Option<Arc<Player>>>| {
-        let player = player.lock().unwrap().clone();
-        player.and_then(|player| player.stats().audio?.rms) > Some(VOICE_LEVEL)
+    let playing = || {
+        let players = players.each_ref().map(|player| player.lock().unwrap());
+        players.map(|player| player.as_ref().map(Arc::downgrade).unwrap_or_default())
     };
-    let both = async |hear: bool| {
-        while players.iter().any(|player| hears(player) != hear) {
+    // Both hear the other with a player that is not the one from `before`.
+    let hear = async |before: [Weak<Player>; 2]| {
+        let hears = |(now, before): (Weak<Player>, &Weak<Player>)| {
+            let new = now.upgrade().filter(|_| !now.ptr_eq(before));
+            new.and_then(|player| player.stats().audio?.rms) > Some(VOICE_LEVEL)
+        };
+        while !playing().into_iter().zip(&before).all(hears) {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
     };
     let test = async {
-        both(true).await;
+        hear([Weak::new(), Weak::new()]).await;
+        let before = playing();
         for session in nodes[0].sessions().get() {
             session
                 .connection()
                 .close(3_u32.into(), b"protocol violation");
         }
         let start = Instant::now();
-        both(false).await;
-        both(true).await;
+        hear(before).await;
         let after = start.elapsed();
         assert!(after < Duration::from_secs(1), "back after {after:?}");
     };
+    let test = tokio::time::timeout(Duration::from_secs(10), test);
     tokio::select! {
         _ = calls => {}
-        () = test => {}
+        done = test => done.unwrap(),
     }
 }

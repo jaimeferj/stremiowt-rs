@@ -43,7 +43,7 @@ const LADDER: [Rung; 5] = [
     },
 ];
 
-/// The largest height up to `height` that is not more than what the camera gives.
+/// The largest height up to `height` with no more lines than the camera gives.
 pub fn within(height: u32, camera: u32) -> u32 {
     let fits = LADDER.iter().rev().find(|rung| rung.height <= camera);
     height.min(fits.unwrap_or(&LADDER[0]).height)

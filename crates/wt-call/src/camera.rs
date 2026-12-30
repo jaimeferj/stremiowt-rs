@@ -315,6 +315,11 @@ impl Camera {
                 }
                 live = Some(plan.clone());
                 is_new = false;
+                // Another change before this one has taken over would end what the others see.
+                let is_over = |now: &PublishStatus| !matches!(now.video, SlotState::Starting);
+                if status.wait_for(is_over).await.is_err() {
+                    return Some("the call is over".into());
+                }
             }
             if waits != uplink.waits() {
                 waits = !waits;
@@ -772,6 +777,12 @@ mod tests {
                 films(Size::new(854, 480)).await;
                 let after = names(5).await;
                 assert_eq!(after[..3], before);
+                // Sooner than what is sent was handed over.
+                for (height, wait) in [480, 360, 240].repeat(10).into_iter().zip(0..) {
+                    orders.send_modify(|wanted| wanted.quality.height = height);
+                    sleep(Duration::from_millis(wait)).await;
+                }
+                assert_eq!(names(3).await, before);
                 sleep(Duration::from_millis(300)).await;
             };
             tokio::select! {

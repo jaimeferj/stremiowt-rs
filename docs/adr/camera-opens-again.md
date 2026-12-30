@@ -20,10 +20,12 @@ what it does never depends on what was chosen before. Another bitrate, or a size
 
 **Nobody sees it go off.** Until the new pictures are there, you and the others see the last one. The sizes that stay on offer keep their names, so
 whoever watches one goes on with it. A program with v0.2.0 stops looking for a camera that ended, so the old picture ends only after the new one took over.
+If settings change quickly one after the other, each waits until the one before has taken over. Without that, the library ends the picture for the others.
 
 **If it does not open again, it is off**, and the panel says why, as when you turn it on.
 
-**No size is larger than what the camera gives.** If it gives 360 lines, 480p is not offered: it costs upload and looks no better. The smallest size always stays.
+**No size has more lines than the camera gives.** If it gives 360, 480p is not offered: it costs upload and looks no better. A camera with 640 × 480 keeps 480p, because
+360p would leave out lines that it has. The smallest size always stays.
 
 **The panel's line about what you send does not blink.** While an encoder starts again nobody watches for a moment. The line changes only when that lasts for two seconds.
 
