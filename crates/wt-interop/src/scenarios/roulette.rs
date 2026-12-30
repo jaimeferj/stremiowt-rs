@@ -9,7 +9,7 @@ use super::list::{FILE as LIST, kept, listed, on_the_list};
 use super::{FILM, scenarios, watch};
 use crate::log::Outcome;
 use crate::mocks::Film;
-use crate::person::{Person, Who};
+use crate::person::{Person, Side, Who};
 use crate::text::{js, plain};
 
 /// The host's click on "Lancer la roulette".
@@ -249,17 +249,28 @@ scenarios! {
         bea.page.send(Msg::typed("roulette-list-add").with("id", "tt0111161"));
         listed(&ana, &[&bea], &[on_the_list(&film, "Bea")], None).await?;
 
-        room.step("Bea cannot launch the wheel, Ana does");
-        bea.page.send(launch("list", "classic"));
-        room.wait(500).await;
         // A list has no theme: "horror" does not hold.
-        ana.page.send(launch("list", "horror"));
-        ana.posts(r#"{"type":"roulette-ask","round":1,"by":"Ana"}"#).await?;
-        ana.sees(r#"{"type":"roulette-wait","by":"toi"}"#).await?;
-        bea.sees(r#"{"type":"roulette-wait","by":"Ana"}"#).await?;
+        let wheel = launch("list", "horror");
+        // A guest can only between two of our programs.
+        let guest_can = ana.side != Side::Cs && bea.side != Side::Cs;
+        let (by, on_anas_page, on_beas_page) = if guest_can { ("Bea", "Bea", "toi") } else { ("Ana", "toi", "Ana") };
+        if guest_can {
+            room.step("Bea launches the wheel");
+            bea.page.send(wheel);
+            bea.posts(r#"{"type":"rs-roulette-start","mode":"horror","battle":false,"mystery":false,"source":"list","genres":[]}"#).await?;
+        } else {
+            room.step("Bea cannot launch the wheel, Ana does");
+            bea.page.send(launch("list", "classic"));
+            room.wait(500).await;
+            bea.tap.posts().never(r#"{"type":"rs-roulette-start",…"#)?;
+            ana.page.send(wheel);
+        }
+        ana.posts(&format!(r#"{{"type":"roulette-ask","round":1,"by":"{by}"}}"#)).await?;
+        ana.sees(&format!(r#"{{"type":"roulette-wait","by":"{on_anas_page}"}}"#)).await?;
+        bea.sees(&format!(r#"{{"type":"roulette-wait","by":"{on_beas_page}"}}"#)).await?;
         bea.posts(r#"{"type":"roulette-taste","round":1,"genres":{},"titles":0}"#).await?;
         ana.posts(&format!(
-            r#"{{"type":"roulette-spin","round":1,"by":"Ana","mode":"classic","battle":false,"mystery":false,"reels":[[0]],"picks":[0],"eliminated":[],"winner":0,"common":[],"source":"list","compat":[],"fits":null,"vetoUsed":[],"items":[{{"id":"tt0111161","name":"Les Évadés","year":"1994","poster":"{}","genres":["Drama","Crime"],"rating":7.5,"trailer":"PLl99DlL6b4"}}]}}"#,
+            r#"{{"type":"roulette-spin","round":1,"by":"{by}","mode":"classic","battle":false,"mystery":false,"reels":[[0]],"picks":[0],"eliminated":[],"winner":0,"common":[],"source":"list","compat":[],"fits":null,"vetoUsed":[],"items":[{{"id":"tt0111161","name":"Les Évadés","year":"1994","poster":"{}","genres":["Drama","Crime"],"rating":7.5,"trailer":"PLl99DlL6b4"}}]}}"#,
             film.poster()
         )).await?;
         ana.sees(r#"{"type":"roulette-spin","round":1,…"#).await?;
