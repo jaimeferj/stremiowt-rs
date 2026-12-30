@@ -575,3 +575,15 @@ pub async fn opening(slowly: &Slowly) -> Person {
     .await;
     ana
 }
+
+/// Through the relay of the one who opened the room, there and back.
+#[tokio::test]
+async fn each_one_sees_the_ping_to_the_other() {
+    let (ana, bea) = two().await;
+    for (who, other) in [(&ana, "Bea"), (&bea, "Ana")] {
+        who.clicks(r#""action":"ping""#);
+        who.stremio
+            .until("the ping", |now| now.was_told("ping", "who", other))
+            .await;
+    }
+}

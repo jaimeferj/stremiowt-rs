@@ -7,6 +7,7 @@ mod harness;
 mod host_controls;
 mod meeting;
 mod messages;
+mod ping;
 mod ports;
 mod role;
 mod stremio;
