@@ -3,16 +3,22 @@
 import { readFileSync } from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
+import { deflateSync } from 'node:zlib';
 
 const { WORK } = process.env;
 const PROXIED = '/proxy/d=https%3A%2F%2Fweb.stremio.com/'; // as in hook.mjs
 export const ON_LINUX = 'http://127.0.0.1:11470' + PROXIED + '?wt=ui';
 export const ON_WINDOWS = 'https://web.stremio.com/', TLS_PORT = 11443;
+// The player with a film, as Stremio writes it: the source is JSON, compressed.
+const addon = 'http://127.0.0.1:11470/addon/manifest.json';
+export const FILM = ['#/player', ...[deflateSync(JSON.stringify({ name: 'film', url: 'http://127.0.0.1:11470/film.mp4' })).toString('base64'), addon, addon, 'series', 'tt0000009', 'tt0000009:1:1']
+  .map(encodeURIComponent)].join('/');
 
 const scripts = JSON.parse(readFileSync(`${WORK}/scripts.json`, 'utf8'));
 
-// Before our script: the app around the page, which our program is in contact with. What our script says is in `__ui.said`.
-const app = `{
+// Before our script: the app around the page, and our program. What our script says to that is in `__ui.said`.
+const app = `${readFileSync(new URL('mpv.js', import.meta.url), 'utf8')}
+{
   const said = [], errors = [];
   window.__ui = { said, errors };
   addEventListener('error', e => { if (/page\\.js|^$/.test(e.filename || '')) errors.push(e.message); });
@@ -33,8 +39,6 @@ const linux = `${app}
 }`;
 // … and two functions on Windows (windows.js).
 const windows = `${app}
-  window.chrome ??= {};
-  window.chrome.webview = { postMessage() {}, addEventListener() {}, removeEventListener() {} };
   const answer = text => window[${JSON.stringify(scripts.hear)}]?.(text);
   window[${JSON.stringify(scripts.say)}] = text => { if (/^hello/.test(text)) setTimeout(answer, 0, 'welcome'); else hear(text); };
   setInterval(answer, 1000, 'beat');
@@ -68,6 +72,7 @@ export async function open() {
     if (path === '/settings') return json({ options: [], values: { serverVersion: '4.20.12', appPath: '/', cacheRoot: '/', cacheSize: 0, btMaxConnections: 55, btHandshakeTimeout: 20000, btRequestTimeout: 4000, btDownloadSpeedSoftLimit: 0, btDownloadSpeedHardLimit: 0, btMinPeersForStable: 5, remoteHttps: '', localAddonEnabled: false, transcodeHorsepower: 0, transcodeMaxBitRate: 0, transcodeConcurrency: 1, transcodeTrackConcurrency: 1, transcodeHardwareAccel: false, transcodeProfile: null, allTranscodeProfiles: [], transcodeMaxWidth: 1920, proxyStreamsEnabled: false }, baseUrl: 'http://127.0.0.1:11470' });
     if (path === '/device-info') return json({ availableHardwareAccelerations: [] });
     if (path === '/network-info') return json({ availableInterfaces: [] });
+    if (path === '/addon/meta/series/tt0000009.json') return json({ meta: { id: 'tt0000009', type: 'series', name: 'A series with a name that is not short', videos: [1, 2].map(episode => ({ id: `tt0000009:1:${episode}`, season: 1, episode, title: `Episode ${episode}`, released: '2020-01-01T00:00:00Z' })) } });
     if (path === '/casting') return json([]);
   }));
   const remote = https.createServer({ key: readFileSync(`${WORK}/key.pem`), cert: readFileSync(`${WORK}/cert.pem`) }, serve(path => page(path.slice(1), '')));

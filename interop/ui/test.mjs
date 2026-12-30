@@ -2,7 +2,7 @@
 // Looks at our panel as a person does, in Stremio's real page. docs/adr/real-page-for-the-look.md has why.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { read } from './png.mjs';
-import { open } from './site.mjs';
+import { FILM, open } from './site.mjs';
 import { states } from './states.mjs';
 
 const { SHOTS } = process.env, WIDTH = 1280, HEIGHT = 800;
@@ -72,6 +72,10 @@ try {
   for (const [name, state] of Object.entries(states)) {
     if (wanted.length && !wanted.includes(name)) continue;
     const at = Date.now(), found = new Set();
+    if (state.film && !await ask('ui.film()')) {
+      await ask(`location.hash = ${JSON.stringify(FILM)}`);
+      await until('the film in the player', 'ui.film()');
+    }
     if (!await ask(`ui.show(${JSON.stringify(state)})`)) found.add('nothing of it is on the screen');
     await move(5, 5);
     await ask('ui.top()');
@@ -80,6 +84,7 @@ try {
       if (!await ask('ui.scroll()')) break;
     }
     for (const text of await ask('ui.texts()')) found.add(text);
+    if (state.film) for (const what of await ask('ui.covered()')) found.add(what);
     const count = await ask('ui.count()');
     for (let i = 0; i < count; i++) found.add(await control(state, i));
     found.delete('');

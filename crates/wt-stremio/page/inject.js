@@ -581,7 +581,10 @@
     chatBox.id = 'wt-chat';
     chatBox.style.cssText = 'position:fixed;left:20px;bottom:120px;z-index:2147483647;display:flex;flex-direction:column;align-items:flex-start;gap:6px;max-width:420px;pointer-events:none;font:14px/1.4 "Segoe UI",sans-serif';
     document.body.appendChild(chatBox);
+    placeChat();
   }
+  // stremiowt-rs: the messages are above the bar for a new one, which used to be over the last of them.
+  function placeChat() { if (chatBox) chatBox.style.bottom = chatInputWrap ? '180px' : '120px'; }
 
   function addChatLine(from, text, gif, mine) {
     ensureChatBox();
@@ -631,6 +634,7 @@
     const hint = make('div', 'wt-hint', T('Entrée pour envoyer · Échap pour fermer'));
     chatInputWrap.append(gifPicker, bar, hint);
     document.body.appendChild(chatInputWrap);
+    placeChat();
     chatInputEl.focus();
   }
 
@@ -667,6 +671,7 @@
   function closeChatInput() {
     if (chatInputWrap) chatInputWrap.remove();
     chatInputWrap = chatInputEl = gifPicker = gifSearchIn = gifGrid = gifStatus = null;
+    placeChat();
     clearTimeout(gifTimer);
   }
 
@@ -1078,19 +1083,52 @@
   }, 250);
 
   let box, statusEl, toastsEl, bannerEl, fadeTimer;
+  // stremiowt-rs: the room's line is a small tab until somebody opens it: docs/adr/small-line-at-the-top.md.
+  let line = { text: '', lost: false }, lineOpen = false, lineHover = false;
   function ensureUi() {
     if (box && document.body.contains(box)) return;
     box = document.createElement('div');
     box.id = 'wt-overlay';
-    box.style.cssText = 'position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:2147483647;font:13px/1.4 sans-serif;color:#fff;pointer-events:none;display:flex;flex-direction:column;align-items:center;gap:6px;transition:opacity .4s';
-    statusEl = document.createElement('div');
-    statusEl.style.cssText = 'background:rgba(20,20,40,.85);border:1px solid rgba(123,91,245,.7);border-radius:999px;padding:4px 12px;white-space:nowrap';
+    box.style.cssText = 'position:fixed;top:0;left:50%;transform:translateX(-50%);z-index:2147483647;font:13px/1.4 sans-serif;color:#fff;pointer-events:none;display:flex;flex-direction:column;align-items:center;gap:6px;transition:opacity .4s';
+    // As high as the line used to be, so that the messages under it stay where they were.
+    const top = document.createElement('div');
+    top.style.cssText = 'display:flex;align-items:flex-start;min-height:40px';
+    statusEl = document.createElement('button');
+    statusEl.onclick = () => { lineOpen = !lineOpen; drawLine(); };
+    statusEl.onmouseenter = () => { lineHover = true; };
+    statusEl.onmouseleave = () => { lineHover = false; wake(); };
+    // Otherwise Stremio takes them for clicks on the film.
+    for (const type of ['pointerdown', 'mousedown', 'mouseup', 'click', 'dblclick', 'contextmenu']) statusEl.addEventListener(type, e => e.stopPropagation());
+    // Without the keyboard: the space bar would open it and pause the film.
+    statusEl.addEventListener('mousedown', e => e.preventDefault());
+    top.append(statusEl);
+    lineHover = false;
+    drawLine();
     toastsEl = document.createElement('div');
     toastsEl.style.cssText = 'display:flex;flex-direction:column;align-items:center;gap:4px';
     bannerEl = document.createElement('div');
     bannerEl.style.cssText = 'display:none;background:rgba(47,128,255,.92);border-radius:8px;padding:6px 14px;font-weight:600';
-    box.append(statusEl, bannerEl, toastsEl);
+    box.append(top, bannerEl, toastsEl);
     document.body.appendChild(box);
+  }
+  function drawLine() {
+    const { text, lost } = line;
+    // Stremio takes the look away from every element, so all of it is said here.
+    statusEl.style.cssText = `display:${text ? 'flex' : 'none'};align-items:center;box-sizing:border-box;min-width:46px;min-height:14px;margin:0;padding:${lineOpen ? '4px 12px' : '0 9px'};` +
+      `font:13px/1.4 sans-serif;color:#fff;text-align:start;overflow-wrap:anywhere;cursor:pointer;pointer-events:auto;` +
+      `background:${lost ? 'rgba(176,24,24,.95)' : 'rgba(20,20,40,.85)'};border:1px solid ${lost ? '#ff8a8a' : 'rgba(123,91,245,.7)'};border-top:0;border-radius:0 0 9px 9px`;
+    statusEl.ariaExpanded = String(lineOpen);
+    statusEl.title = lineOpen ? '' : text;
+    statusEl.textContent = '';
+    const dot = (size, color, margin) => {
+      const d = document.createElement('span');
+      d.style.cssText = `flex:none;width:${size}px;height:${size}px;border-radius:50%;margin:${margin};background:${color}`;
+      return d;
+    };
+    const words = document.createElement('span');
+    words.textContent = lineOpen ? text : '';
+    statusEl.append(dot(lineOpen ? 8 : 6, lost ? '#fff' : '#3ddc84', '0 6px 0 0'), words);
+    for (let i = 0; i < 3; i++) statusEl.append(dot(3, '#fff', i ? '0 0 0 3px' : lineOpen ? '0 0 0 10px' : '0'));
   }
   function showBanner(text) {
     ensureUi();
@@ -1109,7 +1147,7 @@
   // quelque chose : message d'attente, notification, panneau ouvert, souris sur le bouton.
   // Hors lecture, comme avant : le bandeau s'estompe un peu après 5 s, le bouton reste.
   let idle = false, fabHover = false;
-  const busy = () => panelOpen || fabHover || (bannerEl && bannerEl.style.display === 'block') || (toastsEl && toastsEl.childElementCount > 0);
+  const busy = () => panelOpen || fabHover || lineHover || (bannerEl && bannerEl.style.display === 'block') || (toastsEl && toastsEl.childElementCount > 0);
   function wake() {
     ensureUi();
     idle = false;
@@ -1120,7 +1158,7 @@
     fadeTimer = setTimeout(() => {
       if (!box) return;
       if (busy()) return wake(); // on revérifie plus tard (panneau fermé, message terminé)
-      if (player && inPlayer()) { idle = true; box.style.opacity = '0'; fadeFab(); }
+      if (player && inPlayer()) { idle = true; box.style.opacity = line.lost ? '0.8' : '0'; fadeFab(); }
       else box.style.opacity = '0.8';
     }, player ? 3000 : 5000);
   }
@@ -1145,17 +1183,13 @@
     lock(!!s.admin && !s.host);
     if (s.host) mpv.quiet(); // stremiowt-rs: the others follow this film now
     roomSize = s.connected ? (s.members || []).length : 0;
-    const dot = s.connected ? '#3ddc84' : '#ff5c5c';
     const text = T('Watch Together · salon {0} · ', s.room) +
       (s.connected ? T('{0} connecté(s) : {1}', (s.members || []).length, (s.members || []).join(', ')) : T('déconnecté, reconnexion…')) +
       (s.admin ? T(' · hôte admin') : '');
     // Réaffiché seulement si quelque chose change (arrivée, départ, connexion), pas à chaque envoi identique.
-    if (statusEl.dataset.text === text + dot) return;
-    statusEl.dataset.text = text + dot;
-    statusEl.textContent = '';
-    const d = document.createElement('span');
-    d.style.cssText = 'display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;background:' + dot;
-    statusEl.append(d, document.createTextNode(text));
+    if (line.text === text && line.lost === !s.connected) return;
+    line = { text, lost: !s.connected };
+    drawLine();
     wake();
   }
   // Même épisode mais pas la même durée : ce n'est pas le même fichier (autre version, autre montage),
@@ -1310,7 +1344,8 @@
 #wt-panel .wt-foot > svg { margin-right: 8px; }
 #wt-panel .wt-sec > * + * { margin-top: 12px; }
 #wt-panel .wt-sec > .wt-hint { margin-top: 8px; }
-#wt-chatbar { position: fixed; left: 20px; bottom: 70px; z-index: 2147483647; width: 440px; max-width: calc(100vw - 40px); }
+/* stremiowt-rs: above the times and the line of Stremio's player. Stremio cuts everything at its box, so also our shadow. */
+#wt-chatbar { position: fixed; left: 20px; bottom: 100px; overflow: visible; z-index: 2147483647; width: 440px; max-width: calc(100vw - 40px); }
 #wt-chatbar .wt-bar { display: flex; align-items: center; height: 48px; padding: 0 6px 0 14px; border-radius: 999px; background: var(--wt-glass);
   backdrop-filter: blur(20px) saturate(160%); -webkit-backdrop-filter: blur(20px) saturate(160%); border: 1px solid rgba(123,91,245,.6);
   box-shadow: 0 8px 28px rgba(0,0,0,.45), 0 0 15px rgba(123,91,245,.3); }

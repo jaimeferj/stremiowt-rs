@@ -66,8 +66,11 @@
     // The state as it is right after the program told it, whatever was touched before.
     async show(state) {
       document.querySelector('#wt-roulette .wt-r-top button:last-child')?.click();
-      document.querySelector('#wt-chatbar input')?.focus();
-      document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      const chat = document.querySelector('#wt-chatbar .wt-bar input');
+      if (chat) { // the key is also how Stremio leaves its player
+        chat.focus();
+        chat.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      }
       document.activeElement.blur();
       const { panel } = state, isOpen = () => drawn(document.querySelector('#wt-panel') || document.head);
       if (!document.querySelector('#wt-fab')) __wt.panel(panel);
@@ -77,9 +80,31 @@
       document.querySelectorAll('#wt-panel details').forEach(e => { e.open = !!state.opened; });
       await wait(20); // they say so a moment later
       if (state.then) (0, eval)(state.then);
+      if (state.closed) document.querySelector('#wt-fab').click();
       ui.only = state.only || '#wt-panel, #wt-fab';
       await painted();
       return roots().length;
+    },
+    // Stremio's player with its bar.
+    film: () => location.hash.startsWith('#/player/') && !!document.querySelector('[class*="control-bar-button-"]') && ![...document.querySelectorAll('[class*="background-layer-"], [class*="buffering-layer-"], #wt-backdrop')].some(drawn),
+    // What a person needs and cannot see or touch, because something of ours is there: Stremio's player, and our own things. Not what is
+    // behind our panel, that is closed again.
+    covered() {
+      const wrong = new Set(), range = document.createRange(), parts = document.querySelectorAll('[class*="control-bar-layer-"] *, [class*="nav-bar-layer-"] *');
+      const ours = [...document.querySelectorAll('#wt-overlay > *, #wt-fab, #wt-chatbar > *, #wt-chat > *, #wt-host')].filter(drawn).map(e => [e, e.getBoundingClientRect()]);
+      const meet = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 2;
+      const called = it => `"${it.innerText.trim().slice(0, 40) || it.id || it.className}"`;
+      ours.forEach(([it, a], i) => ours.slice(i + 1).forEach(([other, b]) => { if (meet(a, b)) wrong.add(`${called(it)} and ${called(other)} are over each other`); }));
+      for (const e of parts) {
+        // A picture, a word, or the line of a slider: not the boxes around them, which are as wide as the window.
+        const text = [...e.childNodes].find(node => node.nodeType === 3 && node.data.trim());
+        if (!drawn(e) || !(text || e.matches('svg, [class*="track-"]'))) continue;
+        range.selectNodeContents(text || e);
+        const a = (text ? range : e).getBoundingClientRect();
+        const name = text ? `"${text.data.trim()}"` : e.matches('svg') ? `button "${e.closest('[title]')?.title || ''}"` : 'slider';
+        for (const [it, b] of ours) if (meet(a, b)) wrong.add(`${called(it)} is over Stremio's ${name}`);
+      }
+      return [...wrong];
     },
     count: () => controls().length,
     // Texts that a person cannot read to the end.
