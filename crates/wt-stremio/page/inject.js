@@ -1264,7 +1264,10 @@
 #wt-panel .wt-row.off { cursor: default; }
 #wt-panel .wt-row .wt-row-ic { color: var(--wt-muted); display: flex; }
 #wt-panel .wt-row span.wt-grow { flex: 1; }
-#wt-panel .wt-quality > summary { cursor: pointer; color: var(--wt-fg); font-weight: 600; font-size: 13px; }
+/* In Stremio the browser's own arrow is missing, and without one nothing says that these open. */
+#wt-panel .wt-quality > summary { display: block; cursor: pointer; color: var(--wt-fg); font-weight: 600; font-size: 13px; }
+#wt-panel .wt-quality > summary::after { content: " ▾"; }
+#wt-panel .wt-quality[open] > summary::after { content: " ▴"; }
 #wt-panel .wt-quality > * + * { margin-top: 12px; }
 #wt-panel .wt-row .wt-input-choice { flex: none; width: auto; max-width: 48%; margin-left: 8px; }
 #wt-panel input.wt-sw { appearance: none; -webkit-appearance: none; position: relative; flex: none; width: 38px; height: 22px; margin: 0; opacity: 1; border-radius: 999px;
