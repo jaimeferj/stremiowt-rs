@@ -700,12 +700,17 @@ mod tests {
         assert!(is_news(24, "", true));
     }
 
-    /// Whoever watches goes on with the same picture. That part says nothing without Cisco's file.
+    /// Whoever watches goes on with the same picture.
     #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "needs a video encoder: on Linux, Cisco's codec in STREMIOWT_CODEC"]
     async fn a_camera_that_is_on_opens_again_for_more() {
         use iroh::address_lookup::MemoryLookup;
         use tokio::time::{sleep, timeout};
 
+        #[cfg(target_os = "linux")]
+        if let Some(file) = std::env::var_os("STREMIOWT_CODEC") {
+            openh264_sys2::use_file(file.into());
+        }
         let join: Join = serde_json::from_value(serde_json::json!({
             "direct": true, "preview": true, "picture": "test:bounce"
         }))
@@ -756,14 +761,6 @@ mod tests {
             films(Size::new(640, 360)).await;
             let before = names(3).await;
             let watched = async {
-                let codec =
-                    std::env::var_os("STREMIOWT_CODEC").filter(|_| cfg!(target_os = "linux"));
-                let Some(file) = codec else {
-                    eprintln!("no codec from Cisco");
-                    return std::future::pending().await;
-                };
-                #[cfg(target_os = "linux")]
-                openh264_sys2::use_file(file.into());
                 let track = broadcast.consume().track(&before[0]).unwrap();
                 let mut track = track.subscribe(None).await.unwrap();
                 while track.recv_group().await.unwrap().is_some() {}
