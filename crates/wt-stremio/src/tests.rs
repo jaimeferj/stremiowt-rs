@@ -10,6 +10,7 @@ mod own_action;
 mod page;
 mod reserve;
 mod start;
+mod stats;
 mod streaming;
 mod subtitles;
 mod volume;

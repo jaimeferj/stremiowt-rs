@@ -80,6 +80,8 @@ pub struct Call {
     pub has_window: bool,
     /// Whether everybody in the call can see each other's IP address.
     pub shows_address: bool,
+    /// Whether our end of it can say what is measured.
+    pub has_numbers: bool,
     pub codec: Codec,
     /// Everybody else in it.
     pub people: Vec<Caller>,
@@ -127,6 +129,16 @@ pub enum Way {
     Direct,
     /// Through the computer that opened the room.
     Relay,
+}
+
+impl Way {
+    pub fn word(self) -> Option<&'static str> {
+        match self {
+            Way::None => None,
+            Way::Direct => Some("direct"),
+            Way::Relay => Some("relay"),
+        }
+    }
 }
 
 /// The room's relay runs here, so the invite is ours to give.
@@ -301,6 +313,9 @@ impl Call {
             .with("people", Value::Arr(people.collect()));
         if let Some(quality) = &self.quality {
             call.set("quality", quality.clone());
+        }
+        if self.has_numbers {
+            call.set("numbers", true);
         }
         if let Some(codec) = self.codec.word() {
             call.set("codec", codec);
@@ -604,12 +619,9 @@ impl View {
         let call = self.room().and_then(|room| room.call.as_ref());
         let callers = call.iter().flat_map(|call| &call.people);
         let callers = callers.map(|who| {
-            let way = match who.way {
-                Way::None => None,
-                Way::Direct => Some("direct"),
-                Way::Relay => Some("relay"),
-            };
-            let person = Msg::new().with("name", &who.name).with("way", way);
+            let person = Msg::new()
+                .with("name", &who.name)
+                .with("way", who.way.word());
             let person = person.with("talks", who.talks).with("camera", who.camera);
             Value::Obj(person.with("volume", who.volume.map(i64::from)))
         });
@@ -1036,6 +1048,8 @@ mod tests {
         call.people[1].volume = Some(LOUDEST);
         assert!(says(&call, "Voice call: Bea, Carla, you, microphone off"));
 
+        call.has_numbers = true;
+        assert!(panel(&call).contains(r#""numbers":true"#));
         call.people[1].camera = true;
         assert!(panel(&call).contains(r#""cameraHint":null,"hiddenCameras":true"#));
         (call.camera, call.has_window) = (true, true);

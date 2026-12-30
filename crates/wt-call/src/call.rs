@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
+use std::sync::Arc;
 use std::time::Duration;
 
 use iroh::protocol::Router;
@@ -13,7 +14,7 @@ use iroh_live::node::policy::Policy;
 use iroh_live::{Audience, Node, NodeConfig};
 use n0_future::task::AbortOnDropHandle;
 use n0_watcher::Watchable;
-use tokio::sync::watch;
+use tokio::sync::{Notify, watch};
 
 use crate::camera::Camera;
 use crate::codec::{self, Codecs};
@@ -22,7 +23,7 @@ use crate::pictures::Pictures;
 use crate::sound::{self, Microphone};
 use crate::way::Way;
 use crate::wire::{self, Do, Is, Join, Quality, Relay, say};
-use crate::{microphones, own, show};
+use crate::{microphones, own, show, stats};
 
 /// How long saying goodbye may take.
 const GOODBYE: Duration = Duration::from_secs(1);
@@ -66,6 +67,7 @@ pub async fn run(pictures: Pictures) -> Result<(), Box<dyn Error + Send + Sync>>
         id: me.to_string(),
         quality: true,
         volumes: true,
+        numbers: true,
     });
     let wanted = Wanted {
         quality: join.quality,
@@ -73,8 +75,9 @@ pub async fn run(pictures: Pictures) -> Result<(), Box<dyn Error + Send + Sync>>
         ..Wanted::default()
     };
     let (orders, wanted) = watch::channel(wanted);
-    let mut call =
-        AbortOnDropHandle::new(tokio::spawn(follow(join, key, wanted, pictures.clone())));
+    let asked = Arc::new(Notify::new());
+    let following = follow(join, key, wanted, pictures.clone(), asked.clone());
+    let mut call = AbortOnDropHandle::new(tokio::spawn(following));
     let mut told = 0;
     loop {
         let what = tokio::select! {
@@ -114,6 +117,7 @@ pub async fn run(pictures: Pictures) -> Result<(), Box<dyn Error + Send + Sync>>
                 orders.send_modify(|wanted| wanted.quality = quality);
             }
             Some(Do::Codec) => pictures.codec.send_replace(()),
+            Some(Do::Numbers) => asked.notify_one(),
             Some(Do::People {
                 list,
                 names,
@@ -147,6 +151,7 @@ async fn follow(
     key: SecretKey,
     mut wanted: watch::Receiver<Wanted>,
     pictures: Pictures,
+    asked: Arc<Notify>,
 ) -> Result<(), Box<dyn Error + Send + Sync>> {
     let mut leaving = wanted.clone();
     let way = Way::open(&join, key).await?;
@@ -200,6 +205,13 @@ async fn follow(
     let mut relay = None;
     let mut people = BTreeMap::new();
     let downloads = person::Downloads::default();
+    let _numbers = AbortOnDropHandle::new(tokio::spawn(stats::follow(
+        node.clone(),
+        ours.clone(),
+        wanted.clone(),
+        downloads.clone(),
+        asked,
+    )));
     let mut here = tokio::select! {
         () = way.learn_address() => true,
         () = async { while leaving.changed().await.is_ok() {} } => false,

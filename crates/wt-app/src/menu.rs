@@ -282,6 +282,7 @@ mod tests {
                 has_window: false,
                 preview: true,
                 shows_address: true,
+                has_numbers: true,
                 codec: view::Codec::Quiet,
                 people: vec![caller],
             });

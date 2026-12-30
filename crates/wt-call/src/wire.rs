@@ -58,6 +58,8 @@ pub enum Do {
     },
     /// Whoever could not be shown can be asked for again: there is a codec now, or its offer was turned down.
     Codec,
+    /// Say what is measured now, once.
+    Numbers,
     /// The same as closing our input.
     Leave,
 }
@@ -156,6 +158,8 @@ pub enum Is {
         quality: bool,
         /// We take `volumes`.
         volumes: bool,
+        /// We answer `numbers`.
+        numbers: bool,
     },
     Person {
         id: String,
@@ -210,10 +214,44 @@ pub enum Is {
         on: bool,
         error: Option<String>,
     },
+    Numbers(Numbers),
     /// The call can't go on.
     Error {
         what: String,
     },
+}
+
+/// What is measured now. What nobody has measured is `None`, never 0.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Numbers {
+    /// All that goes to the others in the call, in kbit/s, and all that comes from them.
+    pub up: Option<u64>,
+    pub down: Option<u64>,
+    /// Each size of our own picture that somebody gets.
+    pub camera: Vec<Measured>,
+    pub people: Vec<Theirs>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Theirs {
+    pub id: String,
+    /// All that comes from them, in kbit/s.
+    pub down: Option<u64>,
+    /// There and back, in milliseconds.
+    pub rtt: Option<u64>,
+    /// Theirs, as we show it.
+    pub picture: Option<Measured>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Measured {
+    pub width: u32,
+    pub height: u32,
+    pub fps: u32,
+    pub hevc: bool,
+    /// Of the picture alone. Only for our own.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kbps: Option<u64>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
@@ -322,6 +360,10 @@ mod tests {
             serde_json::from_str(r#"{"do":"drawn","id":7,"width":426}"#),
             Ok(Do::Drawn { id: 7, width: 426 })
         ));
+        assert!(matches!(
+            serde_json::from_str(r#"{"do":"numbers"}"#),
+            Ok(Do::Numbers)
+        ));
     }
 
     #[test]
@@ -343,10 +385,11 @@ mod tests {
             id: "ab".into(),
             quality: true,
             volumes: true,
+            numbers: true,
         };
         assert_eq!(
             text(ready),
-            r#"{"is":"ready","id":"ab","quality":true,"volumes":true}"#
+            r#"{"is":"ready","id":"ab","quality":true,"volumes":true,"numbers":true}"#
         );
         let mic = Is::Mic {
             id: None,
@@ -367,6 +410,14 @@ mod tests {
         assert_eq!(
             text(Is::NoPicture { of: 1 }),
             r#"{"is":"no-picture","of":1}"#
+        );
+        let numbers = Numbers {
+            up: Some(118),
+            ..Numbers::default()
+        };
+        assert_eq!(
+            text(Is::Numbers(numbers)),
+            r#"{"is":"numbers","up":118,"down":null,"camera":[],"people":[]}"#
         );
     }
 }
