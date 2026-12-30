@@ -77,8 +77,7 @@ You can keep the original StremioWT installed. On Linux, here is [how to try bot
 - **To see each other**, the program uses [the video codec of your graphics card](docs/adr/linux-cameras-in-the-graphics-card.md). On Linux that needs the
   card's video driver, for Intel on Ubuntu and Debian the package `intel-media-va-driver`. Without it, the panel offers
   [a codec from Cisco](docs/adr/linux-cameras-with-ciscos-codec.md) the first time you want a camera. On Windows a camera needs a graphics card with H.264.
-  The pictures are inside Stremio's window; if they don't show up there, [they can have windows of their own](docs/CALLS.md#in-windows-of-their-own).
-  Cameras are new: nobody has tried a real one with the downloaded Linux program, or seen a picture on a real Windows computer yet.
+  The pictures are inside Stremio's window. Cameras are new: with 0.3.0 two people, one on Windows and one on Linux, saw each other.
 - **A newer version:** the same steps with the new download.
 - **To remove it:** `~/.local/bin/stremiowt-rs uninstall`, or Windows' list of installed apps. It shows what goes and asks. Your settings stay, and so does the folder
   where our Stremio kept films to play them, which can be 2 GB. On Linux, `--everything` removes those too.

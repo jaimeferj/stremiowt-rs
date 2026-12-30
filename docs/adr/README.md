@@ -24,7 +24,7 @@ None at the moment.
 | [First the original's protocol, then the Stremio app, then everything new](order-of-work.md) | user and agent | partly: the first stage passes its comparison with the original; of the second, the link to Stremio and the program are there on Linux, and nobody has watched a film with friends in it yet |
 | [Measure typical messages in seconds instead of timing a whole film](message-costs.md) | user and agent | yes: the size has a limit, and one quick command shows what each message costs |
 | [The repository is public, the code is MIT, and GPL code stays apart](public-repository.md) | user and agent | yes |
-| [GitHub builds the programs to download, when a version gets its tag](downloads-from-github.md) | user and agent | yes, voice on both systems, and cameras on Windows that nobody has tried on a real computer |
+| [GitHub builds the programs to download, when a version gets its tag](downloads-from-github.md) | user and agent | yes, voice and cameras on both systems; with 0.3.0 two people, one on Windows and one on Linux, saw each other |
 | [On Linux, cameras use the graphics card's own codec first, and Cisco's only without it](linux-cameras-in-the-graphics-card.md) | user and agent | yes, tried with a made-up picture on one Intel card, not with a real camera |
 | [On Linux, cameras use Cisco's ready-made codec, which each person downloads by pressing a button](linux-cameras-with-ciscos-codec.md) | user and agent | yes |
 | [The released program is optimized as a whole, and an error in one connection does not end the room](optimized-as-a-whole.md) | agent | yes |
@@ -66,16 +66,17 @@ None at the moment.
 | [If our program dies, the film goes on without us](film-goes-on-if-we-die.md) | agent | yes, on Linux |
 | [The screen stays on while a film plays, and for one minute after it stops](screen-on-while-a-film-plays.md) | agent | yes, on Linux; tried in a sandbox with GNOME's own service, not on a real desktop |
 | [Move and resize each picture and hide your own without turning the camera off](camera-pictures.md) | user and agent | yes, on Linux; tried with made-up cameras, on virtual screens and in GNOME 50.1 in a container, not on a real desktop |
-| [The cameras are inside Stremio's window, not in windows of their own](cameras-in-stremio.md) | user and agent | yes, on Linux; tried in a sandbox with Stremio and made-up cameras, not yet on Windows |
+| [The cameras are inside Stremio's window, not in windows of their own](cameras-in-stremio.md) | user and agent | yes, tried on Linux in a sandbox with Stremio and made-up cameras, and with 0.3.0 two people, one on Windows and one on Linux, saw each other |
+| [The cameras are only inside Stremio, and the windows of their own are gone](cameras-only-in-stremio.md) | agent | yes |
 | [Closing your own picture stops the camera, hiding it does not](hide-or-stop.md) | agent | yes, on Linux; tried with made-up cameras and screens, not on a real desktop |
 | [You can choose the microphone for the call](choose-the-microphone.md) | user and agent | yes, on PipeWire and Windows; tried with made-up microphones on Linux |
 | [You can turn each person in the call down](turn-each-person-down.md) | user and agent | yes, tried with made-up sounds and people |
 | ["Advanced" in the panel shows what the call really sends and receives, once a second while it is open](live-numbers.md) | user and agent | yes, tried with made-up numbers, and on Linux in a call of two programs with made-up pictures |
-| [Voice and camera run in our own program, without a browser](voice-without-a-browser.md) | user and agent | partly: voice and cameras on Linux and Windows; on Windows only voice and a missing video encoder tested |
+| [Voice and camera run in our own program, without a browser](voice-without-a-browser.md) | user and agent | partly: voice and cameras on Linux and Windows; our own tests on Windows are only for voice and a missing video encoder, but with 0.3.0 two people, one on Windows and one on Linux, saw each other |
 | [On a slow connection, give speech priority over the camera](call-quality.md) | user and agent | yes, tried in containers on one computer, not on a real slow connection or next to a film or a torrent |
 | [While the connection is full the camera waits, and comes back by itself](camera-waits-for-the-connection.md) | agent | yes, tried on a made-up line and in one call with v0.2.0 in a container, not on a real slow connection |
 | [The camera opens again when its settings ask it for something else](camera-opens-again.md) | agent | yes, tried with made-up pictures, not with a real camera |
-| [Camera tuning is local to each Linux or Windows computer](camera-tuning.md) | user and agent | yes, tried with made-up pictures on Linux and one Intel card, not with a real camera, nor pictures on a real Windows computer |
+| [Camera tuning is local to each Linux or Windows computer](camera-tuning.md) | user and agent | yes, tried with made-up pictures on Linux and one Intel card; with 0.3.0 two people, one on Windows and one on Linux, saw each other |
 
 ### Privacy
 
@@ -88,7 +89,7 @@ None at the moment.
 
 | Decision | Who decided | Built |
 | --- | --- | --- |
-| [Windows uses its own H.264 encoder and decoder for calls](windows-calls.md) | user and agent | yes, tested with made-up sound in both directions and without a video encoder; pictures not yet seen on Windows |
+| [Windows uses its own H.264 encoder and decoder for calls](windows-calls.md) | user and agent | yes, tested with made-up sound in both directions and without a video encoder; with 0.3.0 two people, one on Windows and one on Linux, saw each other |
 | [On Windows it is the same program, with a named pipe, an icon near the clock and no window of its own](windows-program.md) | agent | yes, tried under Wine only |
 | [On Windows too, the program is one file that installs and removes itself](windows-install.md) | agent | yes, tests under Wine and a Windows check of installation, help, version, voice and removal |
 | [It runs on Windows too](windows.md) | user and agent | yes, tried under Wine only |

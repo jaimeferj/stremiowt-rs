@@ -213,7 +213,7 @@ mod tests {
         };
         let (camera, source) = VideoSource::push(format);
         pictures.set(id, Some(source.frames()));
-        pictures.want(true);
+        pictures.want();
         camera.push(grey()).unwrap();
         // The page answers with this for each.
         let width = AtomicU32::new(426);

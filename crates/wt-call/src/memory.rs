@@ -1,4 +1,4 @@
-//! Pictures in ordinary memory, for the window.
+//! Pictures in ordinary memory, for Stremio's page.
 
 use std::sync::Arc;
 
@@ -14,9 +14,9 @@ const TRIES: u32 = 15;
 /// The copying goes on until this is dropped.
 pub struct Copying(AbortOnDropHandle<String>);
 
-/// The same pictures where the window can always draw them. What a graphics card decodes stays in its own memory, and so does
-/// what a camera gives on Windows. The window can't draw that on Windows, with NVIDIA, or with another card than the one that
-/// has it: it would stay black. The pictures are small, so a copy costs little. What we send is not copied.
+/// The same pictures where they can always be read. What a graphics card decodes stays in its own memory, and so does what a
+/// camera gives on Windows, and a card does not always give a picture back later. They are small, so a copy costs little.
+/// What we send is not copied.
 pub fn in_memory(mut frames: VideoFrames) -> (VideoFrames, Copying) {
     let slot = FrameSlot::new();
     let copies = slot.frames();
@@ -36,7 +36,7 @@ pub fn in_memory(mut frames: VideoFrames) -> (VideoFrames, Copying) {
                 }
             }
         }
-        // The window keeps the last one.
+        // The page keeps the last one.
         drop(slot);
         std::future::pending().await
     });

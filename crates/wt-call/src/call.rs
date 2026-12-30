@@ -58,11 +58,7 @@ pub async fn run(pictures: Pictures) -> Result<(), Box<dyn Error + Send + Sync>>
     let me = key.public();
     let join = *join;
     pictures.start(&join, me);
-    let on_page = join.windows.is_none();
-    let _shown = on_page.then(|| {
-        let shown = tokio::spawn(show::follow(pictures.clone()));
-        AbortOnDropHandle::new(shown)
-    });
+    let _shown = AbortOnDropHandle::new(tokio::spawn(show::follow(pictures.clone())));
     say(&Is::Ready {
         id: me.to_string(),
         quality: true,
@@ -107,7 +103,7 @@ pub async fn run(pictures: Pictures) -> Result<(), Box<dyn Error + Send + Sync>>
                 pictures.camera.send_replace(on.then_some((told, None)));
             }
             Some(Do::Preview { shown }) => pictures.preview(shown),
-            Some(Do::Pictures) => pictures.want(true),
+            Some(Do::Pictures) => pictures.want(),
             Some(Do::Close { of }) => pictures.close(of),
             Some(Do::Drawn { id, width }) => pictures.answer(id, width),
             Some(Do::Quality(quality)) => {

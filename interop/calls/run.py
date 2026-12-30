@@ -21,9 +21,9 @@ CASES = {
     for way in ("direct", "relay")
     for pair, first, second, kind in (
         ("new-v010", "new", "v010", "voice"),
-        ("new-main", "new", "v020", "windows"),
-        ("main-new", "v020", "new", "windows"),
-        ("new-new", "new", "new", "windows"),
+        ("new-main", "new", "v020", "cameras"),
+        ("main-new", "v020", "new", "cameras"),
+        ("new-new", "new", "new", "cameras"),
     )
 }
 CASES.update({

@@ -1232,8 +1232,6 @@ impl App {
             self.start_call(call::Setup {
                 // Not the room's own: when the room is left, the pictures still have to be taken away.
                 page: self.stremio.page(),
-                windows: (options.settings.camera_windows())
-                    .then(|| options.data_dir.join("camera-pictures.json")),
                 codec: Codec::in_folder(&options.data_dir),
                 program: program.clone(),
                 texts: options.texts.clone(),

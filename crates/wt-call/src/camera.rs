@@ -169,7 +169,6 @@ pub struct Camera {
     /// For tests.
     made_up: Option<VideoSourceSpec>,
     pictures: Pictures,
-    on_page: bool,
     wanted: watch::Receiver<Wanted>,
     offers: watch::Receiver<Offers>,
     /// How many times what we offer has changed in this call.
@@ -190,7 +189,6 @@ impl Camera {
             broadcast,
             made_up: join.picture.as_deref().map(str::parse).transpose()?,
             pictures,
-            on_page: join.windows.is_none(),
             wanted,
             offers,
             changes: 0,
@@ -200,13 +198,7 @@ impl Camera {
     /// Shows our picture, or without `frames` only the sign, and waits until it was seen.
     async fn is_seen(&self, frames: Option<VideoFrames>, until: Instant) -> bool {
         let turn = self.pictures.film(self.node.id(), frames);
-        let seen = self.pictures.seen(turn);
-        if self.on_page {
-            return timeout_at(until, seen).await.is_ok();
-        }
-        // The first window can take long to open. The person may stop it at any time.
-        seen.await;
-        true
+        timeout_at(until, self.pictures.seen(turn)).await.is_ok()
     }
 
     async fn open(&self, (size, rate): (Size, FrameRate)) -> Result<VideoSource, Error> {
@@ -408,14 +400,14 @@ async fn best() -> Option<String> {
 
 impl Own for Camera {
     async fn run(&mut self, _: Option<&str>) -> Option<String> {
-        self.pictures.want(true);
+        self.pictures.want();
         let pictures = self.pictures.clone();
         // The time for the sign goes on while the picture is tried again. Or a page that only shows the sign would open the
         // camera for ever.
         let mut until = Instant::now() + SHOWN_WITHIN;
         loop {
             // The sign is there before the camera opens.
-            if self.on_page && !self.is_seen(None, until).await {
+            if !self.is_seen(None, until).await {
                 return Some("unseen".into());
             }
             // Not before that: until Stremio is back, others can join, and the settings can change.

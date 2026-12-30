@@ -2,7 +2,6 @@
 
 use std::io::{BufRead, Write};
 use std::net::IpAddr;
-use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
@@ -82,8 +81,6 @@ pub struct Join {
     /// Whether we see ourselves when our camera is on.
     #[serde(default)]
     pub preview: bool,
-    /// Shows the pictures in windows of our own, and then there is no `Picture`.
-    pub windows: Option<Windows>,
     /// Where Cisco's codec is, or will be once the person has downloaded it. Without it there are no pictures.
     #[cfg(target_os = "linux")]
     pub codec: Option<std::path::PathBuf>,
@@ -91,15 +88,6 @@ pub struct Join {
     pub sound: Option<String>,
     /// For tests: a made-up picture instead of the camera.
     pub picture: Option<String>,
-}
-
-/// What they are called, what is written in them, and the file that keeps their places.
-#[derive(Clone, Debug, Deserialize)]
-pub struct Windows {
-    pub title: String,
-    pub filming: String,
-    pub hide: String,
-    pub places: Option<PathBuf>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
@@ -304,7 +292,8 @@ mod tests {
 
     #[test]
     fn reads_what_the_program_writes() {
-        let join = r#"{"do":"join","relay":null,"finders":[{"url":"https://a.test","udp_port":7842}],"direct":true}"#;
+        // Until 0.3.0 the program could ask for windows.
+        let join = r#"{"do":"join","relay":null,"finders":[{"url":"https://a.test","udp_port":7842}],"direct":true,"windows":{"title":"Cameras"}}"#;
         let Ok(Do::Join(join)) = serde_json::from_str(join) else {
             panic!("not read");
         };

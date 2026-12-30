@@ -3,7 +3,9 @@
 - **Status:** accepted
 - **Date:** 2026-12-29
 - **Decided by:** user and agent
-- **Built:** yes, voice on both systems, and cameras on Windows that nobody has tried on a real computer
+- **Built:** yes, voice and cameras on both systems; with 0.3.0 two people, one on Windows and one on Linux, saw each other
+
+The [camera windows are gone](cameras-only-in-stremio.md), and with them their fonts and the two font licences.
 
 ## What the user asked
 
@@ -35,7 +37,7 @@
 
 ## Not built or not tested
 
-- **Cameras on real computers.** They use [the graphics card's own codec](linux-cameras-in-the-graphics-card.md), and on Linux [Cisco's](linux-cameras-with-ciscos-codec.md) without it. Nobody has tried a real camera with the downloaded Linux program yet, or seen a picture on a real Windows computer.
+- **Each codec with real cameras.** They use [the graphics card's own](linux-cameras-in-the-graphics-card.md), and on Linux [Cisco's](linux-cameras-with-ciscos-codec.md) without it. With 0.3.0 two people, one on Windows and one on Linux, saw each other, but we don't know which codec that was.
 - **The checks use test tones and a local relay, not real microphones or a film.** Before and after installing, the main program must find the call program and show its commands in `--help`. Two copies of the helper must each detect the other's tone.
 
 ## See also
