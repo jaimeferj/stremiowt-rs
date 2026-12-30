@@ -1277,14 +1277,22 @@
 #wt-panel input.wt-sw:checked { background: var(--wt-accent); }
 #wt-panel input.wt-sw:checked::before { transform: translateX(16px); }
 #wt-panel input.wt-sw:disabled { opacity: .6; }
+/* stremiowt-rs: volume.js. All of it drawn here: Stremio's own style takes the browser's track away and leaves a lone knob. */
+#wt-panel input.wt-volume { appearance: none; -webkit-appearance: none; flex: none; width: 90px; height: 22px; margin: 0 0 0 10px; padding: 0; border: 0; outline: 0; opacity: 1; background: none; cursor: pointer; }
+/* The fill ends under the middle of the knob, which stays inside the track. */
+#wt-panel input.wt-volume::-webkit-slider-runnable-track { height: 4px; border-radius: 2px;
+  background: linear-gradient(var(--wt-accent), var(--wt-accent)) 0 0 / calc(8px + (100% - 16px) * var(--wt-volume)) 100% no-repeat rgba(255,255,255,.25); }
+#wt-panel input.wt-volume::-webkit-slider-thumb { appearance: none; -webkit-appearance: none; width: 16px; height: 16px; margin-top: -6px; border: 0; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.4); }
+#wt-panel input.wt-volume:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px var(--wt-accent); }
 #wt-panel .wt-status { display: flex; align-items: center; margin-top: 14px; padding: 10px 12px; border-radius: 12px; font-weight: 600; font-size: 13px; background: rgba(34,179,101,.12); color: #6fe3a2; }
 #wt-panel .wt-status.wait { background: rgba(255,165,0,.12); color: #ffc46b; }
 #wt-panel .wt-status .wt-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; box-shadow: 0 0 8px currentColor; }
-#wt-panel .wt-member { display: flex; align-items: center; font-weight: 600; }
+/* Stremio cuts everything off at its edge, and here that is the ring around who talks. */
+#wt-panel .wt-member { display: flex; align-items: center; font-weight: 600; overflow: visible; }
 #wt-panel .wt-av { display: flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 50%; font-size: 13px; font-weight: 800; color: #fff; flex: none; }
 #wt-panel .wt-member.lost { opacity: .5; }
 #wt-panel .wt-member.talks .wt-av { box-shadow: 0 0 0 2px var(--wt-green); }
-#wt-panel .wt-member small { color: var(--wt-muted); font-weight: 500; }
+#wt-panel .wt-member small { color: var(--wt-muted); font-weight: 500; font-size: 13px; }
 #wt-panel .wt-msg { display: flex; align-items: flex-start; margin-top: 12px; font-size: 13px; color: var(--wt-muted); }
 #wt-panel .wt-msg.err { color: #ff8a8a; }
 #wt-panel .wt-msg svg { flex: none; margin-top: 1px; }
