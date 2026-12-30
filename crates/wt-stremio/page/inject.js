@@ -1287,6 +1287,13 @@
 #wt-panel input.wt-sw:checked { background: var(--wt-accent); }
 #wt-panel input.wt-sw:checked::before { transform: translateX(16px); }
 #wt-panel input.wt-sw:disabled { opacity: .6; }
+/* stremiowt-rs: volume.js. All of it drawn here: Stremio's own style takes the browser's track away and leaves a lone knob. */
+#wt-panel input.wt-volume { appearance: none; -webkit-appearance: none; flex: none; width: 90px; height: 22px; margin: 0; padding: 0; border: 0; outline: 0; opacity: 1; background: none; cursor: pointer; }
+/* The fill ends under the middle of the knob, which stays inside the track. */
+#wt-panel input.wt-volume::-webkit-slider-runnable-track { height: 4px; border-radius: 2px;
+  background: linear-gradient(var(--wt-accent), var(--wt-accent)) 0 0 / calc(8px + (100% - 16px) * var(--wt-volume)) 100% no-repeat rgba(255,255,255,.25); }
+#wt-panel input.wt-volume::-webkit-slider-thumb { appearance: none; -webkit-appearance: none; width: 16px; height: 16px; margin-top: -6px; border: 0; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.4); }
+#wt-panel input.wt-volume:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px var(--wt-accent); }
 #wt-panel .wt-status { display: flex; align-items: center; margin-top: 12px; padding: 8px 12px; border-radius: 12px; font-weight: 600; background: rgba(34,179,101,.12); color: #6fe3a2; }
 #wt-panel .wt-status.wait { background: rgba(255,165,0,.12); color: #ffc46b; }
 #wt-panel .wt-status .wt-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; box-shadow: 0 0 8px currentColor; }
@@ -1308,7 +1315,8 @@
 /* Espacements en marges : le navigateur intégré à Stremio est trop ancien pour « gap » en flexbox. */
 #wt-fab > * + *, #wt-panel .wt-head > * + *, #wt-panel .wt-btn > * + *, #wt-panel .wt-status > * + *, #wt-panel .wt-msg > * + * { margin-left: 8px; }
 #wt-panel .wt-label > * + *, #wt-panel .wt-member > * + *, #wt-panel .wt-row > * + * { margin-left: 8px; }
-#wt-panel .wt-caller > input { margin-left: auto; }
+/* The slider and its number, together also when they go below a long name. */
+#wt-panel .wt-caller > .wt-level { display: flex; flex: none; align-items: center; margin-left: auto; padding-left: 8px; }
 #wt-panel .wt-field > * + * { margin-left: 8px; }
 #wt-panel .wt-head > .wt-ib { margin-left: 4px; }
 #wt-fab .wt-count > * + * { margin-left: 4px; }
