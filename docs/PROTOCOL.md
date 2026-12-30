@@ -205,7 +205,8 @@ Times are milliseconds. `hash` is Stremio's address (`#/player/…`); `v5` is th
   `hash` come from the host's page, but if the last person waited for sent a `time` with `buffer off`, that is used,
   with `exact: true`.
 - A host's page that has just been loaded again doesn't know whether the film was paused, and Stremio plays it. The original
-  then says `paused: false`, which starts a room that somebody had paused. Ours says what the last `pause`, `play` or `open` was.
+  then says `paused: false`, which starts a room that somebody had paused. Ours says what the last `pause`, `play` or `open` was,
+  or what its page said in the last `sync` outside a wait.
 - After a stall Stremio Web, and in our program also mpv in Stremio 5, can [load a reserve](adr/reserve-after-a-stall.md)
   while waited for. This uses the same `progress` and `time` as the original. The host can stop waiting for a person
   or wait again in the panel. No timeout makes that choice.
