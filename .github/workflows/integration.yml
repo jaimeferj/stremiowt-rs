@@ -1,0 +1,61 @@
+# The integration tests that a pull request doesn't wait for: with stand-ins, never with the real Stremio or the original's code. They run for
+# a release, by hand, and when one of the few files below changes. See docs/adr/integration-tests-for-a-release.md.
+name: Integration
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+  # A draft has no checks: see docs/adr/checks-wait-until-ready.md.
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    # Keep it short: what only these tests look at. The tests of a crate that changed run in Check.
+    paths:
+      - "crates/wt-app/src/windows/**"
+      - "crates/wt-privacy/tests/program.rs"
+      - "windows/**"
+      - "interop/windows/record.sh"
+      - "interop/windows/record/**"
+      - ".github/workflows/integration.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: integration-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  part:
+    name: ${{ matrix.part }}
+    if: ${{ !github.event.pull_request.draft }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # Under Wine: every test of the workspace, and who the whole program contacts.
+        part: [windows-tests, windows-recorded]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      PART: ${{ matrix.part }}
+      # The same as in check.yml, or the libraries that `main` keeps don't fit.
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+      RUST_TEST_THREADS: 16
+      CHECK_ROOMS: 40
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: windows-changed-part
+          workspaces: . -> target/windows
+          save-if: false
+      - run: bash .github/prepare-check.sh
+      - run: ./check part "$PART" windows
+      - name: All that the failed stage said
+        if: failure()
+        run: cat target/check/*.failed

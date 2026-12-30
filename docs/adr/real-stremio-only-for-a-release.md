@@ -54,3 +54,4 @@ Later the same day, about Windows:
 - [Issue 33](https://github.com/jaimeferj/stremiowt-rs/issues/33), [tests in a sandbox](tests-in-a-sandbox.md),
   [`./check` on GitHub after all](check-on-github.md), [tests against the original](../INTEROP.md)
 - Since then, [what runs the original's code runs only when somebody asks](original-only-when-asked.md), not before a pull request or for a release.
+- [`./check release`](integration-tests-for-a-release.md) runs what is for a release. It leaves out the long measurement of what we cost.

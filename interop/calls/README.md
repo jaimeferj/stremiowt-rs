@@ -1,6 +1,6 @@
 # Two people in a call, on Linux
 
-For a release or by request only, not part of the edit or pull request checks. Run from the checkout.
+For a release or by request only, not part of the edit or pull request checks. `./check release` runs it with the rest. Run from the checkout.
 Use Linux x86-64, Python 3.11+, Docker, `strip`, the [call build prerequisites](../../docs/CALLS.md#building-it)
 and the locked Cargo dependencies already downloaded. Build the image once, separately from measurement:
 
