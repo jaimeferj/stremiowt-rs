@@ -59,12 +59,41 @@
 
   const looks = () => JSON.stringify([said.length, roots().map(root => root.outerHTML), [...document.querySelectorAll(ROOTS)].filter(drawn).map(e => e.id),
     controls().map(e => [e.value, e.checked]), controls().indexOf(document.activeElement)]);
-  let before = '';
+  let before = '', filming = 0;
+  // A face in front of a wall, as the program sends it: [n, name, width, height].
+  function film(list) {
+    const shown = {};
+    const all = list.map(([n, name, width, height], i) => {
+      const c = document.createElement('canvas'), g = c.getContext('2d'), s = Math.min(width, height);
+      [c.width, c.height] = [width, height];
+      const at = (color, x, y, rx, ry) => { g.fillStyle = color; g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, 7); g.fill(); };
+      g.fillStyle = ['#54707c', '#8a6a52', '#4d5a46'][i % 3];
+      g.fillRect(0, 0, width, height);
+      g.fillStyle = '#ffffff30';
+      g.fillRect(width * .06, height * .1, width * .12, height * .5);
+      const y = height > width ? height * .36 : height * .5;
+      at(['#20303a', '#7c2f2a', '#26324d'][i % 3], width / 2, y + s * .62, s * .42, s * .36);
+      at(['#3a2a20', '#1d1a1a', '#a8743c'][i % 3], width / 2, y - s * .06, s * .25, s * .29);
+      at(['#e2b594', '#8d5d43', '#f0cbb0'][i % 3], width / 2, y, s * .2, s * .26);
+      at('#222', width / 2 - s * .07, y - s * .03, s * .018, s * .018);
+      at('#222', width / 2 + s * .07, y - s * .03, s * .018, s * .018);
+      return [n, name, c.toDataURL('image/jpeg', .9).split(',')[1]];
+    });
+    const draw = () => all.forEach(async ([n, name, jpeg]) => { shown[n] = await __wt.cameras.draw(n, name, jpeg); });
+    draw();
+    filming = setInterval(draw, 500);
+    ui.shown = shown;
+  }
 
   window.ui = {
     only: '',
+    name: 'seats', // the look, docs/adr/five-looks.md
     // The state as it is right after the program told it, whatever was touched before.
     async show(state) {
+      clearInterval(filming);
+      __wt.cameras.off();
+      ui.shown = {};
+      document.querySelectorAll('.wt-said').forEach(e => e.remove());
       document.querySelector('#wt-roulette .wt-r-top button:last-child')?.click();
       const chat = document.querySelector('#wt-chatbar .wt-bar input');
       if (chat) { // the key is also how Stremio leaves its player
@@ -72,6 +101,7 @@
         chat.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
       }
       document.activeElement.blur();
+      document.querySelector('.wt-tab-top.open')?.click();
       const { panel } = state, isOpen = () => drawn(document.querySelector('#wt-panel') || document.head);
       if (!document.querySelector('#wt-fab')) __wt.panel(panel);
       if (!isOpen()) document.querySelector('#wt-fab').click();
@@ -80,17 +110,17 @@
       __wt.panel({ ...panel });
       document.querySelectorAll('#wt-panel details').forEach(e => { e.open = !!state.opened; });
       await wait(20); // they say so a moment later
+      if (ui.name !== document.getElementById('wt-panel-style').dataset.look) document.querySelector(`#wt-panel [data-key="look-${ui.name}"]`).click();
       document.querySelector(`#wt-panel .wt-to-${state.page || 'home'}`)?.click();
       if (state.then) (0, eval)(state.then);
-      if (state.closed) document.querySelector('#wt-fab').click();
+      if (state.cameras) film(state.cameras);
+      if (state.hidden) { clearInterval(filming); ui.shown = {}; await wait(200); ui.shown[0] = await __wt.cameras.hidden(); }
+      if (state.closed && document.querySelector('#wt-panel').offsetWidth) document.querySelector('#wt-fab').click(); // writing closes it too
       ui.only = state.only || '#wt-panel, #wt-fab';
+      if (state.wait) await wait(state.wait);
+      if (state.touched) document.querySelector(state.touched).focus(); // shows the same as the mouse over it
       await painted();
       return roots().length;
-    },
-    // docs/adr/five-looks.md
-    async look(name, panel) {
-      await ui.show({ panel, page: 'look' });
-      document.querySelector(`#wt-panel [data-key="look-${name}"]`).click();
     },
     // Stremio's player with its bar.
     film: () => location.hash.startsWith('#/player/') && !!document.querySelector('[class*="control-bar-button-"]') && ![...document.querySelectorAll('[class*="background-layer-"], [class*="buffering-layer-"], #wt-backdrop')].some(drawn),
@@ -98,29 +128,32 @@
     // behind our panel, that is closed again.
     covered() {
       const wrong = new Set(), range = document.createRange(), parts = document.querySelectorAll('[class*="control-bar-layer-"] *, [class*="nav-bar-layer-"] *');
-      const ours = [...document.querySelectorAll('#wt-overlay > *, #wt-fab, #wt-chatbar > *, #wt-chat > *, #wt-host')].filter(drawn).map(e => [e, e.getBoundingClientRect()]);
+      const ours = [...document.querySelectorAll('#wt-overlay > *, .wt-pop, #wt-fab, #wt-chatbar > *, #wt-chat > *, #wt-host, .wt-cam')].filter(drawn).map(e => [e, e.getBoundingClientRect()]);
       const meet = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 2;
+      // Who opens the panel does not look at what is behind it: only the part beside it counts.
+      const sheet = document.querySelector('#wt-panel'), over = sheet && drawn(sheet) ? sheet.getBoundingClientRect() : { left: 0, right: 0, top: 0, bottom: 0 };
+      const beside = a => a.top < over.top || a.bottom > over.bottom || a.right <= over.left || a.right > over.right ? a : { left: a.left, right: Math.min(a.right, over.left), top: a.top, bottom: a.bottom };
       const called = it => `"${it.innerText.trim().slice(0, 40) || it.id || it.className}"`;
-      ours.forEach(([it, a], i) => ours.slice(i + 1).forEach(([other, b]) => { if (meet(a, b)) wrong.add(`${called(it)} and ${called(other)} are over each other`); }));
+      ours.forEach(([it, a], i) => ours.slice(i + 1).forEach(([other, b]) => { if (meet(a, b) && !it.contains(other)) wrong.add(`${called(it)} and ${called(other)} are over each other`); }));
       for (const e of parts) {
         // A picture, a word, or the line of a slider: not the boxes around them, which are as wide as the window.
         const text = [...e.childNodes].find(node => node.nodeType === 3 && node.data.trim());
         if (!drawn(e) || !(text || e.matches('svg, [class*="track-"]'))) continue;
         range.selectNodeContents(text || e);
-        const a = (text ? range : e).getBoundingClientRect();
+        const a = beside((text ? range : e).getBoundingClientRect());
         const name = text ? `"${text.data.trim()}"` : e.matches('svg') ? `button "${e.closest('[title]')?.title || ''}"` : 'slider';
         for (const [it, b] of ours) if (meet(a, b)) wrong.add(`${called(it)} is over Stremio's ${name}`);
       }
       return [...wrong];
     },
     count: () => controls().length,
-    // Texts that a person cannot read to the end.
+    // Texts that a person cannot read to the end. Not what goes past in the roulette.
     texts() {
-      const wrong = [];
+      const wrong = Object.entries(ui.shown).filter(([, width]) => !width).map(([n]) => `the program would hear that nobody can see camera ${n}`);
       for (const root of roots()) {
         const all = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
         while (all.nextNode()) {
-          const node = all.currentNode, why = node.data.trim() && !node.parentElement.closest('svg') && drawn(node.parentElement) && (cut(node) || broken(node));
+          const node = all.currentNode, why = node.data.trim() && !node.parentElement.closest('svg, .wt-r-reel') && drawn(node.parentElement) && (cut(node) || broken(node));
           if (why) wrong.push(`"${node.data.trim().slice(0, 50)}": ${why}`);
         }
       }

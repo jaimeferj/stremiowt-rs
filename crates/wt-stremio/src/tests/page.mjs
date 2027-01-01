@@ -37,6 +37,7 @@ class Element extends Target {
     return { contains: name => names.has(name), add: name => toggle(name, true), remove: name => toggle(name, false), toggle };
   }
   focus() { page.context.document.activeElement = this; }
+  blur() { page.context.document.activeElement = null; }
   get childElementCount() { return this.children.length; }
   get textContent() { return this.text + this.children.map(c => c.textContent).join(''); }
   set textContent(text) { this.text = String(text); this.children = []; }
@@ -65,7 +66,7 @@ const page = { loads: 0, clean: null, log: [], speed: 1, storage: { getItem(key)
 const browser = windows && new Browser(js => vm.runInContext(js, page.context));
 async function load(hash) {
   const timers = new Set(), sockets = [], player = makePlayer(), window = new Target(), stremio = new Stremio();
-  const document = Object.assign(new Target(), { readyState: 'loading', head: new Element('HEAD'), body: new Element('BODY'), activeElement: null,
+  const document = Object.assign(new Target(), { readyState: 'loading', documentElement: new Element('HTML'), head: new Element('HEAD'), body: new Element('BODY'), activeElement: null,
     createElement: tag => new Element(tag.toUpperCase()), createTextNode: text => text, getElementById: id => id === 'app' ? stremio.root : document.head.find(id) || document.body.find(id) || null, currentScript: { src: SCRIPT, remove() {} } });
   const leave = () => { window.tell('pagehide'); timers.forEach(clearTimeout); sockets.forEach(s => { s.onclose = null; s.close(); }); };
   const timer = set => (...args) => { const t = set(...args); timers.add(t); return t; };

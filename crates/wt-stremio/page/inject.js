@@ -572,7 +572,17 @@
 
   const ALLOWED_GIF = /^https:\/\/(media\d?\.giphy\.com|i\.giphy\.com|media\.tenor\.com|c\.tenor\.com)\/[^\s"'<>]+$/i;
   const NAME_COLORS = ['#5498ff', '#3ddc84', '#ffaa46', '#e66edc', '#5ad2dc', '#ff6e6e', '#bea0ff', '#f0dc5a'];
-  const nameColor = n => NAME_COLORS[Math.abs([...(n || '')].reduce((h, c) => h * 31 + c.charCodeAt(0) | 0, 17)) % NAME_COLORS.length];
+  // stremiowt-rs: two people in the room never have the same color, as long as there are enough. Everybody has the same list, so the same colors.
+  function nameColor(n) {
+    const all = NAME_COLORS.length, own = name => Math.abs([...(name || '')].reduce((h, c) => h * 31 + c.charCodeAt(0) | 0, 17)) % all, taken = [];
+    for (const name of panelState && panelState.names || []) {
+      let i = own(name);
+      while (taken.length < all && taken.includes(i)) i = (i + 1) % all;
+      if (name === n) return NAME_COLORS[i];
+      if (taken.length < all) taken.push(i);
+    }
+    return NAME_COLORS[own(n)];
+  }
   let chatBox = null, chatInputWrap = null, chatInputEl = null;
 
   function ensureChatBox() {
@@ -587,6 +597,9 @@
   function placeChat() {
     if (!chatBox) return;
     chatBox.classList.toggle('with-bar', !!chatInputWrap);
+    chatBox.classList.toggle('with-panel', panelOpen);
+    chatBox.classList.toggle('tight', tight());
+    chatBox.classList.toggle('with-pop', !!popEl && popEl.offsetHeight > 0);
     chatBox.classList.toggle('with-gifs', !!gifPicker && gifPicker.style.display !== 'none');
   }
 
@@ -596,7 +609,7 @@
     line.className = 'wt-said' + (mine ? ' mine' : '');
     line.style.setProperty('--wt-person', nameColor(from));
     const name = document.createElement('b');
-    name.textContent = from + ' ';
+    name.textContent = from;
     line.appendChild(name);
     if (text) line.appendChild(make('span', null, text));
     if (gif && ALLOWED_GIF.test(gif)) {
@@ -615,6 +628,7 @@
   function openChatInput() {
     if (chatInputWrap && document.body.contains(chatInputWrap)) { chatInputEl.focus(); return; }
     ensureStyle();
+    if (panelOpen && (!SIDE[look] || tight())) { panelOpen = false; renderPanel(); } // stremiowt-rs: it would be over the bar
     chatInputWrap = make('div');
     chatInputWrap.id = 'wt-chatbar';
     ['pointerdown', 'mousedown', 'click', 'dblclick'].forEach(t => chatInputWrap.addEventListener(t, e => e.stopPropagation()));
@@ -1108,6 +1122,7 @@
     popEl = document.createElement('div');
     popEl.className = 'wt-pop';
     top.append(statusEl, popEl);
+    if (window.ResizeObserver) new ResizeObserver(underLine).observe(popEl); // also when its letters arrive
     lineHover = false;
     drawLine();
     toastsEl = document.createElement('div');
@@ -1127,22 +1142,29 @@
     statusEl.ariaExpanded = String(lineOpen);
     statusEl.title = statusEl.ariaLabel = lineOpen ? '' : text;
     statusEl.textContent = '';
-    for (let i = 0; i < Math.min(Math.max(roomSize, 1), 8); i++) statusEl.append(make('i', loading.includes(names[i]) ? 'loading' : ''));
+    for (let i = 0; i < Math.min(Math.max(roomSize, 1), 8); i++) {
+      const mark = make('i', loading.includes(names[i]) ? 'loading' : '');
+      if (names[i]) mark.style.setProperty('--wt-person', nameColor(names[i]));
+      statusEl.append(mark);
+    }
     const dots = make('span', 'wt-dots');
     dots.append(make('s'), make('s'), make('s'));
     statusEl.append(dots);
     popEl.className = 'wt-pop' + (lost ? ' lost' : '') + (lineOpen && text ? ' open' : '');
     popEl.textContent = '';
-    if (!lineOpen || !text) return;
+    if (!lineOpen || !text) return underLine();
     const parts = text.split(' · ').slice(1);
-    popEl.append(make('b', null, parts[0]), make('div', null, ' · ' + parts.slice(1).join(' · ')));
+    popEl.append(make('b', null, parts[0]), make('div', null, parts.slice(1).join(' · ')));
     const buttons = make('div', 'wt-pop-do'), go = (ic, name, what) => buttons.append(button(ic, name, '', () => { lineOpen = false; drawLine(); what(); }));
     const open = to => () => { panelOpen = true; goTo(to); };
     if (panelState) go('users', T('Participants'), open('home'));
     if (panelState && panelState.call) go('phone', T('Appel vocal'), open('call'));
     if (!lost) go('chat', T('Chat'), openChatInput);
     popEl.append(buttons);
+    underLine();
   }
+  // The chat is in the same corner, and makes room.
+  function underLine() { document.documentElement.style.setProperty('--wt-pop', popEl.offsetHeight ? popEl.offsetHeight + 8 + 'px' : '0px'); placeChat(); }
   function showBanner(text) {
     ensureUi();
     bannerEl.textContent = text;
@@ -1252,6 +1274,8 @@
     phone: '<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.8 19.8 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.8 19.8 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/>',
     mic: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2"/><path d="M12 19v3"/>',
     camera: '<path d="m22 8-6 4 6 4z"/><rect x="2" y="6" width="14" height="12" rx="2"/>',
+    unmic: '<path d="M9 9V5a3 3 0 0 1 6 0v6"/><path d="M5 10v2a7 7 0 0 0 11 5.700"/><path d="M19 10v2"/><path d="M12 19v3"/><path d="M3 3l18 18"/>',
+    hide: '<path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="2.5"/><path d="M4 4l16 16"/>',
     captions: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 15h4M15 15h2M7 11h2M13 11h4"/>', // stremiowt-rs
     // stremiowt-rs: for the looks.
     back: '<path d="m15 18-6-6 6-6"/>',
@@ -1293,7 +1317,7 @@
   function loadFont(key) {
     if (!FONTS[key] || loaded[key] || !window.FontFace) return;
     loaded[key] = true;
-    try { document.fonts.add(new FontFace('wt-' + key, Uint8Array.from(atob(FONTS[key]), c => c.charCodeAt(0)), { weight: '100 900' })); } catch (e) {}
+    try { document.fonts.add(new FontFace('wt-' + key, Uint8Array.from(atob(FONTS[key]), c => c.charCodeAt(0)), { weight: '100 900', stretch: '100% 125%' })); } catch (e) {}
   }
   function setLook(key) {
     look = key;
@@ -1410,15 +1434,21 @@
   // stremiowt-rs: where the panel is, is up to each look. Only the ones at the side can be made wider.
   function placePanel() {
     movePanel();
+    if (box) { box.classList.toggle('with-panel', panelOpen); box.classList.toggle('tight', tight()); }
+    placeChat();
     if (W.cameras) W.cameras.arrange(); // stremiowt-rs: the panel would cover the pictures of a call
     stepAside();
   }
+  // stremiowt-rs: with the panel open there is no room for anything else beside it.
+  function tight() { return panelOpen && !!panelEl && (SIDE[look] ? innerWidth - panelEl.offsetWidth < 400 : panelEl.classList.contains('narrow')); }
   // stremiowt-rs: what stands at the right edge, so that our messages in that corner do not go over it.
   function stepAside() {
     const root = document.documentElement;
     if (!root) return;
     const panel = SIDE[look] && panelEl && panelEl.style.display !== 'none' ? panelEl.offsetWidth || 0 : 0;
-    root.style.setProperty('--wt-aside', Math.max(0, Math.min(Math.max(panel, W.cameras && W.cameras.aside ? W.cameras.aside() : 0), innerWidth - 360)) + 'px');
+const want = Math.max(panel, W.cameras && W.cameras.aside ? W.cameras.aside() : 0), low = !panelOpen && innerHeight < 480 && want > innerWidth - 300;
+    root.style.setProperty('--wt-aside', (low ? 0 : Math.max(0, Math.min(want, innerWidth - 300))) + 'px');
+    root.style.setProperty('--wt-top', (low ? Math.max(76, Math.min(W.cameras.under() + 8, innerHeight / 2)) : 76) + 'px');
   }
   // stremiowt-rs: how large somebody wants the panel, kept on this computer. docs/adr/panel-fits-and-grows.md
   const SIZE_KEY = 'wt-panel-size', TEXTS = [0.9, 1, 1.15, 1.3, 1.5, 1.75];
@@ -1474,6 +1504,9 @@
       if (window.ResizeObserver) new ResizeObserver(placeGrip).observe(panelEl);
     }
     const { offsetLeft: left, offsetTop: top, offsetWidth: wide, offsetHeight: high } = panelEl;
+    // A look that covers Stremio has room for the last message in the panel itself, where nothing else is.
+    const edge = (name, px) => document.documentElement.style.setProperty('--wt-sheet-' + name, px + 'px');
+    edge('top', top); edge('side', innerWidth - left - wide); edge('end', innerHeight - top - high);
     grip.style.cssText = wide && SIDE[look] ? 'top:' + top + 'px;height:' + high + 'px;left:' + (left - 6) + 'px' : 'display:none';
   }
   function movePanel() {
@@ -1571,6 +1604,7 @@
     const sec = section('phone', T('Appel vocal'));
     call.people.forEach(p => {
       const row = make('div', 'wt-member wt-caller' + (p.lost ? ' lost' : ''));
+      row.style.setProperty('--wt-person', nameColor(p.name));
       row.classList.toggle('talks', p.talks);
       row.append(avatar(p.name), make('span', 'wt-who', p.name));
       if (p.camera) row.append(withIcon(make('small'), 'camera', null, 15));
@@ -1641,8 +1675,11 @@
     if (s.mode === 'room' && !people.some((m, i) => (names[i] || nameOf(m)[0]) === chosen)) chosen = null;
     const first = (s.loading || []).find(name => name !== s.name) || names.find(name => name !== s.name) || names[0];
     people.forEach((m, i) => {
-      const [name, at] = nameOf(m), full = names[i] || name, room = s.mode === 'room', active = room && full === (chosen || first);
-      const member = make('div', 'wt-member' + (active ? ' chosen' : '') + ((s.loading || []).includes(full) ? ' loading' : '') + ((s.notWaited || []).includes(full) ? ' skipped' : ''));
+      const [name, at] = nameOf(m), full = names[i] || name, room = s.mode === 'room', active = !room || full === (chosen || first);
+      const state = (room && active ? ' chosen' : '') + ((s.loading || []).includes(full) ? ' loading' : '') + ((s.notWaited || []).includes(full) ? ' skipped' : '');
+      const member = make('div', 'wt-member' + state);
+      member.style.setProperty('--wt-person', nameColor(full));
+      if (active) panelEl.style.setProperty('--wt-open', nameColor(full));
       const seat = make(apart && room ? 'button' : 'div', 'wt-seat'), label = make('span', 'wt-name'), more = make('span', 'wt-more');
       label.append(make('span', null, name));
       if (s.hostName && full === s.hostName) { const crown = withIcon(make('span', 'wt-crown'), 'crown', null, 14); crown.title = T("L'hôte"); label.append(crown); }
@@ -1651,7 +1688,8 @@
       seat.append(picture(name), label, more);
       member.append(seat);
       if (room) {
-        const who = make('div', 'wt-who' + (active ? ' chosen' : ''));
+        const who = make('div', 'wt-who' + state);
+        if (look === 'windows') { who.style.setProperty('--wt-person', nameColor(full)); who.append(picture(name)); }
         who.append(make('div', 'wt-full', full));
         if (at) who.append(make('small', 'wt-full-at', at));
         W.host.row(who, i, s); // host.js
@@ -1666,7 +1704,7 @@
       crew.append(member);
     });
     for (let n = people.length; n < 4; n++) {
-      const member = make('div', 'wt-member wt-free'), seat = make(s.code ? 'button' : 'div', 'wt-seat');
+      const member = make('div', 'wt-member wt-free' + (s.code ? '' : ' shut')), seat = make(s.code ? 'button' : 'div', 'wt-seat');
       seat.append(picture(''));
       if (s.code) {
         seat.append(make('span', 'wt-name', T('Inviter')));
@@ -1681,6 +1719,7 @@
   }
   function invitePart(s) {
     const inv = section('link', T('Inviter des amis'));
+    inv.classList.add('wt-give');
     // stremiowt-rs: there is always a link, and the long code comes last. The page copies by itself.
     const isShort = s.code !== s.longCode;
     // Code court (« K7MQ2X9F ») : assez court pour être lu à voix haute ou recopié.
@@ -1752,6 +1791,7 @@
     if (!s.asks) me.append(hb);
 
     const join = section('login', T('Rejoindre un salon'));
+    join.classList.add('wt-join');
     const doJoin = () => { const code = s.asks ? s.invite : codeVal.trim(); if (code) send('join', { name: nameVal, code }); };
     // stremiowt-rs: short codes can be off.
     const [codeF, codeIn] = input('link', codeVal, s.shortCodes ? T("Colle le lien ou tape le code reçu") : T("Colle ou tape le code reçu (WT-…)"), v => { codeVal = v; }, doJoin);
@@ -1763,6 +1803,7 @@
     if (!s.asks) page.append(join);
     else { // stremiowt-rs: a link was clicked, and any web page can have made it
       const ask = section('login', T('Rejoindre ce salon ?'));
+      ask.classList.add('wt-join');
       const which = make('div', s.invite.length > 20 ? 'wt-hint' : 'wt-code', s.invite); // to compare with the friend's
       which.style.wordBreak = 'break-all';
       ask.append(which, make('div', 'wt-hint', T("Celui qui l'a ouvert verra ton pseudo et ton adresse IP. Dis oui seulement si le lien vient d'un ami.")),
@@ -1794,7 +1835,12 @@
     panelEl.style.cssText = panelOpen && panelState ? '' : 'display:none';
     panelEl.className = (inRoom ? 'room' : 'start') + ' at-' + panelPage + (inPlayer() ? ' player' : '');
     placePanel();
-    if (!panelOpen || !panelState) return;
+    if (!panelOpen || !panelState) {
+      // stremiowt-rs: the button that closed it keeps the keys for a moment, and a space then did not pause the film.
+      const at = document.activeElement;
+      if (at && at !== document.body && panelEl.contains(at)) at.blur();
+      return;
+    }
     if (W.volume.putOff()) return; // stremiowt-rs: volume.js
     // L'animation d'ouverture ne rejoue qu'à l'ouverture, pas à chaque mise à jour.
     panelEl.style.animation = wasHidden || !panelEl.firstChild ? '' : 'none';
@@ -2319,7 +2365,7 @@
   // stremiowt-rs: the looks whose reel goes up, and the one without a reel: there a light goes over all the posters.
   const DOWN = ['subtitles', 'air'], WALL = ['lights'];
   function spinWall(win, items, order, stopAt, duration, mystery, done) {
-    const wall = make('div', 'wt-r-wall'), cards = order.map(i => rouletteCard(items[i], mystery)), t0 = performance.now();
+    const wall = make('div', 'wt-r-wall' + (order.length > 10 ? '' : ' few')), cards = order.map(i => rouletteCard(items[i], mystery)), t0 = performance.now();
     wall.append(...cards);
     win.append(wall);
     // As many steps as posters go by in a reel, and the last one is on the winner.
@@ -2360,7 +2406,13 @@
       const idx = Math.floor((width / 2 - x) / each);
       if (idx !== last) { last = idx; sfx('tick', idx); }
       if (t < 1) rouletteAnim = requestAnimationFrame(step);
-      else { rouletteAnim = 0; done(cards[target]); }
+      else {
+        rouletteAnim = 0;
+        // stremiowt-rs: it stops somewhere on the winner, and then goes to the middle of it.
+        reel.style.transition = 'transform .35s cubic-bezier(.16, 1, .3, 1)';
+        move(width / 2 - (target * each + each / 2));
+        done(cards[target]);
+      }
     };
     move(start);
     rouletteAnim = requestAnimationFrame(step);
@@ -2585,6 +2637,7 @@
     const same = onlyCallersAreNew(panelState, s); // stremiowt-rs
     panelState = s;
     ofRoom(s); // stremiowt-rs
+    if (W.cameras) W.cameras.people(s.call); // stremiowt-rs
     if (same) return; // stremiowt-rs
     if (s.open && (first || s.asks)) panelOpen = true; // stremiowt-rs: a link asks to join a room
     if (s.mode === 'room' && first) panelOpen = false;
@@ -2601,6 +2654,6 @@
   if (V5 && inPlayer()) reportTorrent('');
   setInterval(() => { if (panelState) ensureFab(); }, 2000);
   // stremiowt-rs: for host.js, volume.js, stats.js, ping.js and subtitles.js, which takes it away again.
-  W.parts = { T, toast, toNode, send, debug, sharedHash, make, section, button, icon, look: () => look, gone: () => gone, panelOpen: () => panelOpen, redraw: () => { if (panelOpen) renderPanel(); },
+  W.parts = { T, toast, toNode, send, debug, sharedHash, make, section, button, icon, look: () => look, gone: () => gone, ensureStyle, nameColor, stepAside, beside: () => !!SIDE[look], panelOpen: () => panelOpen, redraw: () => { if (panelOpen) renderPanel(); },
     ready: () => inPlayer() && !loading && isReady(device()), readyAt: () => readyAt };
 })();

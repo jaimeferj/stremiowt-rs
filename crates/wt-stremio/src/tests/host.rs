@@ -149,7 +149,7 @@ async fn only_the_host_can_stop_waiting() {
         .await;
     room.look("document.getElementById('wt-fab').onclick({ stopPropagation() {} }); 0")
         .await;
-    assert!(room.shows(PANEL, "⏳").await);
+    assert!(room.shows(PANEL, "loading…").await);
     assert_eq!(
         room.clicked("Stop waiting").await,
         "wait-for Bea · Work false"
@@ -157,7 +157,7 @@ async fn only_the_host_can_stop_waiting() {
     room.panel("host: true, notWaited: ['Bea · Work']").await;
     assert_eq!(room.clicked("Wait again").await, "wait-for Bea · Work true");
     room.panel("host: false, loading: ['Bea · Work']").await;
-    assert!(room.shows(PANEL, "⏳").await);
+    assert!(room.shows(PANEL, "loading…").await);
     assert!(!room.shows(PANEL, "Stop waiting").await);
 }
 

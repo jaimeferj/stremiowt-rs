@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-30
 - **Decided by:** user and agent
-- **Built:** no
+- **Built:** yes: tried with made-up cameras in both kinds of browser, not with a real call
 
 This changes how the cameras [inside Stremio's window](cameras-in-stremio.md) look and start. [What hiding and stopping do](hide-or-stop.md) stays.
 
@@ -19,7 +19,12 @@ This changes how the cameras [inside Stremio's window](cameras-in-stremio.md) lo
 - At rest there is only the picture. The name, the buttons and the handles come with the mouse or the keyboard.
 - Our own, hidden, becomes a small dot with a red point that brings it back. While our camera is on there is always that red point, on our picture
   or on the dot, and a picture is only sent if it can be seen. It was a sign with words, which covered more than the face does now.
+- While our panel is open the cameras stand beside it, or in a row at its foot if the window is narrow. Closed, each is back where it was.
 - The places that people had chosen before are forgotten once: they were for large pictures.
+
+## Known
+
+- The line around a picture is never there for our own: our program does not tell the page when we talk ourselves.
 
 ## Set aside
 

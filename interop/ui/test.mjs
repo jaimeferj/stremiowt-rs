@@ -5,7 +5,7 @@ import { read } from './png.mjs';
 import { FILM, open } from './site.mjs';
 import { states } from './states.mjs';
 
-const { SHOTS, UI_LOOK = 'seats' } = process.env, WIDTH = 1280, HEIGHT = 800;
+const { SHOTS, UI_LOOK = 'seats', UI_SIZE = '1280x800' } = process.env, [WIDTH, HEIGHT] = UI_SIZE.split('x').map(Number);
 const [kind, ...wanted] = process.argv.slice(2);
 for (const name of wanted) if (!states[name]) { console.error(`no state ${name}: ${Object.keys(states).join(' ')}`); process.exit(2); }
 
@@ -69,7 +69,7 @@ try {
   await until("Stremio's page with our script", `!!window.__wt && !!window.__ui && document.querySelectorAll('#app a').length >= 5`);
   await until('the connection to the program', `__ui.said.some(m => m.action === 'ready')`);
   await ask(look + '; 0');
-  await ask(`ui.look('${UI_LOOK}', ${JSON.stringify(states.room.panel)})`);
+  await ask(`ui.name = '${UI_LOOK}'`);
   for (const [name, state] of Object.entries(states)) {
     if (wanted.length && !wanted.includes(name)) continue;
     const at = Date.now(), found = new Set();

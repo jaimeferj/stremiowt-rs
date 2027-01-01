@@ -7,6 +7,7 @@
 
 The rule for closing your own picture is [replaced by separate actions for hiding and stopping](hide-or-stop.md),
 and the windows by [pictures inside Stremio's window](cameras-in-stremio.md). [No window is left](cameras-only-in-stremio.md).
+Where they start, how large and how to cut them is now in [small cameras](small-cameras.md).
 
 ## What the user asked
 

@@ -13,9 +13,10 @@
   body { margin: 0; overflow: hidden; background: #0c0b11; color: #fff; font: 1rem sans-serif; user-select: none; }
   body.plays { background: none; }
   nav a { display: block; width: 6rem; padding: .5rem; color: inherit; }
-  .player, .player > * { position: fixed; left: 0; right: 0; bottom: 0; }
-  .player, .video { top: 0; }
-  .player { z-index: 0; }
+  /* `#app`: our panel has a class `player` too. */
+  #app .player, #app .player > * { position: fixed; left: 0; right: 0; bottom: 0; }
+  #app .player, .video { top: 0; }
+  #app .player { z-index: 0; }
   .bar { z-index: 1; padding: 0 2rem .5rem; }
   .slider-container { display: flex; align-items: center; height: 2.5rem; }
   .track { flex: 1; height: .5rem; background: #888; }

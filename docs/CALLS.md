@@ -22,7 +22,7 @@ Everybody who wants to join a call needs that program, and so does whoever opens
   [It doesn't go above 100 %](adr/turn-each-person-down.md): to hear somebody quiet, turn the others and the film down.
 - **Only people who can be seen in the room** and who joined the call can hear and see you.
 - The cameras are [inside Stremio's window](adr/cameras-in-stremio.md), above the film, also in full screen. Turn your camera on or choose **Show the cameras** to see them.
-  Drag a picture to move it. Pull a corner to resize it. Close someone else's picture to stop receiving it. **Show the cameras** brings it back.
+  Drag a picture to move it. Pull a corner to resize it, or an edge to cut it. A double click shows the whole picture or only the face. Close someone else's picture to stop receiving it. **Show the cameras** brings it back.
   While you look at pictures, somebody else's new camera shows up too. Otherwise nothing shows up on its own.
 - **The crossed-out eye hides your picture only for you.** Use **Show my own picture** or `stremiowt-rs camera preview on|off` to change that.
   Stremio's page remembers the positions and sizes, and the settings whether to show your own picture. Neither keeps the names or identifiers of the people in the call.

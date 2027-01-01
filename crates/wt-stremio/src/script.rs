@@ -19,8 +19,18 @@ const SUBTITLES: &str = include_str!("../page/subtitles.js");
 const LOOKS: &[(&str, &str)] = &[
     ("base", include_str!("../page/looks/base.css")),
     ("seats", include_str!("../page/looks/seats.css")),
+    ("subtitles", include_str!("../page/looks/subtitles.css")),
+    ("windows", include_str!("../page/looks/windows.css")),
+    ("air", include_str!("../page/looks/air.css")),
+    ("lights", include_str!("../page/looks/lights.css")),
 ];
-const FONTS: &[(&str, &[u8])] = &[("seats", include_bytes!("../page/looks/seats.woff2"))];
+const FONTS: &[(&str, &[u8])] = &[
+    ("seats", include_bytes!("../page/looks/seats.woff2")),
+    ("subtitles", include_bytes!("../page/looks/subtitles.woff2")),
+    ("windows", include_bytes!("../page/looks/windows.woff2")),
+    ("air", include_bytes!("../page/looks/air.woff2")),
+    ("lights", include_bytes!("../page/looks/lights.woff2")),
+];
 
 fn looks() -> (String, String) {
     let (mut looks, mut fonts) = (Msg::new(), Msg::new());

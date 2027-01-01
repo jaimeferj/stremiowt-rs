@@ -6,6 +6,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 here=$PWD
+# Node itself: in the sandbox, what stands before it on some computers would look for a version in the Internet.
+PATH=$(dirname "$(node -p process.execPath)"):$PATH
 if [ $# = 0 ]; then set -- cameras reload subtitles room; fi
 browser=$(stand-in/browser.sh)
 target=$(cargo metadata --format-version 1 --no-deps | sed 's/.*"target_directory":"\([^"]*\)".*/\1/')

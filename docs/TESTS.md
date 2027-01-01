@@ -10,6 +10,7 @@ clock, one smoke test runs the whole program, and the real Stremio is only teste
 ./check edit      unit tests and the test programs you edited
 ./check edit --check  compile only, no linking or tests
 ./check ui        after changing how our panel looks: Stremio's real page, and a picture of each state in target/ui/
+./check ui --looks   the same in all five looks; UI_SIZE=420x640 for a small window
 ./check commit    before a commit or review: formatting, clippy and tests of the changed crates
 ./check           everything that needs neither Windows nor the original
 ./check pr        GitHub runs the full check when the pull request is ready

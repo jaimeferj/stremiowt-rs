@@ -36,7 +36,7 @@ The user decided that it is built, and that Stremio is not started. The rest is 
   - a slider has a track, and the part up to its knob looks different from the rest.
 - **The player is Stremio's own, with its bar**, and a few lines in the page answer it as mpv would (`interop/ui/mpv.js`). The film is a picture behind the page, half
   bright and half dark. There nothing of ours may be over Stremio's words, buttons and sliders, or over something else of ours. Our open panel may: a person closes it again.
-- **It leaves a picture of each state** in `target/ui/`. A person or an agent looks at them after changing how something looks. Whether it is nice is not something that a test says.
+- **It leaves a picture of each state** in `target/ui/BROWSER/LOOK/`, for [each of the five looks](five-looks.md) with `--looks`, and for a smaller window with `UI_SIZE=420x640`. A person or an agent looks at them after changing how something looks. Whether it is nice is not something that a test says.
 - **Stremio's page is downloaded and kept, not committed**: 18 MB, and its code is not ours. It is in the user's cache folder, for all checkouts. The browser has no
   network. What it asks for and is not there yet, a small program outside its sandbox gets from `web.stremio.com`, and from nowhere else.
 - **An ordinary run takes the page that was kept**, so that it fails for what we changed. A release takes the newest, and so does GitHub, which has kept none.

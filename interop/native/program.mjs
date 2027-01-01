@@ -59,3 +59,14 @@ export async function press(selector, text = '') {
     if (!it) return null; it.scrollIntoView({ block: 'center' }); const r = it.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`));
   await click(Math.round(at[0] + left), Math.round(at[1] + top));
 }
+// Over a film, a room has no button of its own: its line at the top opens, and has one.
+export async function openPanel() {
+  if (await panel()) return;
+  if (await app.ask(`!!document.querySelector('#wt-fab')?.offsetWidth`)) await press('#wt-fab');
+  else {
+    if (!await app.ask(`!!document.querySelector('.wt-pop.open')`)) await press('.wt-tab-top');
+    await press('.wt-pop.open button');
+  }
+  await until('the panel is open', () => app.ask(`!!document.querySelector('#wt-panel')?.offsetWidth && document.querySelector('#wt-panel').getAnimations().length === 0`));
+}
+export const closePanel = () => press('#wt-panel .wt-close');

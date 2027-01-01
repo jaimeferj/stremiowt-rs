@@ -5,6 +5,8 @@
 - **Decided by:** user and agent
 - **Built:** yes, on Linux; tried in Stremio's own page without Stremio
 
+[Five looks](five-looks.md) changed how it is drawn, and what it opens has buttons too. Its size and when it comes and goes stay.
+
 ## What the user asked
 
 > there is a big text showing up. I don't know what it was, like telling you if you are whatever, whatever. I mean, it's showing info, but it's cluttering the top part. I want it to be really small, and with three dots, so we can click on it and show more information.

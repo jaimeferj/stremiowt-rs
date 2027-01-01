@@ -1,9 +1,9 @@
-// The cameras of a call above the film: docs/adr/cameras-in-stremio.md. What crates/wt-stremio/page/cameras.js does with places, sizes
+// The cameras of a call above the film: docs/adr/cameras-in-stremio.md and docs/adr/small-cameras.md. What crates/wt-stremio/page/cameras.js does with places, sizes
 // and the mouse, which the tests in Node cannot see, and at the end a volume slider that is dragged while people talk. ../stand-in.sh runs it.
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { FOLDER, TUNNEL, attached, command, env, panel, prepare, press as pressIn, run, status } from '../native/program.mjs';
+import { FOLDER, TUNNEL, attached, closePanel, command, env, openPanel, panel, prepare, press as pressIn, run, status } from '../native/program.mjs';
 import { app, check, click, done, keys, player, screenshot, sleep, until } from '../native/stremio.mjs';
-import { colour, drag, move, press, pull, release, wheel } from './desk.mjs';
+import { colour, drag, move, press, pull, release, twice, wheel } from './desk.mjs';
 
 const { T } = process.env;
 const lines = name => existsSync(`${T}/${name}`) ? readFileSync(`${T}/${name}`, 'utf8').split('\n').slice(0, -1).map(line => JSON.parse(line)) : [];
@@ -48,11 +48,13 @@ await until('the film', () => place('.thumb'));
 await command('call', 'on');
 await command('camera', 'on');
 
-await isDrawn(FRIEND, 320, "a friend's picture is shown, and the call knows how wide");
-await isDrawn(OWN, 192, 'so is ours');
-let friend = [936, 430, 320, 180], own = [732, 502, 192, 108];
-await settles(FRIEND, friend, "the friend's is at the right");
-await settles(OWN, own, 'ours is beside it, and smaller');
+// A square with the face, 8.2 % of the window. The call has to send the whole picture, which is wider: 16 to 9.
+const side = 1280 * .082, whole = side => side * 16 / 9;
+await isDrawn(FRIEND, Math.ceil(whole(side)), "a friend's picture is shown, and the call knows how wide all of it is");
+await isDrawn(OWN, Math.ceil(whole(side)), 'so is ours');
+let friend = [1256 - side, 80, side, side], own = [1256 - side, 80 + side + 8, side, side];
+await settles(FRIEND, friend, "the friend's is at the top right");
+await settles(OWN, own, 'ours is under it');
 await until('the film can be seen', async () => near(await colour(300, 300), FILM, 12));
 const colours = [await colour(...inside(friend, .5, .5)), await colour(...inside(own, .3, .5)), await colour(...inside(own, .7, .5)), await colour(300, 300)];
 check([[230, 210, 20], [30, 30, 220], [220, 30, 30], FILM].every((wanted, i) => near(colours[i], wanted, 12)), 'they are above the film, and ours is as in a mirror', colours);
@@ -73,37 +75,45 @@ await sleep(200);
 check(near([told('pause'), told('speed'), told('volume')], before, 0), 'what the mouse does on a picture is not for the film');
 await settles(FRIEND, friend, 'and a click does not move it');
 
-await pressIn('#wt-fab');
-await until('the panel is open', () => app.ask(`document.querySelector('#wt-panel')?.getAnimations().length === 0`));
-const beside = (await place('#wt-panel'))[0] - 12 - 320;
+await openPanel();
+const beside = (await place('#wt-panel'))[0] - 12 - side;
 await settles(FRIEND, [beside, ...friend.slice(1)], 'with the panel open they are beside it');
 await settles(OWN, by(own, beside - friend[0], 0), 'as they were to each other');
-let at = [beside, friend[1]];
-await drag(inside([...at, 320, 180], .5, .5), [300, 250]);
-friend = [140, 160, 320, 180];
+await drag(inside([beside, ...friend.slice(1)], .5, .5), [300, 250]);
+friend = [300 - side / 2, 250 - side / 2, side, side];
 await settles(FRIEND, friend, 'the one that is moved meanwhile stays where it is put');
 await full(true);
 await full(false);
 await settles(FRIEND, friend, 'also when the window changes');
-await pressIn('#wt-fab');
+await closePanel();
 await settles(OWN, own, 'with the panel closed the other one is back');
 await settles(FRIEND, friend, 'and that one is still there');
 
-await drag(inside(own, .5, .5), by(inside(own, .5, .5), -100, -300));
-own = by(own, -100, -300);
+await drag(inside(own, .5, .5), by(inside(own, .5, .5), -500, 200));
+own = by(own, -500, 200);
 await settles(OWN, own, 'ours goes where the mouse takes it');
 await drag(inside(own, .5, .5), by(inside(own, .5, .5), 3, 0));
 await settles(OWN, own, 'a hand that trembles does not move it');
-await drag([friend[0] + 4, friend[1] + 4], [friend[0] + 4 - 80, friend[1] + 4 - 45]);
-friend = [60, 115, 400, 225];
+await drag([friend[0] + 2, friend[1] + 2], [friend[0] - 58, friend[1] - 58]);
+friend = [friend[0] - 60, friend[1] - 60, side + 60, side + 60];
 await settles(FRIEND, friend, 'pulled by a corner it grows, and the opposite one stays');
-await isDrawn(FRIEND, 400, 'and the call knows that it is wider');
+const wide = whole(side + 60);
+await isDrawn(FRIEND, Math.ceil(wide), 'and the call knows that it is wider');
+await drag([friend[0] + friend[2] - 1, friend[1] + 80], [friend[0] + friend[2] + 29, friend[1] + 80]);
+friend[2] += 30;
+await settles(FRIEND, friend, 'pulled by an edge it shows more of the picture');
+await drag([friend[0] + 60, friend[1] + friend[3] - 1], [friend[0] + 60, friend[1] + friend[3] - 41]);
+friend[3] -= 40;
+await settles(FRIEND, friend, 'or less of it');
+await isDrawn(FRIEND, Math.ceil(wide), 'which is not another size');
+await screenshot('cut');
 
 await full(true);
-await settles(FRIEND, friend.map(v => v * 1.5), 'in full screen they are in the same part of the window');
-await settles(OWN, own.map(v => v * 1.5), 'ours too');
-await isDrawn(FRIEND, 600, 'and still shown');
-await isDrawn(OWN, 288, 'both of them');
+await settles(FRIEND, friend.map(v => v * 1.5), 'in full screen it is in the same part of the window, and as much of it');
+const large = ([left, top, width, height]) => [(left + width / 2) * 1.5 - 65, (top + height / 2) * 1.5 - 65, 130, 130];
+await settles(OWN, large(own), 'ours too, as large as it is without a choice');
+await isDrawn(FRIEND, Math.ceil(wide * 1.5), 'and still shown');
+await isDrawn(OWN, Math.ceil(whole(130)), 'both of them');
 await free('there too the bar is free');
 await full(false);
 await settles(FRIEND, friend, 'without it they are back');
@@ -113,24 +123,46 @@ await until('the page is another', () => app.ask('!window.old && !!document.quer
 await settles(FRIEND, friend, 'after the page was loaded again they are where they were');
 await settles(OWN, own, 'ours too');
 
+// Around its middle: all of the picture, and then only the face.
+const around = ([left, top, width, height], w, h) => [left + (width - w) / 2, top + (height - h) / 2, w, h];
+before = [told('pause'), told('time-pos')];
+await twice(...inside(friend, .5, .5));
+friend = around(friend, wide, side + 60);
+await settles(FRIEND, friend, 'a double click shows all of the picture');
+await twice(...inside(friend, .5, .5));
+friend = around(friend, side + 60, side + 60);
+await settles(FRIEND, friend, 'and another one only the face');
+await app.ask(`document.querySelector('#wt-cam-1').focus()`);
+await keys(['Right', 'Right']);
+friend = by(friend, 20, 0);
+await settles(FRIEND, friend, 'the arrow keys move it');
+await keys(['+']);
+friend = [friend[0], friend[1], friend[2] + 10, friend[3] + 10];
+await settles(FRIEND, friend, 'and a plus makes it larger');
+check(near([told('pause'), told('time-pos')], before, 0), 'nothing of that is for the film');
+await app.ask('document.activeElement.blur()');
+
 await move(...inside(own, .5, .5));
-await pressIn('#wt-cam-0 .wt-cam-x');
+await pressIn('#wt-cam-0 .wt-cam-do button:last-child');
 await isDrawn(OWN, 1, 'our own is hidden, and the sign that our camera is on stays');
-await settles(OWN, [own[0] + 1, own[1] + 38, 190, 32], 'alone, where the picture was');
-check((await app.ask(`document.querySelector('#wt-cam-0').innerText`)).includes('camera'), 'it says so');
+await settles(OWN, around(own, 26, 26), 'as a point, where the picture was');
+check((await app.ask(`document.querySelector('#wt-cam-0').ariaLabel`)).includes('camera'), 'it says so');
 check(near(await box(FRIEND), friend), "the friend's is still there");
+await screenshot('hidden');
 await app.ask(`document.body.insertAdjacentHTML('beforeend', '<div id="cover" style="position: fixed; inset: 0; z-index: 2147483647"></div>')`);
 await isDrawn(OWN, 0, 'if something covers the sign, the call knows');
 await app.ask(`document.querySelector('#cover').remove()`);
-await command('camera', 'preview', 'on');
-await isDrawn(OWN, 192, 'and it is shown again');
+await pressIn('#wt-cam-0 .wt-cam-back');
+await isDrawn(OWN, Math.ceil(whole(side)), 'a click on the point shows it again');
+await settles(OWN, own, 'where it was');
 await app.ask(`document.body.insertAdjacentHTML('beforeend', '<div id="wt-roulette"></div>')`);
 const answers = () => lines('call.log').filter(msg => msg.do === 'drawn' && msg.of === OWN).length, already = answers();
 await until('the page has drawn more', () => answers() > already + 1); // the first may be of a picture from before the roulette
-await isDrawn(OWN, 192, 'the roulette does not cover it');
+await isDrawn(OWN, Math.ceil(whole(side)), 'the roulette does not cover it');
 await app.ask(`document.querySelector('#wt-roulette').remove()`);
 
-await pressIn('#wt-cam-1 .wt-cam-x');
+await move(...inside(friend, .5, .5));
+await pressIn('#wt-cam-1 .wt-cam-do button');
 await goes(FRIEND, "the friend's is closed");
 check(lines('call.log').some(msg => msg.do === 'close' && msg.of === FRIEND), 'and the call knows');
 await command('camera', 'show');
@@ -146,8 +178,8 @@ async function comes(name) {
 }
 await comes('Bea');
 await until('nobody loads', async () => !(await status()).loading.length); // the page was loaded again, and the panel is drawn when that is over
-await pressIn('#wt-fab');
-await until('the panel is open', () => app.ask(`document.querySelector('#wt-panel')?.getAnimations().length === 0`));
+await openPanel();
+await pressIn('#wt-panel .wt-to-call');
 const SLIDER = '[data-key="call-volume-1"]';
 await until('the friend talks', () => app.ask(`!!document.querySelector('.wt-caller.talks ${SLIDER}')`));
 await app.ask(`document.querySelector('${SLIDER}').scrollIntoView({ block: 'center' })`);
@@ -197,7 +229,7 @@ await until('the last one is in the log', () => logged().length > 3).catch(() =>
 check(logged().join() === [low, high, high + 1, high + 2].map(volume => `volume of person 1 at ${volume} %`).join(), 'the log has a line for each change, not for each step of it', logged());
 check(!(await cut()).length, 'and what is written beside a slider is all there', await cut());
 await screenshot('slider-after');
-await pressIn('#wt-fab');
+await closePanel();
 
 await command('camera', 'off');
 await goes(OWN, 'without our camera, neither picture nor sign');

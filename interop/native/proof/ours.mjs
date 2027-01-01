@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import { copyFileSync, existsSync, readFileSync, readdirSync, readlinkSync, rmSync, writeFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import readline from 'node:readline';
-import { FOLDER, TUNNEL, attached, command, env, findPage, memory, panel, prepare, press, run, status } from '../program.mjs';
+import { FOLDER, TUNNEL, attached, closePanel, command, env, findPage, memory, openPanel, panel, prepare, press, run, status } from '../program.mjs';
 import { WINDOWS, app, closeWindow, keys, player, screenshot, sleep, until } from '../stremio.mjs';
 import { proxy, serve } from './net.mjs';
 
@@ -73,7 +73,7 @@ const does = {
     await attached();
     await findPage();
     await silent();
-    if (!await panel()) await press('#wt-fab');
+    await openPanel();
   },
   // Stremio as it is without us, to compare with.
   async alone() {
@@ -92,11 +92,11 @@ const does = {
   },
   status,
   ask: ({ js }) => app.ask(js),
-  async open_panel() { if (!await panel()) await press('#wt-fab'); await until('the panel', panel); },
+  open_panel: openPanel,
   // On a busy laptop a click can get lost.
   async close_panel() {
     for (let left = 3; await panel(); ) {
-      await press('#wt-fab');
+      await closePanel();
       try { await until('no panel', async () => !await panel(), 5000); } catch (e) { if (!--left) throw e; tell({ rows: [[Date.now(), 'the panel is still open, once more', left]] }); }
     }
   },

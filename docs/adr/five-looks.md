@@ -3,7 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-30
 - **Decided by:** user and agent
-- **Built:** no
+- **Built:** yes: tried in Stremio's own page with both kinds of browser, without Stremio and with no real film behind it
 
 It replaces how everything of ours looks in Stremio: the panel, the line at the top, the chat, the roulette and the messages. What they do stays.
 
@@ -32,11 +32,18 @@ On 2027-01-01, when the agent had understood only those three:
 - What stays on the screen or comes by itself never covers Stremio's words, buttons, times or subtitles. Something large that a person opens may.
 - No blur, no glows and few layers: the film is behind the page, and each of these costs the graphics card something in every picture.
 - The fonts are in the program, because Stremio's own are for Stremio and a page of ours asks no other server. Only the letters of the languages
-  that they draw well are in them; the other languages use the font of the computer.
+  that they draw well are in them; the other languages use the font of the computer. Their licence goes with each download: `downloads/fonts.txt`.
+- [The small tab at the top](small-line-at-the-top.md) has one mark for each person beside its three dots. What it opens also has buttons for the participants, the call and the chat.
+- In a narrow or low window the panel takes all of it and is one page to scroll. Only the last message is then shown, for a moment, at its foot, and the
+  cameras stand in a row under it. The smallest window that we look at is 400 × 360.
 
 ## Set aside
 
 - A page of its own for each look: it would be the same program five times.
+
+## Known
+
+- In the smallest window a notice can lie for a few seconds over the last message while somebody writes in the chat.
 
 ## See also
 
