@@ -14,6 +14,7 @@ mod ping;
 mod reserve;
 mod roulette;
 mod roulette_together;
+mod size;
 mod start;
 mod stats;
 mod streaming;

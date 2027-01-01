@@ -17,7 +17,7 @@ class Target {
   tell(type, event = {}) { (this.listeners[type] || []).forEach(l => l({ type, ...event })); }
 }
 class Element extends Target {
-  constructor(tagName) { super(); Object.assign(this, { tagName, children: [], style: {}, dataset: {}, text: '', parent: null }); }
+  constructor(tagName) { super(); Object.assign(this, { tagName, children: [], style: { setProperty(name, value) { this[name] = value; } }, dataset: {}, text: '', parent: null }); }
   append(...items) { for (const item of items) if (item instanceof Element) { this.children.push(item); item.parent = this; } else this.text += item; }
   appendChild(item) { this.append(item); }
   remove() { if (this.parent) this.parent.children = this.parent.children.filter(c => c !== this); }
@@ -61,7 +61,7 @@ function makePlayer() {
   return player;
 }
 
-const page = { loads: 0, clean: null, log: [], speed: 1 };
+const page = { loads: 0, clean: null, log: [], speed: 1, storage: { getItem(key) { return this[key] ?? null; }, setItem(key, value) { this[key] = value; } } };
 const browser = windows && new Browser(js => vm.runInContext(js, page.context));
 async function load(hash) {
   const timers = new Set(), sockets = [], player = makePlayer(), window = new Target(), stremio = new Stremio();
@@ -79,6 +79,7 @@ async function load(hash) {
   };
   page.context = vm.createContext({
     document, location, player, stremio, console, URL, TextDecoder, TextEncoder, crypto, AbortSignal, fetch: stremio.fetch, performance: { now: () => performance.now() }, clearTimeout, clearInterval: clearTimeout, setTimeout: timer(setTimeout), setInterval: timer(setInterval), cancelAnimationFrame() {},
+    innerWidth: 1280, innerHeight: 800, getComputedStyle: () => ({ fontSize: '14px', getPropertyValue: () => '' }), localStorage: page.storage,
     chrome: { webview: player.webview }, open: address => 'the app opens ' + address, addEventListener: window.addEventListener.bind(window),
     WebSocket: class extends WebSocket {
       constructor(address) {
