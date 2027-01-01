@@ -4,6 +4,7 @@ use std::sync::{Arc, OnceLock, Weak};
 
 use wt_direct::Door;
 use wt_invite::{HostedRoom, InviteError};
+use wt_ports::BoxStream;
 use wt_relay::Relay;
 
 /// Dropping it closes the room for everybody.
@@ -26,12 +27,15 @@ pub async fn open(
     };
     // Nobody can come before the invite is out, and by then the relay is known. The door must not keep it running.
     let relay = Arc::new(OnceLock::<Weak<Relay>>::new());
-    let known = relay.clone();
-    let door = Door::open(&direct, move |stream| {
-        if let Some(relay) = known.get().and_then(Weak::upgrade) {
-            relay.serve(stream);
+    let to = |serve: fn(&Relay, BoxStream)| {
+        let known = relay.clone();
+        move |stream| {
+            if let Some(relay) = known.get().and_then(Weak::upgrade) {
+                serve(&relay, stream);
+            }
         }
-    });
+    };
+    let door = Door::open(&direct, to(Relay::serve), to(Relay::serve_call));
     let (room, door) = tokio::join!(room, door);
     let door = match door {
         Ok(door) if door.can_be_found() => Some(door),

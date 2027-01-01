@@ -17,6 +17,7 @@ use crate::game::ANSWERS;
 use crate::{Roulette, RouletteConfig};
 
 mod host;
+mod together;
 
 struct Room {
     seats: Mutex<Vec<Arc<Seat>>>,
@@ -64,6 +65,9 @@ impl Room {
         };
         let kind = msg.kind().unwrap().to_owned();
         let theirs = sender.is_host() || (sender.home && kind == "roulette-list");
+        if kind == "rs-roulette-list" && !sender.home {
+            return;
+        }
         if !theirs && HOST_ONLY_TYPES.contains(&kind.as_str()) {
             return;
         }
@@ -127,6 +131,12 @@ impl RoomPort for Seat {
         let room = self.room.upgrade().unwrap();
         let seats = room.seats.lock().unwrap();
         seats.iter().map(|s| s.name.clone()).collect()
+    }
+    fn host(&self) -> Option<String> {
+        let room = self.room.upgrade().unwrap();
+        let seats = room.seats.lock().unwrap();
+        let host = seats.iter().find(|s| s.is_host());
+        host.map(|s| s.name.clone())
     }
     fn post(&self, msg: Msg) {
         if let Some("roulette-votes" | "roulette-vetoed" | "roulette-open" | "roulette-error") =
@@ -546,6 +556,9 @@ impl RoomPort for Hangs {
     }
     fn members(&self) -> Vec<String> {
         vec!["Ana".to_owned(), "Bob".to_owned()]
+    }
+    fn host(&self) -> Option<String> {
+        None
     }
     fn post(&self, msg: Msg) {
         self.posted.send(msg).unwrap();

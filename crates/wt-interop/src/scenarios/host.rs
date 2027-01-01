@@ -238,13 +238,13 @@ scenarios! {
             other.sees(&format!(r#"{list},"from":"Ana","host":false}}"#)).await?;
         }
 
-        room.step("only the host can spin the wheel");
+        room.step("Ana asks for the wheel, and the host's program turns it");
         ana.page.send(launch("list", "classic"));
-        room.wait(500).await;
-        ana.tap.posts().never(r#"{"type":"roulette-ask",…"#)?;
-        next.page.send(launch("list", "classic"));
+        ana.posts(r#"{"type":"rs-roulette-start",…"#).await?;
+        next.posts(r#"{"type":"roulette-ask","round":1,"by":"Ana"}"#).await?;
         let guests: [&Person; 2] = [ana, &other];
         drawn(&next, &guests, 1).await?;
+        ana.tap.posts().never(r#"{"type":"roulette-ask",…"#)?;
         vote_opens(&next, &guests, 1).await?;
         for (n, person) in [&next, ana, &other].into_iter().enumerate() {
             person.page.send(vote(true));

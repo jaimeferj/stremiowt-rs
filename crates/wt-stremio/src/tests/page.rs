@@ -65,8 +65,10 @@ impl Room {
         loop {
             match self.next_event().await {
                 PageEvent::Message(msg)
-                    if matches!(msg.kind(), Some("debug" | "torrent" | "panel" | "buffer"))
-                        || msg.str("what") == Some("new") => {}
+                    if matches!(
+                        msg.kind(),
+                        Some("debug" | "torrent" | "panel" | "buffer" | "rs-roulette-get")
+                    ) || msg.str("what") == Some("new") => {}
                 event => return event,
             }
         }

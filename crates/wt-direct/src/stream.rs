@@ -4,7 +4,8 @@ use std::task::{Context, Poll};
 use std::time::Duration;
 
 use iroh::endpoint::{Connection, RecvStream, SendStream};
-use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
+use tokio::io::{AsyncRead, AsyncWrite, ReadBuf, join};
+use wt_ports::BoxStream;
 
 /// How long the last words may take to arrive after the stream has been dropped.
 const LAST_WORDS: Duration = Duration::from_secs(2);
@@ -13,7 +14,14 @@ const LAST_WORDS: Duration = Duration::from_secs(2);
 const DONE: u8 = 0;
 const NOT_DIRECT: u8 = 1;
 
-/// The one stream of a connection. Dropping it says goodbye and closes the connection.
+/// A stream beside the first one. It ends with the connection, and the connection does not end with it.
+pub(crate) fn beside((send, recv): (SendStream, RecvStream)) -> BoxStream {
+    // What is said in the room goes first. It fails only when the connection has ended, and the stream says so too.
+    let _ = send.set_priority(-1);
+    Box::new(join(recv, send))
+}
+
+/// The stream that a connection is for. Dropping it says goodbye and closes the connection.
 pub(crate) struct DirectStream {
     connection: Connection,
     // `None` only while it is being dropped.

@@ -13,6 +13,7 @@ mod list;
 mod taste;
 #[cfg(test)]
 mod tests;
+mod together;
 mod turn;
 
 use std::path::PathBuf;
@@ -31,7 +32,8 @@ use crate::turn::Failure;
 
 #[derive(Clone)]
 pub struct RouletteConfig {
-    /// Holds `roulette.json`, `roulette-list.json` and `genres.json`, in the original's format.
+    /// Holds `roulette.json`, `roulette-list.json` and `genres.json`, in the original's format, and
+    /// `rs-roulette-list.json`, which is only ours.
     pub data_dir: PathBuf,
     /// Stremio's film catalogue. Tests must use a local copy.
     pub catalog: String,
@@ -62,9 +64,10 @@ impl Roulette {
             catalog: Catalog::new(&config.catalog, file("genres.json")),
             stats: StatsFile::new(file("roulette.json")),
             list: ListFile::new(file("roulette-list.json")),
+            series_file: ListFile::new(file("rs-roulette-list.json")),
             texts: config.texts,
             open_url: config.open_url,
-            chance: tokio::sync::Mutex::new(rng),
+            chance: Arc::new(tokio::sync::Mutex::new(rng)),
             answering: Arc::new(tokio::sync::Semaphore::new(ANSWERS)),
             state: Mutex::new(State::default()),
         })))
@@ -83,6 +86,14 @@ impl RoulettePort for Roulette {
 
     fn on_page(&self, kind: &str, msg: Msg) {
         log_dropped(kind, self.0.on_page(kind, &msg));
+    }
+
+    fn on_presence(&self, who: &str, joined: bool) {
+        self.0.on_presence(who, joined);
+    }
+
+    fn on_host_is(&self) {
+        self.0.on_host_is();
     }
 
     fn on_watched(&self, imdb: &str) {

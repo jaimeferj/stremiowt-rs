@@ -11,15 +11,22 @@ Unpack it and follow the `README.txt` inside. Keep the programs that are in ther
 
 **If you have an older version:** close Stremio and `stremiowt-rs` before you replace the files. Otherwise the old version can stay in use.
 
-- **New: the cameras are inside Stremio's own window**, above the film, also in full screen. Before, they were separate windows, which could stay behind the film. Drag a picture to move it, and pull a corner to resize it. You can hide your own picture: only you stop seeing it, the others still do. While Stremio is minimized, your camera is paused.
-- **New: calls use much less of your connection, and you can tune them.** Your camera now starts with a small picture: at most 240p, 15 pictures a second and 75 kbit/s. Before, it was always 640 × 360 at 500 kbit/s. Under **Camera settings** in the panel you choose the size, the pictures per second, the bitrate, and how much the call should send and receive. In a call of two, your picture gets smaller while your connection is full, and the voice comes first. If even the smallest picture is too much, your camera waits and the voice goes on. The panel tells you, and the camera comes back by itself.
-- **New: cameras in the Linux download.** They use your graphics card's video codec, through its video driver (for Intel on Ubuntu and Debian the package `intel-media-va-driver`). Without it, the panel offers a codec from Cisco, about 630 KB, for 64-bit Intel and AMD processors. Nothing is downloaded before you press **Download**.
-- **Tried with real cameras:** two people, one on Windows and one on Linux, saw each other with 0.3.0. On Windows, cameras need a graphics card with H.264. Without a camera you can still talk.
-- **Repaired: turning a camera off and on could interrupt the call**, with the voices, for a few seconds. Somebody who still has 0.2.0 can in theory still cause that with their own camera.
-- **Repaired: friends played on while the host's own video was loading**, and were pulled back again and again. Now the room shows "paused" and everyone waits together. The host needs this version for that. If a room ever stays paused, press play.
-- **New: if something goes wrong, the log of the time before is still there.** `stremiowt-rs logs` prints where the two files are: the latest run and the one before it. The program sends them to nobody. If you report a problem, share only the lines around it, and look for names, addresses and invites in them first.
-- **Both downloads include voice chat.** Join **Voice call** in the panel, then turn on your microphone. Headphones help keep the film out of the call. You can choose which microphone to use; on Linux that needs PipeWire, with `pipewire-pulse` and `pipewire-alsa`.
-- **In a call, it is best if everybody has this version.** With somebody on 0.2.0 you hear and see each other, but their picture still comes at 640 × 360 at 500 kbit/s, on top of the download target you chose. With somebody on 0.1.0 you only hear each other: that version has no cameras.
-- **A room over the Internet has a short code and a link.** Your friends type the ten characters, or open the link. That needs version 0.2.0 or newer on both sides, and the link only works once the program is installed. The long code, `WT-…`, is in the panel too.
-- **Windows may warn you** because the programs are unsigned. The Windows checks use a test tone, not real microphones or a film. A call between two homes is still untested.
+- **New: a call no longer needs the tunnel.** It goes over the direct connection between your computers first, and through the tunnel if that fails. Before, somebody who had come in directly could be shown in the call without hearing or seeing anybody. Everybody needs this version for that: with somebody on 0.3.0 the call still needs the tunnel.
+- **New: everybody starts the film at the same moment, and the room stays closer together.** Whoever gets ahead waits for the one who is behind, and a friend's pause is no longer undone by a message that was already on its way. This works while everybody in the room has this version.
+- **New: a volume for each person in the call**, only for you. It is beside their name.
+- **New: the ping to each other person**, beside their name while the panel is open. Both of you need this version.
+- **New: live numbers for the call**, under **Advanced** in **Voice call**: what is sent and received, the size of your camera's picture and of the others', and whether the connection is direct.
+- **Repaired: the camera stayed off after your connection had been too busy.** Now it waits, and comes back by itself. Another frame rate or 480p counts at once, without turning the camera off and on.
+- **Repaired: a paused room started to play** when the host's Stremio loaded its page again.
+- **The cameras are only inside Stremio now.** The separate windows are gone, and so is the setting for them.
+- **Tried by people so far:** with 0.3.0, two people, one on Windows and one on Linux, saw each other. What is new here ran in automatic tests, not yet between two homes. The Windows checks use a test tone, not real microphones or a film.
+
+Good to know:
+
+- **Voice and cameras are in both downloads.** Join **Voice call** in the panel, then turn on your microphone. Headphones help keep the film out of the call. Choosing a microphone on Linux needs PipeWire, with `pipewire-pulse` and `pipewire-alsa`.
+- **Cameras use your graphics card's video codec.** On Windows that needs a card with H.264. On Linux it needs the card's video driver, for Intel on Ubuntu and Debian the package `intel-media-va-driver`. Without it, the panel offers a codec from Cisco, about 630 KB, and downloads nothing before you press **Download**. Without a camera you can still talk.
+- **A room over the Internet has a short code and a link.** Your friends type the ten characters, or open the link. The link only works once the program is installed. The long code, `WT-…`, is in the panel too.
+- **It is best if everybody has this version.** With 0.2.0 and 0.3.0 you can still watch together and call each other.
+- **If something goes wrong,** `stremiowt-rs logs` prints where the logs of this run and the one before are. The program sends them to nobody. If you share lines from them, look for names, addresses and invites first.
+- **Windows may warn you** because the programs are unsigned.
 - Friends with the original StremioWT 4.2.x can be in the same room, without the calls. Send them the long code.

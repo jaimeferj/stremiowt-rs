@@ -759,13 +759,14 @@
     if (msg.type === 'roulette-wait') return rouletteWait(msg.by);
     if (msg.type === 'roulette-spin') return rouletteSpin(msg);
     if (msg.type === 'roulette-error') return rouletteError();
-    if (msg.type === 'roulette-open') return rouletteOpen(msg.id);
+    if (msg.type === 'roulette-open') return rouletteOpen(msg);
     if (msg.type === 'roulette-vote-open') return rouletteVoteOpen(msg);
     if (msg.type === 'roulette-votes') return rouletteVotes(msg);
     if (msg.type === 'roulette-vetoed') return rouletteVetoed(msg);
     if (msg.type === 'roulette-react') return floatEmoji(msg.e, msg.from);
     if (msg.type === 'roulette-feedback-ask') return rouletteFeedback(msg.name);
     if (msg.type === 'roulette-list') return rouletteListUpdate(msg);
+    if (msg.type === 'rs-roulette') return rouletteTogether(msg); // stremiowt-rs
     if (msg.type === 'rs-clock') {
       if (clockHost === null) return;
       if (msg.what === 'prepare') {
@@ -1302,6 +1303,10 @@
 #wt-panel .wt-quality > summary { display: block; cursor: pointer; color: var(--wt-fg); font-weight: 600; font-size: 13px; }
 #wt-panel .wt-quality > summary::after { content: " ▾"; }
 #wt-panel .wt-quality[open] > summary::after { content: " ▴"; }
+/* Stremio hides what is outside of any element, such as the light around the roulette's button. */
+#wt-panel .wt-quality { overflow: visible; }
+#wt-panel .wt-quality > summary.wt-label { display: flex; font-weight: 700; }
+#wt-panel .wt-quality > summary.wt-label::after { margin-left: 5px; }
 #wt-panel .wt-quality > * + * { margin-top: 12px; }
 #wt-panel .wt-row .wt-input-choice { flex: none; width: auto; max-width: 48%; margin-left: 8px; }
 #wt-panel input.wt-sw { appearance: none; -webkit-appearance: none; position: relative; flex: none; width: 38px; height: 22px; margin: 0; opacity: 1; border-radius: 999px;
@@ -1505,6 +1510,11 @@
 #wt-roulette .wt-res { flex: none; display: flex; flex-direction: column; width: 92px; margin-right: 8px; padding: 4px; border: 2px solid transparent; border-radius: 12px; background: transparent; color: #fff; cursor: pointer; text-align: left; }
 #wt-roulette .wt-res:hover, #wt-roulette .wt-res.sel { border-color: rgba(123,91,245,.8); background: rgba(123,91,245,.15); }
 #wt-roulette .wt-res-pic, #wt-roulette .wt-tile-pic { width: 100%; aspect-ratio: 2 / 3; border-radius: 8px; background: rgba(255,255,255,.08) center / cover no-repeat; }
+/* stremiowt-rs: a long page must not squeeze the names found. */
+#wt-roulette .wt-results { flex: none; }
+/* stremiowt-rs: which of them are series. */
+#wt-roulette .wt-res-pic, #wt-roulette .wt-tile-pic { position: relative; }
+#wt-roulette .wt-series { position: absolute; left: 5px; bottom: 5px; padding: 2px 6px; border-radius: 6px; background: rgba(0,0,0,.75); color: #fff; font-size: 10px; font-weight: 700; }
 #wt-roulette .wt-res.in .wt-res-pic { box-shadow: inset 0 0 0 3px #22b365; }
 #wt-roulette .wt-res-name { margin-top: 4px; font-size: 12px; font-weight: 700; line-height: 1.2; max-height: 2.4em; overflow: hidden; }
 #wt-roulette .wt-res-year { font-size: 11px; color: rgba(255,255,255,.55); }
@@ -1853,6 +1863,7 @@
     return true;
   }
 
+  let rouletteOpened = false; // stremiowt-rs: the part of the panel, not the wheel
   function renderPanel() {
     ensureStyle();
     placeFab();
@@ -1897,18 +1908,6 @@
       // stremiowt-rs: what the host has to know about the room, such as « friends cannot get in yet ».
       if (s.notice) { const n = make('div', 'wt-msg'); n.append(make('span', null, s.notice)); panelEl.append(n); }
       if (player && V5 && W.subtitles) panelEl.append(W.subtitles()); // stremiowt-rs: subtitles.js
-      // Roulette : un film tiré au sort selon les goûts de tout le salon (historique Stremio de chacun).
-      const rou = section('shuffle', T('Roulette : un film pour le salon'));
-      const big = make('button', 'wt-rbig');
-      big.append(art('wheel', 30), make('span', null, T('Lancer la roulette')));
-      big.onclick = e => { e.stopPropagation(); panelOpen = false; renderPanel(); roulettePicker(); };
-      // Seul l'hôte fait tourner la roue ; les invités la voient tourner chez eux.
-      const listBtn = make('button', 'wt-rlist');
-      listBtn.append(art('list', 20), make('span', null, T('Notre liste de films') + (rouletteList.known ? ' (' + rouletteList.films.length + ')' : '')));
-      listBtn.onclick = e => { e.stopPropagation(); panelOpen = false; renderPanel(); roulettePicker('list'); };
-      if (s.host) rou.append(big, rouletteChoice('wt-hint wt-rchoice'), listBtn);
-      else rou.append(make('div', 'wt-hint', T('Seul l\'hôte peut lancer la roulette, mais tout le monde peut ajouter des films à la liste.')), listBtn);
-      panelEl.append(rou);
       if (s.code) { // stremiowt-rs: whoever opened the room keeps the invite, also when someone else is the host
         const inv = section('link', T('Inviter des amis'));
         // stremiowt-rs: there is always a link, and the long code comes last. The page copies by itself.
@@ -1943,6 +1942,29 @@
         ? (s.admin ? T('Activé : toi seul peux mettre pause, avancer ou changer d\'épisode. Les autres suivent.') : T('Désactivé : tout le monde peut mettre pause, avancer ou changer d\'épisode.'))
         : (s.admin ? T("Activé par l'hôte : seul l'hôte contrôle la lecture.") : T('Désactivé : tout le monde peut mettre pause, avancer ou changer d\'épisode.'))));
       panelEl.append(adm);
+      // Roulette : un film tiré au sort selon les goûts de tout le salon (historique Stremio de chacun).
+      // stremiowt-rs: at the bottom, and closed until somebody opens it.
+      const rouSec = section(null, null), rou = make('details', 'wt-quality');
+      rou.append(withIcon(make('summary', 'wt-label'), 'shuffle', T('Roulette'), 16));
+      rou.open = rouletteOpened;
+      rou.ontoggle = () => {
+        if (!document.body.contains(rou) || rou.open === rouletteOpened) return;
+        rouletteOpened = rou.open;
+        if (rouletteOpened) rouSec.scrollIntoView({ block: 'nearest' });
+      };
+      const big = make('button', 'wt-rbig');
+      big.append(art('wheel', 30), make('span', null, T('Lancer la roulette')));
+      big.onclick = e => { e.stopPropagation(); panelOpen = false; renderPanel(); roulettePicker(); };
+      // Seul l'hôte fait tourner la roue ; les invités la voient tourner chez eux.
+      const listBtn = make('button', 'wt-rlist');
+      listBtn.append(art('list', 20), make('span', null, T(together.series ? 'Notre liste' : 'Notre liste de films') + (rouletteList.known ? ' (' + listed().length + ')' : '')));
+      listBtn.onclick = e => { e.stopPropagation(); panelOpen = false; renderPanel(); roulettePicker('list'); };
+      // stremiowt-rs: a guest may start it too, if the host's program can do that.
+      if (mayStart() && together.series && !s.admin) rou.append(make('div', 'wt-hint', T('Tout le salon peut lancer la roulette et ajouter des films et des séries.')));
+      if (mayStart()) rou.append(big, rouletteChoice('wt-hint wt-rchoice'), listBtn);
+      else rou.append(make('div', 'wt-hint', T('Seul l\'hôte peut lancer la roulette, mais tout le monde peut ajouter des films à la liste.')), listBtn);
+      rouSec.append(rou);
+      panelEl.append(rouSec);
       const foot = make('div', 'wt-foot');
       foot.innerHTML = icon('chat', 15);
       const tip = T('Touche T dans Stremio'), k = tip.search(/\bT\b/);
@@ -2135,7 +2157,35 @@
   if (!Array.isArray(rouletteOpts.genres)) rouletteOpts.genres = [];
   // Source des films : « taste » (le mélange des goûts), « genres » (genres choisis, 4 au plus), « list » (Notre liste).
   const rouletteSource = () => rouletteOpts.source === 'genres' && !rouletteOpts.genres.length ? 'taste' : rouletteOpts.source;
+  // stremiowt-rs: what our program adds to the original's roulette, `docs/adr/roulette-together.md`: we may start it as guests,
+  // the list takes series, and these are in it.
+  const together = { room: null, start: false, series: false, items: [] };
+  const mayStart = () => !!panelState && (!!panelState.host || (together.start && !panelState.admin));
+  const listed = () => rouletteList.films.concat(together.items);
+  const listMax = () => rouletteList.max + together.items.length;
+  const ofRoom = s => {
+    const room = s.mode === 'room' ? s.room : null;
+    if (room === together.room) return;
+    Object.assign(together, { room, start: false, series: false, items: [] });
+    if (room) toNode({ type: 'rs-roulette-get' });
+  };
+  function rouletteTogether(msg) {
+    together.start = !!msg.start;
+    together.series = !!msg.series;
+    together.items = (together.series && msg.items || []).filter(f => f && /^tt\d+$/.test(f.id)).slice(0, 100).map(f => Object.assign({}, f, { series: true }));
+    rouletteRedraw();
+  }
+  function rouletteRedraw() {
+    if (listRender) listRender();
+    if (pickerRefresh && rouletteEl && rouletteEl.classList.contains('picker')) pickerRefresh();
+    if (panelOpen) renderPanel();
+  }
+  // The host's program answers a guest at once, unless it is busy with somebody else's wheel.
+  let startAsked = 0;
+  const startHeard = () => { clearTimeout(startAsked); startAsked = 0; };
   const launchRoulette = () => {
+    if (startAsked) return;
+    if (!panelState || !panelState.host) startAsked = setTimeout(() => { startAsked = 0; toast(T('Roulette impossible pour le moment. Réessaie dans un instant.'), 5000); }, 5000);
     const source = rouletteSource(), extra = { source, genres: source === 'genres' ? rouletteOpts.genres.slice(0, 4) : [] };
     toNode(Object.assign(rouletteOpts.surprise && source !== 'list'
       ? { type: 'roulette', mode: ['classic', 'horror', 'nanar', '90s', 'gem', 'short'][Math.floor(Math.random() * 6)], battle: Math.random() < 0.4, mystery: Math.random() < 0.4 }
@@ -2201,7 +2251,7 @@
   // Le choix en cours, en icônes : le mélange des goûts, plus le thème et les réglages éventuels.
   function rouletteChoice(cls) {
     const e = make('div', cls), source = rouletteSource();
-    if (source === 'list') { e.append(artLabel('list', 18, T('Notre liste ({0} films)', rouletteList.films.length))); }
+    if (source === 'list') { e.append(artLabel('list', 18, together.items.length ? T('Notre liste') + ' (' + listed().length + ')' : T('Notre liste ({0} films)', rouletteList.films.length))); }
     else e.append(artLabel('popcorn', 18, source === 'genres' ? rouletteOpts.genres.map(genreName).join(', ') : T('Le mélange de vos goûts')));
     const m = rouletteOpts.surprise ? 'surprise' : rouletteOpts.mode;
     if (m !== 'classic' && source !== 'list') e.append(make('span', 'wt-plus', '+'), artLabel(MODE_ART[m], 18, m === 'surprise' ? T('Surprise') : T(ROULETTE_MODES[m][1])));
@@ -2221,12 +2271,14 @@
   }
   function roulettePicker(startTab) {
     const host = !!(panelState && panelState.host);
+    const may = mayStart(); // stremiowt-rs: and it may change while this is open
     const body = rouletteBody();
     rouletteEl.classList.add('picker');
-    if (!host) startTab = 'list';
+    if (!may) startTab = 'list';
     if (startTab) { rouletteOpts.source = startTab; saveRouletteOpts(); }
-    body.append(artLabel('wheel', 46, host ? 'Roulette' : T('Notre liste'), 'wt-r-title'));
+    body.append(artLabel('wheel', 46, may ? 'Roulette' : T('Notre liste'), 'wt-r-title'));
     toNode({ type: 'roulette-list-get' });
+    toNode({ type: 'rs-roulette-get' }); // stremiowt-rs
     listAsked = Date.now();
     // Trois sources de films : le mélange des goûts (par défaut), des genres choisis, ou la liste faite par le salon.
     const tabs = make('div', 'wt-src');
@@ -2296,7 +2348,7 @@
     const why = make('div', 'wt-pick-why');
     const show = (el, on) => { el.style.display = on ? '' : 'none'; };
     const refresh = () => {
-      const src = rouletteOpts.source, surprise = rouletteOpts.surprise && src !== 'list';
+      const may = mayStart(), src = may ? rouletteOpts.source : 'list', surprise = rouletteOpts.surprise && src !== 'list';
       tabs.querySelectorAll('.wt-src-tab').forEach(t => t.classList.toggle('on', t.dataset.src === src));
       genreGrid.querySelectorAll('.wt-genre').forEach(b => b.classList.toggle('on', rouletteOpts.genres.indexOf(b.dataset.genre) >= 0));
       const current = surprise ? 'surprise' : rouletteOpts.mode;
@@ -2305,12 +2357,12 @@
       const m = ROULETTE_MODES[rouletteOpts.mode];
       heroTheme.textContent = '';
       if (current !== 'classic') heroTheme.append(make('span', 'wt-plus', '+'), artLabel(MODE_ART[current], 22, current === 'surprise' ? T('Surprise') : T(m[1])));
-      show(tabs, host); show(hero, host && src === 'taste'); show(genres, host && src === 'genres'); show(list, src === 'list');
-      show(themesLabel, host && src !== 'list'); show(themes, host && src !== 'list'); show(opts, host); show(launch, host); show(why, host);
+      show(tabs, may); show(hero, may && src === 'taste'); show(genres, may && src === 'genres'); show(list, src === 'list');
+      show(themesLabel, may && src !== 'list'); show(themes, may && src !== 'list'); show(opts, may); show(launch, may); show(why, may);
       // Pas assez de quoi tirer : le bouton reste grisé, avec la raison.
-      const n = rouletteList.films.length;
+      const n = listed().length;
       const blocked = src === 'genres' && !rouletteOpts.genres.length ? T('Choisis au moins un genre.')
-        : src === 'list' && n < 2 ? T('Ajoutez au moins 2 films à la liste.') : '';
+        : src === 'list' && n < 2 ? T(together.series ? 'Ajoutez au moins 2 titres à la liste.' : 'Ajoutez au moins 2 films à la liste.') : '';
       launch.disabled = !!blocked;
       why.textContent = blocked;
       launch.textContent = '';
@@ -2342,18 +2394,18 @@
   let pickerRefresh = null, listRender = null, listAsked = 0, addedAt = 0;
   function rouletteListUpdate(msg) {
     rouletteList.films = (msg.films || []).filter(f => f && /^tt\d+$/.test(f.id)).slice(0, 100);
-    rouletteList.max = msg.max || 50;
+    rouletteList.max = msg.max ?? 50;
     rouletteList.host = !!msg.host;
     rouletteList.known = true;
     // Les avertissements ne concernent que celui qui vient d'ajouter un film.
-    if (msg.note && Date.now() - addedAt < 15000) toast(msg.note === 'full' ? T('La liste est pleine ({0} films).', rouletteList.max) : T('Film introuvable dans le catalogue de Stremio.'), 5000);
-    if (listRender) listRender();
-    if (pickerRefresh && rouletteEl && rouletteEl.classList.contains('picker')) pickerRefresh();
-    if (panelOpen) renderPanel();
+    if (msg.note && Date.now() - addedAt < 15000) toast(msg.note === 'full' ? together.items.length ? T('Liste pleine') : T('La liste est pleine ({0} films).', rouletteList.max) : T('Film introuvable dans le catalogue de Stremio.'), 5000);
+    rouletteRedraw();
   }
-  const inList = id => rouletteList.films.some(f => f.id === id);
-  const addToList = id => { addedAt = Date.now(); sfx('select'); toNode({ type: 'roulette-list-add', id }); };
-  const removeFromList = id => { sfx('out'); toNode({ type: 'roulette-list-remove', id }); };
+  const inList = id => listed().some(f => f.id === id);
+  const ours = f => f.series ? 'rs-' : ''; // stremiowt-rs: the original's messages are only for films
+  const addToList = f => { addedAt = Date.now(); sfx('select'); toNode({ type: ours(f) + 'roulette-list-add', id: f.id }); };
+  const removeFromList = f => { sfx('out'); toNode({ type: ours(f) + 'roulette-list-remove', id: f.id }); };
+  const seriesMark = () => make('span', 'wt-series', T('Série'));
   async function cinemeta(path) {
     try { const r = await fetch(CINEMETA + path); return r.ok ? await r.json() : null; } catch (e) { return null; }
   }
@@ -2362,7 +2414,6 @@
     const pane = make('div', 'wt-list');
     const search = make('input', 'wt-search');
     search.type = 'search';
-    search.placeholder = T('Chercher un film à ajouter…');
     search.autocomplete = 'off';
     const results = make('div', 'wt-results');
     const preview = make('div', 'wt-preview');
@@ -2380,16 +2431,24 @@
         const mine = ++seq;
         results.textContent = '';
         results.append(make('div', 'wt-hint', T('Recherche…')));
-        const res = await cinemeta('/catalog/movie/top/search=' + encodeURIComponent(q) + '.json');
+        const find = async kind => {
+          const res = await cinemeta('/catalog/' + kind + '/top/search=' + encodeURIComponent(q) + '.json');
+          return ((res && res.metas) || []).filter(m => m && /^tt\d+$/.test(m.id)).slice(0, 12);
+        };
+        const [films, found] = await Promise.all([find('movie'), together.series ? find('series') : []]);
         if (mine !== seq) return;
+        const series = together.series ? found : [];
         results.textContent = '';
-        const metas = ((res && res.metas) || []).filter(m => m && /^tt\d+$/.test(m.id)).slice(0, 12);
-        if (!metas.length) { results.append(make('div', 'wt-hint', T('Aucun film trouvé.'))); return; }
+        // stremiowt-rs: the best of both first.
+        const metas = films.flatMap((m, i) => [m, series[i]]).concat(series.slice(films.length)).filter(Boolean).slice(0, 12)
+          .map(m => Object.assign({}, m, { series: series.includes(m) }));
+        if (!metas.length) { results.append(make('div', 'wt-hint', T(together.series ? 'Aucun film ni série trouvé.' : 'Aucun film trouvé.'))); return; }
         metas.forEach(m => {
           const c = make('button', 'wt-res' + (inList(m.id) ? ' in' : ''));
           c.dataset.id = m.id;
           const pic = make('div', 'wt-res-pic');
           if (posterUrl(m)) pic.style.backgroundImage = 'url("' + posterUrl(m) + '")';
+          if (m.series) { c.classList.add('series'); pic.append(seriesMark()); }
           c.append(pic, make('span', 'wt-res-name', m.name || m.id), make('span', 'wt-res-year', String(m.releaseInfo || m.year || '').slice(0, 4)));
           c.onclick = () => showPreview(m);
           let hover = 0;
@@ -2404,9 +2463,10 @@
     async function showPreview(m) {
       if (shownId === m.id && preview.classList.contains('on')) return;
       shownId = m.id;
+      preview.classList.toggle('series', !!m.series);
       results.querySelectorAll('.wt-res').forEach(r => r.classList.toggle('sel', r.dataset.id === m.id));
       draw(m, null);
-      const res = await cinemeta('/meta/movie/' + m.id + '.json');
+      const res = await cinemeta('/meta/' + (m.series ? 'series/' : 'movie/') + m.id + '.json');
       if (shownId === m.id) draw(m, res && res.meta);
     }
     function draw(m, full) {
@@ -2418,19 +2478,19 @@
       const info = make('div', 'wt-prev-info');
       const year = String(f.year || f.releaseInfo || '').slice(0, 4);
       info.append(make('div', 'wt-prev-name', (f.name || f.id) + (year ? ' (' + year + ')' : '')));
-      const facts = [f.imdbRating ? '★ ' + f.imdbRating + ' IMDb' : '', f.runtime || '', (f.genres || []).slice(0, 3).map(genreName).join(', ')].filter(Boolean);
+      const facts = [m.series ? T('Série') : '', f.imdbRating ? '★ ' + f.imdbRating + ' IMDb' : '', f.runtime || '', (f.genres || []).slice(0, 3).map(genreName).join(', ')].filter(Boolean);
       if (facts.length) info.append(make('div', 'wt-prev-meta', facts.join(' · ')));
       info.append(make('div', 'wt-prev-desc', full ? (f.description || T('Pas de résumé.')) : T('Chargement…')));
       const btns = make('div', 'wt-prev-btns');
       const add = make('button', 'wt-prev-add');
       const sync = () => {
         add.textContent = '';
-        const there = inList(f.id), full2 = rouletteList.films.length >= rouletteList.max;
+        const there = inList(f.id), full2 = listed().length >= listMax();
         add.append(make('span', null, there ? T('✓ Dans la liste') : full2 ? T('Liste pleine') : T('+ Ajouter à la liste')));
         add.disabled = there || full2;
         add.classList.toggle('done', there);
       };
-      add.onclick = () => { addToList(f.id); add.disabled = true; add.textContent = T('Ajout…'); };
+      add.onclick = () => { addToList(m); add.disabled = true; add.textContent = T('Ajout…'); };
       add.wtSync = sync;
       sync();
       btns.append(add);
@@ -2446,8 +2506,13 @@
       if (drawn && !pane.isConnected) { if (listRender === render) listRender = null; return; }
       drawn = true;
       head.textContent = '';
-      const n = rouletteList.films.length;
-      head.append(make('span', 'wt-list-title', T('Notre liste ({0}/{1})', n, rouletteList.max)));
+      const n = listed().length;
+      search.placeholder = T(together.series ? 'Chercher un film ou une série à ajouter…' : 'Chercher un film à ajouter…');
+      if (!together.series) { // stremiowt-rs: somebody came in whose program doesn't know them
+        results.querySelectorAll('.wt-res.series').forEach(r => r.remove());
+        if (preview.classList.contains('series')) { preview.className = 'wt-preview'; preview.textContent = ''; shownId = null; }
+      }
+      head.append(make('span', 'wt-list-title', T('Notre liste ({0}/{1})', n, listMax())));
       if (host && n) {
         const clear = make('button', 'wt-list-clear', T('Vider'));
         let armed = false;
@@ -2460,17 +2525,18 @@
       grid.textContent = '';
       if (!rouletteList.known && Date.now() - listAsked > 4000)
         grid.append(make('div', 'wt-hint', T('L\'hôte doit avoir la dernière version de StremioWT pour utiliser la liste.')));
-      else if (!n) grid.append(make('div', 'wt-hint', T('La liste est vide : cherchez un film et ajoutez-le. Tout le salon peut en ajouter.')));
-      rouletteList.films.forEach(f => {
+      else if (!n) grid.append(make('div', 'wt-hint', T(together.series ? 'La liste est vide : cherchez un film ou une série. Tout le salon peut en ajouter.' : 'La liste est vide : cherchez un film et ajoutez-le. Tout le salon peut en ajouter.')));
+      listed().forEach(f => {
         const t = make('div', 'wt-tile');
         const pic = make('div', 'wt-tile-pic');
         if (posterUrl(f)) pic.style.backgroundImage = 'url("' + posterUrl(f) + '")';
+        if (f.series) pic.append(seriesMark());
         const x = make('button', 'wt-tile-x', '✕');
         x.title = T('Retirer de la liste');
-        x.onclick = e => { e.stopPropagation(); removeFromList(f.id); };
+        x.onclick = e => { e.stopPropagation(); removeFromList(f); };
         t.append(pic, x, make('span', 'wt-tile-name', f.name + (f.year ? ' (' + f.year + ')' : '')));
         if (f.by) t.append(make('span', 'wt-tile-by', T('par {0}', f.by)));
-        t.onclick = () => showPreview({ id: f.id, name: f.name, poster: f.poster, year: f.year });
+        t.onclick = () => showPreview({ id: f.id, name: f.name, poster: f.poster, year: f.year, series: !!f.series });
         grid.append(t);
       });
       results.querySelectorAll('.wt-res').forEach(r => r.classList.toggle('in', inList(r.dataset.id)));
@@ -2525,12 +2591,14 @@
   }
 
   function rouletteWait(by) {
+    startHeard();
     const body = rouletteBody();
     body.append(make('div', 'wt-r-spin'), artLabel('wheel', 40, T('Roulette lancée par {0}', by || '?'), 'wt-r-title'),
       make('div', 'wt-r-sub', T('On mélange les goûts de tout le salon…')));
     rouletteTimer = setTimeout(rouletteError, 60000); // filet de sécurité si l'hôte ne répond plus
   }
   function rouletteError() {
+    startHeard();
     const body = rouletteBody();
     body.append(art('wheel', 56), make('div', 'wt-r-sub', T('Roulette impossible pour le moment. Réessaie dans un instant.')));
     rouletteTimer = setTimeout(rouletteClose, 4000);
@@ -2672,8 +2740,8 @@
     if (posterUrl(w)) { const img = make('img'); img.onerror = () => img.remove(); img.src = posterUrl(w); res.append(img); }
     const info = make('div');
     info.append(make('div', 'wt-r-name', w.name + (w.year ? ' (' + w.year + ')' : '')),
-      make('div', 'wt-r-meta', [(w.genres || []).map(genreName).join(', '), w.rating ? '★ ' + w.rating + ' IMDb' : ''].filter(Boolean).join(' · ')));
-    if (msg.fits) info.append(make('div', 'wt-r-meta', '🎯 ' + T('Ce film colle surtout aux goûts de {0}', msg.fits)));
+      make('div', 'wt-r-meta', [w.series ? T('Série') : '', (w.genres || []).map(genreName).join(', '), w.rating ? '★ ' + w.rating + ' IMDb' : ''].filter(Boolean).join(' · ')));
+    if (msg.fits && !w.series) info.append(make('div', 'wt-r-meta', '🎯 ' + T('Ce film colle surtout aux goûts de {0}', msg.fits)));
     const st = msg.stats || {};
     if (st.picks > 0) info.append(make('div', 'wt-r-meta', '📊 ' + T('Films choisis par la roue : {0}', st.picks) + (st.rated > 0 ? ' · ' + T('La roue a vu juste {0} fois sur {1}', st.good, st.rated) : '')));
     const btns = make('div', 'wt-r-btns');
@@ -2683,7 +2751,8 @@
     if (msg.vetoLeft !== false) btn('🚫 ' + T('Veto'), 'veto', b => { b.remove(); toNode({ type: 'roulette-veto' }); });
     if (msg.host) btn(T('Relancer'), '', launchRoulette);
     info.append(btns, make('div', 'wt-r-vote'));
-    if (!msg.host) info.append(make('div', 'wt-r-meta', T("L'hôte peut lancer ce film pour tout le monde.")));
+    if (w.series) info.append(make('div', 'wt-r-meta', T("La page de la série s'ouvre pour tout le salon : choisissez l'épisode ensemble."))); // stremiowt-rs
+    else if (!msg.host) info.append(make('div', 'wt-r-meta', T("L'hôte peut lancer ce film pour tout le monde.")));
     res.append(info);
     body.append(res);
     if (msg.host) toNode({ type: 'roulette-done', round: msg.round });
@@ -2715,7 +2784,13 @@
     const box = rouletteEl.querySelector('.wt-r-vote');
     if (box) box.style.display = 'none';
     if (msg.result === 'yes') rouletteEl.querySelector('.wt-r-body').append(make('div', 'wt-r-banner', '🎉 ' + T('Le salon a dit oui : on regarde !')));
-    if (msg.result === 'no') { sfx('out'); rouletteEl.querySelector('.wt-r-body').append(make('div', 'wt-r-banner', '👎 ' + T('Le salon a dit non : film écarté.'))); afterRefusal(); }
+    if (msg.result === 'no') { sfx('out'); rouletteEl.querySelector('.wt-r-body').append(make('div', 'wt-r-banner', '👎 ' + T(rouletteState.winner.series ? 'Le salon a dit non.' : 'Le salon a dit non : film écarté.'))); afterRefusal(); }
+    // stremiowt-rs: as many for as against. The host has had the button all along.
+    if (msg.result === 'none' && !rouletteState.host && mayStart()) {
+      const again = make('button', null, T('Relancer')), btns = rouletteEl.querySelector('.wt-r-btns');
+      again.onclick = launchRoulette;
+      if (btns) btns.append(again);
+    }
   }
 
   // Film refusé (vote ou veto) : l'hôte relance quand il veut, les invités l'attendent.
@@ -2723,7 +2798,7 @@
     const body = rouletteEl && rouletteEl.querySelector('.wt-r-body');
     if (!body) return;
     body.querySelectorAll('.wt-r-btns').forEach(e => e.remove());
-    if (rouletteState && rouletteState.host) {
+    if (rouletteState && (rouletteState.host || mayStart())) {
       const btns = make('div', 'wt-r-btns wt-r-again'), b = make('button', 'primary', T('Relancer'));
       b.onclick = launchRoulette;
       btns.append(b);
@@ -2741,10 +2816,10 @@
     afterRefusal();
   }
 
-  function rouletteOpen(id) {
+  function rouletteOpen({ id, series }) {
     rouletteClose();
     if (!/^tt\d+$/.test(id || '')) return;
-    location.hash = '#/detail/movie/' + id + '/' + id;
+    location.hash = series ? '#/detail/series/' + id : '#/detail/movie/' + id + '/' + id;
   }
 
   // Après le film choisi par la roue : « elle avait raison ? » (compte dans les statistiques de la roulette).
@@ -2770,11 +2845,13 @@
     const first = !panelState;
     const same = onlyCallersAreNew(panelState, s); // stremiowt-rs
     panelState = s;
+    ofRoom(s); // stremiowt-rs
     if (same) return; // stremiowt-rs
     if (s.open && (first || s.asks)) panelOpen = true; // stremiowt-rs: a link asks to join a room
     if (s.mode === 'room' && first) panelOpen = false;
     ensureFab();
     renderPanel();
+    if (pickerRefresh && rouletteEl && rouletteEl.classList.contains('picker')) pickerRefresh(); // stremiowt-rs: who may start it
     W.host.card(s); // stremiowt-rs: host.js
   };
   // Au chargement (et après chaque rechargement de l'interface), on redemande l'état à l'appli.

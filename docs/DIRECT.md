@@ -203,6 +203,8 @@ speaks over them.
     └──────────── HTTP ──────────► Cloudflare tunnel ────────────────────────────┘
 ```
 
+A guest can open more streams on the same connection. They lead to the relay of the [call](CALLS.md) and nowhere else (`Relay::serve_call`).
+
 **The relay stays the centre.** `Relay::serve(stream)` puts a direct guest in the same rooms with the same rules: 20 people, message size, flood
 limit, host-only messages, host controls. `wt-direct` has no rules of its own about the room, and doesn't know who is host: a door can open
 at any moment, on whatever computer has the relay (#7).
@@ -248,7 +250,7 @@ original can't. The message says so.
 - *In it before:* a line in their own chat says the same, once, and the program goes on trying until they leave. If the relay's computer slept or changed network, the film goes on
   when it is back. The relay takes someone out after 45 s of silence, so the others have seen them leave; getting back in works as after a lost relay today.
 
-**Limits.** One stream per connection, 10 s to connect and to say the first thing, 40 connections. Whoever has the invite can connect; the relay then asks for the room's code, as it does over HTTP.
+**Limits.** Four streams at a time per connection, the first one for the room, 10 s to connect and to say the first thing on each, 40 connections. Whoever has the invite can connect; the relay then asks for the room's code, as it does over HTTP.
 
 **Where it listens.** Only on the address that leads to the Internet, one for IPv4 and one for IPv6, and again when that changes. No name servers other than the computer's own.
 
@@ -274,4 +276,3 @@ else is contacted, that `meetingServers` replaces them, and that without any the
 
 - The relay could tell guests who came directly the address of the tunnel once there is one. Then losing the direct connection would never end their session.
 - A guest who came with a short code of eight characters could get the `d` field from the relay and change to a direct connection.
-- Voice and camera (#1) can open streams of their own on the same connection.

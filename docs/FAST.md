@@ -243,7 +243,8 @@ rules are ours:
 
 **The room's list of films stays at home**, in the file of whoever opened the room. They answer `roulette-list-get`,
 `-add` and `-remove` whoever the host is, and `-clear` from the host. So the relay takes `roulette-list` from home, too. To
-draw from the list, a host elsewhere asks for it like anyone else, and gives up after 5 s. Their own file is not touched.
+draw from the list, a host elsewhere asks for it like anyone else, and gives up after 5 s. Their own file is not touched. The list's
+[series](PROTOCOL.md#6-roulette) are at home too, in a file of their own.
 
 **The relay for [calls](CALLS.md) stays at home**, too, and only home says that it is there. A call does not notice that the host
 changes.

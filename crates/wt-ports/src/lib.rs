@@ -54,6 +54,9 @@ pub trait RoomPort: Send + Sync {
     fn my_name(&self) -> String;
     /// Names in the room, ours included, as the relay last announced them.
     fn members(&self) -> Vec<String>;
+    /// The host's name. `None` until the relay says it, and always with a relay that cannot pass the host, such as the
+    /// original's.
+    fn host(&self) -> Option<String>;
     /// Queues a message for the room. Order is kept; a failure is logged and the message is lost.
     fn post(&self, msg: Msg);
     /// Hands a message to our own page. Lost while detached.
@@ -63,10 +66,14 @@ pub trait RoomPort: Send + Sync {
 
 /// What the session hands to the roulette. Called from the session's loop: slow work goes in a task.
 pub trait RoulettePort: Send + Sync {
-    /// Every `roulette-*` message from the room, `from` included.
+    /// Every `roulette-*` and `rs-roulette-*` message from the room, `from` included.
     fn on_room(&self, kind: &str, msg: Msg);
-    /// Every page message whose type starts with `roulette`.
+    /// Every page message whose type starts with `roulette` or `rs-roulette`.
     fn on_page(&self, kind: &str, msg: Msg);
+    /// Somebody came in or left, perhaps us. [`RoomPort::members`] already knows.
+    fn on_presence(&self, _who: &str, _joined: bool) {}
+    /// The relay said who the host is, also when that did not change.
+    fn on_host_is(&self) {}
     /// We watched a film to the end.
     fn on_watched(&self, imdb: &str);
     /// We are about to give the role away: the ids of tonight's refused films, for the next host. `None` while a draw or a

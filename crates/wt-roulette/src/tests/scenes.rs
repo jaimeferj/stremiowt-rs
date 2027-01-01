@@ -53,6 +53,9 @@ impl RoomPort for Stage {
     fn members(&self) -> Vec<String> {
         self.set.lock().unwrap().members.clone()
     }
+    fn host(&self) -> Option<String> {
+        None
+    }
     fn post(&self, msg: Msg) {
         self.say("post", &json::write_msg(&msg).unwrap());
         let mut set = self.set.lock().unwrap();

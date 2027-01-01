@@ -277,9 +277,9 @@ pub struct ListFilm {
     pub by: Option<String>,
 }
 
-/// `note` is `full` or `notfound` when the last change was refused.
-pub fn roulette_list(films: &[ListFilm], max: i32, note: Option<&str>) -> Msg {
-    let films: Vec<Msg> = films
+/// How the films of the list are written, and its series.
+pub fn listed(films: &[ListFilm]) -> Vec<Msg> {
+    films
         .iter()
         .map(|f| {
             Msg::new()
@@ -293,14 +293,73 @@ pub fn roulette_list(films: &[ListFilm], max: i32, note: Option<&str>) -> Msg {
                 .with("trailer", f.trailer.as_deref())
                 .with("by", f.by.as_deref())
         })
-        .collect();
+        .collect()
+}
+
+/// `note` is `full` or `notfound` when the last change was refused.
+pub fn roulette_list(films: &[ListFilm], max: i32, note: Option<&str>) -> Msg {
     let mut msg = Msg::typed("roulette-list")
-        .with("films", films)
+        .with("films", listed(films))
         .with("max", max);
     if let Some(note) = note {
         msg.set("note", note);
     }
     msg
+}
+
+// ---- The roulette together, ours only: `docs/adr/roulette-together.md` ----
+
+/// Our program can do what the messages below say.
+pub fn rs_roulette_here() -> Msg {
+    Msg::typed("rs-roulette-here")
+}
+
+/// Asks the host to turn the wheel. `options` is what the page chose, as in its own `roulette`.
+pub fn rs_roulette_start(options: &Msg) -> Msg {
+    let mut msg = Msg::typed("rs-roulette-start");
+    for key in ["mode", "battle", "mystery", "source", "genres"] {
+        if let Some(value) = options.get(key) {
+            msg.set(key, value.clone());
+        }
+    }
+    msg
+}
+
+/// A [`roulette_spin`] with series in it. It has a name of its own, because the original would take them for films.
+pub fn rs_roulette_spin(spin: &Msg, is_series: impl Fn(&str) -> bool) -> Msg {
+    let items = spin.arr("items").unwrap_or(&[]).iter().map(|item| {
+        let mut item = item.clone();
+        if let Value::Obj(film) = &mut item
+            && film.str("id").is_some_and(&is_series)
+        {
+            film.set("series", true);
+        }
+        item
+    });
+    let items: Vec<Value> = items.collect();
+    spin.clone()
+        .with("type", "rs-roulette-spin")
+        .with("items", items)
+}
+
+pub fn rs_roulette_open(id: &str, name: Option<&str>) -> Msg {
+    roulette_open(id, name).with("type", "rs-roulette-open")
+}
+
+/// Series of the list, from place `at` on. The list is whole once there is no `more`.
+pub fn rs_roulette_list(at: i32, series: &[ListFilm], more: bool) -> Msg {
+    Msg::typed("rs-roulette-list")
+        .with("at", at)
+        .with("series", listed(series))
+        .with("more", more)
+}
+
+pub fn rs_roulette_list_add(id: &str) -> Msg {
+    Msg::typed("rs-roulette-list-add").with("id", id)
+}
+
+pub fn rs_roulette_list_remove(id: &str) -> Msg {
+    Msg::typed("rs-roulette-list-remove").with("id", id)
 }
 
 // ---- A subtitle for everyone, `docs/SUBTITLES.md`. Ours: the original drops these. ----
