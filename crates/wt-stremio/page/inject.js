@@ -579,27 +579,30 @@
     if (chatBox && document.body.contains(chatBox)) return;
     chatBox = document.createElement('div');
     chatBox.id = 'wt-chat';
-    chatBox.style.cssText = 'position:fixed;left:20px;bottom:120px;z-index:2147483647;display:flex;flex-direction:column;align-items:flex-start;gap:6px;max-width:420px;pointer-events:none;font:14px/1.4 "Segoe UI",sans-serif';
+    ensureStyle();
     document.body.appendChild(chatBox);
     placeChat();
   }
-  // stremiowt-rs: the messages are above the bar for a new one, which used to be over the last of them.
-  function placeChat() { if (chatBox) chatBox.style.bottom = chatInputWrap ? '180px' : '120px'; }
+  // stremiowt-rs: the messages make room for the bar for a new one, and go away for the pictures to choose from.
+  function placeChat() {
+    if (!chatBox) return;
+    chatBox.classList.toggle('with-bar', !!chatInputWrap);
+    chatBox.classList.toggle('with-gifs', !!gifPicker && gifPicker.style.display !== 'none');
+  }
 
   function addChatLine(from, text, gif, mine) {
     ensureChatBox();
     const line = document.createElement('div');
-    line.style.cssText = 'background:rgba(6,19,45,.82);border:1px solid rgba(47,128,255,.45);border-radius:10px;padding:6px 10px;color:#e8f0ff;transition:opacity .8s;max-width:420px;word-wrap:break-word';
+    line.className = 'wt-said' + (mine ? ' mine' : '');
+    line.style.setProperty('--wt-person', nameColor(from));
     const name = document.createElement('b');
     name.textContent = from + ' ';
-    name.style.color = mine ? '#8ca0c8' : nameColor(from);
     line.appendChild(name);
-    if (text) line.appendChild(document.createTextNode(text));
+    if (text) line.appendChild(make('span', null, text));
     if (gif && ALLOWED_GIF.test(gif)) {
       const img = document.createElement('img');
       img.src = gif;
       img.referrerPolicy = 'no-referrer';
-      img.style.cssText = 'display:block;max-height:140px;max-width:240px;border-radius:6px;margin-top:4px';
       line.appendChild(img);
     }
     chatBox.appendChild(line);
@@ -643,6 +646,7 @@
     show = show == null ? gifPicker.style.display === 'none' : show;
     gifPicker.style.display = show ? '' : 'none';
     chatInputWrap.querySelector('.wt-gifbtn').classList.toggle('on', show);
+    placeChat();
     if (show) { gifSearchIn.focus(); if (!gifGrid.firstChild) searchGifs(gifSearchIn.value); }
     else chatInputEl.focus();
   }
@@ -1047,14 +1051,14 @@
       backdropEl = document.createElement('div');
       backdropEl.id = 'wt-backdrop';
       // z-index négatif : derrière les commandes de Stremio, devant le fond blanc de la fenêtre
-      backdropEl.style.cssText = 'position:fixed;inset:0;z-index:-1;background:#06132d;display:none;align-items:center;justify-content:center;flex-direction:column;gap:8px;font:15px/1.4 sans-serif;color:#8ca0c8;pointer-events:none';
+      ensureStyle(); // stremiowt-rs: how it looks is there
       document.body.appendChild(backdropEl);
     }
     const slow = now() - noFrameSince > 20000;
     backdropEl.textContent = '';
     const l1 = document.createElement('div'); l1.textContent = T('Chargement de la vidéo…');
     backdropEl.append(l1);
-    if (slow) { const l2 = document.createElement('div'); l2.textContent = T('Ça bloque ? Reviens en arrière et essaie une autre source.'); l2.style.fontSize = '13px'; backdropEl.append(l2); }
+    if (slow) { const l2 = document.createElement('div'); l2.textContent = T('Ça bloque ? Reviens en arrière et essaie une autre source.'); backdropEl.append(l2); }
     backdropEl.style.display = 'flex';
   }
 
@@ -1083,53 +1087,61 @@
     if (waiting) silentPause();
   }, 250);
 
-  let box, statusEl, toastsEl, bannerEl, fadeTimer;
+  let box, statusEl, popEl, toastsEl, bannerEl, fadeTimer;
   // stremiowt-rs: the room's line is a small tab until somebody opens it: docs/adr/small-line-at-the-top.md.
-  let line = { text: '', lost: false }, lineOpen = false, lineHover = false;
+  let line = { text: '', lost: false }, lineOpen = false, lineHover = false, lineNames = '';
   function ensureUi() {
     if (box && document.body.contains(box)) return;
+    ensureStyle();
     box = document.createElement('div');
     box.id = 'wt-overlay';
-    box.style.cssText = 'position:fixed;top:0;left:50%;transform:translateX(-50%);z-index:2147483647;font:13px/1.4 sans-serif;color:#fff;pointer-events:none;display:flex;flex-direction:column;align-items:center;gap:6px;transition:opacity .4s';
-    // As high as the line used to be, so that the messages under it stay where they were.
     const top = document.createElement('div');
-    top.style.cssText = 'display:flex;align-items:flex-start;min-height:40px';
+    top.className = 'wt-line';
     statusEl = document.createElement('button');
     statusEl.onclick = () => { lineOpen = !lineOpen; drawLine(); };
-    statusEl.onmouseenter = () => { lineHover = true; };
-    statusEl.onmouseleave = () => { lineHover = false; wake(); };
+    top.onmouseenter = statusEl.onmouseenter = () => { lineHover = true; };
+    top.onmouseleave = statusEl.onmouseleave = () => { lineHover = false; wake(); };
     // Otherwise Stremio takes them for clicks on the film.
-    for (const type of ['pointerdown', 'mousedown', 'mouseup', 'click', 'dblclick', 'contextmenu']) statusEl.addEventListener(type, e => e.stopPropagation());
+    for (const type of ['pointerdown', 'mousedown', 'mouseup', 'click', 'dblclick', 'contextmenu']) top.addEventListener(type, e => e.stopPropagation());
     // Without the keyboard: the space bar would open it and pause the film.
-    statusEl.addEventListener('mousedown', e => e.preventDefault());
-    top.append(statusEl);
+    top.addEventListener('mousedown', e => e.preventDefault());
+    popEl = document.createElement('div');
+    popEl.className = 'wt-pop';
+    top.append(statusEl, popEl);
     lineHover = false;
     drawLine();
     toastsEl = document.createElement('div');
-    toastsEl.style.cssText = 'display:flex;flex-direction:column;align-items:center;gap:4px';
+    toastsEl.className = 'wt-toasts';
     bannerEl = document.createElement('div');
-    bannerEl.style.cssText = 'display:none;background:rgba(47,128,255,.92);border-radius:8px;padding:6px 14px;font-weight:600';
+    bannerEl.className = 'wt-banner';
+    bannerEl.style.display = 'none';
     box.append(top, bannerEl, toastsEl);
     document.body.appendChild(box);
   }
+  // A small mark for each person, and three dots: what the look makes of them is in its style.
   function drawLine() {
-    const { text, lost } = line;
-    // Stremio takes the look away from every element, so all of it is said here.
-    statusEl.style.cssText = `display:${text ? 'flex' : 'none'};align-items:center;box-sizing:border-box;min-width:46px;min-height:14px;margin:0;padding:${lineOpen ? '4px 12px' : '0 9px'};` +
-      `font:13px/1.4 sans-serif;color:#fff;text-align:start;overflow-wrap:anywhere;cursor:pointer;pointer-events:auto;` +
-      `background:${lost ? 'rgba(176,24,24,.95)' : 'rgba(20,20,40,.85)'};border:1px solid ${lost ? '#ff8a8a' : 'rgba(123,91,245,.7)'};border-top:0;border-radius:0 0 9px 9px`;
+    const { text, lost } = line, loading = panelState && panelState.loading || [], names = panelState && panelState.names || [];
+    lineNames = panelState ? JSON.stringify([panelState.names, panelState.loading]) : '';
+    statusEl.className = 'wt-tab-top' + (lost ? ' lost' : '') + (lineOpen ? ' open' : '');
+    statusEl.style.display = text ? '' : 'none';
     statusEl.ariaExpanded = String(lineOpen);
-    statusEl.title = lineOpen ? '' : text;
+    statusEl.title = statusEl.ariaLabel = lineOpen ? '' : text;
     statusEl.textContent = '';
-    const dot = (size, color, margin) => {
-      const d = document.createElement('span');
-      d.style.cssText = `flex:none;width:${size}px;height:${size}px;border-radius:50%;margin:${margin};background:${color}`;
-      return d;
-    };
-    const words = document.createElement('span');
-    words.textContent = lineOpen ? text : '';
-    statusEl.append(dot(lineOpen ? 8 : 6, lost ? '#fff' : '#3ddc84', '0 6px 0 0'), words);
-    for (let i = 0; i < 3; i++) statusEl.append(dot(3, '#fff', i ? '0 0 0 3px' : lineOpen ? '0 0 0 10px' : '0'));
+    for (let i = 0; i < Math.min(Math.max(roomSize, 1), 8); i++) statusEl.append(make('i', loading.includes(names[i]) ? 'loading' : ''));
+    const dots = make('span', 'wt-dots');
+    dots.append(make('s'), make('s'), make('s'));
+    statusEl.append(dots);
+    popEl.className = 'wt-pop' + (lost ? ' lost' : '') + (lineOpen && text ? ' open' : '');
+    popEl.textContent = '';
+    if (!lineOpen || !text) return;
+    const parts = text.split(' · ').slice(1);
+    popEl.append(make('b', null, parts[0]), make('div', null, ' · ' + parts.slice(1).join(' · ')));
+    const buttons = make('div', 'wt-pop-do'), go = (ic, name, what) => buttons.append(button(ic, name, '', () => { lineOpen = false; drawLine(); what(); }));
+    const open = to => () => { panelOpen = true; goTo(to); };
+    if (panelState) go('users', T('Participants'), open('home'));
+    if (panelState && panelState.call) go('phone', T('Appel vocal'), open('call'));
+    if (!lost) go('chat', T('Chat'), openChatInput);
+    popEl.append(buttons);
   }
   function showBanner(text) {
     ensureUi();
@@ -1208,7 +1220,7 @@
     ensureUi();
     const t = document.createElement('div');
     t.textContent = text;
-    t.style.cssText = 'background:rgba(0,0,0,.75);border-radius:8px;padding:4px 10px';
+    t.className = 'wt-toast';
     toastsEl.appendChild(t);
     setTimeout(() => { t.remove(); wake(); }, duration);
     wake();
@@ -1241,383 +1253,53 @@
     mic: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2"/><path d="M12 19v3"/>',
     camera: '<path d="m22 8-6 4 6 4z"/><rect x="2" y="6" width="14" height="12" rx="2"/>',
     captions: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 15h4M15 15h2M7 11h2M13 11h4"/>', // stremiowt-rs
+    // stremiowt-rs: for the looks.
+    back: '<path d="m15 18-6-6 6-6"/>',
+    plus: '<path d="M12 5v14"/><path d="M5 12h14"/>',
+    list: '<path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M3 6h.01"/><path d="M3 12h.01"/><path d="M3 18h.01"/>',
+    look: '<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/>',
+    sound: '<path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/>',
+    mute: '<path d="M11 5 6 9H3v6h3l5 4z"/><path d="m22 9-6 6"/><path d="m16 9 6 6"/>',
+    yes: '<path d="M7 10v11"/><path d="M15 6 14 10h5.8a2 2 0 0 1 2 2.5l-2.3 7a2 2 0 0 1-2 1.5H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3l4-8a3 3 0 0 1 4 4z"/>',
+    no: '<path d="M17 14V3"/><path d="m9 18 1-4H4.200a2 2 0 0 1-2-2.500l2.300-7a2 2 0 0 1 2-1.500H20a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-3l-4 8a3 3 0 0 1-4-4z"/>',
     shuffle: '<path d="M16 3h5v5"/><path d="M4 20 21 3"/><path d="M21 16v5h-5"/><path d="M15 15l6 6"/><path d="M4 4l5 5"/>'
   };
   const icon = (name, size) => '<svg width="' + (size || 18) + '" height="' + (size || 18) + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + ICONS[name] + '</svg>';
-  const CSS = `
-#wt-fab, #wt-panel, #wt-chatbar { --wt-accent: var(--primary-accent-color, #7b5bf5); --wt-green: var(--secondary-accent-color, #22b365); --wt-red: var(--danger-accent-color, #dc2626);
-  --wt-fg: var(--primary-foreground-color, rgba(255,255,255,.9)); --wt-muted: rgba(255,255,255,.55); --wt-glass: rgba(15,13,32,.72);
-  font-family: PlusJakartaSans, "Segoe UI", system-ui, sans-serif; color: var(--wt-fg); box-sizing: border-box; -webkit-font-smoothing: antialiased; }
-#wt-panel *, #wt-fab *, #wt-chatbar * { box-sizing: border-box; font-family: inherit; }
-#wt-fab { position: fixed; z-index: 2147483647; display: flex; align-items: center; border: 1px solid rgba(255,255,255,.1); border-radius: 999px; cursor: pointer;
-  background: var(--wt-glass); backdrop-filter: blur(20px) saturate(160%); -webkit-backdrop-filter: blur(20px) saturate(160%);
-  box-shadow: 0 8px 28px rgba(0,0,0,.45); font-weight: 700; font-size: 14px; color: var(--wt-fg); transition: opacity .2s, box-shadow .2s, transform .2s, background .2s; }
-#wt-fab:hover, #wt-fab.open { box-shadow: 0 8px 28px rgba(0,0,0,.45), 0 0 18px rgba(123,91,245,.45); border-color: rgba(123,91,245,.6); }
-#wt-fab:active { transform: scale(.97); }
-#wt-fab.drag { cursor: grabbing; transition: none !important; transform: scale(1.04); }
-#wt-fab .wt-fab-ic { display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%; background: var(--wt-accent); color: #fff; }
-#wt-fab .wt-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--wt-green); box-shadow: 0 0 8px var(--wt-green); }
-#wt-fab .wt-count { display: flex; align-items: center; color: var(--wt-muted); font-weight: 600; }
-#wt-fab.small { font-size: 12px; padding: 4px 12px 4px 4px; }
-#wt-fab.small .wt-fab-ic { width: 24px; height: 24px; }
-/* stremiowt-rs: the panel's sizes. Three for text, and 4, 8, 12 or 16 px between things. docs/adr/panel-fits-and-grows.md */
-/* Stremio's own interface scale is a zoom of the whole page. Our places are in pixels of the window, so only what is inside follows it. */
-#wt-fab, #wt-panel, #wt-grip { zoom: calc(1 / var(--interface-scale, 1)); }
-#wt-fab > * { zoom: var(--interface-scale, 1); white-space: nowrap; overflow: visible; }
-#wt-panel { --wt-big: 17px; --wt-text: 14px; --wt-small: 13px; --wt-zoom: 1; }
-/* Stremio has « * { font-size: 1rem; overflow: hidden; word-break: break-word } » for the whole page. */
-#wt-panel * { font-size: inherit; overflow: visible; word-break: normal; overflow-wrap: break-word; }
-/* Not the panel itself: its place is in pixels of the window. */
-#wt-panel > * { zoom: var(--wt-zoom); }
-#wt-panel input:placeholder-shown { text-overflow: ellipsis; }
-#wt-panel { position: fixed; z-index: 2147483647; width: 380px; max-height: calc(100vh - 150px); overflow: auto; padding: calc(16px * var(--wt-zoom));
-  background: var(--wt-glass); backdrop-filter: blur(28px) saturate(160%); -webkit-backdrop-filter: blur(28px) saturate(160%);
-  border: 1px solid rgba(255,255,255,.09); border-radius: 20px; box-shadow: 0 24px 64px rgba(0,0,0,.55), 0 0 15px rgba(123,91,245,.2);
-  font-size: var(--wt-text); line-height: 1.4; animation: wt-in .18s ease-out; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.2) transparent; }
-@keyframes wt-in { from { opacity: 0; transform: translateY(8px) scale(.98); } to { opacity: 1; transform: none; } }
-#wt-panel .wt-head { display: flex; align-items: center; }
-#wt-panel .wt-logo { display: flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 11px; color: #fff;
-  background: linear-gradient(135deg, var(--wt-accent), #5a3fd8); box-shadow: 0 0 15px rgba(123,91,245,.4); flex: none; }
-#wt-panel .wt-title { flex: 1; font-weight: 700; font-size: var(--wt-big); }
-#wt-panel .wt-sub { display: block; font-weight: 500; font-size: var(--wt-small); color: var(--wt-muted); }
-#wt-panel .wt-ib { display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border: 0; border-radius: 50%; padding: 0; flex: none; font-weight: 700;
-  background: transparent; color: var(--wt-muted); cursor: pointer; transition: background .15s, color .15s; }
-#wt-panel .wt-ib:disabled { opacity: .35; cursor: default; }
-#wt-panel .wt-ib:hover:enabled { background: rgba(255,255,255,.1); color: #fff; }
-#wt-panel .wt-sec { margin-top: 12px; padding: 12px; border-radius: 14px; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.05); display: flex; flex-direction: column; }
-#wt-panel .wt-label { display: flex; align-items: center; font-weight: 700; color: var(--wt-fg); }
-#wt-panel .wt-label svg { color: var(--wt-accent); }
-#wt-panel .wt-hint { color: var(--wt-muted); font-size: var(--wt-small); }
-#wt-panel .wt-code { text-align: center; font-size: 22px; font-weight: 800; letter-spacing: .12em; padding: 6px 0; color: #fff; user-select: all; }
-#wt-panel .wt-btn { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 44px; padding: 8px 16px; text-align: center; border-radius: 999px; cursor: pointer;
-  font-weight: 700; font-size: var(--wt-text); color: #fff; border: 1px solid transparent; background: rgba(255,255,255,.08); transition: background .15s, box-shadow .15s, transform .1s, opacity .15s; }
-#wt-panel .wt-input-choice { display: block; width: 100%; padding: 8px 12px; border: 0; border-radius: 9px; background: rgba(255,255,255,.07); color: inherit; text-align: start; font: inherit; cursor: pointer; }
-#wt-panel .wt-input-choice:hover, #wt-panel .wt-input-choice[aria-pressed=true] { background: rgba(123,91,245,.32); }
-#wt-panel .wt-btn:hover { background: rgba(255,255,255,.14); }
-#wt-panel .wt-btn:active { transform: scale(.98); }
-#wt-panel .wt-btn.primary { background: var(--wt-accent); }
-#wt-panel .wt-btn.primary:hover { box-shadow: 0 0 15px rgba(123,91,245,.55); background: #8a6dff; }
-#wt-panel .wt-btn.danger { background: transparent; border-color: rgba(220,38,38,.45); color: #ff8a8a; }
-#wt-panel .wt-btn.danger:hover { background: rgba(220,38,38,.15); }
-#wt-panel .wt-btn.done { background: var(--wt-green); }
-#wt-panel .wt-btn:disabled { opacity: .45; cursor: default; box-shadow: none; }
-#wt-panel .wt-field { display: flex; align-items: center; padding: 0 12px; border-radius: 12px; background: rgba(255,255,255,.06);
-  border: 1px solid rgba(255,255,255,.08); color: var(--wt-muted); transition: border-color .15s, background .15s; }
-#wt-panel .wt-field:focus-within { border-color: var(--wt-accent); background: rgba(123,91,245,.08); color: var(--wt-accent); }
-#wt-panel .wt-field input { flex: 1; min-width: 0; height: 42px; border: 0; outline: 0; background: transparent; color: var(--wt-fg); font-size: var(--wt-text); padding: 0; }
-#wt-panel .wt-field input::placeholder { color: rgba(255,255,255,.35); }
-#wt-panel .wt-row { display: flex; align-items: center; cursor: pointer; font-weight: 600; }
-#wt-panel .wt-row.off { cursor: default; }
-#wt-panel .wt-row .wt-row-ic { color: var(--wt-muted); display: flex; }
-#wt-panel .wt-row span.wt-grow { flex: 1; }
-/* In Stremio the browser's own arrow is missing, and without one nothing says that these open. */
-#wt-panel .wt-quality > summary { display: block; cursor: pointer; color: var(--wt-fg); font-weight: 600; }
-#wt-panel .wt-quality > summary::after { content: " ▾"; }
-#wt-panel .wt-quality[open] > summary::after { content: " ▴"; }
-/* Stremio hides what is outside of any element, such as the light around the roulette's button. */
-#wt-panel .wt-quality { overflow: visible; }
-#wt-panel .wt-quality > summary.wt-label { display: flex; font-weight: 700; }
-#wt-panel .wt-quality > summary.wt-label::after { margin-left: 5px; }
-#wt-panel .wt-quality > * + * { margin-top: 12px; }
-#wt-panel .wt-row .wt-input-choice { flex: none; width: auto; max-width: 48%; margin-left: 8px; }
-#wt-panel input.wt-sw { appearance: none; -webkit-appearance: none; position: relative; flex: none; width: 38px; height: 22px; margin: 0; opacity: 1; border-radius: 999px;
-  background: rgba(255,255,255,.18); cursor: inherit; transition: background .2s; }
-#wt-panel input.wt-sw::before { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .2s; box-shadow: 0 1px 3px rgba(0,0,0,.4); }
-#wt-panel input.wt-sw:checked { background: var(--wt-accent); }
-#wt-panel input.wt-sw:checked::before { transform: translateX(16px); }
-#wt-panel input.wt-sw:disabled { opacity: .6; }
-/* stremiowt-rs: volume.js. All of it drawn here: Stremio's own style takes the browser's track away and leaves a lone knob. */
-#wt-panel input.wt-volume { appearance: none; -webkit-appearance: none; flex: none; width: 90px; height: 22px; margin: 0; padding: 0; border: 0; outline: 0; opacity: 1; background: none; cursor: pointer; }
-/* The fill ends under the middle of the knob, which stays inside the track. */
-#wt-panel input.wt-volume::-webkit-slider-runnable-track { height: 4px; border-radius: 2px;
-  background: linear-gradient(var(--wt-accent), var(--wt-accent)) 0 0 / calc(8px + (100% - 16px) * var(--wt-volume)) 100% no-repeat rgba(255,255,255,.25); }
-#wt-panel input.wt-volume::-webkit-slider-thumb { appearance: none; -webkit-appearance: none; width: 16px; height: 16px; margin-top: -6px; border: 0; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.4); }
-#wt-panel input.wt-volume:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px var(--wt-accent); }
-#wt-panel .wt-status { display: flex; align-items: center; margin-top: 12px; padding: 8px 12px; border-radius: 12px; font-weight: 600; background: rgba(34,179,101,.12); color: #6fe3a2; }
-#wt-panel .wt-status.wait { background: rgba(255,165,0,.12); color: #ffc46b; }
-#wt-panel .wt-status .wt-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; box-shadow: 0 0 8px currentColor; }
-#wt-panel .wt-member { display: flex; flex-wrap: wrap; align-items: center; font-weight: 600; }
-/* As wide as its longest word at least. What has no room next to it then goes below. */
-#wt-panel .wt-member .wt-who { flex: 1 1 90px; max-width: calc(100% - 38px); }
-#wt-panel .wt-more small + small::before { content: "·"; margin: 0 4px; }
-#wt-panel .wt-av { display: flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 50%; font-size: var(--wt-small); font-weight: 800; color: #fff; flex: none; }
-#wt-panel .wt-member.lost { opacity: .5; }
-#wt-panel .wt-member.talks .wt-av { box-shadow: 0 0 0 2px var(--wt-green); }
-#wt-panel .wt-member small { color: var(--wt-muted); font-weight: 500; font-size: var(--wt-small); }
-#wt-panel .wt-msg { display: flex; align-items: flex-start; margin-top: 12px; color: var(--wt-muted); }
-#wt-panel .wt-msg.err { color: #ff8a8a; }
-#wt-panel .wt-msg svg { flex: none; margin-top: 1px; }
-#wt-panel .wt-spin { width: 14px; height: 14px; flex: none; margin-top: 2px; border-radius: 50%; border: 2px solid rgba(255,255,255,.2); border-top-color: var(--wt-accent); animation: wt-spin .8s linear infinite; }
-@keyframes wt-spin { to { transform: rotate(360deg); } }
-#wt-panel .wt-foot { display: flex; align-items: center; margin: 12px 0; color: var(--wt-muted); font-size: var(--wt-small); }
-#wt-panel kbd { all: unset; display: inline-block; margin: 0 2px; padding: 0 7px; line-height: 20px; font-size: var(--wt-small); font-weight: 700; color: var(--wt-fg); background: rgba(255,255,255,.12); border-radius: 6px; }
-/* Espacements en marges : le navigateur intégré à Stremio est trop ancien pour « gap » en flexbox. */
-#wt-fab > * + *, #wt-panel .wt-head > * + *, #wt-panel .wt-btn > * + *, #wt-panel .wt-status > * + *, #wt-panel .wt-msg > * + * { margin-left: 8px; }
-#wt-panel .wt-label > * + *, #wt-panel .wt-member > * + *, #wt-panel .wt-row > * + * { margin-left: 8px; }
-/* The slider and its number, together also when they go below a long name. */
-#wt-panel .wt-caller > .wt-level { display: flex; flex: none; align-items: center; margin-left: auto; padding-left: 8px; }
-#wt-panel .wt-field > * + * { margin-left: 8px; }
-#wt-panel .wt-head > .wt-ib { margin-left: 4px; }
-/* stremiowt-rs: Stremio's own style breaks any word, and a time next to a long name became "12:0" and "3". */
-#wt-panel .wt-member > small { flex: none; white-space: nowrap; }
-#wt-fab .wt-count > * + * { margin-left: 4px; }
-#wt-panel .wt-foot > svg { margin-right: 8px; }
-#wt-panel .wt-sec > * + * { margin-top: 12px; }
-#wt-panel .wt-sec > .wt-hint { margin-top: 8px; }
-/* stremiowt-rs: above the times and the line of Stremio's player. Stremio cuts everything at its box, so also our shadow. */
-#wt-chatbar { position: fixed; left: 20px; bottom: 100px; overflow: visible; z-index: 2147483647; width: 440px; max-width: calc(100vw - 40px); }
-/* stremiowt-rs: the edge of the panel that can be dragged. Outside of it, where its scrollbar is not in the way. */
-#wt-grip { position: fixed; z-index: 2147483647; width: 12px; cursor: ew-resize; touch-action: none; }
-#wt-grip::before { content: ""; position: absolute; top: 50%; left: 4px; width: 4px; height: 40px; margin-top: -20px; border-radius: 4px; background: rgba(255,255,255,.35); transition: background .15s; }
-#wt-grip:hover::before, #wt-grip.drag::before { background: var(--primary-accent-color, #7b5bf5); }
-#wt-chatbar .wt-bar { display: flex; align-items: center; height: 48px; padding: 0 6px 0 14px; border-radius: 999px; background: var(--wt-glass);
-  backdrop-filter: blur(20px) saturate(160%); -webkit-backdrop-filter: blur(20px) saturate(160%); border: 1px solid rgba(123,91,245,.6);
-  box-shadow: 0 8px 28px rgba(0,0,0,.45), 0 0 15px rgba(123,91,245,.3); }
-#wt-chatbar .wt-bar-ic { display: flex; color: var(--wt-accent); }
-#wt-chatbar .wt-bar input { flex: 1; min-width: 0; height: 46px; margin: 0 10px; border: 0; outline: 0; padding: 0; background: transparent; color: var(--wt-fg); font-size: 15px; }
-#wt-chatbar input::placeholder { color: rgba(255,255,255,.4); }
-#wt-chatbar .wt-gifbtn { flex: none; height: 34px; padding: 0 14px; border-radius: 999px; border: 1px solid rgba(255,255,255,.15); background: rgba(255,255,255,.08);
-  color: var(--wt-fg); font-weight: 800; font-size: 12px; letter-spacing: .06em; cursor: pointer; transition: background .15s, box-shadow .15s; }
-#wt-chatbar .wt-gifbtn:hover { background: rgba(255,255,255,.16); }
-#wt-chatbar .wt-gifbtn.on { background: var(--wt-accent); border-color: transparent; box-shadow: 0 0 12px rgba(123,91,245,.6); }
-#wt-chatbar > .wt-hint { margin: 6px 0 0 16px; color: rgba(255,255,255,.6); font-size: 12px; text-shadow: 0 1px 2px #000; }
-#wt-chatbar .wt-gifs { margin-bottom: 10px; padding: 14px; border-radius: 18px; background: var(--wt-glass); backdrop-filter: blur(28px) saturate(160%); -webkit-backdrop-filter: blur(28px) saturate(160%);
-  border: 1px solid rgba(255,255,255,.09); box-shadow: 0 24px 64px rgba(0,0,0,.55); animation: wt-in .18s ease-out; }
-#wt-chatbar .wt-field { display: flex; align-items: center; padding: 0 12px; border-radius: 12px; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.08); color: var(--wt-muted); }
-#wt-chatbar .wt-field:focus-within { border-color: var(--wt-accent); color: var(--wt-accent); }
-#wt-chatbar .wt-field > * + * { margin-left: 10px; }
-#wt-chatbar .wt-field input { flex: 1; min-width: 0; height: 40px; border: 0; outline: 0; padding: 0; background: transparent; color: var(--wt-fg); font-size: 14px; }
-#wt-chatbar .wt-gifs > .wt-hint { margin: 10px 2px; color: var(--wt-muted); font-size: 12px; }
-#wt-chatbar .wt-grid { display: flex; flex-wrap: wrap; max-height: 300px; overflow: auto; margin: -3px; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.2) transparent; }
-#wt-chatbar .wt-grid img { width: calc(33.333% - 6px); height: 96px; margin: 3px; object-fit: cover; border-radius: 10px; cursor: pointer; background: rgba(255,255,255,.06); transition: transform .12s, box-shadow .12s; }
-#wt-chatbar .wt-grid img:hover { transform: scale(1.04); box-shadow: 0 0 0 2px var(--wt-accent); }
-#wt-roulette { position: fixed; top: 0; left: 0; right: 0; bottom: 0; z-index: 2147483647; display: flex; flex-direction: column; align-items: center; justify-content: center;
-  overflow: hidden; background: rgba(6,8,22,.88); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); color: #fff;
-  font-family: PlusJakartaSans, "Segoe UI", system-ui, sans-serif; --wt-accent: var(--primary-accent-color, #7b5bf5); animation: wt-in .2s ease-out; }
-#wt-roulette * { box-sizing: border-box; font-family: inherit; }
-#wt-roulette .wt-r-top { position: absolute; top: 16px; right: 16px; display: flex; z-index: 3; }
-#wt-roulette .wt-r-icon { width: 40px; height: 40px; margin-left: 8px; border-radius: 50%; border: 1px solid rgba(255,255,255,.15); background: rgba(255,255,255,.08);
-  color: #fff; font-size: 17px; cursor: pointer; }
-/* Marge autour du contenu : sans elle, les lueurs (bouton, carte principale, gagnant) sont coupées net au bord de cette zone. */
-#wt-roulette .wt-r-body { display: flex; flex-direction: column; align-items: center; max-width: 100vw; padding: 40px 60px 70px; }
-#wt-roulette .wt-r-title { font-size: 26px; font-weight: 800; text-align: center; margin: 0 16px 6px; }
-#wt-roulette .wt-r-sub { font-size: 14px; color: rgba(255,255,255,.7); text-align: center; margin: 0 16px 8px; }
-#wt-roulette .wt-r-compat { font-size: 13px; color: #c9b8ff; text-align: center; margin: 0 16px 16px; }
-#wt-roulette .wt-r-window { position: relative; width: 920px; max-width: 94vw; height: 380px; overflow: hidden; margin-top: -10px;
-  -webkit-mask-image: linear-gradient(90deg, transparent, #000 15%, #000 85%, transparent); mask-image: linear-gradient(90deg, transparent, #000 15%, #000 85%, transparent); }
-/* La rangée qui défile est plus haute que les affiches : l'affiche gagnante, agrandie, ne doit pas être coupée à ses bords. */
-#wt-roulette .wt-r-reel { position: absolute; top: 30px; left: 0; display: flex; align-items: center; padding: 40px 0; }
-#wt-roulette .wt-r-card { flex: none; width: 160px; height: 240px; margin: 0 8px; border-radius: 14px; overflow: hidden; position: relative;
-  background: #1b1d33 center / cover no-repeat; box-shadow: 0 10px 30px rgba(0,0,0,.5); transition: transform .4s, box-shadow .4s, opacity .6s, filter .6s; }
-#wt-roulette .wt-r-card span { position: absolute; left: 0; right: 0; bottom: 0; padding: 26px 8px 8px; font-size: 12px; font-weight: 700; line-height: 1.25;
-  background: linear-gradient(transparent, rgba(0,0,0,.85)); }
-#wt-roulette .wt-r-card.mys { background: linear-gradient(135deg, #2a1f5e, #13112b); }
-#wt-roulette .wt-r-card.mys::before { content: "?"; position: absolute; top: 50%; left: 0; right: 0; margin-top: -40px; text-align: center; font-size: 64px; font-weight: 800; color: rgba(255,255,255,.35); }
-#wt-roulette .wt-r-card.mys span { display: none; }
-#wt-roulette .wt-r-card.flip { animation: wt-flip .6s ease-out; }
-@keyframes wt-flip { from { transform: perspective(900px) rotateY(90deg) scale(1.08); } to { transform: perspective(900px) rotateY(0) scale(1.08); } }
-#wt-roulette .wt-r-card.win { transform: scale(1.08); box-shadow: 0 0 0 3px var(--wt-accent), 0 0 40px rgba(123,91,245,.8); }
-#wt-roulette .wt-r-mark { position: absolute; top: 0; bottom: 0; left: 50%; width: 3px; margin-left: -1px; background: var(--wt-accent); box-shadow: 0 0 14px var(--wt-accent); z-index: 1; }
-#wt-roulette .wt-r-finalists { display: flex; justify-content: center; margin-top: 18px; }
-#wt-roulette .wt-r-slot { width: 144px; height: 216px; margin: 0 10px; border-radius: 14px; border: 2px dashed rgba(255,255,255,.18); position: relative; transition: transform .3s; }
-#wt-roulette .wt-r-slot.filled { border-color: transparent; }
-#wt-roulette .wt-r-slot .wt-r-card { width: 140px; height: 210px; margin: 1px; }
-#wt-roulette .wt-r-slot.hot { transform: scale(1.07); }
-#wt-roulette .wt-r-slot.hot .wt-r-card { box-shadow: 0 0 0 3px #ff5c5c, 0 0 30px rgba(255,92,92,.7); }
-#wt-roulette .wt-r-slot.out .wt-r-card { opacity: .25; filter: grayscale(1); }
-#wt-roulette .wt-r-slot.out::after { content: "✖"; position: absolute; top: 50%; left: 0; right: 0; margin-top: -48px; text-align: center; font-size: 80px; color: #ff5c5c; text-shadow: 0 0 20px #000; }
-#wt-roulette .wt-r-slot.champion { transform: scale(1.12); }
-#wt-roulette .wt-r-slot.champion .wt-r-card { box-shadow: 0 0 0 3px #ffd34d, 0 0 50px rgba(255,211,77,.8); }
-#wt-roulette .wt-r-result { display: flex; align-items: center; margin-top: 24px; max-width: 94vw; animation: wt-in .3s ease-out; }
-#wt-roulette .wt-r-result img { width: 92px; height: 138px; border-radius: 10px; object-fit: cover; margin-right: 18px; flex: none; }
-#wt-roulette .wt-r-name { font-size: 22px; font-weight: 800; }
-#wt-roulette .wt-r-meta { font-size: 13px; color: rgba(255,255,255,.7); margin-top: 4px; }
-#wt-roulette .wt-r-btns { display: flex; flex-wrap: wrap; margin-top: 12px; }
-#wt-roulette .wt-r-btns button, #wt-roulette .wt-r-vote button { height: 40px; padding: 0 18px; margin: 0 8px 8px 0; border-radius: 999px; border: 1px solid rgba(255,255,255,.2);
-  background: rgba(255,255,255,.08); color: #fff; font-weight: 700; font-size: 14px; cursor: pointer; }
-#wt-roulette .wt-r-btns button.primary { background: var(--wt-accent); border-color: transparent; }
-#wt-roulette .wt-r-again { justify-content: center; margin-top: 14px; }
-#wt-roulette .wt-r-btns button.veto { border-color: rgba(255,92,92,.6); color: #ff9a9a; }
-#wt-roulette .wt-r-vote { display: none; align-items: center; margin-top: 4px; }
-#wt-roulette .wt-r-vote button { font-size: 20px; padding: 0 16px; }
-#wt-roulette .wt-r-vote button.on { background: var(--wt-accent); border-color: transparent; }
-#wt-roulette .wt-r-vote span { font-size: 13px; color: rgba(255,255,255,.75); margin-right: 12px; }
-#wt-roulette .wt-r-banner { margin-top: 18px; font-size: 22px; font-weight: 800; text-align: center; animation: wt-in .3s ease-out; }
-#wt-roulette .wt-r-spin { width: 46px; height: 46px; border-radius: 50%; border: 4px solid rgba(255,255,255,.15); border-top-color: var(--wt-accent); animation: wt-spin .8s linear infinite; margin-bottom: 18px; }
-#wt-roulette .wt-r-react { position: absolute; bottom: 18px; left: 0; right: 0; display: flex; justify-content: center; z-index: 3; }
-#wt-roulette .wt-r-react button { width: 44px; height: 44px; margin: 0 4px; border-radius: 50%; border: 1px solid rgba(255,255,255,.12); background: rgba(255,255,255,.07);
-  font-size: 22px; cursor: pointer; transition: transform .1s; }
-#wt-roulette .wt-r-react button:active { transform: scale(.85); }
-#wt-roulette .wt-float { position: absolute; bottom: 70px; z-index: 2; font-size: 34px; text-align: center; pointer-events: none; animation: wt-rise 2.6s ease-out forwards; }
-#wt-roulette .wt-float small { display: block; font-size: 11px; font-weight: 700; color: rgba(255,255,255,.8); }
-@keyframes wt-rise { from { transform: translateY(0) scale(.6); opacity: 0; } 15% { opacity: 1; transform: translateY(-40px) scale(1.1); } to { transform: translateY(-420px) scale(1); opacity: 0; } }
-#wt-roulette .wt-confetti { position: absolute; top: -20px; width: 9px; height: 14px; border-radius: 2px; z-index: 2; pointer-events: none; animation: wt-fall 2.4s linear forwards; }
-@keyframes wt-fall { to { top: 105%; transform: rotate(720deg) translateX(40px); } }
-#wt-r-feedback { position: fixed; right: 20px; bottom: 90px; z-index: 2147483647; display: flex; align-items: center; padding: 12px 14px; border-radius: 16px;
-  background: rgba(15,13,32,.92); border: 1px solid rgba(123,91,245,.5); color: #fff; font: 600 14px "Segoe UI", system-ui, sans-serif; box-shadow: 0 12px 40px rgba(0,0,0,.5); }
-#wt-r-feedback .wt-artl { display: inline-flex; align-items: center; } #wt-r-feedback .wt-art { margin-right: 8px; display: inline-flex; } #wt-r-feedback span { font-size: inherit; }
-#wt-r-feedback button { margin-left: 8px; width: 38px; height: 38px; border-radius: 50%; border: 0; background: rgba(255,255,255,.1); font-size: 18px; cursor: pointer; }
-#wt-roulette.picker .wt-r-react { display: none; }
-#wt-roulette .wt-pick-hero { position: relative; display: flex; align-items: center; width: 640px; max-width: 92vw; margin-top: 16px; padding: 22px 26px; border-radius: 22px;
-  overflow: hidden; text-align: left; background: linear-gradient(130deg, #7b5bf5, #4b2fd0 55%, #ff5c8a); border: 2px solid rgba(255,255,255,.85);
-  box-shadow: 0 0 0 4px rgba(123,91,245,.25), 0 18px 50px rgba(123,91,245,.45); transition: transform .15s ease-out; --mx: 50%; }
-#wt-roulette .wt-pick-hero::after { content: ""; position: absolute; top: 0; bottom: 0; left: calc(var(--mx) - 60%); width: 120%; pointer-events: none;
-  background: linear-gradient(105deg, transparent 40%, rgba(255,255,255,.22) 50%, transparent 60%); }
-#wt-roulette .wt-pick-hero::before { content: "✓"; position: absolute; top: 14px; right: 16px; width: 28px; height: 28px; border-radius: 50%; background: #fff; color: #4b2fd0;
-  font-weight: 900; text-align: center; line-height: 28px; }
-#wt-roulette .wt-pick-hero .wt-pick-em { font-size: 56px; margin-right: 20px; }
-#wt-roulette .wt-pick-hero .wt-pick-name { font-size: 22px; margin-top: 0; }
-#wt-roulette .wt-pick-hero .wt-pick-tag { font-size: 13px; max-width: 470px; }
-#wt-roulette .wt-pick-hero-theme { margin-top: 8px; font-size: 15px; font-weight: 800; }
-#wt-roulette .wt-pick-hero-theme:empty { display: none; }
-#wt-roulette .wt-pick-em { line-height: 1; filter: drop-shadow(0 4px 10px rgba(0,0,0,.4)); }
-#wt-roulette .wt-pick-name { font-weight: 800; }
-#wt-roulette .wt-pick-tag { line-height: 1.35; color: rgba(255,255,255,.88); margin-top: 4px; }
-#wt-roulette .wt-themes-label { margin-top: 20px; font-size: 13px; color: rgba(255,255,255,.55); }
-#wt-roulette .wt-themes { display: flex; flex-wrap: wrap; justify-content: center; max-width: 680px; margin-top: 6px; }
-#wt-roulette .wt-theme { margin: 4px; height: 34px; padding: 0 14px; border-radius: 999px; border: 1px solid rgba(255,255,255,.14); background: rgba(255,255,255,.06);
-  color: rgba(255,255,255,.85); font-size: 13px; font-weight: 700; cursor: pointer; transition: background .15s, border-color .15s, transform .1s; }
-#wt-roulette .wt-theme:hover { background: rgba(255,255,255,.12); transform: translateY(-1px); }
-#wt-roulette .wt-theme.on { color: #fff; border-color: transparent; background: linear-gradient(90deg, #7b5bf5, #ff5c8a); }
-#wt-roulette .wt-theme-gem.on { background: linear-gradient(90deg, #f9e27d, #b8860b); color: #2a1a00; }
-#wt-roulette .wt-opts { display: flex; flex-wrap: wrap; justify-content: center; margin-top: 10px; }
-#wt-roulette .wt-opt { display: flex; align-items: center; margin: 4px 8px; height: 34px; padding: 0 6px 0 12px; border-radius: 999px; border: 0; background: transparent;
-  color: rgba(255,255,255,.7); font-size: 13px; font-weight: 700; cursor: pointer; }
-#wt-roulette .wt-opt .wt-pick-sw { margin-left: 10px; transform: scale(.8); }
-#wt-roulette .wt-opt.on { color: #fff; }
-#wt-roulette .wt-opt.on .wt-pick-sw { background: var(--wt-accent); }
-#wt-roulette .wt-opt.on .wt-pick-sw::before { transform: translateX(18px); }
-#wt-roulette .wt-opt.off { opacity: .35; cursor: default; }
-#wt-roulette .wt-pick-sw { position: relative; width: 42px; height: 24px; border-radius: 999px; background: rgba(255,255,255,.2); flex: none; transition: background .2s; }
-#wt-roulette .wt-pick-sw::before { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: transform .2s; }
-#wt-roulette .wt-pick-go { margin-top: 18px; height: 58px; padding: 0 34px; border: 0; border-radius: 999px; color: #fff; font-size: 18px; font-weight: 800; cursor: pointer;
-  background: linear-gradient(90deg, #7b5bf5, #ff5c8a); box-shadow: 0 10px 34px rgba(123,91,245,.6); animation: wt-pulse 1.6s ease-in-out infinite; }
-@keyframes wt-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.05); box-shadow: 0 10px 44px rgba(255,92,138,.7); } }
-#wt-panel .wt-rbig { display: flex; align-items: center; justify-content: center; width: 100%; height: 56px; border: 0; border-radius: 16px; cursor: pointer; color: #fff;
-  font-weight: 800; font-size: 16px; background: linear-gradient(90deg, #7b5bf5, #ff5c8a); box-shadow: 0 8px 24px rgba(123,91,245,.45); transition: transform .12s, box-shadow .2s; }
-#wt-panel .wt-rbig:hover { transform: translateY(-2px); box-shadow: 0 12px 30px rgba(255,92,138,.55); }
-#wt-panel .wt-rbig .wt-rbig-ic { font-size: 24px; margin-right: 8px; }
-#wt-roulette .wt-art, #wt-panel .wt-art { display: inline-flex; flex: none; filter: drop-shadow(0 3px 6px rgba(0,0,0,.45)); }
-#wt-roulette .wt-artl, #wt-panel .wt-artl { display: inline-flex; align-items: center; }
-#wt-roulette .wt-artl > .wt-art, #wt-panel .wt-artl > .wt-art { margin-right: 6px; }
-#wt-roulette .wt-r-title.wt-artl > .wt-art { margin-right: 12px; }
-#wt-roulette .wt-plus { margin: 0 6px 0 2px; font-weight: 800; }
-/* Stremio impose « * { font-size: 1rem } » : nos textes reprennent la taille de leur conteneur. */
-#wt-roulette span, #wt-panel .wt-artl span, #wt-panel .wt-rbig span, #wt-panel .wt-rchoice span { font-size: inherit; }
-#wt-roulette .wt-r-subicons { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; }
-#wt-roulette .wt-r-subicons > * { margin: 2px 10px; }
-#wt-roulette .wt-pick-hero > .wt-art { margin-right: 18px; }
-#wt-roulette .wt-src { display: flex; margin-top: 14px; padding: 4px; border-radius: 999px; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.12); }
-#wt-roulette .wt-src-tab { height: 36px; padding: 0 20px; border: 0; border-radius: 999px; background: transparent; color: rgba(255,255,255,.75); font-size: 14px; font-weight: 700; cursor: pointer; transition: background .2s, color .2s; }
-#wt-roulette .wt-src-tab:hover { color: #fff; background: rgba(255,255,255,.08); }
-#wt-roulette .wt-src-tab.on { color: #fff; background: linear-gradient(90deg, #7b5bf5, #ff5c8a); box-shadow: 0 4px 16px rgba(123,91,245,.45); }
-#wt-roulette .wt-genres-box { display: flex; flex-direction: column; align-items: center; width: 680px; max-width: 92vw; margin-top: 6px; }
-#wt-roulette .wt-genres { display: flex; flex-wrap: wrap; justify-content: center; margin-top: 6px; }
-#wt-roulette .wt-genre { margin: 4px; height: 34px; padding: 0 14px; border-radius: 999px; border: 1px solid rgba(255,255,255,.14); background: rgba(255,255,255,.06); color: #fff; font-size: 14px; font-weight: 600; cursor: pointer; transition: background .2s, transform .12s; }
-#wt-roulette .wt-genre:hover { background: rgba(255,255,255,.12); transform: translateY(-1px); }
-#wt-roulette .wt-genre.on { border-color: transparent; background: linear-gradient(90deg, #7b5bf5, #ff5c8a); }
-#wt-roulette .wt-genre.shake { animation: wt-shake .35s; }
-@keyframes wt-shake { 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
-#wt-roulette .wt-pick-go:disabled { opacity: .4; cursor: default; animation: none; }
-#wt-roulette .wt-pick-why { margin-top: 8px; min-height: 18px; font-size: 13px; color: #ffc46b; }
-#wt-roulette .wt-list { display: flex; flex-direction: column; width: 760px; max-width: 92vw; margin-top: 14px; }
-#wt-roulette .wt-search { height: 44px; padding: 0 18px; border-radius: 999px; border: 1px solid rgba(255,255,255,.18); background: rgba(0,0,0,.35); color: #fff; font-size: 15px; outline: none; }
-#wt-roulette .wt-search:focus { border-color: rgba(123,91,245,.8); box-shadow: 0 0 0 3px rgba(123,91,245,.25); }
-#wt-roulette .wt-results { display: flex; overflow-x: auto; margin-top: 10px; padding-bottom: 6px; min-height: 0; }
-#wt-roulette .wt-results:empty { display: none; }
-#wt-roulette .wt-results .wt-hint { padding: 6px 4px; color: rgba(255,255,255,.6); font-size: 13px; }
-#wt-roulette .wt-res { flex: none; display: flex; flex-direction: column; width: 92px; margin-right: 8px; padding: 4px; border: 2px solid transparent; border-radius: 12px; background: transparent; color: #fff; cursor: pointer; text-align: left; }
-#wt-roulette .wt-res:hover, #wt-roulette .wt-res.sel { border-color: rgba(123,91,245,.8); background: rgba(123,91,245,.15); }
-#wt-roulette .wt-res-pic, #wt-roulette .wt-tile-pic { width: 100%; aspect-ratio: 2 / 3; border-radius: 8px; background: rgba(255,255,255,.08) center / cover no-repeat; }
-/* stremiowt-rs: a long page must not squeeze the names found. */
-#wt-roulette .wt-results { flex: none; }
-/* stremiowt-rs: which of them are series. */
-#wt-roulette .wt-res-pic, #wt-roulette .wt-tile-pic { position: relative; }
-#wt-roulette .wt-series { position: absolute; left: 5px; bottom: 5px; padding: 2px 6px; border-radius: 6px; background: rgba(0,0,0,.75); color: #fff; font-size: 10px; font-weight: 700; }
-#wt-roulette .wt-res.in .wt-res-pic { box-shadow: inset 0 0 0 3px #22b365; }
-#wt-roulette .wt-res-name { margin-top: 4px; font-size: 12px; font-weight: 700; line-height: 1.2; max-height: 2.4em; overflow: hidden; }
-#wt-roulette .wt-res-year { font-size: 11px; color: rgba(255,255,255,.55); }
-#wt-roulette .wt-preview { display: none; margin-top: 10px; padding: 14px; border-radius: 16px; background: rgba(15,13,32,.75); border: 1px solid rgba(123,91,245,.4); text-align: left; }
-#wt-roulette .wt-preview.on { display: flex; }
-#wt-roulette .wt-prev-pic { flex: none; width: 110px; aspect-ratio: 2 / 3; border-radius: 10px; margin-right: 16px; background: rgba(255,255,255,.08) center / cover no-repeat; box-shadow: 0 8px 24px rgba(0,0,0,.5); }
-#wt-roulette .wt-prev-info { display: flex; flex-direction: column; min-width: 0; }
-#wt-roulette .wt-prev-name { font-size: 19px; font-weight: 800; }
-#wt-roulette .wt-prev-meta { margin-top: 4px; font-size: 13px; color: #ffd76b; font-weight: 600; }
-#wt-roulette .wt-prev-desc { margin-top: 8px; font-size: 13px; line-height: 1.4; color: rgba(255,255,255,.82); display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
-#wt-roulette .wt-prev-btns { display: flex; flex-wrap: wrap; margin-top: auto; padding-top: 10px; }
-#wt-roulette .wt-prev-btns button { height: 36px; margin: 0 8px 0 0; padding: 0 16px; border: 0; border-radius: 999px; color: #fff; font-size: 14px; font-weight: 700; cursor: pointer; }
-#wt-roulette .wt-prev-add { background: linear-gradient(90deg, #7b5bf5, #ff5c8a); }
-#wt-roulette .wt-prev-add:disabled { cursor: default; opacity: .6; }
-#wt-roulette .wt-prev-add.done { background: #22b365; opacity: 1; }
-#wt-roulette .wt-prev-trailer { background: rgba(255,255,255,.12); }
-#wt-roulette .wt-list-head { display: flex; align-items: center; justify-content: space-between; margin-top: 14px; font-size: 14px; font-weight: 800; }
-#wt-roulette .wt-list-clear { height: 28px; padding: 0 12px; border: 1px solid rgba(255,92,92,.5); border-radius: 999px; background: transparent; color: #ff8a8a; font-size: 12px; font-weight: 700; cursor: pointer; }
-#wt-roulette .wt-list-grid { display: flex; flex-wrap: wrap; max-height: 230px; overflow-y: auto; margin-top: 6px; }
-#wt-roulette .wt-list-grid .wt-hint { padding: 10px 0; color: rgba(255,255,255,.6); font-size: 13px; }
-#wt-roulette .wt-tile { position: relative; display: flex; flex-direction: column; width: 84px; margin: 4px 8px 4px 0; cursor: pointer; }
-#wt-roulette .wt-tile-x { position: absolute; top: 4px; right: 4px; width: 22px; height: 22px; border: 0; border-radius: 50%; background: rgba(0,0,0,.7); color: #fff; font-size: 11px; cursor: pointer; opacity: 0; transition: opacity .15s; }
-#wt-roulette .wt-tile:hover .wt-tile-x { opacity: 1; }
-#wt-roulette .wt-tile-name { margin-top: 3px; font-size: 11px; font-weight: 700; line-height: 1.2; max-height: 2.4em; overflow: hidden; }
-#wt-roulette .wt-tile-by { font-size: 10px; color: rgba(255,255,255,.5); }
-#wt-roulette.picker .wt-r-body { max-height: 100vh; overflow-y: auto; justify-content: flex-start; padding-top: 30px; }
-#wt-panel .wt-rlist { display: flex; align-items: center; justify-content: center; width: 100%; height: 40px; margin-top: 8px; border: 1px solid rgba(255,255,255,.14); border-radius: 12px; background: rgba(255,255,255,.06); color: var(--wt-fg); font-weight: 700; font-size: 14px; cursor: pointer; }
-#wt-panel .wt-rlist:hover { background: rgba(255,255,255,.12); }
-#wt-panel .wt-rlist span { font-size: inherit; }
-#wt-panel .wt-rlist .wt-art { margin-right: 8px; }
-#wt-roulette .wt-pick-hero-theme { display: flex; align-items: center; }
-#wt-roulette .wt-theme, #wt-roulette .wt-opt { display: inline-flex; align-items: center; }
-#wt-roulette .wt-theme > .wt-art { margin: 0 6px 0 -4px; }
-#wt-roulette .wt-opt > .wt-art { margin-right: 6px; }
-#wt-roulette .wt-pick-go { display: inline-flex; align-items: center; }
-#wt-roulette .wt-pick-go > .wt-art { margin-right: 10px; }
-#wt-panel .wt-rbig > .wt-art { margin-right: 8px; }
-#wt-panel .wt-rchoice { display: flex; flex-wrap: wrap; align-items: center; }
-#wt-panel .wt-rchoice > * { margin: 2px 8px 2px 0; }
-#wt-panel .wt-rchoice .wt-plus { margin: 0 6px 0 0; }
-#wt-roulette .wt-bgs { display: flex; align-items: center; margin-top: 18px; font-size: 12px; color: rgba(255,255,255,.55); }
-#wt-roulette .wt-bg-pick { margin-left: 8px; height: 28px; padding: 0 12px; border-radius: 999px; border: 1px solid rgba(255,255,255,.14); background: rgba(255,255,255,.05);
-  color: rgba(255,255,255,.75); font-size: 12px; font-weight: 700; cursor: pointer; }
-#wt-roulette .wt-bg-pick.on { background: #fff; color: #1a1030; border-color: transparent; }
-/* Décors de fond : un seul est visible, selon le choix de chacun. */
-#wt-roulette .wt-r-decor { position: absolute; top: 0; left: 0; right: 0; bottom: 0; overflow: hidden; pointer-events: none; z-index: 0; }
-#wt-roulette .wt-r-decor > div { position: absolute; display: none; }
-#wt-roulette .wt-r-body, #wt-roulette .wt-r-top, #wt-roulette .wt-r-react { position: relative; z-index: 1; }
-#wt-roulette .wt-r-top, #wt-roulette .wt-r-react { position: absolute; }
-#wt-roulette.bg-cinema { background: radial-gradient(ellipse at 50% 0%, rgba(80,14,34,.96) 0%, rgba(20,4,11,.96) 60%, rgba(8,2,6,.97) 100%); }
-#wt-roulette.bg-cinema .curtain { display: block; top: 0; bottom: 0; width: clamp(50px, 8vw, 140px);
-  background: repeating-linear-gradient(90deg, #6d0f22 0 14px, #a11d36 14px 24px, #5a0b1b 24px 36px); box-shadow: inset 0 0 40px rgba(0,0,0,.6), 0 0 40px rgba(0,0,0,.7); }
-#wt-roulette.bg-cinema .curtain.l { left: 0; border-bottom-right-radius: 70% 30%; }
-#wt-roulette.bg-cinema .curtain.r { right: 0; border-bottom-left-radius: 70% 30%; }
-#wt-roulette.bg-cinema .valance { display: block; left: 0; right: 0; top: 0; height: 34px; background: repeating-linear-gradient(90deg, #8a1a2e 0 22px, #6d0f22 22px 44px);
-  box-shadow: 0 8px 20px rgba(0,0,0,.6); border-bottom: 3px solid #d4a24a; }
-#wt-roulette.bg-spot { background: radial-gradient(ellipse at 50% 120%, rgba(43,26,94,.96) 0%, rgba(11,10,31,.96) 55%, rgba(5,5,15,.97) 100%); }
-#wt-roulette.bg-spot .beam { display: block; top: -60px; width: 28vw; height: 140vh; background: linear-gradient(rgba(255,240,200,.16), transparent 75%); filter: blur(8px); transform-origin: top center; }
-#wt-roulette.bg-spot .beam.b1 { left: 8vw; transform: rotate(-20deg); animation: wt-sweep1 9s ease-in-out infinite alternate; }
-#wt-roulette.bg-spot .beam.b2 { right: 8vw; transform: rotate(20deg); animation: wt-sweep2 11s ease-in-out infinite alternate; }
-@keyframes wt-sweep1 { to { transform: rotate(-8deg); } }
-@keyframes wt-sweep2 { to { transform: rotate(9deg); } }
-#wt-roulette.bg-spot .grain { display: block; top: 0; left: 0; right: 0; bottom: 0; opacity: .07; background-image: radial-gradient(#fff .6px, transparent .7px); background-size: 3px 3px; }
-#wt-roulette.bg-aurora { background: rgba(7,8,24,.94); }
-#wt-roulette.bg-aurora .blob { display: block; width: 46vw; height: 46vw; border-radius: 50%; filter: blur(90px); opacity: .5; }
-#wt-roulette.bg-aurora .blob.x1 { background: #7b5bf5; top: -16vw; left: -12vw; animation: wt-drift 14s ease-in-out infinite alternate; }
-#wt-roulette.bg-aurora .blob.x2 { background: #ff5c8a; bottom: -20vw; right: -14vw; animation: wt-drift 17s ease-in-out infinite alternate-reverse; }
-#wt-roulette.bg-aurora .blob.x3 { background: #22d3ee; top: 30%; left: 34%; opacity: .2; animation: wt-drift 20s ease-in-out infinite alternate; }
-@keyframes wt-drift { to { transform: translate(6vw, 4vw) scale(1.1); } }
-#wt-roulette.lite { backdrop-filter: none; -webkit-backdrop-filter: none; }
-#wt-roulette.lite .wt-r-decor .beam, #wt-roulette.lite .wt-r-decor .blob, #wt-roulette.lite .wt-r-decor .grain { display: none; }
-#wt-roulette.lite .wt-r-window { -webkit-mask-image: none; mask-image: none; }
-#wt-roulette.lite .wt-r-reel { will-change: transform; }
-#wt-roulette.lite .wt-r-card:not(.win) { box-shadow: none; }
-#wt-roulette.lite .wt-r-card { transition: none; }
-/* Aurore sans halos animés : les mêmes couleurs, en dégradés fixes. */
-#wt-roulette.lite.bg-aurora { background: radial-gradient(circle at 12% 8%, rgba(123,91,245,.5), transparent 42%), radial-gradient(circle at 88% 92%, rgba(255,92,138,.42), transparent 45%),
-  radial-gradient(circle at 50% 55%, rgba(34,211,238,.12), transparent 40%), rgba(7,8,24,.97); }`;
+  // stremiowt-rs: five looks, and each person chooses: docs/adr/five-looks.md. `base` is for all of them, then there is one style and one font
+  // for each. Only the chosen one is in the page, so none has to care about the others.
+  const LOOKS = __WT_LOOKS__, FONTS = __WT_FONTS__;
+  // The name of each, and three of its colors. The first is the usual one.
+  const LOOK_NAMES = [['seats', 'Premier rang', '#0f2e28', '#c5482b', '#ff8b4a'], ['subtitles', 'Sous-titres', '#0c0c0e', '#ffffff', '#ffe45c'],
+    ['windows', 'Fenêtres', '#141a33', '#ffb938', '#4fd1b8'], ['air', "À l'antenne", '#1f3bff', '#ffffff', '#ff5a4f'], ['lights', 'Lumières de la salle', '#c9ddf2', '#ffd23f', '#d2361b']]
+    .filter(([key]) => LOOKS[key]);
+  // The ones with a panel at the side, and how wide it is with text of size 1.
+  const SIDE = { seats: 380, windows: 560 };
+  let look = LOOK_NAMES[0][0];
+  try { const kept = localStorage.getItem('wt-look'); if (kept !== 'base' && LOOKS[kept]) look = kept; } catch (e) {}
   function ensureStyle() {
-    if (document.getElementById('wt-panel-style')) return;
-    const st = document.createElement('style');
-    st.id = 'wt-panel-style';
-    st.textContent = CSS;
-    (document.head || document.documentElement).appendChild(st);
+    let st = document.getElementById('wt-panel-style');
+    if (!st) {
+      st = document.createElement('style');
+      st.id = 'wt-panel-style';
+      (document.head || document.documentElement).appendChild(st);
+    }
+    if (st.dataset.look === look) return;
+    st.dataset.look = look;
+    st.textContent = LOOKS.base + LOOKS[look];
+    loadFont(look);
+  }
+  // From its bytes and not from an address, which Stremio's page could forbid.
+  const loaded = {};
+  function loadFont(key) {
+    if (!FONTS[key] || loaded[key] || !window.FontFace) return;
+    loaded[key] = true;
+    try { document.fonts.add(new FontFace('wt-' + key, Uint8Array.from(atob(FONTS[key]), c => c.charCodeAt(0)), { weight: '100 900' })); } catch (e) {}
+  }
+  function setLook(key) {
+    look = key;
+    try { localStorage.setItem('wt-look', key); } catch (e) {}
+    renderPanel();
+    if (box) drawLine();
   }
   const make = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   const withIcon = (el, name, text, size) => { el.innerHTML = icon(name, size); if (text != null) el.append(make('span', null, text)); return el; };
@@ -1655,13 +1337,7 @@
     withIcon(b, 'check', text, 17); b.classList.add('done');
     setTimeout(() => { b.innerHTML = old; b.classList.remove('done'); }, 1500);
   };
-  const AV = ['#7b5bf5', '#22b365', '#e8569b', '#f59e0b', '#3b82f6', '#14b8a6', '#ef4444', '#a855f7'];
-  const avatar = name => {
-    let h = 0; for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) | 0;
-    const a = make('span', 'wt-av', (name.trim()[0] || '?').toUpperCase());
-    a.style.background = AV[Math.abs(h) % AV.length];
-    return a;
-  };
+  const avatar = name => make('span', 'wt-av', (name.trim()[0] || '?').toUpperCase());
   const send = (action, extra) => toNode(Object.assign({ type: 'panel', action }, extra || {}));
   // stremiowt-rs: the program has no window, so it cannot fill the clipboard on every desktop. The page can, during a click.
   // `done` tells the program whether it still has to.
@@ -1718,7 +1394,6 @@
     fabDrag.moved = true;
     fab.classList.add('drag');
     moveFab(e.clientX - fabDrag.dx, e.clientY - fabDrag.dy);
-    if (panelOpen) placePanel();
   }, true);
   window.addEventListener('pointerup', () => {
     const d = fabDrag;
@@ -1732,16 +1407,23 @@
   }, true);
   window.addEventListener('resize', () => { applyFabPos(); if (panelOpen) placePanel(); });
 
-  // Le panneau s'ouvre à côté du bouton : en dessous s'il est en haut de l'écran, au-dessus sinon,
-  // aligné sur son bord droit s'il est à droite. Sans position choisie, aux places habituelles.
+  // stremiowt-rs: where the panel is, is up to each look. Only the ones at the side can be made wider.
   function placePanel() {
     movePanel();
     if (W.cameras) W.cameras.arrange(); // stremiowt-rs: the panel would cover the pictures of a call
+    stepAside();
+  }
+  // stremiowt-rs: what stands at the right edge, so that our messages in that corner do not go over it.
+  function stepAside() {
+    const root = document.documentElement;
+    if (!root) return;
+    const panel = SIDE[look] && panelEl && panelEl.style.display !== 'none' ? panelEl.offsetWidth || 0 : 0;
+    root.style.setProperty('--wt-aside', Math.max(0, Math.min(Math.max(panel, W.cameras && W.cameras.aside ? W.cameras.aside() : 0), innerWidth - 360)) + 'px');
   }
   // stremiowt-rs: how large somebody wants the panel, kept on this computer. docs/adr/panel-fits-and-grows.md
   const SIZE_KEY = 'wt-panel-size', TEXTS = [0.9, 1, 1.15, 1.3, 1.5, 1.75];
-  const PANEL_W = 380, NARROW_W = 280; // with text of size 1
-  let size = {}, grip = null, freeEdge = 'left';
+  const NARROW_W = 280; // with text of size 1
+  let size = {}, grip = null;
   try { size = JSON.parse(localStorage.getItem(SIZE_KEY) || '{}') || {}; } catch (e) {}
   const saveSize = () => { try { localStorage.setItem(SIZE_KEY, JSON.stringify(size)); } catch (e) {} };
   const textSize = () => TEXTS.indexOf(size.text) < 0 ? 1 : size.text;
@@ -1750,10 +1432,12 @@
     const page = getComputedStyle(document.documentElement);
     const theirs = clamp(parseFloat(page.fontSize) / 14 || 1, 1, 1.4) * (parseFloat(page.getPropertyValue('--interface-scale')) || 1);
     const most = innerWidth - 24, zoom = Math.floor(Math.min(theirs * textSize(), most / NARROW_W) * 1000 + 0.01) / 1000;
-    const width = Math.round(clamp(size.width > 0 ? size.width : PANEL_W * zoom, NARROW_W * zoom, most));
+    const width = SIDE[look] ? Math.round(clamp(size.width > 0 ? size.width : SIDE[look] * zoom, NARROW_W * zoom, most)) : 0;
     panelEl.style.setProperty('--wt-zoom', String(zoom));
-    panelEl.style.width = width + 'px';
-    return width;
+    panelEl.style.width = width ? width + 'px' : '';
+    // The browser of Stremio 4 cannot ask for the size of an element in a style.
+    panelEl.classList.toggle('narrow', (width || innerWidth) / zoom < (width ? 440 : 760));
+    panelEl.classList.toggle('low', innerHeight / zoom < 640);
   }
   const textButton = (label, title, step) => {
     const b = make('button', 'wt-ib', label), to = TEXTS[TEXTS.indexOf(textSize()) + step];
@@ -1773,10 +1457,10 @@
       grip.addEventListener('pointerdown', e => {
         if (e.button !== 0) return;
         e.stopPropagation(); e.preventDefault();
-        const x0 = e.clientX, from = panelEl.offsetWidth, way = freeEdge === 'left' ? -1 : 1;
+        const x0 = e.clientX, from = panelEl.offsetWidth;
         try { grip.setPointerCapture(e.pointerId); } catch (error) {}
         grip.classList.toggle('drag', true);
-        grip.onpointermove = e => { size.width = Math.max(1, from + (e.clientX - x0) * way); placePanel(); };
+        grip.onpointermove = e => { size.width = Math.max(1, from - (e.clientX - x0)); placePanel(); };
       });
       ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(type => grip.addEventListener(type, () => {
         if (!grip.onpointermove) return;
@@ -1790,40 +1474,24 @@
       if (window.ResizeObserver) new ResizeObserver(placeGrip).observe(panelEl);
     }
     const { offsetLeft: left, offsetTop: top, offsetWidth: wide, offsetHeight: high } = panelEl;
-    grip.style.cssText = wide ? 'top:' + top + 'px;height:' + high + 'px;left:' + (freeEdge === 'left' ? left - 12 : left + wide) + 'px' : 'display:none';
+    grip.style.cssText = wide && SIDE[look] ? 'top:' + top + 'px;height:' + high + 'px;left:' + (left - 6) + 'px' : 'display:none';
   }
   function movePanel() {
     if (!panelEl) return;
-    if (panelEl.style.display !== 'none') putPanel(sizePanel());
+    if (panelEl.style.display !== 'none') sizePanel();
     placeGrip();
-  }
-  function putPanel(pw) {
-    const player = inPlayer();
-    Object.assign(panelEl.style, { top: '', bottom: '', left: '', right: '', maxHeight: '' });
-    if (!fab || !fabPos[fabKey()]) {
-      Object.assign(panelEl.style, player ? { top: '108px', right: '16px' } : { bottom: '84px', right: '24px' });
-      freeEdge = 'left';
-      // Up to the edge of a window that is not wide enough for more.
-      if (pw + 24 > innerWidth - 16) panelEl.style.right = '4px';
-      return;
-    }
-    const r = fab.getBoundingClientRect(), W = innerWidth, H = innerHeight;
-    freeEdge = r.left + r.width / 2 > W / 2 ? 'left' : 'right';
-    panelEl.style.left = clamp(freeEdge === 'left' ? r.right - pw : r.left, 8, W - pw - 8) + 'px';
-    if (r.top + r.height / 2 < H / 2) { panelEl.style.top = (r.bottom + 10) + 'px'; panelEl.style.maxHeight = (H - r.bottom - 26) + 'px'; }
-    else { panelEl.style.bottom = (H - r.top + 10) + 'px'; panelEl.style.maxHeight = (r.top - 26) + 'px'; }
   }
   // Hors lecture : en bas à droite. Pendant un film : petit et discret en haut à droite, pour ne pas gêner les commandes.
   function placeFab() {
     if (!fab) return;
     const player = inPlayer(), s = panelState || {};
-    fab.className = (player ? 'small' : '') + (panelOpen ? ' open' : '');
+    fab.className = (player ? 'small' : '') + (panelOpen ? ' open' : '') + (s.mode === 'room' ? ' in-room' : '');
     fab.innerHTML = '<span class="wt-fab-ic">' + icon('users', player ? 14 : 16) + '</span>';
     if (s.mode === 'room') {
       fab.append(make('span', 'wt-dot'), make('span', null, s.room));
       fab.append(withIcon(make('span', 'wt-count'), 'user', String((s.members || []).length), 13));
     } else fab.append(make('span', null, 'Watch Together'));
-    fab.style.cssText = player ? 'top:64px;right:16px;transition:opacity .4s, box-shadow .2s, transform .2s, background .2s' : 'bottom:24px;right:24px;padding:6px 18px 6px 6px';
+    fab.style.cssText = '';
     applyFabPos();
     fadeFab();
     fab.onmouseenter = () => { fabHover = true; fadeFab(); };
@@ -1944,7 +1612,173 @@
     return true;
   }
 
-  let rouletteOpened = false; // stremiowt-rs: the part of the panel, not the wheel
+  // stremiowt-rs: the panel has the same parts in every look, and the style of each look gives them their places: docs/adr/five-looks.md.
+  // All pages are drawn, only one is shown.
+  let panelPage = 'home', chosen = null;
+  const goTo = to => { panelPage = to; choosing = null; renderPanel(); };
+  const iconButton = (name, title, onClick, size) => {
+    const b = make('button', 'wt-ib');
+    b.innerHTML = icon(name, size || 18);
+    b.title = b.ariaLabel = title;
+    b.onclick = e => { e.stopPropagation(); onClick(); };
+    return b;
+  };
+  const PERSON = '<svg class="wt-bust" viewBox="0 0 60 60"><circle cx="30" cy="22" r="12"/><path d="M8 62c0-17 9-25 22-25s22 8 22 25z"/></svg>';
+  // A person as each look draws them: a seat, a window, a square with a letter or nothing.
+  function picture(name) {
+    const all = make('span', 'wt-pic'), back = make('span', 'wt-pic-back');
+    back.innerHTML = name ? PERSON : icon('plus', 20);
+    if (name) back.append(make('b', null, (name.trim()[0] || '?').toUpperCase()));
+    all.append(back, make('i'));
+    return all;
+  }
+  const copyLink = async s => { send('copy-link', { done: await copy(s.link) }); toast(T('Lien copié ✓').replace(' ✓', '')); };
+  // Everybody in the room, and the places that are free. In a look with `side`, what there is to do about somebody is on the page below
+  // once they were clicked, in the others it is next to them.
+  function crewPart(s, below) {
+    const crew = make('div', 'wt-crew'), people = s.mode === 'room' ? s.members || [] : [nameVal || '?'], names = s.names || [], apart = !!SIDE[look];
+    const nameOf = m => { const at = m.indexOf(' · '); return [(at < 0 ? m : m.slice(0, at)).trim(), at < 0 ? '' : m.slice(at + 3)]; };
+    if (s.mode === 'room' && !people.some((m, i) => (names[i] || nameOf(m)[0]) === chosen)) chosen = null;
+    const first = (s.loading || []).find(name => name !== s.name) || names.find(name => name !== s.name) || names[0];
+    people.forEach((m, i) => {
+      const [name, at] = nameOf(m), full = names[i] || name, room = s.mode === 'room', active = room && full === (chosen || first);
+      const member = make('div', 'wt-member' + (active ? ' chosen' : '') + ((s.loading || []).includes(full) ? ' loading' : '') + ((s.notWaited || []).includes(full) ? ' skipped' : ''));
+      const seat = make(apart && room ? 'button' : 'div', 'wt-seat'), label = make('span', 'wt-name'), more = make('span', 'wt-more');
+      label.append(make('span', null, name));
+      if (s.hostName && full === s.hostName) { const crown = withIcon(make('span', 'wt-crown'), 'crown', null, 14); crown.title = T("L'hôte"); label.append(crown); }
+      if (at) more.append(make('small', 'wt-at', at));
+      W.ping.row(more, i, s); // ping.js
+      seat.append(picture(name), label, more);
+      member.append(seat);
+      if (room) {
+        const who = make('div', 'wt-who' + (active ? ' chosen' : ''));
+        who.append(make('div', 'wt-full', full));
+        if (at) who.append(make('small', 'wt-full-at', at));
+        W.host.row(who, i, s); // host.js
+        if (apart) {
+          below.append(who);
+          seat.title = full;
+          seat.dataset.key = 'seat-' + i;
+          seat.ariaPressed = String(active);
+          seat.onclick = e => { e.stopPropagation(); chosen = full; goTo('home'); };
+        } else member.append(who);
+      }
+      crew.append(member);
+    });
+    for (let n = people.length; n < 4; n++) {
+      const member = make('div', 'wt-member wt-free'), seat = make(s.code ? 'button' : 'div', 'wt-seat');
+      seat.append(picture(''));
+      if (s.code) {
+        seat.append(make('span', 'wt-name', T('Inviter')));
+        seat.title = T("Copier le lien d'invitation");
+        seat.dataset.key = 'seat-' + n;
+        seat.onclick = e => { e.stopPropagation(); copyLink(s); };
+      }
+      member.append(seat);
+      crew.append(member);
+    }
+    return crew;
+  }
+  function invitePart(s) {
+    const inv = section('link', T('Inviter des amis'));
+    // stremiowt-rs: there is always a link, and the long code comes last. The page copies by itself.
+    const isShort = s.code !== s.longCode;
+    // Code court (« K7MQ2X9F ») : assez court pour être lu à voix haute ou recopié.
+    if (isShort) inv.append(make('div', 'wt-code', s.code));
+    const give = (ic, text, kind, done, action, what) => inv.append(button(ic, T(text), kind, async b => { flash(b, T(done).replace(' ✓', '')); send(action, { done: await copy(what) }); }));
+    give('link', "Copier le lien d'invitation", 'primary', 'Lien copié ✓', 'copy-link', s.link);
+    if (isShort) give('copy', 'Copier le code', '', 'Code copié ✓', 'copy-code', s.code);
+    if (s.codeNote) inv.append(make('div', 'wt-hint', s.codeNote));
+    give('copy', 'Copier le code long', '', 'Code copié ✓', 'copy-long', s.longCode);
+    inv.append(make('div', 'wt-hint', T(s.hasPage ? "Le lien fait aussi télécharger StremioWT aux amis qui ne l'ont pas." : "Un ami qui a StremioWT a besoin du code long : le reste ne marche qu'avec stremiowt-rs.")));
+    return inv;
+  }
+  function homePage(page, s, below) {
+    if (s.notice) { const n = make('div', 'wt-msg'); n.append(make('span', null, s.notice)); page.append(n); } // such as « friends cannot get in yet »
+    // Whoever opened the room keeps the invite, also when someone else is the host. It goes first while they are alone.
+    const alone = (s.members || []).length < 2;
+    if (s.code && alone) page.append(invitePart(s));
+    W.host.people(below, s);
+    if (below.firstChild !== null) page.append(below);
+    const adm = section(null, null);
+    // no `adminLocked`. The original's Linux version forces this on, here it is the host's choice (docs/STREMIO.md).
+    adm.append(toggle('crown', T('Hébergeur admin'), s.admin, s.host, on => send('admin', { on })));
+    adm.append(make('div', 'wt-hint', s.host
+      ? (s.admin ? T('Activé : toi seul peux mettre pause, avancer ou changer d\'épisode. Les autres suivent.') : T('Désactivé : tout le monde peut mettre pause, avancer ou changer d\'épisode.'))
+      : (s.admin ? T("Activé par l'hôte : seul l'hôte contrôle la lecture.") : T('Désactivé : tout le monde peut mettre pause, avancer ou changer d\'épisode.'))));
+    page.append(adm);
+    if (inPlayer() && V5 && W.subtitles) page.append(W.subtitles()); // subtitles.js
+    if (s.code && !alone) page.append(invitePart(s));
+  }
+  // Roulette : un film tiré au sort selon les goûts de tout le salon (historique Stremio de chacun).
+  function roulettePage(page, s) {
+    const rou = section('shuffle', T('Roulette'));
+    const big = withIcon(make('button', 'wt-btn primary wt-rbig'), 'shuffle', T('Lancer la roulette'), 18);
+    big.onclick = e => { e.stopPropagation(); panelOpen = false; renderPanel(); roulettePicker(); };
+    // Seul l'hôte fait tourner la roue ; les invités la voient tourner chez eux.
+    const listBtn = withIcon(make('button', 'wt-btn wt-rlist'), 'list', T(together.series ? 'Notre liste' : 'Notre liste de films') + (rouletteList.known ? ' (' + listed().length + ')' : ''), 18);
+    listBtn.onclick = e => { e.stopPropagation(); panelOpen = false; renderPanel(); roulettePicker('list'); };
+    // stremiowt-rs: a guest may start it too, if the host's program can do that.
+    if (mayStart() && together.series && !s.admin) rou.append(make('div', 'wt-hint', T('Tout le salon peut lancer la roulette et ajouter des films et des séries.')));
+    if (mayStart()) rou.append(rouletteChoice('wt-rchoice'), big, listBtn);
+    else rou.append(make('div', 'wt-hint', T('Seul l\'hôte peut lancer la roulette, mais tout le monde peut ajouter des films à la liste.')), listBtn);
+    page.append(rou);
+  }
+  function lookPage(page) {
+    const all = make('div', 'wt-looks');
+    LOOK_NAMES.forEach(([key, name, ...colors]) => {
+      const b = make('button', 'wt-choose'), sample = make('span', 'wt-sample');
+      colors.forEach(color => { const c = make('i'); c.style.background = color; sample.append(c); });
+      b.append(sample, make('span', null, T(name)));
+      b.dataset.key = 'look-' + key;
+      b.ariaPressed = String(key === look);
+      b.onclick = e => { e.stopPropagation(); setLook(key); };
+      all.append(b);
+    });
+    const text = make('div', 'wt-row off');
+    text.append(make('span', 'wt-grow', T('Taille du texte')), textButton('A−', T('Texte plus petit'), -1), textButton('A+', T('Texte plus grand'), 1));
+    page.append(all, text);
+  }
+  function startPage(page, s) {
+    const busy = s.mode === 'busy';
+    const me = section('user', T('Ton pseudo'));
+    const [nameF, nameIn] = input('user', nameVal, '', v => { nameVal = v; const seat = panelEl.querySelector('.wt-name'); if (seat) seat.firstChild.textContent = v || '?'; }, null);
+    nameIn.dataset.key = 'name'; nameIn.maxLength = 32; nameIn.disabled = busy;
+    me.append(nameF);
+    page.append(me);
+
+    const hb = button('play', T('Héberger un salon'), 'primary', () => send('host', { name: nameVal }));
+    hb.disabled = busy;
+    if (!s.asks) me.append(hb);
+
+    const join = section('login', T('Rejoindre un salon'));
+    const doJoin = () => { const code = s.asks ? s.invite : codeVal.trim(); if (code) send('join', { name: nameVal, code }); };
+    // stremiowt-rs: short codes can be off.
+    const [codeF, codeIn] = input('link', codeVal, s.shortCodes ? T("Colle le lien ou tape le code reçu") : T("Colle ou tape le code reçu (WT-…)"), v => { codeVal = v; }, doJoin);
+    codeIn.dataset.key = 'code'; codeIn.disabled = busy;
+    if (!s.asks) nameIn.wtEnter = doJoin; // stremiowt-rs: whoever types their name has not said yes to a link
+    const jb = button('login', T('Rejoindre'), '', doJoin);
+    jb.disabled = busy;
+    join.append(codeF, jb);
+    if (!s.asks) page.append(join);
+    else { // stremiowt-rs: a link was clicked, and any web page can have made it
+      const ask = section('login', T('Rejoindre ce salon ?'));
+      const which = make('div', s.invite.length > 20 ? 'wt-hint' : 'wt-code', s.invite); // to compare with the friend's
+      which.style.wordBreak = 'break-all';
+      ask.append(which, make('div', 'wt-hint', T("Celui qui l'a ouvert verra ton pseudo et ton adresse IP. Dis oui seulement si le lien vient d'un ami.")),
+        button('login', T('Rejoindre'), 'primary', doJoin), button('x', T('Non'), '', () => send('dismiss')));
+      page.append(ask);
+    }
+
+    if (s.message) {
+      const m = make('div', 'wt-msg' + (s.error ? ' err' : ''));
+      if (busy) m.append(make('span', 'wt-spin')); else if (s.error) m.innerHTML = icon('alert', 16);
+      m.append(make('span', null, s.message));
+      page.append(m);
+    }
+    // stremiowt-rs: opening a room can take minutes, and nothing else in the panel works meanwhile.
+    if (busy) page.append(button('x', T('Annuler'), 'danger', () => send('leave')));
+  }
   function renderPanel() {
     ensureStyle();
     placeFab();
@@ -1954,9 +1788,11 @@
       panelEl.onclick = e => e.stopPropagation();
       document.body.appendChild(panelEl);
     }
-    const player = inPlayer();
+    const s = panelState || {}, inRoom = s.mode === 'room';
+    if (inRoom ? panelPage === 'call' && !s.call : panelPage !== 'look') panelPage = 'home';
     const wasHidden = panelEl.style.display === 'none';
     panelEl.style.cssText = panelOpen && panelState ? '' : 'display:none';
+    panelEl.className = (inRoom ? 'room' : 'start') + ' at-' + panelPage + (inPlayer() ? ' player' : '');
     placePanel();
     if (!panelOpen || !panelState) return;
     if (W.volume.putOff()) return; // stremiowt-rs: volume.js
@@ -1964,139 +1800,64 @@
     panelEl.style.animation = wasHidden || !panelEl.firstChild ? '' : 'none';
     // Garder le curseur dans le champ en cours de saisie quand on redessine.
     const focused = document.activeElement && panelEl.contains(document.activeElement) ? document.activeElement.dataset.key : null;
+    const before = panelEl.querySelector('.wt-body'), scrolled = before && before.dataset.page === panelPage ? before.scrollTop : 0;
     panelEl.textContent = '';
-    const s = panelState;
     if (nameVal == null) nameVal = s.name || '';
     if (s.invite && !codeVal && !s.asks) codeVal = s.invite;
 
-    const head = make('div', 'wt-head');
-    const logo = make('div', 'wt-logo'); logo.innerHTML = icon('users', 18);
-    const title = make('div', 'wt-title', 'Watch Together');
-    title.append(make('span', 'wt-sub', s.mode === 'room' ? T('Participants') + ' · ' + (s.members || []).length : 'stremiowt-rs')); // stremiowt-rs: our name
-    const app = make('button', 'wt-ib'); app.innerHTML = icon('external', 17); app.title = 'stremiowt-rs'; // stremiowt-rs: our name
-    app.onclick = e => { e.stopPropagation(); send('window'); };
-    const close = make('button', 'wt-ib'); close.innerHTML = icon('x', 18);
-    close.onclick = e => { e.stopPropagation(); panelOpen = false; renderPanel(); };
-    head.append(logo, title);
-    if (s.window) head.append(app); // stremiowt-rs: only for a program that has a window
-    head.append(textButton('A−', T('Texte plus petit'), -1), textButton('A+', T('Texte plus grand'), 1), close); // stremiowt-rs
-    panelEl.append(head);
+    const names = { home: inRoom ? T('Participants') : 'Watch Together', call: T('Appel vocal'), roulette: T('Roulette'), look: T('Apparence') };
+    const head = make('div', 'wt-head'), title = make('div', 'wt-title'), back = iconButton('back', T('Retour'), () => goTo('home'));
+    back.classList.add('wt-back');
+    const state = inRoom ? T(!s.connected ? 'Salon {0} · connexion…' : s.host ? 'Salon {0} · tu héberges' : 'Salon {0} · connecté', s.room) : '', cut = state.indexOf(' · ');
+    const about = make('span', 'wt-room', inRoom ? state.slice(0, cut) : 'Watch Together');
+    if (inRoom) about.append(make('span', 'wt-sub' + (s.connected ? '' : ' wait'), state.slice(cut)));
+    title.append(about, make('span', 'wt-page-name', names[panelPage]));
+    head.append(back, title);
+    if (s.code) { const b = iconButton('link', T("Copier le lien d'invitation"), () => copyLink(s)); b.classList.add('wt-invite'); head.append(b); }
+    if (s.window) head.append(iconButton('external', 'stremiowt-rs', () => send('window'), 17)); // stremiowt-rs: only for a program that has a window
+    const close = iconButton('x', T('Fermer'), () => { panelOpen = false; renderPanel(); }, 20);
+    close.classList.add('wt-close');
+    head.append(close);
 
-    if (s.mode === 'room') {
-      const st = make('div', 'wt-status' + (s.connected ? '' : ' wait'));
-      st.append(make('span', 'wt-dot'), make('span', null, T(!s.connected ? 'Salon {0} · connexion…' : s.host ? 'Salon {0} · tu héberges' : 'Salon {0} · connecté', s.room)));
-      panelEl.append(st);
-      // stremiowt-rs: what the host has to know about the room, such as « friends cannot get in yet ».
-      if (s.notice) { const n = make('div', 'wt-msg'); n.append(make('span', null, s.notice)); panelEl.append(n); }
-      if (player && V5 && W.subtitles) panelEl.append(W.subtitles()); // stremiowt-rs: subtitles.js
-      if (s.code) { // stremiowt-rs: whoever opened the room keeps the invite, also when someone else is the host
-        const inv = section('link', T('Inviter des amis'));
-        // stremiowt-rs: there is always a link, and the long code comes last. The page copies by itself.
-        const isShort = s.code !== s.longCode;
-        // Code court (« K7MQ2X9F ») : assez court pour être lu à voix haute ou recopié.
-        if (isShort) inv.append(make('div', 'wt-code', s.code));
-        const give = (ic, text, kind, done, action, what) => inv.append(button(ic, T(text), kind, async b => { flash(b, T(done).replace(' ✓', '')); send(action, { done: await copy(what) }); }));
-        give('link', "Copier le lien d'invitation", 'primary', 'Lien copié ✓', 'copy-link', s.link);
-        if (isShort) give('copy', 'Copier le code', '', 'Code copié ✓', 'copy-code', s.code);
-        if (s.codeNote) inv.append(make('div', 'wt-hint', s.codeNote));
-        give('copy', 'Copier le code long', '', 'Code copié ✓', 'copy-long', s.longCode);
-        inv.append(make('div', 'wt-hint', T(s.hasPage ? "Le lien fait aussi télécharger StremioWT aux amis qui ne l'ont pas." : "Un ami qui a StremioWT a besoin du code long : le reste ne marche qu'avec stremiowt-rs.")));
-        panelEl.append(inv);
-      }
-      const who = section('users', T('Participants'));
-      (s.members || []).forEach((m, i) => {
-        const at = m.indexOf(' · '), name = (at < 0 ? m : m.slice(0, at)).trim();
-        const row = make('div', 'wt-member');
-        // stremiowt-rs: what is said about a person is under their name, which gets the whole line.
-        const about = make('div', 'wt-who'), more = make('div', 'wt-more');
-        about.append(make('div', null, name), more);
-        row.append(avatar(name), about);
-        if (at >= 0) more.append(make('small', null, m.slice(at + 3)));
-        W.ping.row(more, i, s); // stremiowt-rs: ping.js
-        W.host.row(row, i, s); // stremiowt-rs: host.js
-        who.append(row);
-      });
-      W.host.people(who, s);
-      panelEl.append(who);
-      if (s.call) panelEl.append(callSection(s.call)); // stremiowt-rs: the original has no calls
-      const adm = section(null, null);
-      // stremiowt-rs: no `adminLocked`. The original's Linux version forces this on, here it is the host's choice (docs/STREMIO.md).
-      adm.append(toggle('crown', T('Hébergeur admin'), s.admin, s.host, on => send('admin', { on })));
-      adm.append(make('div', 'wt-hint', s.host
-        ? (s.admin ? T('Activé : toi seul peux mettre pause, avancer ou changer d\'épisode. Les autres suivent.') : T('Désactivé : tout le monde peut mettre pause, avancer ou changer d\'épisode.'))
-        : (s.admin ? T("Activé par l'hôte : seul l'hôte contrôle la lecture.") : T('Désactivé : tout le monde peut mettre pause, avancer ou changer d\'épisode.'))));
-      panelEl.append(adm);
-      // Roulette : un film tiré au sort selon les goûts de tout le salon (historique Stremio de chacun).
-      // stremiowt-rs: at the bottom, and closed until somebody opens it.
-      const rouSec = section(null, null), rou = make('details', 'wt-quality');
-      rou.append(withIcon(make('summary', 'wt-label'), 'shuffle', T('Roulette'), 16));
-      rou.open = rouletteOpened;
-      rou.ontoggle = () => {
-        if (!document.body.contains(rou) || rou.open === rouletteOpened) return;
-        rouletteOpened = rou.open;
-        if (rouletteOpened) rouSec.scrollIntoView({ block: 'nearest' });
-      };
-      const big = make('button', 'wt-rbig');
-      big.append(art('wheel', 30), make('span', null, T('Lancer la roulette')));
-      big.onclick = e => { e.stopPropagation(); panelOpen = false; renderPanel(); roulettePicker(); };
-      // Seul l'hôte fait tourner la roue ; les invités la voient tourner chez eux.
-      const listBtn = make('button', 'wt-rlist');
-      listBtn.append(art('list', 20), make('span', null, T(together.series ? 'Notre liste' : 'Notre liste de films') + (rouletteList.known ? ' (' + listed().length + ')' : '')));
-      listBtn.onclick = e => { e.stopPropagation(); panelOpen = false; renderPanel(); roulettePicker('list'); };
-      // stremiowt-rs: a guest may start it too, if the host's program can do that.
-      if (mayStart() && together.series && !s.admin) rou.append(make('div', 'wt-hint', T('Tout le salon peut lancer la roulette et ajouter des films et des séries.')));
-      if (mayStart()) rou.append(big, rouletteChoice('wt-hint wt-rchoice'), listBtn);
-      else rou.append(make('div', 'wt-hint', T('Seul l\'hôte peut lancer la roulette, mais tout le monde peut ajouter des films à la liste.')), listBtn);
-      rouSec.append(rou);
-      panelEl.append(rouSec);
-      const foot = make('div', 'wt-foot');
-      foot.innerHTML = icon('chat', 15);
-      const tip = T('Touche T dans Stremio'), k = tip.search(/\bT\b/);
-      if (k >= 0) foot.append(tip.slice(0, k), make('kbd', null, 'T'), tip.slice(k + 1)); else foot.append(tip);
-      panelEl.append(foot);
-      panelEl.append(button('leave', T('Quitter'), 'danger', () => send('leave')));
-    } else {
-      const busy = s.mode === 'busy';
-      const me = section('user', T('Ton pseudo'));
-      const [nameF, nameIn] = input('user', nameVal, '', v => { nameVal = v; }, null);
-      nameIn.dataset.key = 'name'; nameIn.maxLength = 32; nameIn.disabled = busy;
-      me.append(nameF);
-      panelEl.append(me);
-
-      const host = section('play', T('Héberger un salon'));
-      const hb = button('play', T('Héberger un salon'), 'primary', () => send('host', { name: nameVal }));
-      hb.disabled = busy;
-      host.append(hb);
-      if (!s.asks) panelEl.append(host);
-
-      const join = section('login', T('Rejoindre un salon'));
-      const doJoin = () => { const code = s.asks ? s.invite : codeVal.trim(); if (code) send('join', { name: nameVal, code }); };
-      // stremiowt-rs: short codes can be off.
-      const [codeF, codeIn] = input('link', codeVal, s.shortCodes ? T("Colle le lien ou tape le code reçu") : T("Colle ou tape le code reçu (WT-…)"), v => { codeVal = v; }, doJoin);
-      codeIn.dataset.key = 'code'; codeIn.disabled = busy;
-      if (!s.asks) nameIn.wtEnter = doJoin; // stremiowt-rs: whoever types their name has not said yes to a link
-      const jb = button('login', T('Rejoindre'), '', doJoin);
-      jb.disabled = busy;
-      join.append(codeF, jb);
-      if (!s.asks) panelEl.append(join);
-      else { // stremiowt-rs: a link was clicked, and any web page can have made it
-        const ask = section('login', T('Rejoindre ce salon ?'));
-        const which = make('div', s.invite.length > 20 ? 'wt-hint' : 'wt-code', s.invite); // to compare with the friend's
-        which.style.wordBreak = 'break-all';
-        ask.append(which, make('div', 'wt-hint', T("Celui qui l'a ouvert verra ton pseudo et ton adresse IP. Dis oui seulement si le lien vient d'un ami.")),
-          button('login', T('Rejoindre'), 'primary', doJoin), button('x', T('Non'), '', () => send('dismiss')));
-        panelEl.append(ask);
-      }
-
-      if (s.message) {
-        const m = make('div', 'wt-msg' + (s.error ? ' err' : ''));
-        if (busy) m.append(make('span', 'wt-spin')); else if (s.error) m.innerHTML = icon('alert', 16);
-        m.append(make('span', null, s.message));
-        panelEl.append(m);
-      }
-      // stremiowt-rs: opening a room can take minutes, and nothing else in the panel works meanwhile.
-      if (busy) panelEl.append(button('x', T('Annuler'), 'danger', () => send('leave')));
+    const tabs = make('div', 'wt-tabs');
+    const tab = (to, ic, note) => {
+      const b = withIcon(make('button', 'wt-tab wt-to-' + to), ic, names[to] || T('Chat'));
+      if (note) b.append(make(to === 'chat' ? 'kbd' : 'small', null, note));
+      b.dataset.key = 'tab-' + to;
+      b.ariaPressed = String(to === panelPage);
+      b.onclick = e => { e.stopPropagation(); if (to !== 'chat') return goTo(to); panelOpen = false; renderPanel(); openChatInput(); };
+      tabs.append(b);
+      return b;
+    };
+    tab('home', 'users');
+    if (inRoom) {
+      if (s.call) tab('call', 'phone', s.call.joined === 'yes' ? String(s.call.people.length + 1) : ''); // stremiowt-rs: the original has no calls
+      tab('chat', 'chat', 'T').title = T('Touche T dans Stremio');
+      tab('roulette', 'shuffle', rouletteList.known && listed().length ? String(listed().length) : '');
     }
+    tab('look', 'look');
+
+    const body = make('div', 'wt-body'), pages = {}, below = make('div', 'wt-one');
+    body.dataset.page = panelPage;
+    for (const name of inRoom ? ['home', 'call', 'look', 'roulette'] : ['home', 'look']) {
+      pages[name] = make('div', 'wt-page wt-' + name + (name === panelPage ? ' on' : ''));
+      body.append(pages[name]);
+    }
+    const crew = crewPart(s, below);
+    if (inRoom) {
+      homePage(pages.home, s, below);
+      if (s.call) pages.call.append(callSection(s.call));
+      roulettePage(pages.roulette, s);
+    } else startPage(pages.home, s);
+    lookPage(pages.look);
+
+    if (look === 'seats') { tabs.classList.add('rows'); pages.home.append(tabs); panelEl.append(head, crew, body); } else panelEl.append(head, crew, tabs, body);
+    if (inRoom) {
+      const foot = make('div', 'wt-foot');
+      foot.append(button('leave', T('Quitter'), 'danger', () => send('leave')));
+      panelEl.append(foot);
+    }
+    body.scrollTop = scrolled;
     if (focused) { const f = panelEl.querySelector('[data-key="' + focused + '"]'); if (f) { f.focus(); if (f.setSelectionRange && f.type !== 'range') f.setSelectionRange(f.value.length, f.value.length); } }
   }
 
@@ -2114,125 +1875,12 @@
   const genreName = g => T(GENRE_FR[g] || g);
   // ---- Icônes dessinées de la roulette (SVG 64×64) : identiques sur Windows, Mac et Linux, sans fichier image ----
   // Chaque dessin reçoit un préfixe unique pour ses dégradés : plusieurs exemplaires peuvent cohabiter dans la page.
-  const ART = {
-    // Logo : une roue de roulette vue de face, avec son repère.
-    wheel: p => `
-      <defs><linearGradient id="${p}a" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#9b7bff"/><stop offset="1" stop-color="#5a3fd8"/></linearGradient>
-      <linearGradient id="${p}b" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff7aa2"/><stop offset="1" stop-color="#ff3d77"/></linearGradient>
-      <radialGradient id="${p}h" cx=".4" cy=".35" r=".7"><stop offset="0" stop-color="#fff6c9"/><stop offset="1" stop-color="#f2b33d"/></radialGradient></defs>
-      <circle cx="32" cy="34" r="27" fill="#1a1440"/><circle cx="32" cy="34" r="25" fill="url(#${p}a)"/>
-      ${[0, 1, 2, 3, 4, 5, 6, 7].map(i => { const a1 = (i * 45 - 90) * Math.PI / 180, a2 = ((i + 1) * 45 - 90) * Math.PI / 180;
-        return i % 2 ? '' : `<path d="M32 34 L${32 + 25 * Math.cos(a1)} ${34 + 25 * Math.sin(a1)} A25 25 0 0 1 ${32 + 25 * Math.cos(a2)} ${34 + 25 * Math.sin(a2)}Z" fill="url(#${p}b)"/>`; }).join('')}
-      <circle cx="32" cy="34" r="25" fill="none" stroke="#fff" stroke-opacity=".35" stroke-width="1.5"/>
-      <circle cx="32" cy="34" r="9" fill="url(#${p}h)"/><circle cx="32" cy="34" r="3" fill="#a5620f"/>
-      <path d="M32 13 l-6 -9 h12z" fill="#fff"/><path d="M32 13 l-6 -9 h12z" fill="none" stroke="#1a1440" stroke-width="1.5" stroke-linejoin="round"/>`,
-
-    // Le mélange des goûts : un pot de pop-corn rayé qui déborde.
-    popcorn: p => `
-      <defs><linearGradient id="${p}k" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fffbe9"/><stop offset="1" stop-color="#ffd978"/></linearGradient>
-      <clipPath id="${p}c"><path d="M13 27 H51 L46 59 H18Z"/></clipPath></defs>
-      ${[[20, 22, 8], [30, 17, 9], [41, 21, 8], [25, 12, 7], [37, 11, 7], [14, 27, 6], [49, 27, 6], [31, 25, 8]].map(([x, y, r]) =>
-        `<circle cx="${x}" cy="${y}" r="${r}" fill="url(#${p}k)" stroke="#e8b34a" stroke-width="1.2"/>`).join('')}
-      <g clip-path="url(#${p}c)"><rect x="10" y="26" width="44" height="34" fill="#fff"/>
-      ${[0, 1, 2, 3, 4].map(i => `<path d="M${9 + i * 10} 26 h5 l-3 34 h-5z" fill="#ef3b4f"/>`).join('')}</g>
-      <path d="M13 27 H51 L46 59 H18Z" fill="none" stroke="#7a1020" stroke-opacity=".35" stroke-width="1.5"/>
-      <rect x="11" y="25" width="42" height="5" rx="2.5" fill="#d92b40"/>`,
-
-    // Horreur : une citrouille sculptée qui s'illumine de l'intérieur.
-    pumpkin: p => `
-      <defs><radialGradient id="${p}o" cx=".45" cy=".4" r=".75"><stop offset="0" stop-color="#ffb04d"/><stop offset="1" stop-color="#e2580f"/></radialGradient>
-      <radialGradient id="${p}g" cx=".5" cy=".5" r=".6"><stop offset="0" stop-color="#fff3a0"/><stop offset="1" stop-color="#ffb300"/></radialGradient></defs>
-      <path d="M30 14 q2 -8 9 -9" stroke="#3f7d2a" stroke-width="4" fill="none" stroke-linecap="round"/>
-      <ellipse cx="20" cy="37" rx="13" ry="20" fill="url(#${p}o)"/><ellipse cx="44" cy="37" rx="13" ry="20" fill="url(#${p}o)"/>
-      <ellipse cx="32" cy="37" rx="14" ry="21" fill="url(#${p}o)"/>
-      <path d="M32 17 v40 M22 19 q-6 18 0 36 M42 19 q6 18 0 36" stroke="#b9420a" stroke-opacity=".45" stroke-width="1.5" fill="none"/>
-      <path d="M18 31 l7 -6 l3 8z M46 31 l-7 -6 l-3 8z" fill="url(#${p}g)" stroke="#5a1d02" stroke-width="1.2" stroke-linejoin="round"/>
-      <path d="M17 41 q15 12 30 0 l-4 2 l-3 -2 l-4 3 l-4 -3 l-4 3 l-4 -3 l-3 2z" fill="url(#${p}g)" stroke="#5a1d02" stroke-width="1.2" stroke-linejoin="round"/>`,
-
-    // Nanar : un clap de cinéma cabossé, avec un pansement.
-    clap: p => `
-      <defs><linearGradient id="${p}d" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3b3d52"/><stop offset="1" stop-color="#1c1d2b"/></linearGradient></defs>
-      <rect x="9" y="25" width="46" height="32" rx="4" fill="url(#${p}d)"/>
-      <g transform="rotate(-16 10 24)"><rect x="9" y="14" width="46" height="10" rx="2" fill="#f4f4f8"/>
-      ${[0, 1, 2, 3, 4].map(i => `<path d="M${12 + i * 10} 14 h6 l-5 10 h-6z" fill="#1c1d2b"/>`).join('')}</g>
-      <path d="M30 26 l-3 9 l5 4 l-4 9" stroke="#8b8fae" stroke-width="1.6" fill="none" stroke-linecap="round"/>
-      <g transform="rotate(30 42 43)"><rect x="33" y="39" width="20" height="8" rx="4" fill="#ffcf9e"/><rect x="40" y="39" width="6" height="8" fill="#f2b37a"/>
-      <circle cx="36.5" cy="43" r=".9" fill="#c98a52"/><circle cx="49.5" cy="43" r=".9" fill="#c98a52"/></g>
-      <text x="17" y="50" font-family="Arial Black,Arial" font-weight="900" font-size="9" fill="#ffd34d">0/10</text>`,
-
-    // Années 90 : une cassette VHS aux couleurs rétro.
-    vhs: p => `
-      <defs><linearGradient id="${p}r" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ff3dbb"/><stop offset=".5" stop-color="#ffb347"/><stop offset="1" stop-color="#22d3ee"/></linearGradient></defs>
-      <rect x="6" y="15" width="52" height="34" rx="4" fill="#1b1b26"/><rect x="6" y="15" width="52" height="34" rx="4" fill="none" stroke="#3a3a50" stroke-width="1.5"/>
-      <rect x="11" y="19" width="42" height="11" rx="2" fill="url(#${p}r)"/>
-      <text x="14" y="27.5" font-family="Arial Black,Arial" font-weight="900" font-size="7" fill="#1b1b26">VHS · 1994</text>
-      <rect x="16" y="33" width="32" height="12" rx="6" fill="#0d0d14"/>
-      ${[22, 42].map(x => `<circle cx="${x}" cy="39" r="4.5" fill="#f4f4f8"/><circle cx="${x}" cy="39" r="1.6" fill="#1b1b26"/>
-        ${[0, 60, 120].map(a => `<rect x="${x - .6}" y="35" width="1.2" height="2.2" fill="#1b1b26" transform="rotate(${a} ${x} 39)"/>`).join('')}`).join('')}`,
-
-    // Pépite cachée : un diamant taillé qui scintille.
-    gem: p => `
-      <defs><linearGradient id="${p}1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#dff6ff"/><stop offset="1" stop-color="#5ac8ff"/></linearGradient>
-      <linearGradient id="${p}2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3fa7ff"/><stop offset="1" stop-color="#1c5fd6"/></linearGradient></defs>
-      <path d="M18 14 H46 L57 27 L32 58 L7 27Z" fill="url(#${p}2)"/>
-      <path d="M18 14 L25 27 H39 L46 14Z" fill="url(#${p}1)"/><path d="M7 27 H25 L18 14Z M57 27 H39 L46 14Z" fill="#9fe0ff"/>
-      <path d="M25 27 L32 58 L39 27Z" fill="#7fd0ff"/><path d="M7 27 L32 58 L25 27Z" fill="#2b7fe0"/>
-      <path d="M18 14 H46 L57 27 L32 58 L7 27Z" fill="none" stroke="#fff" stroke-opacity=".6" stroke-width="1.2" stroke-linejoin="round"/>
-      <path d="M52 6 l1.6 4 l4 1.6 l-4 1.6 l-1.6 4 l-1.6 -4 l-4 -1.6 l4 -1.6z" fill="#fff"/>`,
-
-    // Moins de 1 h 40 : un chronomètre, l'aiguille avant la fin du tour.
-    timer: p => `
-      <defs><linearGradient id="${p}t" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5eead4"/><stop offset="1" stop-color="#0d9488"/></linearGradient></defs>
-      <rect x="28" y="5" width="8" height="7" rx="2" fill="#0f766e"/><rect x="25" y="3" width="14" height="4" rx="2" fill="#14b8a6"/>
-      <path d="M47 13 l5 -4 l3 3 l-4 5z" fill="#0f766e"/>
-      <circle cx="32" cy="36" r="24" fill="url(#${p}t)"/><circle cx="32" cy="36" r="19" fill="#f4fffd"/>
-      <path d="M32 17 A19 19 0 1 1 15.6 26.5 L32 36Z" fill="#99f6e4"/>
-      ${[...Array(12)].map((_, i) => `<rect x="31.2" y="18.5" width="1.6" height="${i % 3 ? 2.5 : 4}" fill="#0f766e" transform="rotate(${i * 30} 32 36)"/>`).join('')}
-      <path d="M32 36 L18.5 28" stroke="#0b3b37" stroke-width="2.6" stroke-linecap="round"/><circle cx="32" cy="36" r="2.6" fill="#0b3b37"/>`,
-
-    // Surprise : un dé en relief.
-    dice: p => `
-      <path d="M32 6 L56 19 L32 32 L8 19Z" fill="#ffffff"/><path d="M8 19 L32 32 V59 L8 46Z" fill="#e6e3ff"/><path d="M56 19 L32 32 V59 L56 46Z" fill="#c9c3ff"/>
-      <path d="M32 6 L56 19 V46 L32 59 L8 46 V19Z M8 19 L32 32 L56 19 M32 32 V59" fill="none" stroke="#5a3fd8" stroke-width="1.6" stroke-linejoin="round"/>
-      <ellipse cx="32" cy="19" rx="3.2" ry="2" fill="#ff3d77"/>
-      <ellipse cx="14" cy="28" rx="2" ry="2.6" fill="#5a3fd8"/><ellipse cx="20" cy="38" rx="2" ry="2.6" fill="#5a3fd8"/><ellipse cx="26" cy="48" rx="2" ry="2.6" fill="#5a3fd8"/>
-      <ellipse cx="38" cy="38" rx="2" ry="2.6" fill="#5a3fd8"/><ellipse cx="50" cy="28" rx="2" ry="2.6" fill="#5a3fd8"/>
-      <ellipse cx="38" cy="50" rx="2" ry="2.6" fill="#5a3fd8"/><ellipse cx="50" cy="40" rx="2" ry="2.6" fill="#5a3fd8"/>`,
-
-    // Battle royale : deux épées croisées.
-    swords: p => `
-      <defs><linearGradient id="${p}s" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#9aa4c4"/></linearGradient></defs>
-      ${[45, -45].map(a => `<g transform="rotate(${a} 32 32)">
-        <path d="M29 6 h6 v34 l-3 4 l-3 -4z" fill="url(#${p}s)" stroke="#4b5374" stroke-width="1"/>
-        <rect x="22" y="40" width="20" height="4" rx="2" fill="#f2b33d"/><rect x="30" y="44" width="4" height="10" rx="1.5" fill="#7a4a1c"/>
-        <circle cx="32" cy="56" r="3" fill="#f2b33d"/></g>`).join('')}`,
-
-    // Affiches cachées : une carte retournée avec un point d'interrogation.
-    hidden: p => `
-      <defs><linearGradient id="${p}m" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8b6cff"/><stop offset="1" stop-color="#3b1fa8"/></linearGradient></defs>
-      <rect x="20" y="10" width="30" height="44" rx="5" fill="#2a2450" transform="rotate(12 35 32)"/>
-      <rect x="14" y="10" width="30" height="44" rx="5" fill="url(#${p}m)" stroke="#fff" stroke-opacity=".5" stroke-width="1.5" transform="rotate(-8 29 32)"/>
-      <text x="29" y="42" text-anchor="middle" font-family="Arial Black,Arial" font-weight="900" font-size="26" fill="#fff" transform="rotate(-8 29 32)">?</text>`,
-    // Notre liste : une feuille de films cochés, avec une étoile.
-    list: p => `
-      <defs><linearGradient id="${p}l" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff7aa8"/><stop offset="1" stop-color="#7b5bf5"/></linearGradient></defs>
-      <rect x="12" y="8" width="38" height="48" rx="7" fill="url(#${p}l)" stroke="#fff" stroke-opacity=".5" stroke-width="1.5"/>
-      <rect x="24" y="4" width="14" height="8" rx="3" fill="#2a2450" stroke="#fff" stroke-opacity=".6" stroke-width="1.2"/>
-      <path d="M18 22l3 3 5-6M18 33l3 3 5-6M18 44l3 3 5-6" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
-      <path d="M30 22h14M30 33h14M30 44h10" stroke="#fff" stroke-opacity=".85" stroke-width="2.6" stroke-linecap="round"/>
-      <path d="M50 40l2.6 5.3 5.8.8-4.2 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z" fill="#ffd76b" stroke="#2a2450" stroke-width="1.2"/>`,
-  };
-  let artId = 0;
-  const art = (name, size) => { const e = document.createElement('span'); e.className = 'wt-art';
-    e.innerHTML = '<svg width="' + size + '" height="' + size + '" viewBox="0 0 64 64">' + ART[name]('wa' + (++artId)) + '</svg>'; return e; };
-  // Une icône suivie d'un texte.
-  const artLabel = (name, size, text, cls) => { const e = make('span', 'wt-artl' + (cls ? ' ' + cls : '')); e.append(art(name, size), make('span', null, text)); return e; };
-  const MODE_ART = { classic: 'popcorn', horror: 'pumpkin', nanar: 'clap', '90s': 'vhs', gem: 'gem', short: 'timer', surprise: 'dice' };
+  // stremiowt-rs: the original draws a picture next to each of these. Our looks say it with the words alone.
+  const words = (text, cls) => make('span', 'wt-artl' + (cls ? ' ' + cls : ''), text);
   const ROULETTE_MODES = { classic: ['🎬', 'Classique'], horror: ['🎃', 'Horreur'], nanar: ['🤣', 'Nanar'], '90s': ['📼', 'Années 90'],
     gem: ['💎', 'Pépite cachée'], short: ['⏱️', 'Moins de 1 h 40'] };
-  const ROULETTE_BGS = [['cinema', 'Salle de cinéma'], ['spot', 'Projecteurs'], ['aurora', 'Aurore']];
   const REACTIONS = ['🔥', '😂', '😱', '🤞', '😍', '💀', '👏', '🍿'];
-  const CARD_W = 176; // largeur d'une affiche + ses marges
+  const CARD_W = 176; // stremiowt-rs: until the page has measured one
   // Choix gardés d'une fois sur l'autre sur ce PC (mode, battle royale, mystère, son).
   const rouletteOpts = { mode: 'classic', battle: false, mystery: false, surprise: false, muted: false, bg: 'cinema', source: 'taste', genres: [] };
   try { Object.assign(rouletteOpts, JSON.parse(localStorage.getItem('wt-roulette') || '{}')); } catch (e) {}
@@ -2310,23 +1958,24 @@
       rouletteEl.id = 'wt-roulette';
       ['pointerdown', 'mousedown', 'click', 'dblclick'].forEach(t => rouletteEl.addEventListener(t, e => e.stopPropagation()));
       const top = make('div', 'wt-r-top');
-      const snd = make('button', 'wt-r-icon', rouletteOpts.muted ? '🔇' : '🔊');
-      snd.onclick = () => { rouletteOpts.muted = !rouletteOpts.muted; snd.textContent = rouletteOpts.muted ? '🔇' : '🔊'; saveRouletteOpts(); };
-      const x = make('button', 'wt-r-icon', '✕');
+      const snd = make('button', 'wt-r-icon'), heard = () => { snd.innerHTML = icon(rouletteOpts.muted ? 'mute' : 'sound', 20); };
+      heard();
+      snd.onclick = () => { rouletteOpts.muted = !rouletteOpts.muted; heard(); saveRouletteOpts(); };
+      const x = make('button', 'wt-r-icon wt-r-close');
+      x.innerHTML = icon('x', 20);
+      x.title = x.ariaLabel = T('Fermer');
       x.onclick = rouletteClose;
       top.append(snd, x);
       const react = make('div', 'wt-r-react');
       REACTIONS.forEach(em => { const b = make('button', null, em); b.onclick = () => { floatEmoji(em, T('toi')); toNode({ type: 'roulette-react', e: em }); }; react.append(b); });
-      const decor = make('div', 'wt-r-decor');
-      ['curtain l', 'curtain r', 'valance', 'beam b1', 'beam b2', 'grain', 'blob x1', 'blob x2', 'blob x3'].forEach(c => decor.append(make('div', c)));
-      rouletteEl.append(decor, top, make('div', 'wt-r-body'), react);
+      rouletteEl.append(top, make('div', 'wt-r-body'), react);
       if (rouletteLite()) rouletteEl.classList.add('lite');
       document.body.appendChild(rouletteEl);
     }
     rouletteStop();
     rouletteEl.classList.remove('picker');
-    ROULETTE_BGS.forEach(b => rouletteEl.classList.toggle('bg-' + b[0], b[0] === (rouletteOpts.bg || 'cinema')));
     const body = rouletteEl.querySelector('.wt-r-body');
+    body.className = 'wt-r-body';
     body.textContent = '';
     return body;
   }
@@ -2335,23 +1984,13 @@
   // Le choix en cours, en icônes : le mélange des goûts, plus le thème et les réglages éventuels.
   function rouletteChoice(cls) {
     const e = make('div', cls), source = rouletteSource();
-    if (source === 'list') { e.append(artLabel('list', 18, together.items.length ? T('Notre liste') + ' (' + listed().length + ')' : T('Notre liste ({0} films)', rouletteList.films.length))); }
-    else e.append(artLabel('popcorn', 18, source === 'genres' ? rouletteOpts.genres.map(genreName).join(', ') : T('Le mélange de vos goûts')));
+    if (source === 'list') { e.append(words(together.items.length ? T('Notre liste') + ' (' + listed().length + ')' : T('Notre liste ({0} films)', rouletteList.films.length))); }
+    else e.append(words(source === 'genres' ? rouletteOpts.genres.map(genreName).join(', ') : T('Le mélange de vos goûts')));
     const m = rouletteOpts.surprise ? 'surprise' : rouletteOpts.mode;
-    if (m !== 'classic' && source !== 'list') e.append(make('span', 'wt-plus', '+'), artLabel(MODE_ART[m], 18, m === 'surprise' ? T('Surprise') : T(ROULETTE_MODES[m][1])));
-    if (rouletteOpts.battle && !rouletteOpts.surprise) e.append(artLabel('swords', 18, T('Battle royale')));
-    if (rouletteOpts.mystery && !rouletteOpts.surprise) e.append(artLabel('hidden', 18, T('Affiches cachées')));
+    if (m !== 'classic' && source !== 'list') e.append(make('span', 'wt-plus', '+'), words(m === 'surprise' ? T('Surprise') : T(ROULETTE_MODES[m][1])));
+    if (rouletteOpts.battle && !rouletteOpts.surprise) e.append(words(T('Battle royale')));
+    if (rouletteOpts.mystery && !rouletteOpts.surprise) e.append(words(T('Affiches cachées')));
     return e;
-  }
-  // Carte qui s'incline vers la souris, avec un reflet qui la traverse.
-  function tilt(card) {
-    card.addEventListener('mousemove', e => {
-      const r = card.getBoundingClientRect(), x = (e.clientX - r.left) / r.width - 0.5, y = (e.clientY - r.top) / r.height - 0.5;
-      card.style.transform = 'perspective(700px) rotateY(' + (x * 14) + 'deg) rotateX(' + (-y * 14) + 'deg) translateY(-4px)';
-      card.style.setProperty('--mx', (x + 0.5) * 100 + '%');
-    });
-    card.addEventListener('mouseenter', () => sfx('hover'));
-    card.addEventListener('mouseleave', () => { card.style.transform = ''; });
   }
   function roulettePicker(startTab) {
     const host = !!(panelState && panelState.host);
@@ -2360,7 +1999,7 @@
     rouletteEl.classList.add('picker');
     if (!may) startTab = 'list';
     if (startTab) { rouletteOpts.source = startTab; saveRouletteOpts(); }
-    body.append(artLabel('wheel', 46, may ? 'Roulette' : T('Notre liste'), 'wt-r-title'));
+    body.append(words(may ? 'Roulette' : T('Notre liste'), 'wt-r-title'));
     toNode({ type: 'roulette-list-get' });
     toNode({ type: 'rs-roulette-get' }); // stremiowt-rs
     listAsked = Date.now();
@@ -2378,8 +2017,7 @@
     const heroText = make('div', 'wt-pick-hero-text');
     heroText.append(make('div', 'wt-pick-name', T('Le mélange de vos goûts')),
       make('div', 'wt-pick-tag', T('Un film au hasard parmi ceux qui plaisent à tout le monde, d\'après ce que chacun a déjà regardé.')), heroTheme);
-    hero.append(art('popcorn', 84), heroText);
-    tilt(hero);
+    hero.append(heroText);
     // Mes genres : jusqu'à 4 genres, les goûts du salon trient toujours les films dedans.
     const genres = make('div', 'wt-genres-box');
     const genreGrid = make('div', 'wt-genres');
@@ -2403,7 +2041,7 @@
     const themes = make('div', 'wt-themes');
     const theme = (mode, emoji, name) => {
       const t = make('button', 'wt-theme wt-theme-' + mode.replace(/\W/g, ''));
-      t.append(art(MODE_ART[mode], 22), make('span', null, name));
+      t.append(make('span', null, name));
       t.dataset.mode = mode;
       t.onclick = () => {
         sfx('select');
@@ -2421,7 +2059,7 @@
     [['battle', 'swords', T('Battle royale'), T('3 tirages, puis élimination jusqu\'au dernier')],
      ['mystery', 'hidden', T('Affiches cachées'), T('Les affiches restent cachées jusqu\'à l\'arrêt')]].forEach(([opt, pic, name, hint]) => {
       const o = make('button', 'wt-opt');
-      o.append(art(pic, 24), make('span', null, name));
+      o.append(make('span', null, name));
       o.dataset.opt = opt;
       o.title = hint;
       o.append(make('span', 'wt-pick-sw'));
@@ -2440,7 +2078,7 @@
       opts.querySelectorAll('.wt-opt').forEach(o => { o.classList.toggle('on', !!rouletteOpts[o.dataset.opt]); o.classList.toggle('off', surprise); });
       const m = ROULETTE_MODES[rouletteOpts.mode];
       heroTheme.textContent = '';
-      if (current !== 'classic') heroTheme.append(make('span', 'wt-plus', '+'), artLabel(MODE_ART[current], 22, current === 'surprise' ? T('Surprise') : T(m[1])));
+      if (current !== 'classic') heroTheme.append(make('span', 'wt-plus', '+'), words(current === 'surprise' ? T('Surprise') : T(m[1])));
       show(tabs, may); show(hero, may && src === 'taste'); show(genres, may && src === 'genres'); show(list, src === 'list');
       show(themesLabel, may && src !== 'list'); show(themes, may && src !== 'list'); show(opts, may); show(launch, may); show(why, may);
       // Pas assez de quoi tirer : le bouton reste grisé, avec la raison.
@@ -2450,24 +2088,13 @@
       launch.disabled = !!blocked;
       why.textContent = blocked;
       launch.textContent = '';
-      launch.append(art('wheel', 32), make('span', null, T('Lancer !')));
+      launch.append(make('span', null, T('Lancer !')));
     };
     pickerRefresh = refresh;
     const go = () => { if (launch.disabled) return; sfx('win'); launchRoulette(); };
     launch.onclick = go;
     hero.ondblclick = go;
-    const bgs = make('div', 'wt-bgs');
-    bgs.append(make('span', null, T('Fond :')));
-    ROULETTE_BGS.forEach(([id, name]) => {
-      const b = make('button', 'wt-bg-pick' + (rouletteOpts.bg === id ? ' on' : ''), T(name));
-      b.onclick = () => {
-        sfx('select'); rouletteOpts.bg = id; saveRouletteOpts();
-        ROULETTE_BGS.forEach(x => rouletteEl.classList.toggle('bg-' + x[0], x[0] === id));
-        bgs.querySelectorAll('.wt-bg-pick').forEach(x => x.classList.toggle('on', x === b));
-      };
-      bgs.append(b);
-    });
-    body.append(tabs, hero, genres, list, themesLabel, themes, opts, launch, why, bgs);
+    body.append(tabs, hero, genres, list, themesLabel, themes, opts, launch, why);
     refresh();
   }
 
@@ -2615,7 +2242,8 @@
         const pic = make('div', 'wt-tile-pic');
         if (posterUrl(f)) pic.style.backgroundImage = 'url("' + posterUrl(f) + '")';
         if (f.series) pic.append(seriesMark());
-        const x = make('button', 'wt-tile-x', '✕');
+        const x = make('button', 'wt-tile-x');
+        x.innerHTML = icon('x', 14);
         x.title = T('Retirer de la liste');
         x.onclick = e => { e.stopPropagation(); removeFromList(f); };
         t.append(pic, x, make('span', 'wt-tile-name', f.name + (f.year ? ' (' + f.year + ')' : '')));
@@ -2646,7 +2274,7 @@
 
   function confetti() {
     if (!rouletteEl) return;
-    const colors = ['#7b5bf5', '#ffd34d', '#3ddc84', '#ff5c8a', '#5ac8ff', '#ff8a3d'];
+    const colors = LOOK_NAMES.find(([key]) => key === look).slice(2);
     for (let i = 0, n = rouletteLite() ? 24 : 90; i < n; i++) {
       const p = make('i', 'wt-confetti');
       p.style.left = Math.random() * 100 + '%';
@@ -2677,26 +2305,49 @@
   function rouletteWait(by) {
     startHeard();
     const body = rouletteBody();
-    body.append(make('div', 'wt-r-spin'), artLabel('wheel', 40, T('Roulette lancée par {0}', by || '?'), 'wt-r-title'),
+    body.append(make('div', 'wt-r-spin'), words(T('Roulette lancée par {0}', by || '?'), 'wt-r-title'),
       make('div', 'wt-r-sub', T('On mélange les goûts de tout le salon…')));
     rouletteTimer = setTimeout(rouletteError, 60000); // filet de sécurité si l'hôte ne répond plus
   }
   function rouletteError() {
     startHeard();
     const body = rouletteBody();
-    body.append(art('wheel', 56), make('div', 'wt-r-sub', T('Roulette impossible pour le moment. Réessaie dans un instant.')));
+    body.append(make('div', 'wt-r-sub', T('Roulette impossible pour le moment. Réessaie dans un instant.')));
     rouletteTimer = setTimeout(rouletteClose, 4000);
+  }
+
+  // stremiowt-rs: the looks whose reel goes up, and the one without a reel: there a light goes over all the posters.
+  const DOWN = ['subtitles', 'air'], WALL = ['lights'];
+  function spinWall(win, items, order, stopAt, duration, mystery, done) {
+    const wall = make('div', 'wt-r-wall'), cards = order.map(i => rouletteCard(items[i], mystery)), t0 = performance.now();
+    wall.append(...cards);
+    win.append(wall);
+    // As many steps as posters go by in a reel, and the last one is on the winner.
+    const steps = Math.max(1, Math.ceil(36 / order.length)) * order.length + stopAt;
+    let last = -1;
+    const step = time => {
+      const t = Math.min(1, (time - t0) / duration), at = Math.floor(steps * (1 - Math.pow(1 - t, 3)));
+      if (at !== last) { cards.forEach((c, i) => c.classList.toggle('lit', i === at % order.length)); last = at; sfx('tick', at); }
+      if (t < 1) rouletteAnim = requestAnimationFrame(step);
+      else { rouletteAnim = 0; done(cards[stopAt]); }
+    };
+    rouletteAnim = requestAnimationFrame(step);
   }
 
   // Une rotation : les affiches défilent, ralentissent fort à la fin (on frôle la voisine) et s'arrêtent sur stopAt.
   function spinReel(win, items, order, stopAt, duration, mystery, done) {
+    if (WALL.includes(look)) return spinWall(win, items, order, stopAt, duration, mystery, done);
     const reel = make('div', 'wt-r-reel'), cards = [], LAPS = rouletteLite() ? 4 : 6;
     for (let lap = 0; lap < LAPS; lap++) order.forEach(i => { const c = rouletteCard(items[i], mystery); reel.append(c); cards.push(c); });
+    // stremiowt-rs: as the look has them: one next to the other, or rows that go up. And as large.
+    const down = DOWN.includes(look);
     win.append(reel);
-    const width = win.clientWidth || 920;
+    const width = (down ? win.clientHeight : win.clientWidth) || 920;
+    const each = (down ? cards[1].offsetTop - cards[0].offsetTop : cards[1].offsetLeft - cards[0].offsetLeft) || CARD_W;
+    const move = x => { reel.style.transform = (down ? 'translateY(' : 'translateX(') + x + 'px)'; };
     const target = (LAPS - 2) * order.length + stopAt;
-    const start = width / 2 - CARD_W / 2;
-    const end = width / 2 - (target * CARD_W + CARD_W / 2) + (Math.random() - 0.5) * 90;
+    const start = width / 2 - each / 2;
+    const end = width / 2 - (target * each + each / 2) + (Math.random() - 0.5) * each / 2;
     const dist = start - end;
     // Une seule décélération, de plus en plus forte : les dernières affiches défilent très lentement jusqu'à l'arrêt.
     const ease = t => 1 - Math.pow(1 - t, 4);
@@ -2705,31 +2356,31 @@
     const step = time => {
       const t = Math.min(1, (time - t0) / duration);
       const x = start - dist * ease(t);
-      reel.style.transform = 'translateX(' + x + 'px)';
-      const idx = Math.floor((width / 2 - x) / CARD_W);
+      move(x);
+      const idx = Math.floor((width / 2 - x) / each);
       if (idx !== last) { last = idx; sfx('tick', idx); }
       if (t < 1) rouletteAnim = requestAnimationFrame(step);
       else { rouletteAnim = 0; done(cards[target]); }
     };
-    reel.style.transform = 'translateX(' + start + 'px)';
+    move(start);
     rouletteAnim = requestAnimationFrame(step);
   }
 
   function rouletteHeader(body, msg) {
-    body.append(artLabel('wheel', 40, T('Roulette lancée par {0}', msg.by || '?'), 'wt-r-title'));
+    body.append(words(T('Roulette lancée par {0}', msg.by || '?'), 'wt-r-title'));
     const mode = ROULETTE_MODES[msg.mode];
     const common = (msg.common || []).slice(0, 3).map(genreName);
     const sub = make('div', 'wt-r-sub wt-r-subicons');
-    if (msg.battle) sub.append(artLabel('swords', 20, T('Battle royale : 3 tirages, puis on élimine jusqu\'au dernier')));
-    if (msg.source === 'list') sub.append(artLabel('list', 20, T('Tiré au sort dans votre liste')));
+    if (msg.battle) sub.append(words(T('Battle royale : 3 tirages, puis on élimine jusqu\'au dernier')));
+    if (msg.source === 'list') sub.append(words(T('Tiré au sort dans votre liste')));
     else {
-      if (mode && msg.mode !== 'classic') sub.append(artLabel(MODE_ART[msg.mode], 20, T(mode[1])));
+      if (mode && msg.mode !== 'classic') sub.append(words(T(mode[1])));
       if (msg.source === 'genres') sub.append(make('span', null, T('Genres choisis : {0}', (msg.common || []).slice(0, 4).map(genreName).join(', '))));
       else if (!mode || msg.mode === 'classic') sub.append(make('span', null, common.length ? T('Vos goûts communs : {0}', common.join(', ')) : T('Films populaires du moment (pas assez d\'historique pour connaître vos goûts)')));
     }
     body.append(sub);
     const compat = (msg.compat || []).slice(0, 3).map(c => T('{0} et {1} : {2} % compatibles', c.a, c.b, c.pct));
-    if (compat.length) body.append(make('div', 'wt-r-compat', '💞 ' + compat.join(' · ')));
+    if (compat.length) body.append(make('div', 'wt-r-compat', compat.join(' · ')));
   }
 
   function rouletteSpin(msg) {
@@ -2760,8 +2411,8 @@
     const nextDraw = () => {
       if (k >= picks.length) return eliminate();
       stage.textContent = '';
-      stage.append(artLabel('swords', 22, T('Tirage {0} sur {1}', k + 1, picks.length)));
-      win.querySelectorAll('.wt-r-reel').forEach(r => r.remove());
+      stage.append(words(T('Tirage {0} sur {1}', k + 1, picks.length)));
+      win.querySelectorAll('.wt-r-reel, .wt-r-wall').forEach(r => r.remove());
       spinReel(win, items, reels[k], reels[k].indexOf(picks[k]), 6000, msg.mystery, c => {
         reveal(c, items[picks[k]]);
         c.classList.add('win');
@@ -2777,7 +2428,7 @@
     const eliminate = () => {
       win.remove();
       stage.textContent = '';
-      stage.append(artLabel('swords', 22, T('Les finalistes')));
+      stage.append(words(T('Les finalistes')));
       rouletteTimer = setTimeout(eliminationRound, 900);
     };
     const eliminationRound = () => {
@@ -2786,7 +2437,7 @@
         const last = alive[0];
         slots.forEach(s => s.classList.remove('hot'));
         slots[last].classList.add('champion');
-        stage.textContent = '🏆 ' + T('Dernier survivant');
+        stage.textContent = T('Dernier survivant');
         rouletteTimer = setTimeout(() => rouletteResult(body, msg, items), 1300);
         return;
       }
@@ -2804,7 +2455,7 @@
           slots[out].classList.remove('hot');
           slots[out].classList.add('out');
           sfx('out');
-          stage.textContent = '❌ ' + T('Éliminé : {0}', items[picks[out]].name);
+          stage.textContent = T('Éliminé : {0}', items[picks[out]].name);
           alive.splice(alive.indexOf(out), 1);
           round++;
           rouletteTimer = setTimeout(eliminationRound, 1700);
@@ -2820,19 +2471,20 @@
     const w = items[msg.winner];
     sfx('win');
     confetti();
+    body.classList.add('done');
     const res = make('div', 'wt-r-result');
     if (posterUrl(w)) { const img = make('img'); img.onerror = () => img.remove(); img.src = posterUrl(w); res.append(img); }
     const info = make('div');
     info.append(make('div', 'wt-r-name', w.name + (w.year ? ' (' + w.year + ')' : '')),
       make('div', 'wt-r-meta', [w.series ? T('Série') : '', (w.genres || []).map(genreName).join(', '), w.rating ? '★ ' + w.rating + ' IMDb' : ''].filter(Boolean).join(' · ')));
-    if (msg.fits && !w.series) info.append(make('div', 'wt-r-meta', '🎯 ' + T('Ce film colle surtout aux goûts de {0}', msg.fits)));
+    if (msg.fits && !w.series) info.append(make('div', 'wt-r-meta', T('Ce film colle surtout aux goûts de {0}', msg.fits)));
     const st = msg.stats || {};
-    if (st.picks > 0) info.append(make('div', 'wt-r-meta', '📊 ' + T('Films choisis par la roue : {0}', st.picks) + (st.rated > 0 ? ' · ' + T('La roue a vu juste {0} fois sur {1}', st.good, st.rated) : '')));
+    if (st.picks > 0) info.append(make('div', 'wt-r-meta', T('Films choisis par la roue : {0}', st.picks) + (st.rated > 0 ? ' · ' + T('La roue a vu juste {0} fois sur {1}', st.good, st.rated) : '')));
     const btns = make('div', 'wt-r-btns');
     const btn = (text, cls, fn) => { const b = make('button', cls, text); b.onclick = () => fn(b); btns.append(b); return b; };
     if (msg.host) btn(T('On regarde !'), 'primary', () => toNode({ type: 'roulette-go', id: w.id }));
-    if (w.trailer && /^[A-Za-z0-9_-]{11}$/.test(w.trailer)) btn('▶ ' + T('Bande-annonce'), '', () => toNode({ type: 'roulette-trailer', yt: w.trailer }));
-    if (msg.vetoLeft !== false) btn('🚫 ' + T('Veto'), 'veto', b => { b.remove(); toNode({ type: 'roulette-veto' }); });
+    if (w.trailer && /^[A-Za-z0-9_-]{11}$/.test(w.trailer)) btn(T('Bande-annonce'), '', () => toNode({ type: 'roulette-trailer', yt: w.trailer }));
+    if (msg.vetoLeft !== false) btn(T('Veto'), 'veto', b => { b.remove(); toNode({ type: 'roulette-veto' }); });
     if (msg.host) btn(T('Relancer'), '', launchRoulette);
     info.append(btns, make('div', 'wt-r-vote'));
     if (w.series) info.append(make('div', 'wt-r-meta', T("La page de la série s'ouvre pour tout le salon : choisissez l'épisode ensemble."))); // stremiowt-rs
@@ -2848,7 +2500,9 @@
     box.textContent = '';
     box.style.display = 'flex';
     let left = msg.seconds || 12;
-    const yes = make('button', null, '👍'), no = make('button', null, '👎');
+    const yes = make('button'), no = make('button');
+    yes.innerHTML = icon('yes', 20);
+    no.innerHTML = icon('no', 20);
     const vote = v => { toNode({ type: 'roulette-vote', yes: v }); yes.classList.toggle('on', v); no.classList.toggle('on', !v); };
     yes.onclick = () => vote(true);
     no.onclick = () => vote(false);
@@ -2867,8 +2521,8 @@
     clearInterval(rouletteState.countdown);
     const box = rouletteEl.querySelector('.wt-r-vote');
     if (box) box.style.display = 'none';
-    if (msg.result === 'yes') rouletteEl.querySelector('.wt-r-body').append(make('div', 'wt-r-banner', '🎉 ' + T('Le salon a dit oui : on regarde !')));
-    if (msg.result === 'no') { sfx('out'); rouletteEl.querySelector('.wt-r-body').append(make('div', 'wt-r-banner', '👎 ' + T(rouletteState.winner.series ? 'Le salon a dit non.' : 'Le salon a dit non : film écarté.'))); afterRefusal(); }
+    if (msg.result === 'yes') rouletteEl.querySelector('.wt-r-body').append(make('div', 'wt-r-banner', T('Le salon a dit oui : on regarde !')));
+    if (msg.result === 'no') { sfx('out'); rouletteEl.querySelector('.wt-r-body').append(make('div', 'wt-r-banner', T(rouletteState.winner.series ? 'Le salon a dit non.' : 'Le salon a dit non : film écarté.'))); afterRefusal(); }
     // stremiowt-rs: as many for as against. The host has had the button all along.
     if (msg.result === 'none' && !rouletteState.host && mayStart()) {
       const again = make('button', null, T('Relancer')), btns = rouletteEl.querySelector('.wt-r-btns');
@@ -2896,7 +2550,7 @@
     sfx('veto');
     const body = rouletteEl.querySelector('.wt-r-body');
     body.querySelectorAll('.wt-r-btns, .wt-r-vote').forEach(e => e.remove());
-    body.append(make('div', 'wt-r-banner', '🚫 ' + T('{0} a mis son veto !', msg.by || '?')));
+    body.append(make('div', 'wt-r-banner', T('{0} a mis son veto !', msg.by || '?')));
     afterRefusal();
   }
 
@@ -2913,9 +2567,10 @@
     if (old) old.remove();
     const box = make('div');
     box.id = 'wt-r-feedback';
-    box.append(artLabel('wheel', 26, T('La roue avait raison avec {0} ?', name || '?')));
-    [['👍', true], ['👎', false]].forEach(([em, good]) => {
-      const b = make('button', null, em);
+    box.append(words(T('La roue avait raison avec {0} ?', name || '?')));
+    [['yes', true], ['no', false]].forEach(([ic, good]) => {
+      const b = make('button');
+      b.innerHTML = icon(ic, 18);
       b.onclick = e => { e.stopPropagation(); toNode({ type: 'roulette-feedback', good }); box.remove(); };
       box.append(b);
     });
@@ -2933,6 +2588,7 @@
     if (same) return; // stremiowt-rs
     if (s.open && (first || s.asks)) panelOpen = true; // stremiowt-rs: a link asks to join a room
     if (s.mode === 'room' && first) panelOpen = false;
+    if (box && lineNames !== JSON.stringify([s.names, s.loading])) drawLine(); // stremiowt-rs
     ensureFab();
     renderPanel();
     if (pickerRefresh && rouletteEl && rouletteEl.classList.contains('picker')) pickerRefresh(); // stremiowt-rs: who may start it
@@ -2945,6 +2601,6 @@
   if (V5 && inPlayer()) reportTorrent('');
   setInterval(() => { if (panelState) ensureFab(); }, 2000);
   // stremiowt-rs: for host.js, volume.js, stats.js, ping.js and subtitles.js, which takes it away again.
-  W.parts = { T, toast, toNode, send, debug, sharedHash, make, section, button, gone: () => gone, panelOpen: () => panelOpen, redraw: () => { if (panelOpen) renderPanel(); },
+  W.parts = { T, toast, toNode, send, debug, sharedHash, make, section, button, icon, look: () => look, gone: () => gone, panelOpen: () => panelOpen, redraw: () => { if (panelOpen) renderPanel(); },
     ready: () => inPlayer() && !loading && isReady(device()), readyAt: () => readyAt };
 })();

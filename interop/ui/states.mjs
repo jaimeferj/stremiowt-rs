@@ -13,7 +13,7 @@ const films = [['tt0083658', 'Blade Runner', 1982], ['tt0110912', 'Pulp Fiction'
   .map(([id, name, year]) => ({ id, name, year, by: 'Bea' }));
 const status = `__wt.onNode({ type: 'status', connected: true, room: 'TEST12', members: ['Ana', 'Bea'], me: 'Ana', host: true });`;
 const write = `document.activeElement.blur(); dispatchEvent(new KeyboardEvent('keydown', { key: 't' }));`;
-const roulette = tab => `__wt.onNode(${JSON.stringify({ type: 'roulette-list', host: true, max: 50, films })}); document.querySelector('#wt-panel .wt-rbig').click(); document.querySelector('[data-src=${tab}]').click()`;
+const roulette = tab => `__wt.onNode(${JSON.stringify({ type: 'roulette-list', host: true, max: 50, films })}); document.querySelector('#wt-panel .wt-to-roulette').click(); document.querySelector('#wt-panel .wt-rbig').click(); document.querySelector('[data-src=${tab}]').click()`;
 
 export const states = {
   start: { panel: { mode: 'idle', name: 'Ana', shortCodes: true, window: true, message: 'The room is closed.', error: true } },
@@ -21,16 +21,18 @@ export const states = {
   link: { panel: { mode: 'idle', name: 'Ana', shortCodes: true, invite: 'K7MQ2X9F', asks: true } },
   room: { panel: { ...room, ...invite, notice: 'Friends cannot get in yet.', loading: ['Bea'], notWaited: ['Maximiliano-Alejandro de la Fuente'] } },
   guest: { panel: guest },
-  'call-offer': { panel: { ...room, call: { ...call, joined: 'no', codec: 'offered', hint: 'Two people are in the call.' } } },
-  call: { panel: { ...room, call } },
-  'call-settings': { panel: { ...room, call }, opened: true },
+  'call-offer': { panel: { ...room, call: { ...call, joined: 'no', codec: 'offered', hint: 'Two people are in the call.' } }, page: 'call' },
+  call: { panel: { ...room, call }, page: 'call' },
+  'call-settings': { panel: { ...room, call }, page: 'call', opened: true },
+  'roulette-page': { panel: room, page: 'roulette' },
+  looks: { panel: room, page: 'look' },
   'host-card': { panel: { ...guest, asksMe: true }, only: '#wt-host' },
   chat: { panel: room, then: `${status} ${write} document.querySelector('.wt-gifbtn').click()`, only: '#wt-chatbar' },
   roulette: { panel: room, then: roulette('taste'), only: '#wt-roulette' },
   'roulette-genres': { panel: room, then: roulette('genres'), only: '#wt-roulette' },
   'roulette-list': { panel: room, then: roulette('list'), only: '#wt-roulette' },
   // With a film behind.
-  film: { film: true, panel: room, closed: true, then: status },
+  film: { film: true, panel: room, closed: true, then: status, only: '.wt-line' },
   'film-room': { film: true, panel: { ...room, call } },
   'film-chat': { film: true, panel: room, closed: true, then: `${status} ${write} __wt.onNode({ type: 'chat', from: 'Bea', text: 'Wait, I have to get something from the kitchen.' })`, only: '#wt-chatbar' },
   'film-roulette': { film: true, panel: room, then: roulette('taste'), only: '#wt-roulette' },

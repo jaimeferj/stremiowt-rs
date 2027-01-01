@@ -63,7 +63,7 @@ async fn the_host_asks_someone() {
     room.panel(&format!("{ana}, asked: null, yes: false")).await;
     room.look("document.getElementById('wt-fab').onclick({ stopPropagation() {} }); 0")
         .await;
-    assert!(room.shows(PANEL, "👑").await);
+    assert!(room.shows(PANEL, "The host").await);
     assert!(!room.shows(PANEL, "To become the host").await);
     assert_eq!(room.clicked("Make host").await, "pass-host to 'Bea · Work'");
 
@@ -115,7 +115,7 @@ async fn nothing_without_a_relay_that_knows_of_it() {
     room.look("document.getElementById('wt-fab').onclick({ stopPropagation() {} }); 0")
         .await;
     assert!(room.shows(PANEL, "Bea").await);
-    for text in ["👑", "Make host", "To become the host"] {
+    for text in ["The host", "Make host", "To become the host"] {
         assert!(!room.shows(PANEL, text).await, "{text}");
     }
     assert!(!room.shows(CARD, "").await);

@@ -32,7 +32,6 @@
     [slider.min, slider.max, slider.step] = ['0', '100', '1'];
     slider.dataset.key = 'call-volume-' + p.n;
     slider.title = slider.ariaLabel = T('Volume de {0}', p.name);
-    percent.style.cssText = 'flex:none;width:42px;margin-left:4px;text-align:right;white-space:nowrap';
     const fill = volume => { slider.style.cssText = '--wt-volume:' + volume / 100; percent.textContent = volume + ' %'; };
     const show = volume => { slider.value = String(volume); fill(volume); };
     show(shown(p));

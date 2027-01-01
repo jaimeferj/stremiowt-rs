@@ -76,14 +76,21 @@
       if (!document.querySelector('#wt-fab')) __wt.panel(panel);
       if (!isOpen()) document.querySelector('#wt-fab').click();
       if (panel.call) __wt.panel({ ...panel, call: { ...panel.call, joined: 'no' } }); // closes a list that is open
+      if (panel.members) __wt.panel({ ...panel, members: [], names: [] }); // forgets who was chosen
       __wt.panel({ ...panel });
       document.querySelectorAll('#wt-panel details').forEach(e => { e.open = !!state.opened; });
       await wait(20); // they say so a moment later
+      document.querySelector(`#wt-panel .wt-to-${state.page || 'home'}`)?.click();
       if (state.then) (0, eval)(state.then);
       if (state.closed) document.querySelector('#wt-fab').click();
       ui.only = state.only || '#wt-panel, #wt-fab';
       await painted();
       return roots().length;
+    },
+    // docs/adr/five-looks.md
+    async look(name, panel) {
+      await ui.show({ panel, page: 'look' });
+      document.querySelector(`#wt-panel [data-key="look-${name}"]`).click();
     },
     // Stremio's player with its bar.
     film: () => location.hash.startsWith('#/player/') && !!document.querySelector('[class*="control-bar-button-"]') && ![...document.querySelectorAll('[class*="background-layer-"], [class*="buffering-layer-"], #wt-backdrop')].some(drawn),
