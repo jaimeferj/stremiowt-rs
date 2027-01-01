@@ -12,7 +12,7 @@ impl Room {
             .await
     }
 
-    async fn press(&mut self, step: &str) {
+    async fn text_size(&mut self, step: &str) {
         self.look(&format!("document.getElementById('wt-panel').querySelector('[data-key=\"text{step}\"]').onclick({{ stopPropagation() {{}} }}); 0"))
             .await;
     }
@@ -33,7 +33,7 @@ async fn the_panel_stays_as_large_as_somebody_made_it() {
     room.panel("").await;
     room.look(OPEN).await;
     assert_eq!(room.size().await, r#""380px 1""#);
-    room.press("1").await;
+    room.text_size("1").await;
     assert_eq!(
         room.size().await,
         r#""437px 1.15""#,
@@ -58,7 +58,7 @@ async fn the_panel_stays_as_large_as_somebody_made_it() {
     room.panel("").await;
     room.look(OPEN).await;
     assert_eq!(room.size().await, r#""537px 1.15""#);
-    room.press("-1").await;
+    room.text_size("-1").await;
     room.edge("dblclick", 0).await;
     assert_eq!(room.size().await, r#""380px 1""#, "the usual one again");
 }
