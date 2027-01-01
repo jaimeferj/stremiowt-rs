@@ -27,4 +27,4 @@ This changes how the cameras [inside Stremio's window](cameras-in-stremio.md) lo
 
 ## See also
 
-- [Move and resize each picture](camera-pictures.md), [three looks](three-looks.md).
+- [Move and resize each picture](camera-pictures.md), [five looks](five-looks.md).
