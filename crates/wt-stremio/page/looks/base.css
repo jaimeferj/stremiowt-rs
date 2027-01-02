@@ -1,0 +1,367 @@
+/* What all looks have in common: docs/adr/five-looks.md. The colors and the places are in the file of each look, which comes after this.
+   The browser of Stremio 4 is old: no `gap` in a flex box, no `inset`, no `:is`, no `:has`, no container queries. */
+
+/* Stremio has « * { font-size: 1rem; overflow: hidden; word-break: break-word; … } » for the whole page. */
+[id^="wt-"], [id^="wt-"] *, [id^="wt-"] *::before, [id^="wt-"] *::after { box-sizing: border-box; font-size: inherit; font-family: inherit; line-height: inherit;
+  overflow: visible; word-break: normal; overflow-wrap: break-word; letter-spacing: inherit; scrollbar-width: thin; scrollbar-color: var(--wt-line) transparent; }
+#wt-panel, #wt-fab, #wt-overlay, #wt-chat, #wt-chatbar, #wt-roulette, #wt-host, #wt-subtitle, #wt-r-feedback, #wt-backdrop { margin: 0; color: var(--wt-fg);
+  font-family: var(--wt-font), system-ui, "Segoe UI", sans-serif; font-size: var(--wt-text); font-weight: 450; line-height: 1.4; -webkit-font-smoothing: antialiased; }
+[id^="wt-"] button, [id^="wt-"] input { margin: 0; padding: 0; border: 0; border-radius: 0; background: none; color: inherit; font-weight: inherit; text-align: inherit; outline: 0; appearance: none; -webkit-appearance: none; }
+[id^="wt-"] button { cursor: pointer; }
+[id^="wt-"] button:disabled { opacity: .45; cursor: default; }
+[id^="wt-"] button:focus-visible, [id^="wt-"] summary:focus-visible, [id^="wt-"] input[type=checkbox]:focus-visible, [id^="wt-"] input[type=range]:focus-visible { outline: 2px solid var(--wt-fg); outline-offset: 2px; }
+[id^="wt-"] svg { display: block; flex: none; }
+[id^="wt-"] b { font-weight: 680; }
+[id^="wt-"] p { margin: 0; }
+[id^="wt-"] small { color: var(--wt-mut); font-size: 13px; font-weight: 450; }
+[id^="wt-"] kbd { display: block; width: auto; height: auto; min-width: 0; padding: 0; border: 0; background: none; box-shadow: none; color: inherit; font-family: inherit; }
+[id^="wt-"] i { font-style: normal; }
+[id^="wt-"] s { text-decoration: none; }
+
+/* ---- Controls ---- */
+.wt-btn { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 42px; padding: 6px 16px; border-radius: var(--wt-r); background: var(--wt-btn); color: var(--wt-fg);
+  font-weight: 620; text-align: center; transition: background-color .15s, color .15s; }
+[id^="wt-"] .wt-btn { padding: 6px 16px; border-radius: var(--wt-r); background: var(--wt-btn); color: var(--wt-fg); font-weight: 620; text-align: center; }
+[id^="wt-"] .wt-btn:enabled:hover { background: var(--wt-btn-h); }
+[id^="wt-"] .wt-btn.primary { background: var(--wt-acc); color: var(--wt-on-acc); }
+[id^="wt-"] .wt-btn.primary:enabled:hover { background: var(--wt-acc-h); }
+[id^="wt-"] .wt-btn.danger { color: var(--wt-bad); }
+[id^="wt-"] .wt-btn.done { background: var(--wt-fg); color: var(--wt-bg); }
+[id^="wt-"] .wt-btn.wt-small { display: inline-flex; width: auto; min-height: 34px; padding: 4px 12px; font-size: 14px; }
+[id^="wt-"] .wt-btn > * + *, [id^="wt-"] .wt-row > * + *, [id^="wt-"] .wt-field > * + *, [id^="wt-"] .wt-msg > * + *, [id^="wt-"] .wt-caller > * + * { margin-left: 9px; }
+[id^="wt-"] .wt-ib { display: flex; flex: none; align-items: center; justify-content: center; min-width: 38px; height: 38px; border-radius: var(--wt-r); font-weight: 620; transition: background-color .15s; }
+[id^="wt-"] .wt-ib:enabled:hover { background: var(--wt-btn); }
+.wt-field { display: flex; align-items: center; height: 42px; padding: 0 13px; border: 1.5px solid var(--wt-line); border-radius: var(--wt-r); background: var(--wt-field); color: var(--wt-mut); cursor: text; }
+.wt-field:focus-within { border-color: var(--wt-fg); }
+[id^="wt-"] .wt-field input { flex: 1; min-width: 0; height: 100%; color: var(--wt-fg); caret-color: var(--wt-acc); text-overflow: ellipsis; }
+[id^="wt-"] input::placeholder { color: var(--wt-mut); opacity: 1; }
+.wt-row { display: flex; align-items: center; min-height: 42px; cursor: pointer; font-weight: 550; }
+.wt-row.off { cursor: default; }
+.wt-row-ic { display: flex; color: var(--wt-mut); }
+.wt-grow { flex: 1; min-width: 0; }
+[id^="wt-"] input.wt-sw { position: relative; flex: none; width: 42px; height: 24px; opacity: 1; border-radius: 12px; background: var(--wt-line); cursor: inherit; transition: background-color .18s; }
+input.wt-sw::before { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 9px; background: var(--wt-fg); transition: transform .18s cubic-bezier(.16, 1, .3, 1); }
+[id^="wt-"] input.wt-sw:checked { background: var(--wt-acc); }
+input.wt-sw:checked::before { transform: translateX(18px); background: var(--wt-on-acc); }
+[id^="wt-"] input.wt-sw:disabled { opacity: .55; }
+/* volume.js. All of it drawn here: Stremio's own style takes the browser's track away and leaves a lone knob. */
+.wt-level { display: flex; flex: none; align-items: center; margin-left: auto; }
+.wt-level small { width: 46px; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+[id^="wt-"] input.wt-volume { flex: none; width: 96px; height: 22px; opacity: 1; cursor: pointer; }
+/* The fill ends under the middle of the knob, which stays inside the track. */
+input.wt-volume::-webkit-slider-runnable-track { height: 4px; border-radius: 2px;
+  background: linear-gradient(var(--wt-acc), var(--wt-acc)) 0 0 / calc(8px + (100% - 16px) * var(--wt-volume)) 100% no-repeat var(--wt-line); }
+input.wt-volume::-webkit-slider-thumb { appearance: none; -webkit-appearance: none; width: 16px; height: 16px; margin-top: -6px; border: 0; border-radius: 50%; background: var(--wt-fg); }
+[id^="wt-"] .wt-input-choice { display: block; width: 100%; min-height: 38px; padding: 7px 12px; border-radius: var(--wt-r); background: var(--wt-btn); text-align: start; }
+[id^="wt-"] .wt-input-choice:hover, [id^="wt-"] .wt-input-choice[aria-pressed=true] { background: var(--wt-btn-h); }
+[id^="wt-"] .wt-row .wt-input-choice { flex: none; width: auto; max-width: 52%; }
+/* In Stremio the browser's own arrow is missing, and without one nothing says that these open. */
+.wt-quality > summary { display: flex; align-items: center; min-height: 42px; cursor: pointer; font-weight: 620; list-style: none; }
+.wt-quality > summary::after { content: ""; width: 7px; height: 7px; margin: -4px 4px 0 auto; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.wt-quality[open] > summary::after { margin-top: 4px; transform: rotate(225deg); }
+[id^="wt-"] .wt-quality > * + * { margin-top: 10px; }
+.wt-label { display: flex; align-items: center; font-size: 1.1em; font-weight: 660; line-height: 1.3; }
+.wt-label svg { display: none; }
+[id^="wt-"] .wt-sec > * + * { margin-top: 10px; }
+[id^="wt-"] .wt-sec > .wt-row + .wt-row { margin-top: 0; }
+.wt-hint { color: var(--wt-mut); font-size: .93em; }
+[id^="wt-"] .wt-sec > .wt-hint { margin-top: 6px; }
+.wt-code { font-size: 34px; font-weight: 720; line-height: 1.2; letter-spacing: .03em; user-select: all; -webkit-user-select: all; }
+.wt-msg { display: flex; align-items: flex-start; }
+.wt-msg svg { margin-top: 2px; }
+.wt-msg.err { color: var(--wt-bad); font-weight: 600; }
+.wt-spin, .wt-r-spin { flex: none; width: 15px; height: 15px; margin-top: 3px; border: 2px solid var(--wt-line); border-top-color: var(--wt-acc); border-radius: 50%; animation: wt-spin .8s linear infinite; }
+@keyframes wt-spin { to { transform: rotate(360deg); } }
+@keyframes wt-in { from { opacity: 0; transform: translateY(10px); } }
+
+/* ---- The button that opens the panel ---- */
+#wt-fab { position: fixed; z-index: 2147483643; right: 24px; bottom: 24px; display: flex; align-items: center; height: 42px; padding: 0 16px; border-radius: var(--wt-r); background: var(--wt-bg); color: var(--wt-fg);
+  font-weight: 620; touch-action: none; transition: opacity .3s, background-color .15s; }
+#wt-fab, #wt-panel, #wt-grip { zoom: calc(1 / var(--interface-scale, 1)); }
+#wt-fab > * { zoom: var(--interface-scale, 1); white-space: nowrap; }
+#wt-fab > * + * { margin-left: 9px; }
+#wt-fab:hover { background: var(--wt-btn-h); }
+#wt-fab.drag { cursor: grabbing; transition: none; }
+#wt-fab .wt-count { display: flex; align-items: center; color: var(--wt-mut); }
+#wt-fab .wt-count > * + * { margin-left: 3px; }
+#wt-fab .wt-dot { width: 8px; height: 8px; border-radius: 4px; background: var(--wt-acc); }
+#wt-fab .wt-fab-ic { display: flex; }
+#wt-fab.small { top: 76px; right: 24px; bottom: auto; height: 34px; padding: 0 12px; font-size: 14px; }
+/* In a room the line at the top of the film opens the panel, and an open panel has a button to close it. */
+#wt-fab.small.in-room, #wt-fab.open { display: none; }
+
+/* ---- The panel ---- */
+#wt-panel { --wt-zoom: 1; position: fixed; z-index: 2147483644; display: flex; flex-direction: column; background: var(--wt-bg); }
+/* Not the panel itself: its place is in pixels of the window. */
+#wt-panel > * { zoom: var(--wt-zoom); }
+.wt-head { display: flex; flex: none; align-items: center; }
+.wt-title { flex: 1; min-width: 0; font-weight: 680; }
+.wt-sub { color: var(--wt-mut); font-weight: 450; }
+.wt-sub.wait { color: var(--wt-bad); }
+.wt-at-home .wt-back, .at-home .wt-back { display: none; }
+.wt-crew, .wt-tabs, .wt-foot { flex: none; }
+.wt-body { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; }
+/* A window too low for that: all of it goes up and down. */
+#wt-panel.low { display: block; overflow-x: hidden; overflow-y: auto; }
+#wt-panel.low .wt-body { min-height: auto; overflow: visible; }
+.wt-page { display: none; }
+.wt-page.on { display: block; }
+.wt-page > * + * { margin-top: 22px; }
+.wt-name { display: flex; align-items: center; min-width: 0; font-weight: 640; }
+.wt-name > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wt-crown { flex: none; margin-left: 5px; color: var(--wt-acc); }
+.wt-more small { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.wt-more small + small::before { content: "·"; margin: 0 4px; }
+[id^="wt-"] .wt-seat { min-width: 0; }
+.wt-bust { fill: currentColor; }
+.wt-pic svg { stroke-width: 2; }
+.wt-wait { display: flex; flex-wrap: wrap; align-items: center; }
+[id^="wt-"] .wt-wait .wt-btn { margin-left: 10px; }
+.wt-caller { display: flex; flex-wrap: wrap; align-items: center; padding: 4px 0; }
+.wt-caller .wt-who { flex: 1 1 80px; min-width: 0; font-weight: 600; }
+.wt-caller.lost { opacity: .7; }
+.wt-av { display: flex; flex: none; align-items: center; justify-content: center; width: 32px; height: 32px; border: 2px solid transparent; border-radius: var(--wt-r); background: var(--wt-btn); font-weight: 680; }
+.wt-caller.talks .wt-av { border-color: var(--wt-talk); }
+.wt-looks { display: flex; flex-direction: column; }
+[id^="wt-"] .wt-choose { display: flex; align-items: center; min-height: 52px; padding: 8px 12px; border: 2px solid transparent; border-radius: var(--wt-r); font-weight: 620; }
+[id^="wt-"] .wt-choose:hover { background: var(--wt-btn); }
+[id^="wt-"] .wt-choose[aria-pressed=true] { border-color: var(--wt-acc); }
+.wt-sample { display: flex; flex: none; margin-right: 14px; border: 1px solid var(--wt-line); }
+.wt-sample i { width: 20px; height: 28px; }
+.wt-rchoice > * + * { margin-left: 7px; }
+#wt-grip { position: fixed; z-index: 2147483645; width: 10px; cursor: ew-resize; touch-action: none; }
+#wt-grip:hover, #wt-grip.drag { background: var(--wt-acc); }
+
+/* ---- Over the film ---- */
+#wt-overlay { position: fixed; z-index: 2147483640; left: 0; top: 0; width: 0; height: 0; transition: opacity .4s; }
+.wt-line { pointer-events: auto; }
+[id^="wt-"] .wt-tab-top { position: fixed; z-index: 1; top: 0; display: flex; align-items: center; }
+/* Small to look at, and larger for the mouse. */
+.wt-tab-top::after { content: ""; position: absolute; left: -12px; right: -12px; top: 0; bottom: -14px; }
+.wt-dots { display: flex; margin-left: 4px; }
+.wt-dots s { width: 3px; height: 3px; margin-left: 2px; border-radius: 2px; background: currentColor; }
+.wt-pop { position: fixed; display: none; background: var(--wt-bg); color: var(--wt-fg); }
+.wt-pop.open { display: block; }
+/* What we say while the panel is open must not be behind it. */
+#wt-chat.with-panel { z-index: 2147483645; }
+/* A narrow window, and the panel takes all of it: the last message comes for a moment at the foot, and the cameras are in a row there. */
+.tight > .wt-said:not(:last-child) { display: none; }
+#wt-chat.with-panel.tight { left: auto; right: 12px; top: auto; bottom: calc(8px + var(--wt-faces-h, 0px)); width: 356px; max-width: calc(100vw - 24px); align-items: center; transform: none; }
+#wt-overlay.with-panel.tight { z-index: 2147483645; }
+#wt-overlay.tight .wt-toasts { left: auto; right: 12px; top: auto; bottom: calc(76px + var(--wt-faces-h, 0px)); width: 356px; max-width: calc(100vw - 24px); }
+/* A low window has room for one message and one notice between Stremio's title and its times. */
+@media (max-height: 479px) {
+  #wt-chat.with-pop, #wt-chat > .wt-said:not(:last-child), .wt-toasts > :not(:last-child) { display: none; }
+  .wt-said > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  .wt-said img { max-height: 60px; }
+  #wt-overlay .wt-pop { padding-top: 5px; padding-bottom: 6px; }
+  #wt-overlay .wt-pop > b { display: inline; margin-right: 8px; font-size: 1em; }
+  #wt-overlay .wt-pop > div:not(.wt-pop-do) { display: inline; }
+  #wt-overlay .wt-pop-do { margin-top: 2px; }
+  #wt-overlay .wt-pop-do .wt-btn { min-height: 34px; margin: 2px; padding-left: 10px; padding-right: 10px; }
+}
+.tight > .wt-said { outline: 1px solid var(--wt-line); }
+#wt-panel.with-faces { bottom: 0; max-height: none; border-bottom: 72px solid var(--wt-deep); }
+.wt-pop.lost { background: var(--wt-off); color: var(--wt-on-off); }
+.wt-pop.lost .wt-btn { background: var(--wt-on-off); color: var(--wt-off); }
+.wt-pop > b { display: block; font-size: 1.2em; }
+.wt-pop-do { display: flex; flex-wrap: wrap; margin: 12px -4px -4px; }
+[id^="wt-"] .wt-pop-do .wt-btn { flex: 1 1 auto; width: auto; margin: 4px; }
+.wt-banner, .wt-toast { background: var(--wt-fg); color: var(--wt-bg); font-weight: 620; text-align: center; }
+.wt-banner { position: fixed; left: 50%; top: 76px; max-width: calc(100vw - 32px); padding: 10px 18px; border-radius: var(--wt-r); transform: translateX(-50%); }
+.wt-toasts { position: fixed; pointer-events: none; }
+.wt-toast { padding: 11px 16px; border-radius: var(--wt-r); }
+.wt-toast + .wt-toast { margin-top: 8px; }
+#wt-host, #wt-subtitle, #wt-r-feedback { position: fixed; z-index: 2147483646; width: 330px; max-width: calc(100vw - 32px); padding: 16px 20px 18px; border-radius: var(--wt-r); background: var(--wt-bg); }
+#wt-host { left: 50%; top: 76px; transform: translateX(-50%); }
+#wt-host .wt-btn, #wt-subtitle .wt-btn { margin-top: 10px; }
+#wt-subtitle, #wt-r-feedback { right: calc(24px + var(--wt-aside, 0px)); bottom: 112px; }
+#wt-r-feedback { display: flex; align-items: center; font-weight: 620; }
+#wt-r-feedback > span { flex: 1; }
+[id^="wt-"]#wt-r-feedback button { flex: none; width: 42px; height: 42px; margin-left: 8px; padding: 0 11px; border-radius: var(--wt-r); background: var(--wt-btn); }
+[id^="wt-"]#wt-r-feedback button:hover { background: var(--wt-btn-h); }
+#wt-backdrop { position: fixed; z-index: -1; left: 0; right: 0; top: 0; bottom: 0; display: none; flex-direction: column; align-items: center; justify-content: center; background: var(--wt-deep); pointer-events: none; }
+#wt-backdrop > * + * { margin-top: 8px; color: var(--wt-mut); }
+
+/* ---- The chat ---- */
+#wt-chat { position: fixed; z-index: 2147483639; display: flex; pointer-events: none; }
+#wt-chat.with-gifs { display: none; }
+.wt-said { transition: opacity .8s; }
+.wt-said img { display: block; max-width: 220px; max-height: 130px; margin-top: 6px; }
+#wt-chatbar { position: fixed; z-index: 2147483642; }
+.wt-bar { display: flex; align-items: center; height: 46px; padding: 0 6px 0 14px; border-radius: var(--wt-r); background: var(--wt-bg); }
+.wt-bar-ic { display: none; }
+[id^="wt-"] .wt-bar input { flex: 1; min-width: 0; height: 100%; caret-color: var(--wt-acc); }
+[id^="wt-"] .wt-gifbtn { flex: none; height: 34px; margin-left: 8px; padding: 0 12px; border-radius: var(--wt-r); background: var(--wt-btn); font-size: 14px; font-weight: 680; }
+[id^="wt-"] .wt-gifbtn:hover { background: var(--wt-btn-h); }
+[id^="wt-"] .wt-gifbtn.on { background: var(--wt-acc); color: var(--wt-on-acc); }
+#wt-chatbar { display: flex; flex-direction: column-reverse; }
+#wt-chatbar > .wt-hint { order: -1; }
+.wt-gifs { margin-top: 8px; padding: 12px; border-radius: var(--wt-r); background: var(--wt-bg); }
+.wt-gifs > .wt-hint { margin: 9px 0; }
+.wt-grid { display: flex; flex-wrap: wrap; max-height: 40vh; margin: -3px; overflow-y: auto; }
+.wt-grid img { width: calc(33.333% - 6px); height: 76px; margin: 3px; border-radius: 4px; background: var(--wt-btn); object-fit: cover; cursor: pointer; }
+.wt-grid img:hover { outline: 2px solid var(--wt-acc); }
+
+/* ---- The roulette ---- */
+#wt-roulette { position: fixed; z-index: 2147483645; left: 0; right: 0; top: 0; bottom: 0; display: flex; overflow: hidden; background: var(--wt-deep); }
+.wt-r-top { position: absolute; z-index: 3; top: 14px; right: 14px; display: flex; }
+[id^="wt-"] .wt-r-icon { display: flex; align-items: center; justify-content: center; width: 42px; height: 42px; margin-left: 4px; border-radius: var(--wt-r); }
+[id^="wt-"] .wt-r-icon:hover { background: var(--wt-btn); }
+.wt-r-body { display: flex; flex-direction: column; flex: 1; align-items: center; min-width: 0; max-height: 100%; margin: auto; padding: 56px 24px 84px; overflow-x: hidden; overflow-y: auto; }
+.wt-r-title { font-size: 1.35em; font-weight: 680; text-align: center; }
+.wt-r-sub, .wt-r-compat { margin-top: 4px; color: var(--wt-mut); text-align: center; }
+.wt-r-subicons > * + *::before { content: "·"; margin: 0 7px; }
+.wt-r-spin { width: 34px; height: 34px; margin: 0 0 16px; border-width: 3px; }
+.wt-r-window { position: relative; flex: none; width: 100%; overflow: hidden; }
+.wt-r-reel { position: absolute; left: 0; top: 0; display: flex; }
+.wt-r-card { position: relative; flex: none; width: 200px; height: 300px; border-radius: var(--wt-r); background: var(--wt-btn) center / cover no-repeat; transition: transform .4s cubic-bezier(.16, 1, .3, 1), opacity .5s; }
+.wt-r-card span { position: absolute; left: 0; right: 0; bottom: 0; padding: 6px 9px 0; border-bottom: 6px solid transparent; border-radius: 0 0 var(--wt-r) var(--wt-r); background: #0b0d12d9; color: #fff; font-size: 13px; font-weight: 600; line-height: 1.25; }
+/* Three lines. The space under them is a border, because a fourth one would be seen in a padding. */
+.wt-r-card span { max-height: calc(3.75em + 12px); overflow: hidden; }
+.wt-r-card.mys span { display: none; }
+.wt-r-card.mys::before { content: "?"; position: absolute; left: 0; right: 0; top: 50%; margin-top: -.7em; font-size: 72px; font-weight: 700; text-align: center; color: var(--wt-mut); }
+.wt-r-finalists { display: flex; flex-wrap: wrap; justify-content: center; margin-top: 16px; }
+.wt-r-slot { width: 120px; height: 180px; margin: 6px 8px; border: 2px dashed var(--wt-line); border-radius: var(--wt-r); transition: transform .3s, opacity .3s; }
+.wt-r-slot.filled { border: 0; }
+.wt-r-slot .wt-r-card { width: 120px; height: 180px; margin: 0; transform: none; }
+.wt-r-slot.hot { outline: 4px solid var(--wt-acc); outline-offset: 3px; }
+.wt-r-slot.out { opacity: .22; filter: grayscale(1); }
+.wt-r-slot.champion { transform: scale(1.12); }
+/* The winner takes the place of what ran. */
+.wt-r-body.done > * { display: none; }
+.wt-r-body.done > .wt-r-result, .wt-r-body.done > .wt-r-banner, .wt-r-body.done > .wt-r-again, .wt-r-body.done > .wt-r-meta { display: flex; }
+.wt-r-result { align-items: flex-end; max-width: 1000px; margin: auto; }
+.wt-r-result > img { flex: none; width: 28vw; max-width: 46vh; margin-right: 40px; border-radius: var(--wt-r); }
+.wt-r-result > div { min-width: 0; }
+.wt-r-name { margin-bottom: 14px; font-size: 52px; font-size: clamp(32px, 4.6vw, 60px); font-weight: 740; line-height: 1.02; letter-spacing: -.03em; }
+.wt-r-meta { margin-top: 5px; color: var(--wt-mut); }
+.wt-r-btns { display: flex; flex-wrap: wrap; margin: 18px -4px 0; }
+[id^="wt-"] .wt-r-btns button, [id^="wt-"] .wt-r-vote button, [id^="wt-"] .wt-prev-btns button { min-height: 42px; margin: 4px; padding: 0 17px; border-radius: var(--wt-r); background: var(--wt-btn); font-weight: 620; }
+[id^="wt-"] .wt-r-btns button:hover, [id^="wt-"] .wt-r-vote button:hover, [id^="wt-"] .wt-prev-btns button:hover { background: var(--wt-btn-h); }
+[id^="wt-"] .wt-r-btns button.primary, [id^="wt-"] .wt-r-vote button.on, [id^="wt-"] .wt-prev-btns .wt-prev-add { background: var(--wt-acc); color: var(--wt-on-acc); }
+[id^="wt-"] .wt-r-btns button.primary:hover { background: var(--wt-acc-h); }
+[id^="wt-"] .wt-r-btns button.veto { color: var(--wt-bad); }
+.wt-r-vote { display: none; flex-wrap: wrap; align-items: center; margin: 10px -4px 0; }
+.wt-r-vote span { margin-left: 10px; font-variant-numeric: tabular-nums; }
+.wt-r-banner { justify-content: center; margin-top: 18px; font-size: 1.5em; font-weight: 700; text-align: center; animation: wt-in .35s cubic-bezier(.16, 1, .3, 1); }
+.wt-r-again { justify-content: center; }
+.wt-r-react { position: absolute; left: 0; right: 0; bottom: 16px; z-index: 3; display: flex; justify-content: center; pointer-events: none; }
+[id^="wt-"] .wt-r-react button { width: 44px; height: 44px; margin: 0 2px; border-radius: var(--wt-r); font-size: 22px; line-height: 44px; text-align: center; pointer-events: auto; transition: transform .15s; }
+[id^="wt-"] .wt-r-react button:hover { background: var(--wt-btn); transform: translateY(-3px); }
+.picker .wt-r-react { display: none; }
+.wt-float { position: absolute; z-index: 2; bottom: 70px; font-size: 34px; text-align: center; pointer-events: none; animation: wt-rise 2.6s ease-out forwards; }
+.wt-float small { display: block; }
+@keyframes wt-rise { from { opacity: 0; transform: translateY(0) scale(.6); } 15% { opacity: 1; transform: translateY(-40px) scale(1.1); } to { opacity: 0; transform: translateY(-420px); } }
+.wt-confetti { position: absolute; z-index: 2; top: -20px; width: 9px; height: 14px; pointer-events: none; animation: wt-fall 2.4s linear forwards; }
+@keyframes wt-fall { to { top: 105%; transform: rotate(720deg) translateX(40px); } }
+
+/* What it draws from. */
+.picker .wt-r-body { display: block; flex: none; width: 100%; max-width: 720px; height: 100%; padding: 18px 24px 24px; }
+.picker .wt-r-title { display: block; padding-right: 100px; line-height: 38px; text-align: left; }
+.wt-src { display: flex; margin-top: 12px; border-bottom: 1px solid var(--wt-line); }
+[id^="wt-"] .wt-src-tab { min-height: 42px; margin-right: 20px; border-bottom: 3px solid transparent; color: var(--wt-mut); font-weight: 620; }
+[id^="wt-"] .wt-src-tab:hover { color: var(--wt-fg); }
+[id^="wt-"] .wt-src-tab.on { border-color: var(--wt-acc); color: var(--wt-fg); }
+.wt-pick-hero, .wt-genres-box, .wt-list { margin-top: 18px; }
+.wt-pick-name { font-size: 1.1em; font-weight: 660; }
+.wt-pick-tag, .wt-themes-label { margin-top: 3px; color: var(--wt-mut); }
+.wt-pick-hero-theme { margin-top: 6px; font-weight: 620; }
+.wt-pick-hero-theme > * + * { margin-left: 6px; }
+.wt-themes-label { margin-top: 20px; }
+.wt-genres-box .wt-themes-label { margin-top: 0; }
+.wt-themes, .wt-genres { display: flex; flex-wrap: wrap; margin: 6px -3px 0; }
+[id^="wt-"] .wt-theme, [id^="wt-"] .wt-genre { min-height: 34px; margin: 3px; padding: 0 13px; border: 1.5px solid var(--wt-line); border-radius: var(--wt-r); font-size: .95em; font-weight: 560; }
+[id^="wt-"] .wt-theme:hover, [id^="wt-"] .wt-genre:hover { border-color: var(--wt-mut); }
+[id^="wt-"] .wt-theme.on, [id^="wt-"] .wt-genre.on { border-color: var(--wt-acc); background: var(--wt-acc); color: var(--wt-on-acc); }
+.wt-genre.shake { animation: wt-shake .35s; }
+@keyframes wt-shake { 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
+.wt-opts { margin-top: 14px; }
+[id^="wt-"] .wt-opt { display: flex; align-items: center; width: 100%; min-height: 42px; font-weight: 560; }
+.wt-opt.off { opacity: .45; }
+.wt-pick-sw { position: relative; flex: none; width: 42px; height: 24px; margin-left: auto; border-radius: 12px; background: var(--wt-line); transition: background-color .18s; }
+.wt-pick-sw::before { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 9px; background: var(--wt-fg); transition: transform .18s cubic-bezier(.16, 1, .3, 1); }
+.wt-opt.on .wt-pick-sw { background: var(--wt-acc); }
+.wt-opt.on .wt-pick-sw::before { transform: translateX(18px); background: var(--wt-on-acc); }
+[id^="wt-"] .wt-pick-go { width: 100%; min-height: 50px; margin-top: 16px; border-radius: var(--wt-r); background: var(--wt-acc); color: var(--wt-on-acc); font-size: 1.1em; font-weight: 680; text-align: center; }
+[id^="wt-"] .wt-pick-go:enabled:hover { background: var(--wt-acc-h); }
+.wt-pick-why { margin-top: 8px; color: var(--wt-bad); font-weight: 560; }
+[id^="wt-"] .wt-search { width: 100%; height: 42px; padding: 0 13px; border: 1.5px solid var(--wt-line); border-radius: var(--wt-r); background: var(--wt-field); }
+[id^="wt-"] .wt-search:focus { border-color: var(--wt-fg); }
+.wt-results { display: flex; margin-top: 10px; padding-bottom: 6px; overflow-x: auto; overflow-y: hidden; }
+.wt-results:empty { display: none; }
+[id^="wt-"] .wt-res { display: flex; flex: none; flex-direction: column; width: 94px; margin-right: 6px; padding: 4px; border-radius: var(--wt-r); }
+[id^="wt-"] .wt-res:hover, [id^="wt-"] .wt-res.sel { background: var(--wt-btn); }
+.wt-res-pic, .wt-tile-pic { position: relative; width: 100%; height: 129px; border-radius: 4px; background: var(--wt-btn) center / cover no-repeat; }
+.wt-tile-pic { height: 120px; }
+.wt-res.in .wt-res-pic { outline: 3px solid var(--wt-acc); outline-offset: -3px; }
+.wt-series { position: absolute; left: 4px; bottom: 4px; padding: 1px 6px; border-radius: 4px; background: #0b0d12; color: #fff; font-size: 12px; font-weight: 600; }
+.wt-res-name, .wt-tile-name { display: block; max-height: 2.5em; margin-top: 4px; overflow: hidden; font-size: 13px; font-weight: 600; line-height: 1.25; }
+.wt-res-year, .wt-tile-by { display: block; color: var(--wt-mut); font-size: 13px; }
+.wt-preview { display: none; margin-top: 12px; padding-bottom: 14px; border-bottom: 1px solid var(--wt-line); }
+.wt-preview.on { display: flex; }
+.wt-prev-pic { flex: none; width: 96px; height: 144px; margin-right: 14px; border-radius: 4px; background: var(--wt-btn) center / cover no-repeat; }
+.wt-prev-info { min-width: 0; }
+.wt-prev-name { font-size: 1.15em; font-weight: 680; line-height: 1.2; }
+.wt-prev-meta { margin-top: 3px; color: var(--wt-mut); font-size: .93em; }
+.wt-prev-desc { display: -webkit-box; margin-top: 7px; overflow: hidden; font-size: .93em; -webkit-box-orient: vertical; -webkit-line-clamp: 4; }
+.wt-prev-btns { display: flex; flex-wrap: wrap; margin: 8px -4px 0; }
+.wt-list-head { display: flex; align-items: center; justify-content: space-between; margin-top: 16px; font-weight: 660; }
+[id^="wt-"] .wt-list-clear { min-height: 34px; padding: 0 10px; border-radius: var(--wt-r); color: var(--wt-bad); font-weight: 600; }
+[id^="wt-"] .wt-list-clear:hover { background: var(--wt-btn); }
+.wt-list-grid { display: flex; flex-wrap: wrap; margin: 2px -5px 0; }
+.wt-list-grid .wt-hint { margin: 6px 5px; }
+.wt-tile { position: relative; width: 80px; margin: 5px; cursor: pointer; }
+[id^="wt-"] .wt-tile-x { position: absolute; top: 4px; right: 4px; display: flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 13px; background: #0b0d12; color: #fff; opacity: 0; transition: opacity .15s; }
+[id^="wt-"] .wt-tile:hover .wt-tile-x, [id^="wt-"] .wt-tile-x:focus-visible { opacity: 1; }
+
+@media (max-width: 760px) {
+  .wt-r-result { display: block !important; max-width: 100%; }
+  .wt-r-result > img { width: auto; max-width: 60%; max-height: 32vh; margin: 0 0 16px; }
+  .wt-r-body { padding-left: 16px; padding-right: 16px; }
+}
+
+/* ---- Cameras: docs/adr/small-cameras.md. At rest there is only the picture, and the red point on our own. ---- */
+.wt-cam { position: fixed; z-index: 2147483000; border-radius: var(--wt-face-r, 8px); outline: 2px solid transparent; color: #fff; font: 600 13px/18px var(--wt-font), system-ui, "Segoe UI", sans-serif;
+  cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; transition: outline-color .18s; }
+.wt-cam.own { z-index: 2147483001; }
+.wt-cam.over { z-index: 2147483645; }
+#wt-roulette ~ .wt-cam { z-index: 2147483647; }
+.wt-cam.held { cursor: grabbing; }
+.wt-cam.talks { outline-color: var(--wt-face-talk, var(--wt-talk)); }
+.wt-cam:focus-visible { outline-color: #fff; }
+[id^="wt-"] .wt-cam-clip { position: absolute; left: 0; right: 0; top: 0; bottom: 0; overflow: hidden; border-radius: inherit; background: #0b0d12; }
+.wt-cam canvas { position: absolute; display: block; max-width: none; max-height: none; pointer-events: none; }
+.wt-cam.own canvas { transform: scaleX(-1); }
+[id^="wt-"] .wt-cam-name { position: absolute; left: 6px; top: 6px; max-width: calc(100% - 12px); padding: 0 6px 1px; border-radius: 4px; background: #0b0d12; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
+.wt-cam.own .wt-cam-name { display: none; }
+.wt-cam-do { position: absolute; left: 0; right: 0; bottom: 7px; display: flex; justify-content: center; pointer-events: none; }
+[id^="wt-"] .wt-cam-do button, [id^="wt-"] .wt-cam-back { display: flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 13px; background: #0b0d12; color: #fff; pointer-events: auto; }
+[id^="wt-"] .wt-cam-do button + button { margin-left: 5px; }
+[id^="wt-"] .wt-cam-do button.off { color: #ff9a90; }
+[id^="wt-"] .wt-cam-do button:hover, [id^="wt-"] .wt-cam-back:hover { background: #fff; color: #0b0d12; }
+[id^="wt-"] .wt-cam-do button.off:hover { color: #a3170c; }
+/* Where the light of a camera is. */
+.wt-cam-sign { position: absolute; left: 50%; top: 7px; width: 8px; height: 8px; margin-left: -4px; border-radius: 4px; background: #ff5a4f; box-shadow: 0 0 0 1.5px #0b0d12; }
+.wt-cam-grip { position: absolute; }
+.wt-cam-grip::after { content: ""; position: absolute; background: #fff; border-radius: 2px; box-shadow: 0 0 0 1px #0b0d12; }
+.wt-cam-n, .wt-cam-s { left: 14px; right: 14px; height: 10px; cursor: ns-resize; }
+.wt-cam-e, .wt-cam-w { top: 14px; bottom: 14px; width: 10px; cursor: ew-resize; }
+.wt-cam-n { top: -4px; } .wt-cam-s { bottom: -4px; } .wt-cam-e { right: -4px; } .wt-cam-w { left: -4px; }
+.wt-cam-n::after, .wt-cam-s::after { left: 50%; top: 3px; width: 18px; height: 3px; margin-left: -9px; }
+.wt-cam-e::after, .wt-cam-w::after { left: 3px; top: 50%; width: 3px; height: 18px; margin-top: -9px; }
+.wt-cam-nw, .wt-cam-ne, .wt-cam-sw, .wt-cam-se { width: 18px; height: 18px; }
+.wt-cam-nw, .wt-cam-ne { top: -4px; } .wt-cam-sw, .wt-cam-se { bottom: -4px; } .wt-cam-nw, .wt-cam-sw { left: -4px; } .wt-cam-ne, .wt-cam-se { right: -4px; }
+.wt-cam-nw, .wt-cam-se { cursor: nwse-resize; } .wt-cam-ne, .wt-cam-sw { cursor: nesw-resize; }
+.wt-cam-nw::after, .wt-cam-ne::after, .wt-cam-sw::after, .wt-cam-se::after { width: 8px; height: 8px; border-radius: 4px; }
+.wt-cam-nw::after, .wt-cam-ne::after { top: 0; } .wt-cam-sw::after, .wt-cam-se::after { bottom: 0; } .wt-cam-nw::after, .wt-cam-sw::after { left: 0; } .wt-cam-ne::after, .wt-cam-se::after { right: 0; }
+.wt-cam-name, .wt-cam-do, .wt-cam-grip::after { opacity: 0; transition: opacity .15s; }
+.wt-cam:hover .wt-cam-name, .wt-cam:focus-visible .wt-cam-name, .wt-cam:focus-within .wt-cam-name, .wt-cam.held .wt-cam-name,
+.wt-cam:hover .wt-cam-do, .wt-cam:focus-visible .wt-cam-do, .wt-cam:focus-within .wt-cam-do, .wt-cam.held .wt-cam-do,
+.wt-cam:hover .wt-cam-grip::after, .wt-cam:focus-visible .wt-cam-grip::after, .wt-cam:focus-within .wt-cam-grip::after, .wt-cam.held .wt-cam-grip::after { opacity: 1; }
+[id^="wt-"] .wt-cam-back { display: none; }
+.wt-cam.dot { border-radius: 13px; }
+[id^="wt-"].dot .wt-cam-back { display: flex; }
+.wt-cam.dot .wt-cam-clip, .wt-cam.dot .wt-cam-do, .wt-cam.dot .wt-cam-grip { display: none; }
+.wt-cam.dot .wt-cam-sign { left: auto; right: 0; top: 0; }
+@media (prefers-reduced-motion: reduce) { [id^="wt-"], [id^="wt-"] *, [id^="wt-"] *::before { animation-duration: .01s !important; transition-duration: .01s !important; } }

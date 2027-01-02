@@ -39,6 +39,7 @@ None at the moment.
 | [Between our own programs, the same messages travel a faster way](fast-protocol.md) | user and agent | yes, but a whole film through a real tunnel is not proved yet |
 | [Start together on the relay’s clock and meet at the person behind](stay-close.md) | user and agent | yes, tried with simulated players only; not yet with the real Stremio app |
 | [With no acknowledgements, protect a guest’s action for 1.5 seconds](own-action-counts.md) | agent | yes, tried with simulated players only; not yet with the real Stremio app |
+| [Everybody in the room can start the roulette, and add series as well as films](roulette-together.md) | user and agent | yes |
 | [One person's subtitle can be used for everyone, from each one's own list if it is there](share-the-subtitle.md) | user and agent | yes, on Linux; seen between two real Stremio apps in a sandbox, and in rooms with the original |
 | [After a stall, mpv too loads a reserve while the others wait](reserve-after-a-stall.md) | agent | yes, with a model of mpv |
 | [While everyone waits for the host's own video, the host says that the film is paused](paused-while-the-host-loads.md) | agent | yes, in rooms with a model of Stremio's page |
@@ -66,14 +67,19 @@ None at the moment.
 | [Without a name of your own, the room sees your first name](default-name.md) | agent | yes, on Linux |
 | [If our program dies, the film goes on without us](film-goes-on-if-we-die.md) | agent | yes, on Linux |
 | [The screen stays on while a film plays, and for one minute after it stops](screen-on-while-a-film-plays.md) | agent | yes, on Linux; tried in a sandbox with GNOME's own service, not on a real desktop |
+| [The program has five looks, Front row is the first one, and each person chooses their own](five-looks.md) | user and agent | yes: tried in Stremio's own page with both kinds of browser, without Stremio and with no real film behind it |
+| [The room's line at the top of Stremio is a small tab with three dots, and a click opens it](small-line-at-the-top.md) | user and agent | yes, on Linux; tried in Stremio's own page without Stremio |
 | [Move and resize each picture and hide your own without turning the camera off](camera-pictures.md) | user and agent | yes, on Linux; tried with made-up cameras, on virtual screens and in GNOME 50.1 in a container, not on a real desktop |
 | [The cameras are inside Stremio's window, not in windows of their own](cameras-in-stremio.md) | user and agent | yes, tried on Linux in a sandbox with Stremio and made-up cameras, and with 0.3.0 two people, one on Windows and one on Linux, saw each other |
 | [The cameras are only inside Stremio, and the windows of their own are gone](cameras-only-in-stremio.md) | agent | yes |
 | [Closing your own picture stops the camera, hiding it does not](hide-or-stop.md) | agent | yes, on Linux; tried with made-up cameras and screens, not on a real desktop |
+| [Cameras are small faces that people can crop, with a line only while somebody talks](small-cameras.md) | user and agent | yes: tried with made-up cameras in both kinds of browser, not with a real call |
 | [You can choose the microphone for the call](choose-the-microphone.md) | user and agent | yes, on PipeWire and Windows; tried with made-up microphones on Linux |
 | [You can turn each person in the call down](turn-each-person-down.md) | user and agent | yes, tried with made-up sounds and people |
 | ["Advanced" in the panel shows what the call really sends and receives, once a second while it is open](live-numbers.md) | user and agent | yes, tried with made-up numbers, and on Linux in a call of two programs with made-up pictures |
 | [The panel shows the ping to each other person in the room while it is open](ping-in-the-room.md) | user and agent | yes, tried with stand-ins for the room and for Stremio's page, not yet between two real computers |
+| [The roulette is the last part of the panel, and closed until somebody opens it](roulette-at-the-bottom.md) | user and agent | yes, tried in Stremio's own page with made-up people, not in the Stremio app |
+| [Our panel keeps its own text sizes, follows the window, and anybody can make it wider or its text larger](panel-fits-and-grows.md) | agent | yes |
 | [Voice and camera run in our own program, without a browser](voice-without-a-browser.md) | user and agent | partly: voice and cameras on Linux and Windows; our own tests on Windows are only for voice and a missing video encoder, but with 0.3.0 two people, one on Windows and one on Linux, saw each other |
 | [On a slow connection, give speech priority over the camera](call-quality.md) | user and agent | yes, tried in containers on one computer, not on a real slow connection or next to a film or a torrent |
 | [While the connection is full the camera waits, and comes back by itself](camera-waits-for-the-connection.md) | agent | yes, tried on a made-up line and in one call with v0.2.0 in a container, not on a real slow connection |
@@ -116,6 +122,7 @@ None at the moment.
 | [The tests that run the original's code run only when somebody asks](original-only-when-asked.md) | user and agent | yes, in `check` and in the workflow With the original |
 | [Integration tests run for a release, when their own part changes or when somebody asks, and one command runs a release's](integration-tests-for-a-release.md) | user and agent | yes: `./check release`, the workflow Integration, and the tests with [a stand-in for Stremio](stand-in-for-stremio.md) |
 | [What Stremio's page looks like is tested in a browser without a window, with a stand-in for Stremio around it](stand-in-for-stremio.md) | agent | yes: the cameras, the volume of each person in the call, a page loaded again in the middle of a room, one person's subtitle for everyone, the chat, the role of the host, and leaving |
+| [How our panel looks is tested inside Stremio's own page, in both kinds of browser, without starting Stremio](real-page-for-the-look.md) | user and agent | yes |
 | [GitHub's checks wait until a pull request is ready](checks-wait-until-ready.md) | user and agent | yes |
 
 ## Proposed

@@ -49,6 +49,7 @@ with tempfile.TemporaryDirectory() as work:
         assert f"\n  {dependency} " in licences, dependency
     terms = Path(__file__).with_name("openh264.txt").read_text(encoding="utf-8")
     assert (terms in licences) == (not windows)
+    assert Path(__file__).with_name("fonts.txt").read_text(encoding="utf-8") in licences
 
     assert not any((installed / name).exists() for name in [app, call])
     try_pair(folder)

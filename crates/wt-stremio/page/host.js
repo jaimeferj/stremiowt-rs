@@ -7,16 +7,12 @@
   const { T, send, make, button } = P;
 
   const pass = to => send('pass-host', { to });
-  const small = b => { b.style.cssText = 'flex: none; width: auto; min-height: 30px; margin-left: auto; padding: 0 12px; font-size: 12px;'; return b; };
+  const small = b => { b.classList.add('wt-small'); return b; };
 
   // Who the host is, and to whom they can pass that.
   const role = (row, name, s) => {
     if (!s.hostName) return;
-    if (name === s.hostName) {
-      const crown = make('span', 'wt-row-ic', '👑');
-      crown.title = T("L'hôte");
-      row.append(crown);
-    }
+    if (name === s.hostName) row.append(make('small', 'wt-is-host', T("L'hôte")));
     if (!s.host) return;
     if (s.asked) { if (name === s.asked) row.append(small(button('x', T('Annuler'), '', () => pass('')))); }
     else if (s.canHost.includes(name)) row.append(small(button('crown', T('Rendre hôte'), '', () => pass(name))));
@@ -26,13 +22,11 @@
   const waitLine = (row, name, s) => {
     const skipped = (s.notWaited || []).includes(name);
     if (!skipped && !(s.loading || []).includes(name)) return;
-    const line = make('div');
-    line.style.cssText = 'flex: 1 0 100%; box-sizing: border-box; display: flex; align-items: center; margin: 4px 0 0; padding-left: 40px;';
-    // Texts of the original for a list, with blanks in front.
-    line.append(make('span', 'wt-hint', T(skipped ? "   ⏩ on ne l'attend pas" : '   ⏳ chargement…').trim()));
+    const line = make('div', 'wt-wait');
+    // Texts of the original for a list, with blanks and a picture in front.
+    line.append(make('span', 'wt-hint', T(skipped ? "   ⏩ on ne l'attend pas" : '   ⏳ chargement…').replace(/^[^\p{L}]+/u, '')));
     if (s.host && name !== s.name)
       line.append(small(button('users', T(skipped ? "L'attendre" : "Ne plus l'attendre"), '', () => send('wait-for', { who: name, on: skipped }))));
-    row.style.flexWrap = 'wrap';
     row.append(line);
   };
 
@@ -62,19 +56,16 @@
       card = null;
       shown = what;
       if (!what) return;
-      const style = 'font: 14px/1.4 PlusJakartaSans, "Segoe UI", system-ui, sans-serif; color: #fff;';
       card = make('div');
       card.id = 'wt-host';
-      card.style.cssText = style + 'position: fixed; left: 50%; top: 90px; transform: translateX(-50%); z-index: 2147483647; max-width: 360px; padding: 14px 16px; border-radius: 16px; background: rgba(15,13,32,.92); border: 1px solid rgba(255,255,255,.1); overflow-wrap: anywhere;';
-      card.append(make('div', null, s.yes ? T("Tu deviens l'hôte dès que plus rien d'autre n'est en cours.") : T("{0} te propose de devenir l'hôte.", s.hostName)));
-      const answer = (text, yes, color) => {
-        const b = make('button', null, text);
-        b.style.cssText = style + 'margin: 10px 10px 0 0; padding: 8px 16px; border-radius: 999px; border: 0; cursor: pointer; background: ' + color + ';';
+      card.append(make('p', null, s.yes ? T("Tu deviens l'hôte dès que plus rien d'autre n'est en cours.") : T("{0} te propose de devenir l'hôte.", s.hostName)));
+      const answer = (text, yes, kind) => {
+        const b = make('button', 'wt-btn' + kind, text);
         b.onclick = e => { e.stopPropagation(); send('answer-host', { yes }); };
         card.append(b);
       };
-      if (!s.yes) answer(T('Accepter'), true, '#7b5bf5');
-      answer(s.yes ? T('Annuler') : T('Refuser'), false, 'rgba(255,255,255,.14)');
+      if (!s.yes) answer(T('Accepter'), true, ' primary');
+      answer(s.yes ? T('Annuler') : T('Refuser'), false, '');
       document.body.appendChild(card);
     },
   };

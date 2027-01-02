@@ -108,7 +108,14 @@ impl FakeCatalogue {
             self.asked.lock().unwrap().push(path.to_owned());
             let answer = {
                 let answers = self.answers.lock().unwrap();
-                answers.iter().find(|a| a.path.is_match(path)).cloned()
+                let answer = answers.iter().find(|a| a.path.is_match(path)).cloned();
+                answer.map(|mut answer| {
+                    // What the pattern catches can be in the answer.
+                    if let Some(id) = answer.path.captures(path).and_then(|c| c.get(1)) {
+                        answer.body = answer.body.replace("$id", id.as_str());
+                    }
+                    answer
+                })
             };
             let (delay, status, body) = match answer {
                 Some(a) => (a.delay, a.status, a.body),

@@ -766,6 +766,12 @@ impl RoomPort for Port {
             .map_or_else(Vec::new, |core| core.state().members.clone())
     }
 
+    fn host(&self) -> Option<String> {
+        let core = self.core.upgrade()?;
+        let st = core.state();
+        st.passing.role.as_ref().map(|role| role.host.clone())
+    }
+
     fn post(&self, msg: Msg) {
         if let Some(core) = self.core.upgrade() {
             core.post(&msg);

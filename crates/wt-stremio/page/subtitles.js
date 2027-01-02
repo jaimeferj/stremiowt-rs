@@ -382,17 +382,14 @@
     if (my.why) return toast(failed(my), 8000);
     if (already) return toast(T('{0} a partagé un sous-titre : tu as déjà le même.', my.by));
     // Above Stremio's bar and the subtitle itself, which people want to read now.
-    const box = make('div'), style = 'font: 14px/1.4 PlusJakartaSans, "Segoe UI", system-ui, sans-serif; color: #fff;';
+    const box = make('div');
     box.id = 'wt-subtitle';
-    box.style.cssText = style + 'position: fixed; right: 20px; bottom: 200px; z-index: 2147483647; max-width: 340px; padding: 14px 16px; border-radius: 16px; background: rgba(15,13,32,.92); border: 1px solid rgba(255,255,255,.1); overflow-wrap: anywhere;';
     box.append(make('div', null, T('{0} a partagé un sous-titre : {1}', my.by, label(my))));
     if (my.length > 0 && Math.abs(W.duration() - my.length) > SAME_LENGTH_MS) {
-      const off = make('div', null, T("Ta copie du film n'a pas la même durée : il peut être décalé."));
-      off.style.cssText = 'margin-top: 6px; font-size: 12px; color: rgba(255,255,255,.65);';
+      const off = make('div', 'wt-hint', T("Ta copie du film n'a pas la même durée : il peut être décalé."));
       box.append(off);
     }
-    const b = make('button', null, T('Revenir au mien'));
-    b.style.cssText = style + 'margin-top: 10px; padding: 8px 16px; border-radius: 999px; border: 0; background: rgba(255,255,255,.14); cursor: pointer;';
+    const b = make('button', 'wt-btn', T('Revenir au mien'));
     b.onclick = e => { e.stopPropagation(); box.remove(); if (my === job) backToOwn(); };
     box.append(b);
     document.body.appendChild(box);

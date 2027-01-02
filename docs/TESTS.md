@@ -9,6 +9,8 @@ clock, one smoke test runs the whole program, and the real Stremio is only teste
 ./check edit NAME while you work: only the tests matching NAME, in any crate
 ./check edit      unit tests and the test programs you edited
 ./check edit --check  compile only, no linking or tests
+./check ui        after changing how our panel looks: Stremio's real page, and a picture of each state in target/ui/
+./check ui --looks   the same in all five looks; UI_SIZE=420x640 for a small window
 ./check commit    before a commit or review: formatting, clippy and tests of the changed crates
 ./check           everything that needs neither Windows nor the original
 ./check pr        GitHub runs the full check when the pull request is ready
@@ -82,10 +84,11 @@ Here, "always" means in the full check, not after each edit.
 | 7 | `call`: clippy and the tests of the voice program, which is apart from the workspace. It needs [ALSA's headers](CALLS.md#building-it) | `wt-call` or `wt-direct` changed |
 | 8 | `./check windows`: the whole workspace under Wine, and who our program contacts | for a release, when somebody asks, or when one of the few files in the workflow [Integration](../.github/workflows/integration.yml) changed |
 | 9 | `interop/stand-in.sh`: the whole program with a stand-in for Stremio, [whose page is in a real browser](adr/stand-in-for-stremio.md): places, sizes, a real mouse, real keys, a page loaded again in the middle of a room, and a subtitle that goes from one person to the other | for a release, when somebody asks, or when our page or one of the few files in [its workflow](../.github/workflows/stand-in.yml) changed |
-| 10 | `python3 interop/calls/run.py`: [local two-person calls](../interop/calls/README.md) with synthetic sound and pictures, [timed separately](adr/measure-calls-once.md) | for a release, or when somebody asks |
-| 11 | Everything with the real Stremio | for a release, or when somebody asks |
-| 12 | `original`: the scenarios with the original's code, and its relay | only when somebody asks |
-| 13 | `beside`: both programs installed on one computer | only when somebody asks |
+| 10 | `./check ui`: [our panel in Stremio's real page](adr/real-page-for-the-look.md), in Chromium and WebKitGTK, without Stremio: each control can be seen, is not cut off and answers a real mouse. Two minutes, half of that for one browser | by hand after changing how something looks, for a release, or when our page or the test changed ([its workflow](../.github/workflows/ui.yml)) |
+| 11 | `python3 interop/calls/run.py`: [local two-person calls](../interop/calls/README.md) with synthetic sound and pictures, [timed separately](adr/measure-calls-once.md) | for a release, or when somebody asks |
+| 12 | Everything with the real Stremio | for a release, or when somebody asks |
+| 13 | `original`: the scenarios with the original's code, and its relay | only when somebody asks |
+| 14 | `beside`: both programs installed on one computer | only when somebody asks |
 
 For 5 to 7, `check` has the exact list of folders. What it does not know, such as `Cargo.lock`, runs 5 and 6. To run one of them
 anyway, name it: `./check recorded`. Changes to `check`, its workflow or its setup script also select the calls.
@@ -101,7 +104,7 @@ Number 7 does not wait for the pull request: `./check` runs it too when its sour
 ./check release calls 'real-*'      # only these
 ```
 
-It runs numbers 1 to 11, on a computer of ours, whatever changed. It goes on after a failure and ends with a line for each: passed, failed or
+It runs numbers 1 to 12, on a computer of ours, whatever changed. It goes on after a failure and ends with a line for each: passed, failed or
 skipped, and why. Only if all passed does it end with 0; with 1 something failed, and with 2 something was skipped. Run it again after you
 installed what was missing: what passed for the same commit doesn't run again. Everything it says is in `target/check-release/`.
 
@@ -109,13 +112,13 @@ It doesn't open Stremio on your desktop. The real one runs in the sandbox of `in
 something starts in it, and in a container for Windows. What each script shows is in [STREMIO.md](STREMIO.md), [INTEROP.md](INTEROP.md#the-whole-program) and [WINDOWS.md](WINDOWS.md).
 What is left for a person is in [issue 39](https://github.com/jaimeferj/stremiowt-rs/issues/39).
 
-On GitHub, the tag of a release starts Integration, which has number 8, and the stand-in for Stremio, number 9. To start them by hand:
-`gh workflow run integration.yml --ref BRANCH`, and the same with `stand-in.yml`. No pull request waits for them, so look at them before you merge if they
+On GitHub, the tag of a release starts Integration, which has number 8, the stand-in for Stremio, number 9, and the look of the panel, number 10. To start them by hand:
+`gh workflow run integration.yml --ref BRANCH`, and the same with `stand-in.yml` or `ui.yml`. No pull request waits for them, so look at them before you merge if they
 run in yours.
 
 ### With the original's code
 
-No change starts 12 and 13, and a release doesn't either. Run them when the user says so, or when you have a good reason: you changed what
+No change starts 13 and 14, and a release doesn't either. Run them when the user says so, or when you have a good reason: you changed what
 goes over the wire, who sends what when, or what an installation writes. `./check commit` and `./check plan` print a line when a file that
 you changed may be such a reason. Say in the pull request whether you ran them.
 
@@ -156,7 +159,8 @@ looked for again when the dear one runs, and for the real Stremio that is the ne
 - What people see of each other: a scenario in `wt-interop`. It can then also run with the original.
 - That the parts of the program fit together, from its command line to its end: `interop/evening.sh`, seven seconds by itself. It stays one
   story; what can go wrong inside it belongs in a test above.
-- Where something of ours is in Stremio's page, what it covers, what a real mouse or key does to it, or a page that is really loaded again: `interop/stand-in/`. What the page script says and
+- Where something of ours is in Stremio's page, what it covers, what a real mouse or key does to it, or a page that is really loaded again: `interop/stand-in/`.
+- How something of ours looks in Stremio's page, whose own style applies to it too: a state in `interop/ui/states.mjs`. All its controls are then tested. What the page script says and
   answers belongs in the page in Node, which runs always.
 - What the player does by itself: `interop/native/`, and a stand-in that does the same for the tests above it.
 

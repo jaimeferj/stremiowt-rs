@@ -18,6 +18,7 @@ use crate::catalog::{Catalog, is_film_id, is_trailer, strings};
 use crate::files::{ListFile, StatsFile};
 use crate::history;
 use crate::taste::{self, Profile};
+use crate::together::Together;
 use crate::turn::{Failure, Options, SHORTLIST};
 
 const VOTE_SECONDS: i32 = 12;
@@ -42,8 +43,10 @@ pub struct Game {
     pub catalog: Catalog,
     pub stats: StatsFile,
     pub list: ListFile,
+    /// The list's series, apart from the films so that the original never takes them for some.
+    pub series_file: ListFile,
     /// Everything random. Held for a whole turn, so that there is only one at a time.
-    pub chance: tokio::sync::Mutex<Box<dyn RngCore + Send>>,
+    pub chance: Arc<tokio::sync::Mutex<Box<dyn RngCore + Send>>>,
     /// [`ANSWERS`] places. Each may wait for a question to our page, and the page may hang.
     pub answering: Arc<Semaphore>,
     pub state: Mutex<State>,
@@ -84,6 +87,7 @@ pub struct State {
     pub my_history: HashSet<String>,
     /// Where the room's list goes when the host does not keep it.
     pub list_wanted: Option<oneshot::Sender<Vec<ListFilm>>>,
+    pub together: Together,
 }
 
 impl State {
@@ -102,6 +106,16 @@ impl State {
     /// The wheel stops here, unless another one began.
     pub fn stop(&mut self, round: i32) {
         self.turning &= round != self.round;
+    }
+
+    /// Whoever is the host said that this turn ended.
+    pub fn its_over(&mut self) {
+        self.turning = false;
+    }
+
+    /// The wheel turns, the room votes, or a film is to open.
+    pub fn is_busy(&self) -> bool {
+        self.turning || self.to_open > 0
     }
 
     pub fn were_shown(&mut self, films: impl IntoIterator<Item = String>) {
@@ -199,7 +213,8 @@ impl Game {
         let veto_left = !veto_used.iter().any(|name| name.as_str() == Some(&me));
         let stats = self.stats.load();
         page::roulette_spin(
-            spin,
+            // The page takes both kinds of draw the same way.
+            &spin.clone().with("type", "roulette-spin"),
             host,
             veto_left,
             page::RouletteStats {
@@ -215,8 +230,7 @@ impl Game {
     /// The films refused tonight, for the next host. None while a wheel turns, the room votes or a film is to open.
     pub fn hand_over(&self) -> Option<Vec<String>> {
         let state = self.state();
-        let still = !state.turning && state.to_open == 0;
-        still.then(|| state.refused.iter().cloned().collect())
+        (!state.is_busy()).then(|| state.refused.iter().cloned().collect())
     }
 
     /// We are the host now. A wheel that the last one left turning is called off: only they knew its films.
@@ -345,6 +359,16 @@ impl Game {
                 _ => None,
             }
         };
+        if self.is_series(id) {
+            // Somebody came in during the vote whose program knows no series. It stays in the list.
+            if !self.everyone_can() {
+                self.tell_everyone(room::roulette_error());
+                return self.state().stop(round);
+            }
+            self.room.post(room::rs_roulette_open(id, name.as_deref()));
+            self.state().stop(round);
+            return self.series_opens(id);
+        }
         self.room.post(room::roulette_open(id, name.as_deref()));
         self.state().stop(round);
         self.film_opens(id, name.as_deref());
@@ -375,12 +399,17 @@ impl Game {
             self.on_list_page(kind, msg);
             return Ok(());
         }
+        if kind.starts_with("rs-roulette") {
+            self.together_on_page(kind, msg);
+            return Ok(());
+        }
         let host = self.room.is_host();
         let round = self.state().round;
         match kind {
             "roulette" if host => {
-                tokio::spawn(self.clone().turn(Options::read(msg)));
+                self.turn(Options::read(msg), None);
             }
+            "roulette" => self.ask_for_a_turn(msg),
             "roulette-go" => self.open_film(round, msg.str("id").unwrap_or("")),
             "roulette-done" if host => {
                 if given(msg, "round").map(Value::to_i32).transpose()? == Some(round) {
@@ -417,6 +446,10 @@ impl Game {
             self.on_list_room(kind, &msg);
             return Ok(());
         }
+        if kind.starts_with("rs-roulette") && kind != "rs-roulette-spin" {
+            self.together_on_room(kind, &msg);
+            return Ok(());
+        }
         let host = self.room.is_host();
         let from = msg.from_name();
         let round = given(&msg, "round").map_or(Ok(0), Value::to_i32)?;
@@ -427,8 +460,12 @@ impl Game {
                     state.round = round;
                     state.turning = true;
                 }
+                let by = msg.str("by").unwrap_or(from);
+                // The host turns it, for one of us.
+                let ours = by != from && by == self.room.my_name();
+                let toi = self.texts.t("toi");
                 self.room
-                    .to_page(page::roulette_wait(msg.str("by").unwrap_or(from)));
+                    .to_page(page::roulette_wait(if ours { &toi } else { by }));
                 self.answer(move |_, taste| {
                     let genres = taste.genres.into_iter().map(|(g, v)| (g, v.into()));
                     room::roulette_taste(round, genres.collect(), taste.titles)
@@ -458,7 +495,8 @@ impl Game {
                     state.seen_answered.insert(from.to_owned());
                 }
             }
-            "roulette-spin" => {
+            "rs-roulette-spin" if !self.is_from_host(from) => {}
+            "roulette-spin" | "rs-roulette-spin" => {
                 self.keep_spin(round, &msg);
                 self.room.to_page(self.for_our_page(&msg, false));
             }
@@ -487,7 +525,7 @@ impl Game {
                 self.room.to_page(msg);
             }
             "roulette-open" => {
-                self.state().turning = false;
+                self.state().its_over();
                 if let Some(id) = msg.str("id").filter(|id| is_film_id(id)) {
                     let name = msg.str("name").filter(|name| len_utf16(name) <= 80);
                     self.film_opens(id, name);
@@ -509,6 +547,8 @@ impl Game {
                 .map(str::to_owned)
         };
         let winner = place.and_then(|at| films.get(usize::try_from(at).ok()?));
+        let series = films.iter().filter(|film| film.flag("series"));
+        self.series_on_the_wheel(series.filter_map(id));
         let mut state = self.state();
         state.round = round;
         state.turning = true;

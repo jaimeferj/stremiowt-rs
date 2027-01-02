@@ -53,7 +53,6 @@
       if (!name || name === s.name || !isOne(name)) return;
       const el = make('small');
       el.title = 'Ping';
-      el.style.cssText = 'flex:none;white-space:nowrap;font-variant-numeric:tabular-nums';
       const place = { name, el };
       fill(place);
       places.push(place);

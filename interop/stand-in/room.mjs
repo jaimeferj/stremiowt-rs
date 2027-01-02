@@ -15,7 +15,11 @@ const noticed = since => [
   ...said(since).filter(m => ['open', 'play', 'pause', 'seek', 'wait', 'go'].includes(m.type) || m.force)];
 // Whoever hosts says every few seconds where the film is. What was done before that has arrived by then.
 const nextSync = (since, from = bea.heard) => until('the next sync', () => from.some(m => m.at > since && m.msg.type === 'sync'));
-const goesOn = (since, what) => check(both(p => p.plays) && !noticed(since).length, what, { noticed: noticed(since), where: where() }) || evidence(people, since);
+// `plays` looks two seconds back, where the film's start can still be. A film that stopped since is in `noticed`, however long this waits.
+const goesOn = async (since, what) => {
+  const plays = await until('both play', () => both(p => p.plays)).catch(() => false);
+  check(plays && !noticed(since).length, what, { noticed: noticed(since), where: where() }) || evidence(people, since);
+};
 
 const code = await ana.hosts();
 await bea.joins(code, ana.file, true);
@@ -32,7 +36,7 @@ await until('both read it', async () => !(await lines()).includes(0)).catch(() =
 await nextSync(Date.now());
 const [hers, own] = await lines();
 check(hers === 1 && own === 1, 'what somebody types in the chat is in both pages, once', [hers, own]);
-goesOn(since, '  and the film does not notice its keys');
+await goesOn(since, '  and the film does not notice its keys');
 const full = await bea.do('ask', { js: `document.body.classList.contains('full')` });
 check(full === false, '  nor does the window', full);
 await bea.pause();
@@ -47,7 +51,7 @@ await bea.answers(true);
 const know = await until('both know', async () => await ana.hostNow() === 'Bea' && await bea.hostNow() === 'Bea' && !await bea.asked()).catch(() => false);
 check(know, 'the host offers their role in the panel, and the guest takes it with the card over the film', [await ana.hostNow(), await bea.hostNow()]);
 check(await nextSync(Date.now(), bea.posted).catch(() => false), '  and from then on says where the film is');
-goesOn(since, '  and the film does not notice');
+await goesOn(since, '  and the film does not notice');
 
 await bea.do('ask', { js: 'window.old = 1' });
 since = Date.now();
@@ -55,7 +59,7 @@ const from = bea.position(), { clip } = bea;
 await bea.leaves();
 const fresh = await until('a new page', async () => await bea.do('ask', { js: `!window.old && !!document.querySelector('#wt-fab')` }) === true).catch(() => false);
 check(fresh, 'whoever leaves gets a new page');
-// `plays` looks two seconds back, and all of that has to be the new page.
+// All of the two seconds that `plays` looks back have to be the new page.
 const back = Date.now() + 2500;
 const on = await until('the film goes on', () => Date.now() > back && bea.plays && bea.position() - from).catch(() => NaN);
 check(bea.clip === clip && on > -1500 && on < Date.now() - since + 1000, '  and their film goes on from where it was', { clip: bea.clip, on, where: where() });

@@ -109,6 +109,7 @@ does through Chromium's debugging port. Six files are ours: `page/host.js`, the 
 | The page copies the code and the link by itself | it has the click that WebKit wants. `navigator.clipboard` works in the app, and so does the other way if that is refused |
 | The film the page was loaded with is not told as chosen | Stremio opens it again by itself after `reload`, below |
 | An address from the room (`v5`) is only opened if it is the player's, for the episode it came with | else anybody in the room could open any page of Stremio, such as the one that installs an addon |
+| The panel has [its own sizes](adr/panel-fits-and-grows.md), an edge to drag, and `A−` and `A+` | Stremio's `* { font-size: 1rem; overflow: hidden; … }` reached every text in it, and its interface scale put the panel outside the window |
 | `quiet()` | for when our program is gone, below |
 
 Also good to know:
@@ -198,6 +199,9 @@ desktop bus made for the test, and the hook in a small server.
 With a stand-in for the app, whose page is in Chromium without a window: `interop/stand-in.sh`. It has the cameras of a call, the volume of each person,
 a page that is loaded again in the middle of a room, a subtitle that goes from one person to the other, and the chat, the role of the host
 and leaving, all in less than two minutes. [The decision](adr/stand-in-for-stremio.md) says what it can't tell. It takes the Chrome or Chromium that is installed, but not a snap, or the one that `WT_BROWSER` names.
+
+How our panel looks, in the page that Stremio's app shows, but without the app: `./check ui`. [The decision](adr/real-page-for-the-look.md) says why the
+stand-in can't tell. Stremio's style applies to every element, ours too, so look at the pictures in `target/ui/` after changing how something looks.
 
 With the real app, sealed off from the computer's own Stremio, its profile and its ports, as `check.sh` shows. `./check release 'real-linux-*'` runs
 them all, except `profile.mjs` and what has the original:

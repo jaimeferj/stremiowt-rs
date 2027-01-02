@@ -125,6 +125,15 @@ pub fn roulette_list(list: &Msg, host: bool) -> Msg {
     list.clone().with("host", host)
 }
 
+/// What the page offers besides the original's roulette. `start`: we can turn the wheel. `series`: the list takes series,
+/// and these are in it.
+pub fn rs_roulette(start: bool, series: bool, items: Vec<Msg>) -> Msg {
+    Msg::typed("rs-roulette")
+        .with("start", start)
+        .with("series", series)
+        .with("items", items)
+}
+
 // ---- A subtitle for everyone, `docs/SUBTITLES.md` ----
 
 /// `back`: this person went back to their own, so it is not to be applied again by itself.

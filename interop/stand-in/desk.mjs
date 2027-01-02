@@ -40,6 +40,10 @@ export const pull = (x, y) => mouse('mouseMoved', x, y, { button: 'left', button
 export const wheel = (x, y) => mouse('mouseWheel', x, y, { deltaX: 0, deltaY: 100 });
 export const release = (x, y) => mouse('mouseReleased', x, y, LEFT);
 export async function click(x, y) { await move(x, y); await press(x, y); await release(x, y); }
+export async function twice(x, y) {
+  await click(x, y);
+  for (const type of ['mousePressed', 'mouseReleased']) await mouse(type, x, y, { ...LEFT, clickCount: 2 });
+}
 export async function drag([x, y], [toX, toY]) {
   await move(x, y);
   await press(x, y);

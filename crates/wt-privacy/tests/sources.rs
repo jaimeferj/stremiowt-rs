@@ -376,13 +376,9 @@ fn the_page_has_no_other_way_out() {
         // The same page again.
         (1, "location.replace(location.pathname + location.hash)"),
         // Our own drawings.
+        (1, "back.innerHTML = name ? PERSON : icon("),
         (1, "fab.innerHTML = '<span class=\"wt-fab-ic\">' + icon("),
-        (
-            1,
-            "e.innerHTML = '<svg width=\"' + size + '\" height=\"' + size + '\" viewBox=\"0 0 64 64\">' + ART[name](",
-        ),
         (1, "b.innerHTML = old;"),
-        (1, "tile.x.innerHTML = tile.n || badge ? CROSS : EYE;"),
         // Not an address.
         (1, "t.dataset.src = id;"),
     ];

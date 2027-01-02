@@ -35,7 +35,7 @@ pub const DEFAULT_NAME: &str = "Invité";
 pub const CONTROL_TYPES: [&str; 4] = ["open", "play", "pause", "seek"];
 
 /// Always dropped by the relay when they come from anyone but the host.
-pub const HOST_ONLY_TYPES: [&str; 14] = [
+pub const HOST_ONLY_TYPES: [&str; 16] = [
     "admin",
     "wait",
     "go",
@@ -50,14 +50,19 @@ pub const HOST_ONLY_TYPES: [&str; 14] = [
     "roulette-request",
     "roulette-list",
     "roulette-list-clear",
+    "rs-roulette-spin",
+    "rs-roulette-open",
 ];
 
 /// These share one allowance per client: [`FLOOD_MAX`] messages in [`FLOOD_WINDOW_SECS`] seconds.
-pub const FLOOD_TYPES: [&str; 4] = [
+pub const FLOOD_TYPES: [&str; 7] = [
     "chat",
     "roulette-react",
     "roulette-list-add",
     "roulette-list-remove",
+    "rs-roulette-start",
+    "rs-roulette-list-add",
+    "rs-roulette-list-remove",
 ];
 pub const FLOOD_MAX: usize = 5;
 pub const FLOOD_WINDOW_SECS: u64 = 10;

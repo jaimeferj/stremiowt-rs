@@ -16,6 +16,7 @@ use wt_protocol::{Msg, Value, page, room};
 use crate::catalog::{is_film_id, strings};
 use crate::files::LIST_MAX;
 use crate::game::Game;
+use crate::taste::Film;
 use crate::turn::Failure;
 
 const LIST_WAIT: Duration = Duration::from_secs(5);
@@ -49,7 +50,7 @@ impl Game {
         match (kind, id) {
             ("roulette-list", _) if !self.room.is_home() => {
                 if let Some(wanted) = self.state().list_wanted.take() {
-                    let _ = wanted.send(read_list(msg));
+                    let _ = wanted.send(read_films(msg, "films"));
                 }
                 self.room
                     .to_page(page::roulette_list(msg, self.room.is_host()));
@@ -76,14 +77,20 @@ impl Game {
     }
 
     fn show_list(&self, films: &[ListFilm], note: Option<&str>) {
-        let list = room::roulette_list(films, LIST_MAX as i32, note);
+        let list = room::roulette_list(films, self.most_films(), note);
         self.room
             .to_page(page::roulette_list(&list, self.room.is_host()));
     }
 
-    fn send_list(&self, films: &[ListFilm], note: Option<&str>) {
+    /// The series take places of the list too. The original only hears that there are fewer.
+    fn most_films(&self) -> i32 {
+        LIST_MAX.saturating_sub(self.series_file.load().len()) as i32
+    }
+
+    pub fn send_list(&self, films: &[ListFilm], note: Option<&str>) {
+        self.send_series();
         self.room
-            .post(room::roulette_list(films, LIST_MAX as i32, note));
+            .post(room::roulette_list(films, self.most_films(), note));
         self.show_list(films, note);
     }
 
@@ -92,7 +99,8 @@ impl Game {
         if current.iter().any(|f| f.id == id) {
             return self.send_list(&current, None);
         }
-        if current.len() >= LIST_MAX {
+        let series = self.series_file.load().len();
+        if current.len() + series >= LIST_MAX {
             return self.send_list(&current, Some("full"));
         }
         let game = self.clone();
@@ -108,20 +116,11 @@ impl Game {
                 Err(e) => return tracing::warn!("roulette: {id}: {e}"),
             };
             let list = game.list.change(|list| {
-                if list.len() >= LIST_MAX || list.iter().any(|f| f.id == id) {
+                let series = game.series_file.load().len();
+                if list.len() + series >= LIST_MAX || list.iter().any(|f| f.id == id) {
                     return false;
                 }
-                list.push(ListFilm {
-                    id: film.id,
-                    name: film.name.map(|name| cut_utf16(&name, 80)),
-                    year: film.year,
-                    poster: film.poster,
-                    genres: film.genres,
-                    rating: film.rating,
-                    minutes: film.minutes,
-                    trailer: film.trailer,
-                    by: Some(cut_utf16(&by, 32)),
-                });
+                list.push(to_list(film, &by));
                 true
             });
             game.send_list(&list, None);
@@ -138,6 +137,7 @@ impl Game {
     }
 
     fn clear_list(&self) {
+        self.clear_series();
         let list = self.list.change(|list| {
             let some = !list.is_empty();
             list.clear();
@@ -147,8 +147,23 @@ impl Game {
     }
 }
 
-fn read_list(msg: &Msg) -> Vec<ListFilm> {
-    let films = msg.arr("films").unwrap_or(&[]).iter();
+/// A film or a series of the catalogue, as the list keeps it.
+pub fn to_list(film: Film, by: &str) -> ListFilm {
+    ListFilm {
+        id: film.id,
+        name: film.name.map(|name| cut_utf16(&name, 80)),
+        year: film.year,
+        poster: film.poster,
+        genres: film.genres,
+        rating: film.rating,
+        minutes: film.minutes,
+        trailer: film.trailer,
+        by: Some(cut_utf16(by, 32)),
+    }
+}
+
+pub fn read_films(msg: &Msg, key: &str) -> Vec<ListFilm> {
+    let films = msg.arr(key).unwrap_or(&[]).iter();
     films
         .filter_map(Value::as_obj)
         .filter_map(read_film)

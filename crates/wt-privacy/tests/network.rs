@@ -324,6 +324,7 @@ async fn an_evening() {
         "genres.json",
         "roulette.json",
         "roulette-list.json",
+        "rs-roulette-list.json",
         "settings.json",
     ];
     kept.retain(|file| !known.contains(&file.file_name().unwrap().to_str().unwrap()));
@@ -587,6 +588,7 @@ impl Person {
                 .with("imdb", FILM),
             Msg::typed("roulette"),
             film("roulette-list-add"),
+            film("rs-roulette-list-add"),
             film("roulette-list-get"),
             film("roulette-go"),
             Msg::typed("roulette-trailer").with("yt", "abcdefghijk"),

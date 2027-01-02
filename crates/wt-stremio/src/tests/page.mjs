@@ -17,24 +17,27 @@ class Target {
   tell(type, event = {}) { (this.listeners[type] || []).forEach(l => l({ type, ...event })); }
 }
 class Element extends Target {
-  constructor(tagName) { super(); Object.assign(this, { tagName, children: [], style: {}, dataset: {}, text: '', parent: null }); }
+  constructor(tagName) { super(); Object.assign(this, { tagName, children: [], style: { setProperty(name, value) { this[name] = value; } }, dataset: {}, text: '', parent: null }); }
   append(...items) { for (const item of items) if (item instanceof Element) { this.children.push(item); item.parent = this; } else this.text += item; }
   appendChild(item) { this.append(item); }
   remove() { if (this.parent) this.parent.children = this.parent.children.filter(c => c !== this); }
   contains(item) { return item === this || this.children.some(c => c.contains(item)); }
   find(id) { return this.id === id ? this : this.children.map(c => c.find(id)).find(Boolean); }
-  // As much of CSS as the script asks for: one class, or one `data-key`.
+  get isConnected() { return page.context.document.body.contains(this); }
+  // As much of CSS as the script asks for: classes, all of them on it, or one `data-key`.
   querySelectorAll(what) {
-    const [, name, key] = /^\.([\w-]+)$|^\[data-key="(.*)"\]$/.exec(what);
-    const is = e => name ? e.classList.has(name) : e.dataset.key === key;
+    const [, names, key] = /^((?:\.[\w-]+)+)$|^\[data-key="(.*)"\]$/.exec(what);
+    const is = e => names ? names.slice(1).split('.').every(name => e.classList.contains(name)) : e.dataset.key === key;
     return this.children.flatMap(c => [...(is(c) ? [c] : []), ...c.querySelectorAll(what)]);
   }
   querySelector(what) { return this.querySelectorAll(what)[0] ?? null; }
   get classList() {
     const names = new Set((this.className ?? '').split(' ')), keep = () => (this.className = [...names].join(' '));
-    return { has: name => names.has(name), toggle: (name, on) => { on ? names.add(name) : names.delete(name); keep(); } };
+    const toggle = (name, on) => { on ? names.add(name) : names.delete(name); keep(); };
+    return { contains: name => names.has(name), add: name => toggle(name, true), remove: name => toggle(name, false), toggle };
   }
   focus() { page.context.document.activeElement = this; }
+  blur() { page.context.document.activeElement = null; }
   get childElementCount() { return this.children.length; }
   get textContent() { return this.text + this.children.map(c => c.textContent).join(''); }
   set textContent(text) { this.text = String(text); this.children = []; }
@@ -59,11 +62,11 @@ function makePlayer() {
   return player;
 }
 
-const page = { loads: 0, clean: null, log: [], speed: 1 };
+const page = { loads: 0, clean: null, log: [], speed: 1, storage: { getItem(key) { return this[key] ?? null; }, setItem(key, value) { this[key] = value; } } };
 const browser = windows && new Browser(js => vm.runInContext(js, page.context));
 async function load(hash) {
   const timers = new Set(), sockets = [], player = makePlayer(), window = new Target(), stremio = new Stremio();
-  const document = Object.assign(new Target(), { readyState: 'loading', head: new Element('HEAD'), body: new Element('BODY'), activeElement: null,
+  const document = Object.assign(new Target(), { readyState: 'loading', documentElement: new Element('HTML'), head: new Element('HEAD'), body: new Element('BODY'), activeElement: null,
     createElement: tag => new Element(tag.toUpperCase()), createTextNode: text => text, getElementById: id => id === 'app' ? stremio.root : document.head.find(id) || document.body.find(id) || null, currentScript: { src: SCRIPT, remove() {} } });
   const leave = () => { window.tell('pagehide'); timers.forEach(clearTimeout); sockets.forEach(s => { s.onclose = null; s.close(); }); };
   const timer = set => (...args) => { const t = set(...args); timers.add(t); return t; };
@@ -77,6 +80,7 @@ async function load(hash) {
   };
   page.context = vm.createContext({
     document, location, player, stremio, console, URL, TextDecoder, TextEncoder, crypto, AbortSignal, fetch: stremio.fetch, performance: { now: () => performance.now() }, clearTimeout, clearInterval: clearTimeout, setTimeout: timer(setTimeout), setInterval: timer(setInterval), cancelAnimationFrame() {},
+    innerWidth: 1280, innerHeight: 800, getComputedStyle: () => ({ fontSize: '14px', getPropertyValue: () => '' }), localStorage: page.storage,
     chrome: { webview: player.webview }, open: address => 'the app opens ' + address, addEventListener: window.addEventListener.bind(window),
     WebSocket: class extends WebSocket {
       constructor(address) {

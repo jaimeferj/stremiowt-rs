@@ -466,9 +466,12 @@ impl Rooms {
             // As in the original, until there is someone who was the host.
             "sync" => self.role.moved || msg.contains("rsClock"),
             "rs-clock" => !matches!(msg.str("what"), Some("ready" | "gap" | "ack")),
+            // A film that opens for everybody is playback too.
+            "rs-roulette-start" => self.admin,
             _ => HOST_ONLY_TYPES.contains(&kind) || (self.admin && CONTROL_TYPES.contains(&kind)),
         };
-        if (only_host && !is_host) || (kind == CALL_RELAY && !is_home) {
+        let only_home = matches!(kind, CALL_RELAY | "rs-roulette-list");
+        if (only_host && !is_host) || (only_home && !is_home) {
             tracing::debug!(room, name = sender.name, kind, "dropped: only the host may");
             return Ok(());
         }
@@ -505,6 +508,7 @@ impl Rooms {
             // The original can't answer, and what matters must not find a queue full of these.
             Some("rs-ping") => c.fast.is_some() && c.queue.len() < MAX_QUEUE / 2,
             Some("rs-pong") => msg.str("to") == Some(&c.name),
+            Some(kind) if kind.starts_with("rs-roulette-") => c.fast.is_some(),
             _ => true,
         };
         let to = clients.iter_mut().filter(|c| has_use(c));
@@ -946,6 +950,46 @@ mod tests {
         }
         // Somebody who is away still hears what matters.
         assert_eq!(heard("a", r#"{"type":"play"}"#), [0, 1, 1, 1]);
+    }
+
+    /// "home" has the relay and is the host, "ours" has our program, "old" the original.
+    #[test]
+    fn the_roulette_together_is_between_our_programs() {
+        let mut rooms = Rooms::default();
+        rooms.role.home = Some("home".into());
+        for id in ["home", "ours"] {
+            claim(&mut rooms, id, Place::default(), at(0)).unwrap();
+        }
+        join(&mut rooms, &["old"], at(0));
+        let mut now = 0;
+        let mut heard = |rooms: &mut Rooms, by: &str, kind: &str| {
+            now += 60_000;
+            let queued = |rooms: &mut Rooms| {
+                ["home", "ours", "old"].map(|id| rooms.client("ROOM", id).unwrap().queue.len())
+            };
+            let before = queued(rooms);
+            assert!(say(rooms, by, &format!(r#"{{"type":"{kind}"}}"#), at(now)).is_fine());
+            let after = queued(rooms);
+            std::array::from_fn(|i| after[i] - before[i])
+        };
+        let everyone = [
+            "rs-roulette-here",
+            "rs-roulette-start",
+            "rs-roulette-list-add",
+        ];
+        for kind in everyone {
+            assert_eq!(heard(&mut rooms, "ours", kind), [1, 0, 0], "{kind}");
+            assert_eq!(heard(&mut rooms, "home", kind), [0, 1, 0], "{kind}");
+        }
+        for kind in ["rs-roulette-spin", "rs-roulette-open", "rs-roulette-list"] {
+            assert_eq!(heard(&mut rooms, "ours", kind), [0, 0, 0], "{kind}");
+            assert_eq!(heard(&mut rooms, "home", kind), [0, 1, 0], "{kind}");
+        }
+        // The list still works while the host controls, but nobody else starts.
+        rooms.admin = true;
+        assert_eq!(heard(&mut rooms, "ours", "rs-roulette-start"), [0, 0, 0]);
+        assert_eq!(heard(&mut rooms, "home", "rs-roulette-start"), [0, 1, 0]);
+        assert_eq!(heard(&mut rooms, "ours", "rs-roulette-list-add"), [1, 0, 0]);
     }
 
     #[test]

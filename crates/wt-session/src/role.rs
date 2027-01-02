@@ -82,6 +82,7 @@ impl Core {
         } else {
             self.push_status();
         }
+        self.roulette().on_host_is();
         if let Some(to) = role.asked.filter(|_| is.you && role.yes) {
             let passer = self.begin(self.clone().pass_when_quiet(to));
             self.state().passing.passer = passer;

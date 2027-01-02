@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import readline from 'node:readline';
 import vm from 'node:vm';
 
-const source = fs.readFileSync(process.argv[2], 'utf8').replaceAll('__WT_I18N__', '{}').replaceAll('__WT_VERSION__', '');
+const source = fs.readFileSync(process.argv[2], 'utf8').replaceAll('__WT_I18N__', '{}').replaceAll('__WT_VERSION__', '').replaceAll('__WT_LOOKS__', "{base:' ',seats:' '}").replaceAll('__WT_FONTS__', '{}');
 const SCRIPT = new vm.Script(source);
 // Keep everything but the reserve equal between runs.
 const ONE_SECOND = new vm.Script(source.replace(/const FILL_MARGINS = \[.*?\];/, 'const FILL_MARGINS = [1000];'));
@@ -102,7 +102,7 @@ class Page {
       },
     };
     const { webview } = this.player;
-    const document = { readyState: 'loading', head: anything(), body: anything(), activeElement: null, addEventListener() {}, createElement: anything, createTextNode: anything,
+    const document = { readyState: 'loading', head: anything(), body: anything(), documentElement: anything(), activeElement: null, addEventListener() {}, createElement: anything, createTextNode: anything,
       getElementById: () => null, querySelector: () => null, querySelectorAll: () => [] };
     this.context = vm.createContext({
       document, location, console, URL, chrome: { webview }, navigator: {}, localStorage: { getItem: () => null, setItem() {} },
